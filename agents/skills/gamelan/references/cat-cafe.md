@@ -8,10 +8,11 @@ Gamelan composition guidance from inside a Gamelan operation.
 
 The sibling skill exposes `scripts/cat_cafe.py` with `describe(operation)`,
 `Client.from_env()`, and `execute(operation, arguments, client, authorize)`,
-which is `plan` (all validation, no I/O), `authorized` (the effect callback)
-and `send` (the only I/O). Gamelan calls `plan` and `authorized` before the
-claim and `send` after it, so every deterministic rejection precedes the
-claim. It does not duplicate the operation catalog or issue its own HTTP
+which is `plan` (local validation, including body encoding and byte budget),
+`authorized` (returning an immutable admitted snapshot) and `send` (I/O).
+Gamelan plans and authorizes before claiming, then sends that admitted
+snapshot. Host, transport and remaining request-construction failures are
+still possible after claim. It does not duplicate the operation catalog or issue its own HTTP
 requests.
 
 ## Worked local example
@@ -137,3 +138,9 @@ about the original operation, with its disposition and provenance explicitly
 established; do not relabel a later measurement as an original response.
 Generic resolve cannot resolve a CAT Cafe claim. Receipts are caller-attested
 evidence; the script does not authenticate server responses supplied manually.
+
+Native HTTP envelopes carry the bounded exact response capture (including
+uninterpretable or malformed JSON); the projected data is not necessarily
+numerically exact. A failed or mismatched poll is not a measurement of the
+requested job. The operation response and its capture remain part of the
+receipt; avoid storing confidential evidence outside the approved run.

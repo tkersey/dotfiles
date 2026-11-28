@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
 """Bounded CAT Cafe domain operations, shared by CLI and Gamelan."""
 import argparse
+import base64
 import hashlib
 import http.client
 import json
+import math
 import os
 import sys
 from dataclasses import dataclass
@@ -30,7 +32,48 @@ def canonical(value):
 def decode(value):
     def reject_constant(name):
         raise ContractError("nonfinite JSON number")
-    return json.loads(value, parse_constant=reject_constant)
+    def finite(text):
+        number = float(text)
+        if not math.isfinite(number):
+            reject_constant(text)
+        return number
+    def unique(pairs):
+        result = {}
+        for key, item in pairs:
+            if key in result:
+                raise ContractError("duplicate JSON member: " + key)
+            result[key] = item
+        return result
+    return json.loads(value, parse_constant=reject_constant, parse_float=finite,
+                      object_pairs_hook=unique)
+
+
+def body_bytes(body):
+    if body is None:
+        return None
+    raw = canonical(body).encode("utf-8")
+    if len(raw) > MAX_BYTES:
+        raise ContractError("request exceeds byte budget")
+    return raw
+
+
+@dataclass(frozen=True)
+class Capture:
+    raw: bytes
+    complete: bool = True
+
+    def evidence(self):
+        return {"encoding": "base64", "bytes": len(self.raw),
+                "sha256": hashlib.sha256(self.raw).hexdigest(),
+                "complete": self.complete,
+                "body": base64.b64encode(self.raw).decode("ascii")}
+
+
+@dataclass(frozen=True)
+class Admitted:
+    # Supported callers cannot change the planned operation between
+    # authorization and send. This is not a sandbox against Python code.
+    snapshot: str
 
 
 @dataclass(frozen=True)
@@ -186,11 +229,8 @@ class Client:
                    "x-cat-cafe-project": self.project}
         if self.token:
             headers["Authorization"] = "Bearer " + self.token
-        data = None
-        if body is not None:
-            data = canonical(body).encode("utf-8")
-            if len(data) > MAX_BYTES:
-                raise ContractError("request exceeds byte budget")
+        data = body_bytes(body)
+        if data is not None:
             headers["Content-Type"] = "application/json"
         url = self.url.rstrip("/") + path
         if query:
@@ -199,11 +239,11 @@ class Client:
             with build_opener(NoRedirect()).open(Request(url, data=data, headers=headers, method=method),
                                                  timeout=self.timeout) as response:
                 raw = response.read(MAX_BYTES + 1)
-            if len(raw) > MAX_BYTES:
-                raise RemoteError("response exceeds byte budget")
-            return decode(raw)
+            return Capture(raw[:MAX_BYTES], len(raw) <= MAX_BYTES)
         except HTTPError as exc:
             raise RemoteError(f"HTTP {exc.code}") from exc
+        except http.client.IncompleteRead as exc:
+            return Capture(exc.partial[:MAX_BYTES], False)
         except (URLError, OSError, ValueError, http.client.HTTPException) as exc:
             raise RemoteError("transport or response decoding failed") from exc
 
@@ -257,9 +297,11 @@ def interpret(name, value):
             return "measurement_failed"
         return "unverified_measurement" if value.get("scores") else "inconclusive"
     if name in {"jobs.submit", "jobs.get", "jobs.replay"}:
-        if not isinstance(value, dict) or not value.get("id"):
+        if not isinstance(value, dict) or not isinstance(value.get("id"), str) or not value["id"]:
             raise RemoteError("unrecognized job response")
         status = value.get("status")
+        if not isinstance(status, str):
+            raise RemoteError("unrecognized job status")
         if status in {"pending", "running"}:
             return "pending"
         if status == "completed":
@@ -292,47 +334,70 @@ def plan(name, args, client=None):
         if not isinstance(body.get("from"), str) or not isinstance(body.get("to"), str) or type(body.get("limit")) is not int or not 1 <= body["limit"] <= 10000:
             raise ContractError("backfill requires explicit from, to and limit")
         body["dry_run"] = name == "rules.preview"
+    # Establish deterministic body encodability and the byte bound before
+    # the caller claims anything. The admitted snapshot fixes these values.
+    body_bytes(body)
     return {"operation": name, "effect": op.effect, "method": op.method, "path": path,
-            "query": query, "body": body,
+            "origin": client.url.rstrip("/"), "query": query, "body": body,
             "scope": {"workspace": client.workspace, "project": client.project},
             "effective": {**args, **({"body": body} if op.body else {})}}
 
 
 def authorized(prepared, authorize):
-    """Require a host decision on the exact effective arguments of an effect."""
-    if prepared["effect"] in {"local", "read"}:
-        return
-    if authorize is None or authorize(prepared["operation"], prepared["scope"],
-                                      prepared["effective"]) is not True:
-        raise ContractError("operation requires explicit effect authorization")
+    """Return an immutable snapshot of the exact operation admitted by the host."""
+    snapshot = canonical(prepared)
+    fixed = decode(snapshot)
+    if fixed["effect"] not in {"local", "read"}:
+        if authorize is None or authorize(fixed["operation"], fixed["scope"],
+                                          fixed["effective"]) is not True:
+            raise ContractError("operation requires explicit effect authorization")
+    return Admitted(snapshot)
 
 
-def send(prepared, client):
-    """Perform the I/O of a planned operation; remote outcomes become envelopes."""
+def send(admitted, client):
+    """Perform only an admitted operation; preserve capture before interpretation."""
+    if not isinstance(admitted, Admitted):
+        raise ContractError("send requires an admitted operation")
+    prepared = decode(admitted.snapshot)
     name = prepared["operation"]
     if prepared["effect"] == "local":
         return {"operation": name, "status": "ok", "data": prepared["data"]}
     scope = prepared["scope"]
-    # A failed read is terminal; a failed effect may still have occurred.
+    if client is None or client.url.rstrip("/") != prepared["origin"] or scope != {
+            "workspace": client.workspace, "project": client.project}:
+        raise ContractError("client differs from admitted origin or scope")
     unknown = "failed" if prepared["effect"] == "read" else "effect_unknown"
+    envelope = {"operation": name, "scope": scope}
     try:
-        value = client.request(prepared["method"], prepared["path"],
-                               prepared["query"], prepared["body"])
+        received = client.request(prepared["method"], prepared["path"],
+                                  prepared["query"], prepared["body"])
     except RemoteError as exc:
-        return {"operation": name, "scope": scope, "status": unknown, "error": str(exc)}
+        return {**envelope, "status": unknown, "error": str(exc)}
+    if isinstance(received, Capture):
+        envelope["capture"] = received.evidence()
+        if not received.complete:
+            return {**envelope, "status": unknown, "error": "incomplete response capture"}
+        try:
+            value = decode(received.raw)
+            canonical(value).encode("utf-8")
+        except (ValueError, UnicodeError, RecursionError):
+            return {**envelope, "status": unknown, "error": "response is not admissible JSON"}
+    else:
+        # Trusted in-process test/alternate clients may supply decoded data.
+        # Such a response has no claim to original-byte custody.
+        value = received
     try:
+        if name == "jobs.get" and (not isinstance(value, dict) or
+                                   value.get("id") != prepared["effective"]["job_id"]):
+            raise RemoteError("job response identity differs from request")
         status = interpret(name, value)
     except RemoteError as exc:
-        # The response arrived. Keep it: it may identify a created resource.
-        return {"operation": name, "scope": scope, "status": unknown,
-                "error": str(exc), "data": value}
-    return {"operation": name, "scope": scope, "status": status, "data": value}
+        return {**envelope, "status": unknown, "error": str(exc), "data": value}
+    return {**envelope, "status": status, "data": value}
 
 
 def execute(name, args, client=None, authorize=None):
-    prepared = plan(name, args, client)
-    authorized(prepared, authorize)
-    return send(prepared, client)
+    return send(authorized(plan(name, args, client), authorize), client)
 
 
 def main(argv=None):

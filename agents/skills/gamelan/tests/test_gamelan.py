@@ -543,6 +543,18 @@ class ContractTests(unittest.TestCase):
             self.assertEqual(remote.call_count, 1)
             self.assertEqual(view, cli.stored(path))
 
+    def test_oversize_cat_effect_rejected_before_claim(self):
+        args = {"body": {"trace_id": "a" * 30}}
+        with self.remote(return_value={}) as (path, remote):
+            run = cli.initialize(path, self.cat_program("jobs.submit", args))["run"]
+            ready = self.store(path, START, 0)
+            with patch.object(self.cat, "MAX_BYTES", 16):
+                with self.assertRaises(ValueError):
+                    cli.dispatch_cat_cafe(path, 1, "1.0", CAT_DIR,
+                                          grant(run, "1.0", "jobs.submit", args))
+            remote.assert_not_called()
+            self.assertEqual(ready, cli.stored(path))
+
     def test_parser(self):
         for text in ('{"a":1,"a":2}', '{"a":1.0}', '{"a":9223372036854775808}'):
             with self.assertRaises(ValueError):

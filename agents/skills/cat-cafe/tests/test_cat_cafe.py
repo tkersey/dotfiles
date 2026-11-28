@@ -1,16 +1,19 @@
+import base64
 import http.client
+import io
 import sys
 import unittest
 from pathlib import Path
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
-from cat_cafe import Client, ContractError, RemoteError, execute, plan
+from cat_cafe import Client, ContractError, RemoteError, authorized, execute, plan, send
 
 
 class FakeClient:
     project = "p"
     workspace = "w"
+    url = "https://example.invalid"
 
     def __init__(self, result):
         self.result = result
@@ -111,6 +114,37 @@ class Tests(unittest.TestCase):
         b = execute("datasets.fingerprint", {"examples": [{"a": 1, "b": 2}]})["data"]
         self.assertEqual(a, b)
         self.assertEqual(a["coverage"], "supplied_examples_only")
+
+    def test_capture_precedes_json_interpretation(self):
+        client = Client("https://example.invalid", "w", "p")
+        for raw in (b'{"id":"j","status":"pending","status":"completed"}',
+                    b'{"id":"j","status":[]}', b'{"score":1e400}', b'\xff'):
+            with patch("urllib.request.OpenerDirector.open", return_value=io.BytesIO(raw)):
+                observed = execute("jobs.get", {"job_id": "j"}, client)
+            self.assertEqual(observed["status"], "failed")
+            self.assertEqual(base64.b64decode(observed["capture"]["body"]), raw)
+            self.assertTrue(observed["capture"]["complete"])
+
+    def test_poll_cannot_return_different_job(self):
+        response = {"id": "wrong", "status": "completed", "scores": [{"score": 1}]}
+        observed = execute("jobs.get", {"job_id": "wanted"}, FakeClient(response))
+        self.assertEqual(observed["status"], "failed")
+        self.assertEqual(observed["data"], response)
+
+    def test_admitted_operation_is_not_mutable_plan(self):
+        client = FakeClient({"id": "j", "status": "pending"})
+        prepared = plan("jobs.submit", {"body": {"trace_id": "a"}}, client)
+        with self.assertRaises(ContractError):
+            send(prepared, client)
+        admitted = authorized(prepared, lambda *_: True)
+        prepared["body"]["trace_id"] = "b"
+        send(admitted, client)
+        self.assertEqual(client.calls[0][3], {"trace_id": "a"})
+
+    def test_oversize_body_rejected_during_planning(self):
+        with patch("cat_cafe.MAX_BYTES", 16):
+            with self.assertRaises(ContractError):
+                plan("jobs.submit", {"body": {"trace_id": "a" * 20}}, FakeClient({}))
 
     def test_client_refuses_insecure_credentials(self):
         with self.assertRaises(ContractError):

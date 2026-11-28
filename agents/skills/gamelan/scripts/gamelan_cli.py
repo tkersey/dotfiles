@@ -150,13 +150,15 @@ def cat_observation(item, envelope_json):
                        "inconclusive", "measurement_failed", "failed", "rejected",
                        "effect_unknown"), "unrecognized CAT Cafe result status")
     result = {"status": status, "envelope_json": envelope_json, "data_projected": False}
+    if "capture" in envelope:
+        result["capture"] = envelope["capture"]
     if "data" in envelope:
         try:
             result["data"] = decode(encode(envelope["data"]))
             result["data_projected"] = True
         except ValueError:
             pass
-        if isinstance(envelope["data"], dict):
+        if isinstance(envelope["data"], dict) and status not in ("failed", "rejected"):
             for field in ("id", "next_cursor"):
                 value = envelope["data"].get(field)
                 if isinstance(value, str):
@@ -587,16 +589,17 @@ def prepare_cat_cafe(module, run, oid, request, authorization):
                 "CAT Cafe effect authorization does not match operation and scope")
         # CAT Cafe's own callback compares the effective arguments it will
         # send (e.g. the dry_run flag forced for backfill), not an inferred grant.
-        module.authorized(prepared, lambda actual_operation, actual_scope, actual_args: (
+        admitted = module.authorized(prepared, lambda actual_operation, actual_scope, actual_args: (
             actual_operation == operation and
             actual_scope == {k: scope[k] for k in ("workspace", "project")} and
             encode(actual_args) == encode(authorization["arguments"])))
         grant = digest(authorization)
     else:
         require(authorization is None, "authorization not applicable to read/local operation")
+        admitted = module.authorized(prepared, None)
     binding = {"effect": effect, "scope": scope, "authorization": grant}
     validate_binding(binding)
-    return prepared, client, binding
+    return admitted, client, binding
 
 
 def invoke_cat_cafe(module, request, prepared, client, binding):
