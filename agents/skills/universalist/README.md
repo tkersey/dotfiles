@@ -1,4 +1,4 @@
-# Universalist 18.0.7
+# Universalist 18.0.8
 
 Universalist uses algebraic and categorical knowledge to **recognize mathematical
 structure, formulate problems, and derive solutions**. A supported correspondence
@@ -53,6 +53,7 @@ extra review lane, or separate discovery report are introduced.
 | Do accumulation, feedback, adaptation, or recovery change the claim? | `references/system-dynamics.md` |
 | Does an effect preserve surrounding resources, depend on them, or only refine justified specifications? | `references/resource-sensitive-effects.md` |
 | Should data be materialized or eliminated directly? | `references/syntax-semantics-pivot.md` |
+| Can a context, summary, checkpoint view, or cached representation change without losing required meaning or authority? | `references/syntax-semantics-pivot.md#mutable-presentations-of-retained-state` |
 
 The 56 construction cards and 12 architectural axes remain available. They are
 retrieval aids, not an exhaustive list of permitted ideas. Unlisted constructions
@@ -170,8 +171,10 @@ historical receipts and audit fixtures retain their original attribution.
 
 `references/efficacy-evaluation.md` separates routing, artifact correctness,
 workflow authority, prompt dependence, and incremental reference contribution.
-The routing corpus has 30 routing cases, 25 artifact cases, and nine workflow
-cases. The representation corpus has 20 artifact cases: its original 16 retain
+The routing corpus has 32 routing cases, 25 artifact cases, and nine workflow
+cases. Two routing cases are added in 18.0.8: redesigning a checkpoint view
+activates, and writing a routine status summary does not. The representation
+corpus has 20 artifact cases: its original 16 retain
 the 17.8.0 authoring baseline, and two construction/interpretation cases are added
 in 18.0.6. Two resource-inference cases are added in 18.0.7, distinguishing
 exclusive choice from sequential use and preserving capture correlations across

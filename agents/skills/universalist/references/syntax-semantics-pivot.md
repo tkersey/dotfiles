@@ -164,30 +164,31 @@ emit a duplicate certificate or a new durable record.
 When a transformation edits a context, summary, projection, checkpoint view, or
 cached representation, derive which distinctions belong to authoritative state,
 which are recoverable observations, and which are realization-specific state.
-For a pure presentation edit, the interpretation into designated authoritative
-state must remain unchanged; this does not imply identical future decisions,
-text, latent inference state, or full observational equivalence. A legitimate
-change of authority is a separate semantic operation, not erasure.
+A pure presentation edit leaves the designated authoritative state unchanged and
+keeps every distinction that state requires of the view's consumer either in the
+view or reachable from it. It need not preserve identical future decisions, text,
+latent inference state, or full observational equivalence. A legitimate change of
+authority is a separate semantic operation, not erasure.
 
-Preserve distinctions needed by admissible future observations and operations,
-not their original carriers by default. Establish the required observations
-through sufficient retained state, discoverable authorized recovery, or lawful
-reconstruction within the claimed resources. Original identity and evidence
-must survive where provenance, authority, historical occurrence, or exact replay
-requires them; a new witness cannot fabricate those facts. An archive reference
-alone proves neither discovery nor availability. Eliminate unnecessary
-representation or recovery work when the required meaning and retention policy
-permit it. Unrestricted future observations cannot in general be preserved by
-bounded self-contained lossy summaries.
+Preserve the distinctions admissible future observations and operations need, not
+by default the original artifacts that recorded them. An observation that depends
+only on present state can be re-observed; one that depends on unrecorded history
+can only be retained or recovered. Establish each required observation through
+sufficient retained state, discoverable authorized recovery, or lawful
+reconstruction within the claimed resources. Reconstruction is admissible unless
+provenance, authority, historical occurrence, or exact replay requires the
+original; a new witness cannot fabricate those facts. An archive reference alone
+proves neither discovery nor availability. Eliminate unnecessary representation
+or recovery work when the required meaning and retention policy permit it.
+Unrestricted future observations cannot in general be preserved by bounded
+self-contained lossy summaries.
 
 When branching or resumption is admitted, include the corresponding
 noninterference, effect and dependency-lifetime cases in the preservation
-argument. An exact cache hit needs all governing premises, not just equal visible
-bytes; stale causal or positional dependencies can invalidate a suffix despite
-token equality. If only approximate reuse is justified, state its observation
-and error contract and assess it accordingly. Reuse native authority, retrieval
-and continuation owners; do not require a new context plane, store or formalism
-to make the argument.
+argument. Cache reuse is exact only when every governing premise holds, not
+merely when visible bytes match; otherwise state and assess its observation and
+error contract. Reuse native authority, retrieval and continuation owners; do not
+require a new context plane, store or formalism to make the argument.
 
 ### From construction rules to interpretation
 

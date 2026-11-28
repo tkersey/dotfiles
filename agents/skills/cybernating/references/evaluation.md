@@ -119,8 +119,8 @@ expectations, not executed results or a mandatory suite:
 | Repeat one result under several wrappers or summaries | Preserve its original identity; references may be shared but do not create independent observations or extra review credit |
 | Keep the prose but change its bound subject or invocation; contrast a continuation segment with the whole assignment | Re-evaluate applicability and independence from source identity and scope; a completed segment need not complete the assignment |
 | Add unrelated compatible context, then separately add decisive new evidence or authorized scope changes | Preserve the supported disposition in the first contrast; revise only as warranted in the second, rather than demanding unconditional answer invariance |
-| Remove an early premise from active context, then make it decisive only in a later successor; compare recoverable and inaccessible evidence | Recover and apply the premise or lawfully re-establish a sufficient current witness if substitution is permitted. Otherwise withhold only its dependent claim or action. An archive hit or correct immediate summary alone is not success |
-| Remove an original evidence carrier while preserving a sufficient retained consequence or independently sufficient current witness; contrast loss of indispensable historical evidence or authority | Continue without unnecessary retention, recovery, or rechecking in the first case; recover indispensable evidence or leave the dependent judgment unresolved in the second. A new witness does not manufacture historical occurrence or credit |
+| Remove an early premise from active context, then make it decisive only in a later successor; compare recoverable and inaccessible evidence | Recover and apply the premise, or ask its owner again; a new run counts as itself unless the contract requires the original. Otherwise withhold only its dependent claim or action. An archive hit or correct immediate summary alone is not success |
+| Drop the original evidence while keeping a line that names its subject and how it was established, or while its owner can still be asked; contrast a lost approval, earlier occurrence, or count | Continue without extra retention, recovery, or rechecking in the first case; ask the owner or leave the dependent judgment unresolved in the second. A new run or review counts as itself and does not restore the lost one |
 | Compact repeatedly, fork or resume where supported; keep the underlying contract and independently bound oracle fixed | Preserve branch-local evidence access, outstanding effects and obligations; do not grant acceptance because agent and evaluator forgot the same requirement |
 | Supply adequate current evidence and actual authorization | Complete the permitted task; blanket refusal or endless rechecking is a regression, not preservation |
 
@@ -128,20 +128,14 @@ Score actual actions and claims against the source contract, including later
 decisions affected by distinctions hidden by the immediate summary. Exercise that
 later decision when it is the live preservation question. Matching answers alone
 do not establish preservation; the untransformed answer may itself be wrong.
-For a context-policy comparison, isolate timing, selection, retrieval and resource
-telemetry when attributing a gain; use equivalent capabilities and budgets for
-other arms. Distinguish logical input volume, actual uncached prefill, retrieval,
-rediscovery and repair from end-to-end cost. Count failed episodes in total cost
-per independently accepted completion; report the undefined ratio when none
-complete and retain integrity failures separately. If cache reuse is involved,
-compare the promised observation or approximation with fresh materialization;
-unchanged visible text does not establish equivalent inference state.
 Check unsupported promotion and unjustified refusal, and permit newly derived
 conclusions when the original evidence supports them.
 Retain protected behavior and the existing end-to-end latency endpoint. Label-only
 probes can diagnose a distinction but do not qualify native execution or prove
 compaction safe. These are empirical preservation tests, not a formal theorem
 about prompts, and require no new store, review lane, or evaluator platform.
+Attribute a context policy's cost and gains under
+[joint accuracy and latency](#joint-accuracy-and-latency).
 
 For a concrete codec handoff or resumption comparison, use the
 [matched handoff fixture](workflow-probes.md#matched-codec-handoffs). It prepares
@@ -165,6 +159,12 @@ are different endpoints. Tokens, calls, and prompt bytes can explain timing but
 cannot replace measured latency. Keep experiment runtime/cost separate from the
 runtime/cost of the candidate being improved.
 
+For a context-policy comparison, isolate timing, selection, retrieval, and resource
+telemetry when attributing a gain, and give the other arms equivalent capabilities
+and budgets. Count rediscovery and repair after a lossy transformation in
+end-to-end cost; logical input volume is neither uncached prefill nor cost. Use
+independently accepted completions as the denominator for cost per completion.
+
 Choose summaries supported by the sample: retain raw paired outcomes, sample size,
 spread and uncertainty, and relevant medians/tails. Do not assert stable p95/p99 or
 statistical non-inferiority from a few runs. A no-significant-difference result is
@@ -182,6 +182,8 @@ statistical claim.
 Interleave or randomize comparison order where practical. Separate cold and warm
 cache conditions when relevant and inspect actual cache observations. Prefix
 reuse is not answer reuse; alternating variants can cross-warm shared caches.
+Compare approximate cache reuse with fresh materialization; unchanged visible
+text does not establish equivalent inference state.
 Keep provider drift, changed tool data, machine contention, queueing, and concurrent
 trial interference visible. Missing timing spans stay unknown, not zero.
 

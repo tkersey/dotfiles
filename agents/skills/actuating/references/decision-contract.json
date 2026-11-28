@@ -4,7 +4,7 @@
     "skill": {
       "name": "actuating",
       "kind": "mixed",
-      "source_fingerprint": "actuating-construction-core-v49"
+      "source_fingerprint": "actuating-construction-core-v50"
     },
     "triggers": [
       {
@@ -139,7 +139,7 @@
           "source-fixed requirements remain distinct from proposed means and execution authority; consequential restrictions recover their accepted authority, while agent-selected boundaries remain revisable unless the source adopted them; a restriction whose authority cannot be recovered or whose adoption is unclear stays binding and is reported unresolved",
           "source revisions reclassify applicable evidence without erasing unresolved provenance",
           "adequate bindings reuse the Working Set and existing owner formats without a separate Goal Contract packet",
-          "the next construction assignment preserves the source-required relationship, required-valid behavior, and deciding uncertainty through selection, delegation, resumption, and compaction; sufficient retained consequences or discoverable owner evidence support dependent decisions, and an authorized fresh witness may re-establish a substitutable current judgment; required authority, provenance, historical occurrences, independence, and review credit are not reconstructed from substitutes; unresolved dependent decisions stay unresolved and a presentation edit cannot confer forbidden success",
+          "the next construction assignment preserves the source-required relationship, required-valid behavior, and deciding uncertainty through selection, delegation, resumption, and compaction; each live obligation, pending effect, deciding uncertainty, and learned limit or prohibition is carried with its requirement, subject, and owner; a dependent decision asks the owner again or relies on a retained line that names its subject and basis until that subject changes; a new run or review counts as itself and restores no lost approval, occurrence, or count; unanswerable dependent decisions stay unresolved and a presentation edit cannot confer forbidden success",
           "compact working history retains or recovers completed review epochs, candidate-invalidating screen returns and observation-only recovery, relevant terminal unsuccessful verification attempts, persistent obligations or obstructions, interventions and expected versus actual results, last supported progress, and the prior activation basis from existing evidence",
           "attempt history survives head and credit resets, resumption, and compaction; unknown history remains unknown rather than restarting at zero",
           "closing a finding does not retire its continuing source-required obligation",
@@ -152,6 +152,8 @@
           "Actuating duplicates an owner store or adds a transition gate",
           "suggested means promoted to laws or explicit requirements demoted",
           "a summary, digest, prior plan, or implementation broadens source authority",
+          "a summary, handoff, or compaction drops or narrows a live obligation, pending effect, deciding uncertainty, or completion condition, or a retained line without a named subject and basis is treated as a result",
+          "a new run or review is credited as a lost approval, earlier occurrence, or count, or established work is repeated solely because its narrative disappeared",
           "an unobservable required law is silently waived or unrelated authorized work is blocked",
           "finding locations, proposed edits, or completed subtasks silently replace the broader source-required assignment",
           "an unavailable capability or agent-selected restriction is promoted into a source non-goal, or reconsidering it silently grants additional effects or resources",

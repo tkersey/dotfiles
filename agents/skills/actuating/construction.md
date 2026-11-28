@@ -542,25 +542,33 @@ or retire obligations only as their accepted source and applicability permit.
 
 Carry this assignment, its source, and deciding evidence through selection,
 delegation, and resumption, including compaction; recover it from the bound source
-when missing. Treat a summary as a revisable view, not a new authority. When
-compacting or handing off a live obligation, pending effect, or deciding
-uncertainty, preserve its operative consequence in the existing Working Set or
-handoff, with discoverable owner references wherever later decisions still need
-the evidence. A sufficient retained consequence need not retain a redundant
-carrier. Preserve required provenance, authority, occurrence identity, and
-unresolved uncertainty; archival existence alone does not establish usable access.
+when missing. Treat a summary or handoff as a revisable view of facts their owners
+hold, not a new authority. An owner is whatever can be asked again: present state,
+a record of a past event, or a person for a decision or permission.
 
-At a dependent decision, recover missing authority and indispensable historical
-evidence from their owners. Use an adequate existing witness or independently
-re-establish the current judgment within existing authority and resources when
-the accepted contract permits substitution; do not repeat settled work merely
-because its narrative disappeared. A fresh witness does not establish a missing
-historical occurrence, permission, independence, or review credit. If neither
-recovery nor lawful re-establishment suffices, leave the dependent action or
-claim unresolved and continue independent authorized work. A presentation edit
-cannot confer success the unchanged source would forbid. Authorized
-re-adjudication or changed applicability can revise obligations; a shorter
-description cannot. Finding identities, locations, and suggested edits are
+In each summary or handoff, keep every live obligation, pending effect, deciding
+uncertainty, and limit or prohibition learned during the work, whether or not a
+remaining step touches it, as what it requires, what it is about (commit, job,
+file), and where its owner can be asked (link, path, command, or person).
+Evidence for a kept item may be dropped only when the continuing agent can reach
+its owner with its own access; an archive it cannot open or lacks a pointer to is
+not an owner for it. Carry in full any such fact recorded nowhere outside this
+conversation and, where an authorized artifact already records the task's
+requirements (specification, issue, or pull request), record it there when it
+arises so that no compaction holds its only account.
+
+At a dependent decision, ask the owner again within existing authority and
+resources; never answer for one. A retained line that names its subject and how
+it was established may be relied on until that subject changes; do not repeat
+such work merely because its narrative disappeared. Any other retained line is a
+claim to check, not a result. A new run or review counts as itself,
+with only the independence it has, and satisfies a requirement for a current
+result unless the accepted contract requires the original; it never restores a
+lost approval, earlier occurrence, or count. If no owner can answer, leave the
+dependent action or claim unresolved and continue independent authorized work. Do
+not let a presentation edit confer success the unchanged source would forbid.
+Authorized re-adjudication or changed applicability can revise obligations; a
+shorter description cannot. Finding identities, locations, and suggested edits are
 evidence and revisable means, not the assignment's scope or completion condition.
 Narrower subtasks do not discharge the enclosing obligation. Keep this in the
 existing work, without a separate packet, stage, or required presentation.

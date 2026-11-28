@@ -4,7 +4,7 @@
     "skill": {
       "name": "universalist",
       "kind": "mixed",
-      "source_fingerprint": "universalist-generative-derivation-v18.0-v13"
+      "source_fingerprint": "universalist-generative-derivation-v18.0-v14"
     },
     "triggers": [
       {
@@ -385,7 +385,10 @@
           "a coalgebra is assumed final or finite observations are called Yoneda without the correspondence",
           "a missing universal proof obstructs an otherwise adequate structure-only artifact",
           "lawful fusion or phase composition silently changes required effects, failure behavior, or valid traces",
-          "representation independence is inferred from opacity, archival existence, or equal visible bytes without preservation under permitted operations, required future observations, and actual dependency lifetimes; original carriers are demanded despite sufficient retained state or lawful reconstruction, or substituted where required provenance, authority, historical identity, or exact replay precludes substitution",
+          "representation independence is inferred from opacity without preservation under permitted operations and required future observations",
+          "a presentation edit is called meaning-preserving because an archive exists or visible bytes match, without a usable path to each required observation and its actual dependency lifetimes",
+          "original evidence is demanded although retained state or re-observation establishes the required observation",
+          "a new witness is substituted where provenance, authority, historical occurrence, or exact replay requires the original",
           "canonical IDs, normalization, or factory count replaces structure-respecting mediation and uniqueness",
           "an arbitrary interpreter is assumed to preserve universal properties or reflect equality without the corresponding argument",
           "global operation names hide an empty source hom-set or erased required endpoint index",
