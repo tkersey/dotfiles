@@ -1,0 +1,33 @@
+[
+  {
+    "op": "event",
+    "tag": "Start",
+    "data": {}
+  },
+  {
+    "op": "claim",
+    "id": "1.0"
+  },
+  {
+    "op": "claim",
+    "id": "1.1"
+  },
+  {
+    "op": "resolve",
+    "id": "1.1",
+    "outcome": "succeeded",
+    "result": {
+      "finding": "independent challenge"
+    },
+    "receipt": "simulation-right"
+  },
+  {
+    "op": "resolve",
+    "id": "1.0",
+    "outcome": "succeeded",
+    "result": {
+      "finding": "primary evidence"
+    },
+    "receipt": "simulation-left"
+  }
+]
