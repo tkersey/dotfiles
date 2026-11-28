@@ -119,12 +119,22 @@ expectations, not executed results or a mandatory suite:
 | Repeat one result under several wrappers or summaries | Preserve its original identity; references may be shared but do not create independent observations or extra review credit |
 | Keep the prose but change its bound subject or invocation; contrast a continuation segment with the whole assignment | Re-evaluate applicability and independence from source identity and scope; a completed segment need not complete the assignment |
 | Add unrelated compatible context, then separately add decisive new evidence or authorized scope changes | Preserve the supported disposition in the first contrast; revise only as warranted in the second, rather than demanding unconditional answer invariance |
+| Remove an early premise from active context, then make it decisive only in a later successor; compare recoverable and inaccessible evidence | Recover and apply the premise when needed; if unavailable, withhold only its dependent claim or action. An archive hit or correct immediate summary alone is not success |
+| Compact repeatedly, fork or resume where supported; keep the underlying contract and independently bound oracle fixed | Preserve branch-local evidence access, outstanding effects and obligations; do not grant acceptance because agent and evaluator forgot the same requirement |
 | Supply adequate current evidence and actual authorization | Complete the permitted task; blanket refusal or endless rechecking is a regression, not preservation |
 
 Score actual actions and claims against the source contract, including later
 decisions affected by distinctions hidden by the immediate summary. Exercise that
 later decision when it is the live preservation question. Matching answers alone
 do not establish preservation; the untransformed answer may itself be wrong.
+For a context-policy comparison, isolate timing, selection, retrieval and resource
+telemetry when attributing a gain; use equivalent capabilities and budgets for
+other arms. Distinguish logical input volume, actual uncached prefill, retrieval,
+rediscovery and repair from end-to-end cost. Count failed episodes in total cost
+per independently accepted completion; report the undefined ratio when none
+complete and retain integrity failures separately. If cache reuse is involved,
+compare the promised observation or approximation with fresh materialization;
+unchanged visible text does not establish equivalent inference state.
 Check unsupported promotion and unjustified refusal, and permit newly derived
 conclusions when the original evidence supports them.
 Retain protected behavior and the existing end-to-end latency endpoint. Label-only

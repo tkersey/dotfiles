@@ -542,8 +542,18 @@ or retire obligations only as their accepted source and applicability permit.
 
 Carry this assignment, its source, and deciding evidence through selection,
 delegation, and resumption, including compaction; recover it from the bound source
-when missing. Finding identities, locations, and suggested edits are evidence and
-revisable means, not the assignment's scope or completion condition. Narrower
+when missing. Treat a summary as a revisable view, not a new authority. Before
+omitting the only active account of a live obligation, pending effect, or deciding
+uncertainty, preserve its operative consequence and a discoverable reference to
+the owner evidence in the existing Working Set or handoff. Mere archival existence
+is insufficient if the affected successor cannot find or use the evidence within
+its authority and resource limits. Recover the missing premise at the dependent
+decision; if unavailable, keep that decision unresolved and continue independent
+work. Do not allow a representation change to enable a success the unchanged
+source would forbid. Authorized re-adjudication or changed applicability can
+revise obligations; a shorter description cannot. Finding identities, locations,
+and suggested edits are evidence and revisable means, not the assignment's scope
+or completion condition. Narrower
 subtasks do not discharge the enclosing obligation. Keep this in the existing work,
 without a separate packet, stage, or required presentation.
 

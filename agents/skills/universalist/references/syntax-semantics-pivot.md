@@ -159,6 +159,29 @@ emit a duplicate certificate or a new durable record.
 - **Falsifier**: an admitted construction violates its judgment, its execution
   differs in a required observation, or required behavior cannot be constructed.
 
+### Mutable presentations of retained state
+
+When a transformation edits a context, summary, projection, checkpoint view, or
+cached representation, derive which distinctions belong to authoritative state,
+which are recoverable observations, and which are realization-specific state.
+For a pure presentation edit, the interpretation into designated authoritative
+state must remain unchanged; this does not imply identical future decisions,
+text, latent inference state, or full observational equivalence. A legitimate
+change of authority is a separate semantic operation, not erasure.
+
+Derive recoverability against required future uses, not just current relevance.
+An omitted observation must have a discoverable, authorized path to its bound
+source and be usable within the claimed resources; an archive reference alone
+proves neither discovery nor availability. Unrestricted future observations
+cannot in general be preserved by bounded self-contained lossy summaries. When
+branching or resumption is admitted, include the corresponding noninterference,
+effect and dependency-lifetime cases in the preservation argument. An exact
+cache hit needs all governing premises, not just equal visible bytes; stale
+causal or positional dependencies can invalidate a suffix despite token equality.
+If only approximate reuse is justified, state its observation and error contract
+and assess it accordingly. Reuse native authority, retrieval and continuation
+owners; do not require a new context plane, store or formalism to make the argument.
+
 ### From construction rules to interpretation
 
 When admission is intended to establish a behavioral guarantee, state the judgment
