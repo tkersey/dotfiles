@@ -1,0 +1,129 @@
+{
+  "version": 1,
+  "stimuli": [
+    "Start"
+  ],
+  "routes": {
+    "Calibration": "CalibrationResult"
+  },
+  "complete": "observed_calibration",
+  "transducers": [
+    {
+      "name": "calibration",
+      "slots": [
+        {
+          "name": "observed_calibration",
+          "initial": {
+            "type": "Bool",
+            "value": false
+          }
+        }
+      ],
+      "rules": [
+        {
+          "on": "Start",
+          "guard": {
+            "op": "Lit",
+            "value": {
+              "type": "Bool",
+              "value": true
+            }
+          },
+          "updates": [],
+          "emits": [
+            {
+              "op": "Rec",
+              "fields": [
+                {
+                  "key": "type",
+                  "val_expr": {
+                    "op": "Lit",
+                    "value": {
+                      "type": "Str",
+                      "value": "Calibration"
+                    }
+                  }
+                },
+                {
+                  "key": "key",
+                  "val_expr": {
+                    "op": "Lit",
+                    "value": {
+                      "type": "Str",
+                      "value": "Calibration:binary"
+                    }
+                  }
+                },
+                {
+                  "key": "operation",
+                  "val_expr": {
+                    "op": "Lit",
+                    "value": {
+                      "type": "Str",
+                      "value": "calibrate.binary"
+                    }
+                  }
+                },
+                {
+                  "key": "arguments_json",
+                  "val_expr": {
+                    "op": "Ref",
+                    "name": "cases_json"
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "on": "CalibrationResult",
+          "guard": {
+            "op": "Eq",
+            "left": {
+              "op": "Ref",
+              "name": "outcome"
+            },
+            "right": {
+              "op": "Lit",
+              "value": {
+                "type": "Str",
+                "value": "observed"
+              }
+            }
+          },
+          "updates": [
+            {
+              "slot": "observed_calibration",
+              "expr": {
+                "op": "Eq",
+                "left": {
+                  "op": "MGet",
+                  "map": {
+                    "op": "Ref",
+                    "name": "result"
+                  },
+                  "key": {
+                    "op": "Lit",
+                    "value": {
+                      "type": "Str",
+                      "value": "status"
+                    }
+                  },
+                  "type_ann": "TStr"
+                },
+                "right": {
+                  "op": "Lit",
+                  "value": {
+                    "type": "Str",
+                    "value": "ok"
+                  }
+                }
+              }
+            }
+          ],
+          "emits": []
+        }
+      ]
+    }
+  ]
+}

@@ -14,6 +14,16 @@ own HTTP requests. The CAT Cafe skill also supports native ToolSource
 registration for other Gamelan SDK hosts; do not start another such host
 inside this local step protocol.
 
+## Worked local example
+
+The [calibration program](../assets/calibration.json) invokes the actual
+`calibrate.binary` operation on the [synthetic cases](../assets/calibration.start.json).
+Initialize it, apply the supplied start operation at revision 0, then run
+`cat-cafe` at revision 1 on occurrence `1.0`. Its completion predicate means
+only that the calibration operation returned an `ok` observation. It does
+not establish that the evaluator is good; inspect the returned disagreements
+and independently established reference judgments. No network is needed.
+
 ## Request representation
 
 A transducer emits an ordinary record with exactly these fields:
@@ -53,6 +63,11 @@ program output. No implicit approval, automatic resubmission or credential
 persistence. Restrict the local run and authorization file to trusted callers.
 
 ## Observations and continuations
+
+A zero exit status from Gamelan establishes that its journal transition was
+committed, not that CAT Cafe measured a property successfully. Inspect the
+recorded status and completion predicate. The CLI does not emit a new effect
+on replay or inspection.
 
 A successful native invocation can report ok, partial, pending,
 unverified_measurement, inconclusive, measurement_failed, failed or rejected.

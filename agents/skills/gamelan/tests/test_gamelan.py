@@ -3,6 +3,8 @@ import copy
 import importlib.util
 from pathlib import Path
 import sqlite3
+import os
+from unittest.mock import patch
 import subprocess
 import sys
 import tempfile
@@ -171,6 +173,65 @@ class ContractTests(unittest.TestCase):
             self.assertEqual(result, cli.stored(path))
             with self.assertRaises(ValueError):
                 cli.dispatch_cat_cafe(path, result["revision"], "1.0", cat_dir)
+
+    def test_native_cat_cafe_effect_authorization_and_pending_job(self):
+        module = cli.load_cat_cafe(ROOT.parent / "cat-cafe")
+        p = self.cat_program("jobs.submit", {
+            "body": {"trace_id": "t", "evaluator_template_id": "e"}})
+        env = {"CAT_CAFE_URL": "https://example.invalid",
+               "CAT_CAFE_WORKSPACE": "w", "CAT_CAFE_PROJECT": "p"}
+        authorization = {"operation": "jobs.submit",
+                         "scope": {"origin": env["CAT_CAFE_URL"],
+                                   "workspace": "w", "project": "p"},
+                         "arguments": {"body": {"trace_id": "t",
+                                                "evaluator_template_id": "e"}}}
+        with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, env, clear=True), \
+                patch.object(cli, "load_cat_cafe", return_value=module), \
+                patch.object(module.Client, "request",
+                             return_value={"id": "job-1", "status": "pending"}) as remote:
+            path = Path(tmp) / "run.sqlite"
+            cli.initialize(path, p)
+            ready = cli.stored(path, self.trace[0], 0)
+            for grant in (None, {**authorization, "scope": {
+                    **authorization["scope"], "project": "wrong"}},
+                    {**authorization, "arguments": {"body": {"trace_id": "wrong"}}}):
+                with self.assertRaises(ValueError):
+                    cli.dispatch_cat_cafe(path, 1, "1.0", ROOT.parent / "cat-cafe", grant)
+                self.assertEqual(cli.stored(path), ready)
+                remote.assert_not_called()
+            result = cli.dispatch_cat_cafe(path, 1, "1.0",
+                                           ROOT.parent / "cat-cafe", authorization)
+            remote.assert_called_once_with("POST", "/api/projects/p/eval-jobs", {},
+                                           authorization["arguments"]["body"])
+            observation = result["completed"][0]["result"]
+            self.assertEqual(observation["status"], "pending")
+            self.assertEqual(observation["id"], "job-1")
+            self.assertEqual(result["status"], "quiescent")
+            self.assertFalse(result["state"]["done"])
+
+    def test_native_cat_cafe_ambiguous_effect_is_not_reissued(self):
+        module = cli.load_cat_cafe(ROOT.parent / "cat-cafe")
+        p = self.cat_program("jobs.submit", {"body": {"trace_id": "t"}})
+        env = {"CAT_CAFE_URL": "https://example.invalid",
+               "CAT_CAFE_WORKSPACE": "w", "CAT_CAFE_PROJECT": "p"}
+        grant = {"operation": "jobs.submit",
+                 "scope": {"origin": env["CAT_CAFE_URL"], "workspace": "w", "project": "p"},
+                 "arguments": {"body": {"trace_id": "t"}}}
+        with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, env, clear=True), \
+                patch.object(cli, "load_cat_cafe", return_value=module), \
+                patch.object(module.Client, "request",
+                             side_effect=module.RemoteError("simulated connection loss")) as remote:
+            path = Path(tmp) / "run.sqlite"
+            cli.initialize(path, p)
+            cli.stored(path, self.trace[0], 0)
+            result = cli.dispatch_cat_cafe(path, 1, "1.0", ROOT.parent / "cat-cafe", grant)
+            self.assertEqual(result["claimed"][0]["observations"][0]["result"]["status"],
+                             "effect_unknown")
+            with self.assertRaises(ValueError):
+                cli.dispatch_cat_cafe(path, result["revision"], "1.0",
+                                      ROOT.parent / "cat-cafe", grant)
+            remote.assert_called_once()
+            self.assertEqual(cli.stored(path), result)
 
     def test_parser(self):
         for text in ('{"a":1,"a":2}', '{"a":1.0}', '{"a":9223372036854775808}'):

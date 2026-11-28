@@ -78,7 +78,8 @@ than writing HTTP calls or a second investigation engine. Discover the native
 operation with its list/describe commands; bind CAT_CAFE_URL, CAT_CAFE_WORKSPACE,
 and CAT_CAFE_PROJECT explicitly for remote calls. Do not invoke CAT Cafe's
 Gamelan composition procedure recursively: this is already the coordinator.
-Read [CAT Cafe integration](references/cat-cafe.md).
+Read [CAT Cafe integration](references/cat-cafe.md), including the runnable
+local calibration construction.
 
 Gamelan can execute a ready CAT Cafe operation directly:
 
