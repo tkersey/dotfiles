@@ -555,18 +555,19 @@ requirement. Retain uncertainty when applicability is unresolved. Eliminate
 redundant carriers or reminders when their necessary consequences are adequately
 established elsewhere and no remaining evidence or retention requirement needs them.
 
-Keep sufficient evidence or a usable discovery path to the needed owner evidence
-within the continuing agent's access and resources. An existing task binding,
-owner inventory, or deterministic lookup may already supply that path; retain an
-additional locator in the summary or handoff only when its absence would impair
-discovery. Mere access to an owner does not establish discoverability or that the
-required observation can be obtained. When a live fact has no recoverable account
-outside the conversation, carry its necessary meaning and deciding evidence in
-the existing Working Set or handoff. It may also be recorded
-in an existing durable owner, but only where the specific write, content,
-audience, and lifecycle are authorized; source binding, review freezes, Learnings
-and Ship retain their authority. Record a material recovery limitation rather
-than inventing access or adopting a new requirement.
+Keep sufficient evidence in the summary or handoff, or else a usable discovery
+path to the needed owner evidence within the continuing agent's access and
+resources. An existing task binding, owner inventory, or deterministic lookup that
+the continuing agent is given and that names or resolves to the owner supplies
+that path; without one, the path is a locator in the summary or handoff. Mere
+access to an owner does not establish discoverability or that the required
+observation can be obtained. When a live fact has no recoverable account outside
+the conversation, carry its necessary meaning and deciding evidence in the
+existing Working Set or handoff. It may also be recorded in an existing durable
+owner, but only where the specific write, content, audience, and lifecycle are
+authorized; source binding, review freezes, Learnings and Ship retain their
+authority. Record a material recovery limitation rather than inventing access or
+adopting a new requirement.
 
 At a dependent decision, reuse evidence sufficient for the required judgment
 while its deciding premises remain established, including subject, scope, mode,
