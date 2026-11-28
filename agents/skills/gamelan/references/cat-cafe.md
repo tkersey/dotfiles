@@ -22,8 +22,9 @@ The [calibration program](../assets/calibration.json) invokes the actual
 Initialize it, apply the supplied start operation at revision 0, then run
 `cat-cafe` at revision 1 on occurrence `1.0`. Its completion predicate means
 only that the calibration operation returned an `ok` observation. It does
-not establish that the evaluator is good; inspect the returned disagreements
-and independently established reference judgments. No network is needed.
+not establish that the evaluator is good; read the returned disagreements with
+`show run.sqlite --id 1.0` and check them against independently established
+reference judgments. No network is needed.
 
 ## Request representation
 
@@ -91,6 +92,12 @@ data cannot fit the VM's integer-only JSON domain, data_projected is false:
 the entire serialized envelope remains available. Do not substitute a
 rounded score, empty object or fabricated judgment.
 
+The program receives that full result. The view shows a summary instead:
+status, data_projected, id, next_cursor, `envelope` (sha256 and bytes of
+envelope_json), `data_sha256`, error and capture metadata (bytes, sha256,
+complete, http_status). Use `show --id OCCURRENCE` for the full result,
+with `--out` for confidential or large evidence.
+
 Branch on the native status and coverage. For a pending job, emit a subsequent
 jobs.get request using the recorded job ID when polling is authorized and
 appropriate. Do not treat submission as completion. For partial pages retain
@@ -99,7 +106,13 @@ what its scores mean. The script does not poll autonomously.
 
 Only a paid, persistent or ongoing operation can yield effect_unknown: a
 transport failure, an uninterpretable response, or an inadmissible response
-after it was sent. A received response is retained in the envelope's data
+after it was sent. Established non-execution is `rejected`, a terminal
+observation: the connection was refused, the name did not resolve or the
+certificate failed verification (nothing was sent), or the server refused
+the request itself with HTTP 400, 401, 403, 404, 405, 406, 411, 413, 414,
+415, 422 or 429. Other non-2xx responses (408, 409, 5xx) may follow execution
+and remain effect_unknown. Malformed credentials and header values are
+rejected while planning, before the claim. A received response is retained in the envelope's data
 even when its status cannot be interpreted, so a returned job `id` remains
 available for reconciliation. A read or local failure is a terminal `failed`
 observation. effect_unknown leaves the occurrence claimed and retains the
@@ -129,8 +142,17 @@ apply protocol with these operations (local example):
 {"op":"cat-observe","run":null,"id":"1.0","receipt":"simulation-only","envelope_json":"{\"operation\":\"calibrate.binary\",\"status\":\"ok\",\"data\":{\"counts\":{\"false_pass\":0}}}"}
 ```
 
-The first remote claim binds the run to its origin/workspace/project, and
-all subsequent remote claims must use that scope. A remote claim binds the
+The first remote claim admits its origin/workspace/project to the run's
+`cat_scopes`. A remote claim in a scope that is not admitted is rejected, so
+a changed environment cannot silently redirect later reads. To work in
+another project deliberately, admit its scope first (revision-checked like a
+claim):
+
+```json
+{"op":"admit-scope","scope":{"origin":"https://AUTHORIZED_ORIGIN","workspace":"WORKSPACE","project":"OTHER_PROJECT"}}
+```
+
+A remote claim binds the
 effect class and, for an effect, the digest of the grant that authorized it. A remote observation
 must carry the matching workspace/project in its envelope. Reconciliation
 may use a later read operation as evidence, but must submit an observation

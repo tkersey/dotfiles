@@ -62,9 +62,17 @@ uv run --script "$skill_dir/scripts/gamelan_cli.py" inspect run.sqlite
 uv run --script "$skill_dir/scripts/gamelan_cli.py" apply run.sqlite --revision 0 start.json
 ```
 
-An operation is an event, claim, resolve, CAT Cafe observation, or abandon.
-Receipts name the observed run and occurrence. The executable's JSON view is the
+An operation is an event, claim, resolve, CAT Cafe observation, abandon, or
+admit-scope. Receipts name the observed run and occurrence. The executable's JSON view is the
 authority for readiness and recorded completion, not conversational memory.
+The view summarizes CAT Cafe evidence (status, identifiers, digests and sizes)
+so it stays small however much evidence the run holds. Read one occurrence's
+full record with `show`; write confidential or large evidence to a new
+owner-only file with `--out` instead of printing it into the transcript:
+
+```sh
+uv run --script "$skill_dir/scripts/gamelan_cli.py" show run.sqlite --id 1.0 --out evidence.json
+```
 Claim only a ready obligation, and commit that claim before requesting its
 realization. Claim is reservation, not permission. Never execute a request
 solely because the program emitted it.
@@ -115,8 +123,14 @@ a denied load.
 A CAT Cafe response is an observation, not a verdict that the investigation
 succeeded. Preserve pending jobs, coverage, unverified scores, failures, and
 inconclusive results. Only a paid, persistent or ongoing operation can be
-ambiguous; a failed read is a terminal observation. The first remote claim binds the run to its CAT Cafe origin/workspace/project;
-subsequent remote claims must use that scope. An ambiguous effect
+ambiguous; a failed read is a terminal observation. When non-execution is
+established (the connection was never made, or the server refused the request
+itself, e.g. HTTP 401, 403 or 422), an effect is a terminal `rejected`
+observation with its capture, not an ambiguous one. The first remote claim
+admits the run's CAT Cafe origin/workspace/project; a remote claim in any other
+scope is rejected until that scope is admitted with an explicit
+`{"op":"admit-scope","scope":{...}}`, so a changed environment cannot silently
+redirect the run. An ambiguous effect
 remains claimed and is never automatically retried. Reconcile using CAT
 Cafe's native read operations; record only established observations, or
 abandon the occurrence when its outcome cannot be established. If the response cannot be committed,
@@ -133,8 +147,13 @@ Do not claim exactly-once execution or bypass authorization.
 
 ## Completion
 
-A run is complete only when its declared Boolean completion slot is true and no
-obligation remains outstanding. Quiescence without completion is not success.
+A run is complete only when its declared Boolean completion slot is true, no
+obligation remains outstanding, and no late evidence conflicts with a
+disposition. Quiescence without completion is not success. Evidence that
+arrives after an occurrence's disposition is listed in `late_evidence` as a
+`duplicate`, `conflict`, `inconclusive` or `after_abandonment` receipt. A
+conflict makes the run `conflicted`: report it rather than completion.
+Evidence after abandonment may show that an abandoned effect did occur.
 State which obligations remain blocked or claimed and preserve the run for
 resumption. A `faulted` run has evidence its program could not assimilate: the view names
 the occurrence and error, preserves the last admissible domain state, and

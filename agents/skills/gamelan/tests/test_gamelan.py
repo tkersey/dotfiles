@@ -1,6 +1,8 @@
 """Run with the pinned Gamelan SDK: uv run --with gamelan==0.0.11 python -m unittest discover -s tests."""
+import base64
 import contextlib
 import copy
+import hashlib
 import importlib.util
 import io
 from pathlib import Path
@@ -232,9 +234,19 @@ class ContractTests(unittest.TestCase):
         item = result["completed"][0]
         self.assertEqual(item["outcome"], "observed")
         self.assertFalse(item["result"]["data_projected"])
-        self.assertIn("0.125", item["result"]["envelope_json"])
+        self.assertEqual(item["result"]["envelope"], cli.evidence_ref(trace[2]["envelope_json"]))
+        self.assertNotIn("envelope_json", item["result"])
         self.assertEqual(result["status"], "quiescent")
         self.assertEqual(result["state"]["successes"], 0)
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "run.sqlite"
+            run = cli.initialize(path, p)["run"]
+            for rev, op in enumerate(trace):
+                self.store(path, op, rev)
+            shown = cli.show(path, "1.0")
+            self.assertEqual(shown["result"]["envelope_json"], trace[2]["envelope_json"])
+            self.assertEqual(cli.show(path, receipt_id=1)["operation"],
+                             {**trace[2], "run": run})
 
     def test_cat_cafe_unknown_stays_claimed_until_abandoned(self):
         p = self.cat_program("jobs.submit", {"body": {}})
@@ -282,7 +294,7 @@ class ContractTests(unittest.TestCase):
             self.store(path, self.trace[0], 0)
             result = cli.dispatch_cat_cafe(path, 1, "1.0", CAT_DIR)
             self.assertEqual(result["completed"][0]["outcome"], "observed")
-            data = result["completed"][0]["result"]["data"]
+            data = cli.show(path, "1.0")["result"]["data"]
             self.assertEqual(data["counts"]["false_fail"], 1)
             self.assertEqual(result, cli.stored(path))
             with self.assertRaises(ValueError):
@@ -542,6 +554,10 @@ class ContractTests(unittest.TestCase):
             item = late["completed"][0]
             self.assertEqual(item["outcome"], "unresolved")
             self.assertEqual(item["late_observations"][0]["result"], receipt["result"])
+            self.assertEqual(item["late_observations"][0]["class"], "after_abandonment")
+            self.assertEqual(late["late_evidence"], [{"id": "1.1", "class": "after_abandonment",
+                                                      "outcome": "succeeded",
+                                                      "receipt": receipt["receipt"]}])
             self.assertEqual(late, cli.stored(a))
 
     def test_remote_scope_is_bound_across_occurrences(self):
@@ -554,12 +570,146 @@ class ContractTests(unittest.TestCase):
             cli.initialize(path, p)
             self.store(path, START, 0)
             view = cli.dispatch_cat_cafe(path, 1, "1.0", CAT_DIR)
-            self.assertEqual(view["cat_scope"], SCOPE)
+            self.assertEqual(view["cat_scopes"], [SCOPE])
             with patch.dict(os.environ, {"CAT_CAFE_PROJECT": "different"}):
                 with self.assertRaises(ValueError):
                     cli.dispatch_cat_cafe(path, view["revision"], "1.1", CAT_DIR)
             self.assertEqual(remote.call_count, 1)
             self.assertEqual(view, cli.stored(path))
+            # A second project is admitted deliberately, never by ambient drift.
+            other = {**SCOPE, "project": "different"}
+            view = cli.stored(path, {"op": "admit-scope", "scope": other}, view["revision"])
+            with self.assertRaises(ValueError):
+                cli.stored(path, {"op": "admit-scope", "scope": other}, view["revision"])
+            with patch.dict(os.environ, {"CAT_CAFE_PROJECT": "different"}):
+                view = cli.dispatch_cat_cafe(path, view["revision"], "1.1", CAT_DIR)
+            self.assertEqual(view["cat_scopes"], [SCOPE, other])
+            self.assertEqual(view["completed"][1]["binding"]["scope"], other)
+            self.assertEqual(remote.call_count, 2)
+
+    def test_view_summarizes_evidence_and_show_returns_it(self):
+        p = self.cat_program("traces.get", {"trace_id": "t"})
+        emits = p["transducers"][0]["rules"][0]["emits"]
+        second = copy.deepcopy(emits[0])
+        second["fields"][1]["val_expr"] = lit("Research:second")
+        emits.append(second)
+        payload = cli.encode({"spans": ["x" * 100] * 2000}).encode()
+        with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, ENV, clear=True), \
+                patch.object(cli, "load_cat_cafe", return_value=self.cat), \
+                patch("urllib.request.OpenerDirector.open",
+                      side_effect=lambda *a, **k: io.BytesIO(payload)):
+            path = Path(tmp) / "run.sqlite"
+            cli.initialize(path, p)
+            view = self.store(path, START, 0)
+            for oid in ("1.0", "1.1"):
+                view = cli.dispatch_cat_cafe(path, view["revision"], oid, CAT_DIR)
+            # Two ~200 KB responses; the view stays a small fraction of one.
+            self.assertLess(len(cli.encode(view)), len(payload) // 20)
+            summary = view["completed"][0]["result"]
+            self.assertEqual(summary["status"], "ok")
+            self.assertEqual(summary["capture"]["sha256"], hashlib.sha256(payload).hexdigest())
+            self.assertNotIn("data", summary)
+            shown = cli.show(path, "1.0")
+            envelope = cli.external_json(shown["result"]["envelope_json"])
+            self.assertEqual(base64.b64decode(envelope["capture"]["body"]), payload)
+            self.assertEqual(shown["result"]["data"], cli.decode(payload))
+            self.assertEqual(cli.evidence_ref(shown["result"]["envelope_json"]), summary["envelope"])
+            out = Path(tmp) / "evidence.json"
+            with contextlib.redirect_stdout(io.StringIO()) as printed:
+                self.assertEqual(cli.main(["show", str(path), "--id", "1.0", "--out", str(out)]), 0)
+            self.assertEqual(cli.decode(printed.getvalue())["path"], str(out.absolute()))
+            self.assertEqual(out.stat().st_mode & 0o777, 0o600)
+            self.assertEqual(cli.decode(out.read_text()), shown)
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(cli.main(["show", str(path), "--id", "1.0", "--out", str(out)]), 1)
+
+    def test_pending_receipts_are_summarized(self):
+        p = self.cat_program()
+        claim = {"op": "claim", "id": "1.0", "binding": {"effect": "local", "scope": None,
+                                                          "authorization": None}}
+        envelope_json = cli.encode({"operation": "calibrate.binary", "status": "ok", "data": {}})
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "run.sqlite"
+            run = cli.initialize(path, p)["run"]
+            self.store(path, START, 0)
+            self.store(path, claim, 1)
+            observation = {"op": "cat-observe", "run": run, "id": "1.0", "receipt": "r",
+                           "envelope_json": envelope_json}
+            with contextlib.closing(cli.open_run(path)) as db:
+                receipt_id = cli.stage(db, observation, 2)
+            pending = cli.stored(path)["unassimilated"][0]["operation"]
+            self.assertNotIn("envelope_json", pending)
+            self.assertEqual(pending["envelope"], cli.evidence_ref(envelope_json))
+            self.assertEqual(cli.show(path, receipt_id=receipt_id)["operation"], observation)
+
+    def test_late_evidence_is_classified_and_conflict_withholds_completion(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "run.sqlite"
+            run = cli.initialize(path, self.program)["run"]
+            for rev, op in enumerate(self.trace):
+                view = self.store(path, op, rev)
+            self.assertEqual(view["status"], "complete")
+            last = {**self.trace[-1], "run": run}
+            view = cli.stored(path, {**last, "receipt": "resubmitted"}, view["revision"])
+            self.assertEqual(view["status"], "complete")
+            self.assertEqual([x["class"] for x in view["late_evidence"]], ["duplicate"])
+            view = cli.stored(path, {**last, "outcome": "failed", "receipt": "contradiction"},
+                              view["revision"])
+            self.assertEqual(view["status"], "conflicted")
+            self.assertEqual([x["class"] for x in view["late_evidence"]], ["duplicate", "conflict"])
+            item = next(i for i in view["completed"] if i["id"] == "1.0")
+            self.assertEqual(item["outcome"], "succeeded")
+            self.assertEqual(view["state"], {"successes": 2, "done": True})
+            self.assertEqual(view, cli.stored(path))
+
+    def test_retention_reason_is_kept_for_late_receipt(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "run.sqlite"
+            run = cli.initialize(path, self.program)["run"]
+            for rev, op in enumerate(self.trace[:3]):
+                self.store(path, op, rev)
+            cli.stored(path, {"op": "abandon", "run": run, "id": "1.1",
+                              "reason": "outcome unknown", "receipt": "caller"}, 3)
+            with contextlib.closing(cli.open_run(path)) as db:
+                receipt_id = cli.stage(db, {**self.trace[3], "run": run}, 4)
+            view = cli.assimilate(path, "result exceeds review budget", receipt_id)
+            late = view["completed"][0]["late_observations"][0]
+            self.assertEqual(late["retained"], "result exceeds review budget")
+            self.assertEqual(late["class"], "after_abandonment")
+            self.assertEqual(view, cli.stored(path))
+
+    def test_established_non_execution_is_terminal(self):
+        args = {"body": {"trace_id": "t"}}
+        for response, status in (
+                ({"side_effect": self.cat.NotSent("connection refused")}, "rejected"),
+                ({"return_value": self.cat.Capture(b'{"detail":"denied"}', True, 401)}, "rejected"),
+                ({"return_value": self.cat.Capture(b"upstream", True, 503)}, "effect_unknown")):
+            with self.remote(**response) as (path, remote):
+                run = cli.initialize(path, self.cat_program("jobs.submit", args))["run"]
+                self.store(path, START, 0)
+                view = cli.dispatch_cat_cafe(path, 1, "1.0", CAT_DIR,
+                                             grant(run, "1.0", "jobs.submit", args))
+                if status == "rejected":
+                    self.assertEqual(view["completed"][0]["result"]["status"], "rejected")
+                    self.assertEqual(view["status"], "quiescent")
+                else:
+                    self.assertEqual(view["claimed"][0]["observations"][0]["result"]["status"],
+                                     status)
+                    self.assertEqual(view["claimed"][0]["observations"][0]["result"]
+                                     ["capture"]["http_status"], 503)
+                remote.assert_called_once()
+
+    def test_malformed_credential_is_rejected_before_claim(self):
+        args = {"body": {"trace_id": "t"}}
+        with self.remote() as (path, remote), \
+                patch.dict(os.environ, {"CAT_CAFE_TOKEN": "secret\r\n"}):
+            run = cli.initialize(path, self.cat_program("jobs.submit", args))["run"]
+            ready = self.store(path, START, 0)
+            with self.assertRaises(ValueError):
+                cli.dispatch_cat_cafe(path, 1, "1.0", CAT_DIR,
+                                      grant(run, "1.0", "jobs.submit", args))
+            self.assertEqual(cli.stored(path), ready)
+            remote.assert_not_called()
 
     def test_oversize_cat_effect_rejected_before_claim(self):
         args = {"body": {"trace_id": "a" * 30}}

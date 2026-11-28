@@ -1,13 +1,18 @@
 import base64
 import http.client
 import io
+import os
+import socket
 import sys
 import unittest
+from contextlib import redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
+from urllib.error import HTTPError
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
-from cat_cafe import Client, ContractError, RemoteError, authorized, execute, plan, send
+from cat_cafe import (Client, ContractError, RemoteError, authorized, execute, main, plan,
+                      send)
 
 
 class FakeClient:
@@ -150,6 +155,69 @@ class Tests(unittest.TestCase):
         with patch("cat_cafe.MAX_BYTES", 16):
             with self.assertRaises(ContractError):
                 plan("jobs.submit", {"body": {"trace_id": "a" * 20}}, FakeClient({}))
+
+    def test_header_values_are_validated_locally(self):
+        for kwargs in ({"token": "secret\r\n"}, {"token": "two words"}, {"token": "é"},
+                       {"workspace": "w\x00"}, {"project": "工"}):
+            values = {"url": "https://example.invalid", "workspace": "w", "project": "p",
+                      **kwargs}
+            with self.assertRaises(ContractError):
+                Client(**values)
+        Client("https://example.invalid", "équipe", "p", "abc.DEF-123_~+/=")
+
+    def test_unsent_request_is_rejected_not_ambiguous(self):
+        listener = socket.socket()
+        listener.bind(("127.0.0.1", 0))
+        port = listener.getsockname()[1]
+        listener.close()
+        client = Client(f"http://127.0.0.1:{port}", "w", "p")
+        effect = execute("jobs.submit", {"body": {}}, client, lambda *_: True)
+        self.assertEqual(effect["status"], "rejected")
+        self.assertTrue(effect["error"].startswith("request not sent"))
+        self.assertEqual(execute("traces.get", {"trace_id": "t"}, client)["status"], "failed")
+        env = {"CAT_CAFE_URL": f"http://127.0.0.1:{port}", "CAT_CAFE_WORKSPACE": "w",
+               "CAT_CAFE_PROJECT": "p"}
+        with patch.dict(os.environ, env, clear=True), redirect_stdout(io.StringIO()):
+            self.assertEqual(main(["jobs.submit", "--args", '{"body":{}}', "--allow-effect"]), 1)
+
+    def test_request_refusals_are_terminal_for_effects(self):
+        client = Client("https://example.invalid", "w", "p")
+        for code, effect_status in ((401, "rejected"), (422, "rejected"),
+                                    (409, "effect_unknown"), (503, "effect_unknown")):
+            error = HTTPError("https://example.invalid", code, "x", {}, io.BytesIO(b'{"detail":1}'))
+            with patch("urllib.request.OpenerDirector.open", side_effect=error):
+                observed = execute("jobs.submit", {"body": {}}, client, lambda *_: True)
+            self.assertEqual(observed["status"], effect_status, code)
+            self.assertEqual(observed["capture"]["http_status"], code)
+            self.assertEqual(base64.b64decode(observed["capture"]["body"]), b'{"detail":1}')
+            error = HTTPError("https://example.invalid", code, "x", {}, io.BytesIO(b""))
+            with patch("urllib.request.OpenerDirector.open", side_effect=error):
+                self.assertEqual(execute("jobs.get", {"job_id": "j"}, client)["status"], "failed")
+
+    def test_interrupted_body_keeps_received_prefix(self):
+        class Interrupted:
+            status, length = 200, 100
+
+            def __init__(self):
+                self.chunks = [b'{"id":"j",']
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *exc):
+                return False
+
+            def read(self, size):
+                if self.chunks:
+                    return self.chunks.pop()
+                raise TimeoutError("timed out")
+
+        client = Client("https://example.invalid", "w", "p")
+        with patch("urllib.request.OpenerDirector.open", return_value=Interrupted()):
+            observed = execute("jobs.submit", {"body": {}}, client, lambda *_: True)
+        self.assertEqual(observed["status"], "effect_unknown")
+        self.assertFalse(observed["capture"]["complete"])
+        self.assertEqual(base64.b64decode(observed["capture"]["body"]), b'{"id":"j",')
 
     def test_client_refuses_insecure_credentials(self):
         with self.assertRaises(ContractError):

@@ -7,6 +7,8 @@ import http.client
 import json
 import math
 import os
+import socket
+import ssl
 import sys
 from dataclasses import dataclass
 from urllib.error import HTTPError, URLError
@@ -14,6 +16,10 @@ from urllib.parse import quote, urlencode, urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 MAX_BYTES = 16 * 1024 * 1024
+CHUNK = 64 * 1024
+# Refusals a server decides from the request itself, before any operation
+# runs. Other non-2xx responses (408, 409, 5xx, ...) may follow execution.
+REFUSED = frozenset({400, 401, 403, 404, 405, 406, 411, 413, 414, 415, 422, 429})
 
 
 class ContractError(ValueError):
@@ -22,6 +28,10 @@ class ContractError(ValueError):
 
 class RemoteError(Exception):
     pass
+
+
+class NotSent(RemoteError):
+    """No request bytes reached the server: the connection was never established."""
 
 
 def canonical(value):
@@ -213,6 +223,15 @@ class Client:
             raise ContractError("bearer credentials require HTTPS")
         segment(self.workspace)
         segment(self.project)
+        # Header values are validated here, not by http.client mid-request,
+        # so a malformed credential is a local rejection rather than an
+        # apparently ambiguous effect.
+        for label, value in (("CAT_CAFE_WORKSPACE", self.workspace),
+                             ("CAT_CAFE_PROJECT", self.project)):
+            if any(ord(c) < 0x20 or ord(c) == 0x7f or ord(c) > 0xff for c in value):
+                raise ContractError(label + " is not a valid HTTP header value")
+        if any(not 0x21 <= ord(c) <= 0x7e for c in self.token):
+            raise ContractError("CAT_CAFE_TOKEN must be visible ASCII without whitespace")
         if not 0 < self.timeout <= 120:
             raise ContractError("timeout must be in (0, 120] seconds")
 
@@ -237,27 +256,42 @@ class Client:
         if query:
             url += "?" + urlencode(query)
         def capture(response, status):
+            # Read in chunks so a body interrupted by a timeout or reset keeps
+            # the bytes already received.
+            chunks, size = [], 0
             try:
-                raw = response.read(MAX_BYTES + 1)
+                while size <= MAX_BYTES:
+                    chunk = response.read(min(CHUNK, MAX_BYTES + 1 - size))
+                    if not chunk:
+                        break
+                    chunks.append(chunk)
+                    size += len(chunk)
+                raw = b"".join(chunks)
                 remaining = getattr(response, "length", None)
                 complete = len(raw) <= MAX_BYTES and not (
                     type(remaining) is int and remaining > 0)
                 return Capture(raw[:MAX_BYTES], complete, status)
             except http.client.IncompleteRead as exc:
-                return Capture(exc.partial[:MAX_BYTES], False, status)
+                return Capture((b"".join(chunks) + exc.partial)[:MAX_BYTES], False, status)
+            except (OSError, ValueError, http.client.HTTPException):
+                return Capture(b"".join(chunks)[:MAX_BYTES], False, status)
         try:
             with build_opener(NoRedirect()).open(Request(url, data=data, headers=headers, method=method),
                                                  timeout=self.timeout) as response:
                 return capture(response, getattr(response, "status", None))
         except HTTPError as exc:
             with exc:
-                try:
-                    return capture(exc, exc.code)
-                except (URLError, OSError, ValueError, http.client.HTTPException):
-                    return Capture(b"", False, exc.code)
+                return capture(exc, exc.code)
         except http.client.IncompleteRead as exc:
             return Capture(exc.partial[:MAX_BYTES], False)
-        except (URLError, OSError, ValueError, http.client.HTTPException) as exc:
+        except URLError as exc:
+            # Refusal, name resolution and certificate verification all
+            # precede the request line: nothing reached the server.
+            if isinstance(exc.reason, (ConnectionRefusedError, socket.gaierror,
+                                       ssl.SSLCertVerificationError)):
+                raise NotSent("connection was not established") from exc
+            raise RemoteError("transport or response decoding failed") from exc
+        except (OSError, ValueError, http.client.HTTPException) as exc:
             raise RemoteError("transport or response decoding failed") from exc
 
 
@@ -382,17 +416,23 @@ def send(admitted, client):
     if client is None or client.url.rstrip("/") != prepared["origin"] or scope != {
             "workspace": client.workspace, "project": client.project}:
         raise ContractError("client differs from admitted origin or scope")
-    unknown = "failed" if prepared["effect"] == "read" else "effect_unknown"
+    read = prepared["effect"] == "read"
+    unknown = "failed" if read else "effect_unknown"
+    # Established non-execution is terminal for an effect, not ambiguous.
+    refused = "failed" if read else "rejected"
     envelope = {"operation": name, "scope": scope}
     try:
         received = client.request(prepared["method"], prepared["path"],
                                   prepared["query"], prepared["body"])
+    except NotSent as exc:
+        return {**envelope, "status": refused, "error": "request not sent: " + str(exc)}
     except RemoteError as exc:
         return {**envelope, "status": unknown, "error": str(exc)}
     if isinstance(received, Capture):
         envelope["capture"] = received.evidence()
         if received.http_status is not None and not 200 <= received.http_status < 300:
-            return {**envelope, "status": unknown, "error": f"HTTP {received.http_status}"}
+            status = refused if received.http_status in REFUSED else unknown
+            return {**envelope, "status": status, "error": f"HTTP {received.http_status}"}
         if not received.complete:
             return {**envelope, "status": unknown, "error": "incomplete response capture"}
         try:
@@ -446,7 +486,7 @@ def main(argv=None):
             client = None if ns.operation in LOCAL else Client.from_env()
             result = execute(ns.operation, args, client, lambda *_: ns.allow_effect)
         print(canonical(result))
-        return 1 if isinstance(result, dict) and result.get("status") in {"failed", "effect_unknown", "measurement_failed"} else 0
+        return 1 if isinstance(result, dict) and result.get("status") in {"failed", "rejected", "effect_unknown", "measurement_failed"} else 0
     except (ContractError, OSError, ValueError) as exc:
         print(canonical({"operation": ns.operation, "status": "rejected", "error": str(exc)}))
         return 2

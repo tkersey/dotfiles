@@ -41,9 +41,21 @@ uv run --script scripts/gamelan_cli.py inspect run.sqlite
 
 Every run has a random `run` identity, fixed at init and shown in the view.
 It distinguishes runs of the same program, e.g. in effect authorizations and
-receipts. Run-store format 2 is incompatible with earlier experimental stores;
+receipts. Run-store format 3 is incompatible with earlier experimental stores;
 keep earlier stores and their matching reader. Never rewrite or discard them
 to make them readable.
+
+The view carries a summary of each CAT Cafe observation: status,
+data_projected, string id and next_cursor, envelope and data digests and
+sizes, error, and capture metadata. Views and replay digests therefore grow
+with the number of observations, not their size. `show` returns the full
+record of one occurrence or retained receipt; `--out PATH` writes it to a new
+file with owner-only permissions and refuses to overwrite:
+
+```sh
+uv run --script scripts/gamelan_cli.py show run.sqlite --id 1.0
+uv run --script scripts/gamelan_cli.py show run.sqlite --receipt 3 --out receipt.json
+```
 
 Start operation:
 ```json
@@ -82,10 +94,17 @@ If reconciliation cannot establish the outcome, abandon the occurrence:
 ```
 The program receives outcome `unresolved` with result `{"reason", "observations"}`
 (any retained ambiguous observations). It is a terminal computational disposition,
-not a claim about the external effect. Subsequent attributable evidence is
-retained in that occurrence's `late_observations` without folding it again or
-rewriting the historical disposition. Exact duplicate receipts are rejected;
-inspect the journal rather than resubmitting them.
+not a claim about the external effect.
+
+Attributable evidence that arrives after any disposition is retained in that
+occurrence's `late_observations` without folding it again or rewriting the
+historical disposition, and is listed in the view's `late_evidence` with a
+class: `after_abandonment` (the disposition was `unresolved`), `inconclusive`
+(a late effect_unknown observation), `duplicate` (same outcome and result, or
+for CAT Cafe the same status, data digest and id) or `conflict` (anything
+else). A conflict withholds completion: the view reports `conflicted` once no
+work is outstanding. Exact duplicate receipts are rejected; inspect the
+journal rather than resubmitting them.
 
 The script binds the result tag and kernel key from the claimed request,
 not from the supplied result, and delivers an event with exactly key, outcome,
@@ -93,8 +112,8 @@ result, receipt. External stimuli cannot use result tags or key. A stimulus
 is admitted only when there is no outstanding work and the run is not complete.
 After any successful apply, inspect the resulting view: ready, claimed, and
 completed are distinct. Multiple claims may coexist, and their results may
-arrive in either order. The run is complete only if the completion slot is true
-and ready and claimed are empty.
+arrive in either order. The run is complete only if the completion slot is true,
+ready and claimed are empty, and no late evidence conflicts with a disposition.
 
 ## Receipt admission and assimilation
 
@@ -113,7 +132,8 @@ replay. Completed entries have folded:false when their result was not folded;
 previously ready work is blocked, not actionable.
 
 If execution stops after receipt admission, inspect reports observation_pending
-and the unassimilated receipts. A failure to finish the semantic journal update
+and the unassimilated receipts (CAT Cafe envelopes as digest references; use
+`show --receipt ID` for the full receipt). A failure to finish the semantic journal update
 may return observation_retained. Neither case authorizes reexecution.
 
 ```sh
@@ -123,7 +143,9 @@ uv run --script scripts/gamelan_cli.py assimilate run.sqlite --receipt-id ID --r
 
 The first command resumes queued receipts without sending effects. The second
 records the named first pending terminal disposition without evaluating its candidate
-and faults the run if it would otherwise fold. Use it only when evaluating the
+and faults the run if it would otherwise fold. When the receipt would not fold
+(late evidence or an ambiguous observation), its record carries the reason as
+`retained`. Use it only when evaluating the
 candidate is inadmissible or demonstrably unsafe. A faulted run still admits
 receipts for previously claimed work, including late evidence; it does not
 admit new claims or stimuli. New work is also blocked while receipts await
