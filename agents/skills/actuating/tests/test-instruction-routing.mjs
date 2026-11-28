@@ -28,7 +28,7 @@ const coreHashes = {
   'Proof acceptance': '8cefa9c1e82aa83b5c54737a9bbcb77d70d1442c916f434473d22679b82b0fc9',
   'Comments in code': '9dfab826dd63fbdd4ac448cbf0d7c690edef00145282604d9f0737c39edc39bf',
   'Realization and common proof obligations': '8f782e151a2c48cca2da1506830376ad597b689fde6985014f30c466f87be6e3',
-  'Construction Working Set': '2387d2a7d494cd43a96d24a91828b42d5104c7e15d0e4208376069d5cb645fa5',
+  'Construction Working Set': '9300b75d546be886357451cb430ba503ec3c38a2f04791db146d0d7e2891cf27',
   'Completion': 'dc56a54f2fd79d07f4d801b030cbf5b5a1ec6758be7a8c72eae0e8c2f630f58f'
 };
 // Pin the authorized recovery/epoch revision; unchanged construction and acceptance remain protected.
