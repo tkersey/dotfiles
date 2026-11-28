@@ -31,9 +31,9 @@ backup facilities rather than copying a live file. Do not edit journal rows.
 The database is not tamper-proof or a security sandbox.
 
 ```sh
-python scripts/gamelan.py init run.sqlite program.json
-python scripts/gamelan.py apply run.sqlite --revision 0 start.json
-python scripts/gamelan.py inspect run.sqlite
+python scripts/gamelan_cli.py init run.sqlite program.json
+python scripts/gamelan_cli.py apply run.sqlite --revision 0 start.json
+python scripts/gamelan_cli.py inspect run.sqlite
 ```
 
 Start operation:

@@ -32,10 +32,10 @@ provisioned environment use Python directly, or uv with --offline.
 The script never installs anything itself.
 
 ```sh
-uv run --script "$skill_dir/scripts/gamelan.py" --help
-uv run --script "$skill_dir/scripts/gamelan.py" validate program.json
-uv run --script "$skill_dir/scripts/gamelan.py" simulate program.json trace.json
-uv run --script "$skill_dir/scripts/gamelan.py" verify program.json trace.json expected.json
+uv run --script "$skill_dir/scripts/gamelan_cli.py" --help
+uv run --script "$skill_dir/scripts/gamelan_cli.py" validate program.json
+uv run --script "$skill_dir/scripts/gamelan_cli.py" simulate program.json trace.json
+uv run --script "$skill_dir/scripts/gamelan_cli.py" verify program.json trace.json expected.json
 ```
 
 Validation establishes only the checks reported. It does not establish full
@@ -51,9 +51,9 @@ do not hand-edit it. Initialize once, inspect on every resume, and use the
 observed revision for each mutation.
 
 ```sh
-uv run --script "$skill_dir/scripts/gamelan.py" init run.sqlite program.json
-uv run --script "$skill_dir/scripts/gamelan.py" inspect run.sqlite
-uv run --script "$skill_dir/scripts/gamelan.py" apply run.sqlite --revision 0 start.json
+uv run --script "$skill_dir/scripts/gamelan_cli.py" init run.sqlite program.json
+uv run --script "$skill_dir/scripts/gamelan_cli.py" inspect run.sqlite
+uv run --script "$skill_dir/scripts/gamelan_cli.py" apply run.sqlite --revision 0 start.json
 ```
 
 An operation is an event, claim, or resolve. The executable's JSON view is the

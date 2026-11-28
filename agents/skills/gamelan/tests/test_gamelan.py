@@ -3,11 +3,13 @@ import copy
 import importlib.util
 from pathlib import Path
 import sqlite3
+import subprocess
+import sys
 import tempfile
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
-spec = importlib.util.spec_from_file_location("gamelan_skill_cli", ROOT / "scripts/gamelan.py")
+spec = importlib.util.spec_from_file_location("gamelan_skill_cli", ROOT / "scripts/gamelan_cli.py")
 cli = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(cli)
 
@@ -88,6 +90,15 @@ class ContractTests(unittest.TestCase):
                 db.execute("UPDATE journal SET successor='wrong'")
             with self.assertRaises(ValueError):
                 cli.stored(path)
+
+    def test_cli_entrypoint_uses_installed_kernel(self):
+        run = subprocess.run(
+            [sys.executable, str(ROOT / "scripts/gamelan_cli.py"), "simulate",
+             str(ROOT / "assets/two-researchers.json"),
+             str(ROOT / "assets/two-researchers.trace.json")],
+            capture_output=True, text=True, check=True,
+        )
+        self.assertEqual(cli.decode(run.stdout)["status"], "complete")
 
     def test_parser(self):
         for text in ('{"a":1,"a":2}', '{"a":1.0}', '{"a":9223372036854775808}'):
