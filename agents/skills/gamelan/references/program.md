@@ -11,9 +11,11 @@ See [two-researchers.json](../assets/two-researchers.json) for a runnable exampl
 - stimuli: distinct event tags admitted by the caller, disjoint from result tags.
 - routes: object mapping request types to distinct result tags. All types/tags
   are nonempty strings without colon. No default route and no implicit check
-  or approval behavior. Each emitted request is a record with type, key,
-  objective and optional input and skill. The objective is nonempty; skill
-  is an opaque caller-chosen name, never a built-in dependency. Key must be
+  or approval behavior. Each emitted request is either a reasoning record with type, key,
+  objective and optional input and skill, or a CAT Cafe record with exactly
+  type, key, operation and arguments_json. The objective is nonempty; skill
+  is an opaque caller-chosen name, never a built-in dependency. See
+  [CAT Cafe integration](cat-cafe.md) for the second form. Key must be
   type:instance (nonempty instance). Within a transition duplicate emitted
   keys are rejected. A request already pending may be suppressed by the
   underlying kernel gate; this is not a new occurrence.
@@ -43,4 +45,4 @@ in admitted history, with the cost of actual VM evaluation in addition.
 
 This interface is purposefully not a general agent framework. It preserves
 the existing Gamelan transducer semantics and gives an already capable agent
-an explicit way to coordinate work through Cat Cafe.
+an explicit way to coordinate intelligent work and CAT Cafe evidence operations.

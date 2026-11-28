@@ -8,9 +8,9 @@ The installed skill does not need a checkout or access to these links.
 A session is a deterministic fold of observations. A transducer projects state
 and emits requests as data. Multiple transducers share a fold in declared
 order; each owns its declared writes. Results are observations, not imperative
-control flow. A source realizes an effect outside the fold. Here Cat Cafe is
-the realization mechanism for delegated intelligent work. The script does
-not interpret prompts or run arbitrary commands. It never grants authority.
+control flow. A source realizes an effect outside the fold. Here CAT Cafe supplies empirical domain operations and the consuming
+harness realizes intelligent work. The script does not interpret prompts
+or run arbitrary commands. It never grants authority.
 
 The Python binding exposes SessionRunner.fold_event, get_state, pending and
 validate. The skill uses the same fold path for every admitted event and all
@@ -49,10 +49,10 @@ Cat Cafe:
 ```
 
 Run apply with the observed revision. Only the newly claimed occurrence
-should be submitted to Cat Cafe, with identity scoped to this run. A lost
-command response is reconciled by inspecting the journal/view. A claimed
-item is never automatically ready again. Retain the native Cat Cafe handle
-in your own execution context; if that handle is lost, report uncertainty.
+should be submitted to the authorized harness, with identity scoped to this
+run. A lost command response is reconciled by inspecting the journal/view.
+A claimed item is never automatically ready again. Retain native execution
+handles; if a handle is lost, report uncertainty.
 The program may emit a new request after a terminal result; that is a new
 occurrence, requiring a fresh claim and authority.
 
@@ -76,6 +76,10 @@ completed are distinct. Multiple claims may coexist, and their results may
 arrive in either order. The run is complete only if the completion slot is true
 and ready and claimed are empty.
 
+CAT Cafe requests use a bound claim and cat-observe instead of ordinary
+resolve. See [CAT Cafe integration](cat-cafe.md) for the exact contract.
+An observed pending job is not a completed measurement.
+
 For offline simulation, trace.json is an array of these same operations, with
 synthetic receipts explicitly confined to simulation. verify compares the
 entire final view with an independently authored expected JSON document;
@@ -92,6 +96,7 @@ configuration instead of pretending to expand or authorize them. Full static
 typechecking, expression totality under machine arithmetic, bounded evaluation,
 and full formal refinement are not provided by this version. Only run trusted
 authored programs under appropriate host resource limits. A successful test
-does not prove all traces. The skill's scope deliberately excludes external
-non-idempotent effects and policy decisions. The consuming agent and Cat Cafe
-must enforce their own permissions and constraints.
+does not prove all traces. The skill's scope excludes arbitrary external effects and policy decisions.
+CAT Cafe operations are explicitly dispatched with their native authorization
+contract. The consuming agent and CAT Cafe must enforce their own permissions
+and constraints.

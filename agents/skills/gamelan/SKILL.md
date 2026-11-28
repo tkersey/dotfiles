@@ -1,16 +1,18 @@
 ---
 name: gamelan
-description: "Construct and execute deterministic coordination programs around intelligent work. Use when asked to compose agents or skills, model event-driven coordination, simulate transducers, or persist and resume outstanding computational obligations. Cat Cafe is the delegated-work realization dependency; other skills are optional caller-supplied parameters."
+description: "Construct and execute deterministic coordination programs around intelligent work. Use when asked to compose agents or skills, model event-driven coordination, simulate transducers, or persist and resume outstanding computational obligations. CAT Cafe supplies empirical investigation operations; other skills are optional caller-supplied parameters."
 ---
 
 # Gamelan
 
 Gamelan gives the consuming agent a language of coordination, not another agent
 loop. The agent supplies intelligence; the Gamelan kernel determines the
-computational consequences of observations. Cat Cafe realizes delegated
-intelligent work. Do not spawn agents or invoke models through a separate
-provider SDK, and do not depend on any other skill. A skill named by a caller
-or program is an opaque parameter, not a Gamelan dependency.
+computational consequences of observations. CAT Cafe supplies empirical
+operations (traces, evaluators, jobs, datasets, experiments and calibration),
+not a general agent launcher. Use it liberally as a native source of evidence.
+Use the consuming harness for reasoning and authorized native delegation, not
+a separate provider SDK. Do not depend on any other skill. A skill named by a
+caller or program is an opaque parameter, not a Gamelan dependency.
 
 Use this when deterministic coordination, composition, or durable outstanding
 work is useful. Do not impose a coordination program on ordinary one-step work.
@@ -56,39 +58,55 @@ uv run --script "$skill_dir/scripts/gamelan_cli.py" inspect run.sqlite
 uv run --script "$skill_dir/scripts/gamelan_cli.py" apply run.sqlite --revision 0 start.json
 ```
 
-An operation is an event, claim, or resolve. The executable's JSON view is the
+An operation is an event, claim, resolve, or CAT Cafe observation. The executable's JSON view is the
 authority for readiness and recorded completion, not conversational memory.
 Claim only a ready obligation, and commit that claim before requesting its
 realization. Claim is reservation, not permission. Never execute a request
 solely because the program emitted it.
 
-## Realize intelligent work with Cat Cafe
+## Realize effects
 
-For each claimed obligation, use the native skill loader to load the current
-$cat-cafe skill (or /cat-cafe where appropriate). Follow its actual contract:
-give it the exact objective, input, optional caller-selected skill, and the
-run/obligation identity. Use its native execution and result retrieval abilities
-liberally; do not substitute an invented CLI, another skill, or a second agent
-runtime. Check host and user authority before dispatch. Load the current
-contract before claiming when possible. If Cat Cafe is unavailable or cannot
-realize the request, hold the obligation and explain the limitation; do not
-report a fabricated result. No other existing skill is required.
+For reasoning requests, claim the occurrence before using the consuming
+agent's reasoning or authorized native delegation facilities. Load a
+caller-selected skill only when its use is authorized. Submit the actual
+result and a nonempty execution reference with a correlated resolve operation.
+Do not invent results or retry a claimed occurrence without reconciliation.
 
-Retain native execution references and results. Submit an exact correlated
-resolve operation only for an established terminal outcome. A successful claim
-does not establish dispatch; a dispatch does not establish success. If interrupted
-after claiming, inspect and reconcile with Cat Cafe; never automatically spawn
-a replacement. An indeterminate outcome stays claimed. An observed failure or
-cancellation is a domain event, not success. See [protocol](references/model.md)
-for examples.
+For empirical work, load the installed $cat-cafe skill through the host
+mechanism and resolve its actual directory. Use its atomic operations rather
+than writing HTTP calls or a second investigation engine. Discover the native
+operation with its list/describe commands; bind CAT_CAFE_URL, CAT_CAFE_WORKSPACE,
+and CAT_CAFE_PROJECT explicitly for remote calls. Do not invoke CAT Cafe's
+Gamelan composition procedure recursively: this is already the coordinator.
+Read [CAT Cafe integration](references/cat-cafe.md).
 
-The current script is a single-session, local coordination substrate. It
-supports several concurrent outstanding intelligent work requests but does not
-implement Gamelan's network runner, policy checks, automatic dispatch, arbitrary
-external side effects, or self-modification. Do not use it to bypass an approval
-or to claim exactly-once execution. Cat Cafe integration is agent-mediated until
-its actual callable contract exists; simulation and local transitions do not
-require Cat Cafe.
+Gamelan can execute a ready CAT Cafe operation directly:
+
+```sh
+uv run --script "$skill_dir/scripts/gamelan_cli.py" cat-cafe run.sqlite \
+  --revision 1 --id 1.0 --cat-cafe-dir "$cat_cafe_dir"
+```
+
+It commits the claim, invokes CAT Cafe's actual execute contract, and records
+the correlated response without holding a database transaction across I/O.
+Read/local operations do not require an effect grant; paid, persistent and
+ongoing operations require an explicit per-invocation authorization file
+matching the actual scope and effective arguments. Never derive authorization
+from emitted requests or results. Use the host's permissions and approved
+scope in addition to this interface. Do not invent a CAT Cafe path or bypass
+a denied load.
+
+A CAT Cafe response is an observation, not a verdict that the investigation
+succeeded. Preserve pending jobs, coverage, unverified scores, failures, and
+inconclusive results. An ambiguous effect remains claimed and is never
+automatically retried. Reconcile using CAT Cafe's native read operations;
+record only established observations. If the response cannot be committed,
+retain the returned observation and submit it separately, not another effect.
+
+The script is a single-session local substrate, not Gamelan's full network
+runner, a general external-effect executor, an authorization system, or a
+self-modifying runtime. Simulation does not require CAT Cafe or credentials.
+Do not claim exactly-once execution or bypass authorization.
 
 ## Completion
 

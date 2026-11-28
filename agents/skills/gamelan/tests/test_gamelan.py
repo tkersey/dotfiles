@@ -100,6 +100,78 @@ class ContractTests(unittest.TestCase):
         )
         self.assertEqual(cli.decode(run.stdout)["status"], "complete")
 
+    def cat_program(self, operation="calibrate.binary", args=None):
+        p = copy.deepcopy(self.program)
+        if args is None:
+            args = {"cases": [{"id": "a", "reference": "pass", "candidate": "fail"}]}
+        emit = p["transducers"][0]["rules"][0]["emits"][0]
+        emit["fields"] = emit["fields"][:2] + [
+            {"key": "operation", "val_expr": {"op": "Lit",
+             "value": {"type": "Str", "value": operation}}},
+            {"key": "arguments_json", "val_expr": {"op": "Lit",
+             "value": {"type": "Str", "value": cli.encode(args)}}},
+        ]
+        p["transducers"][0]["rules"][0]["emits"] = [emit]
+        return p
+
+    def test_cat_cafe_observation_is_not_success(self):
+        p = self.cat_program()
+        trace = [
+            self.trace[0],
+            {"op": "claim", "id": "1.0", "binding": {"effect": "local", "scope": None}},
+            {"op": "cat-observe", "id": "1.0", "receipt": "simulation",
+             "envelope_json": '{"operation":"calibrate.binary","status":"ok","data":{"score":0.125}}'},
+        ]
+        result = cli.simulate(p, trace)
+        item = result["completed"][0]
+        self.assertEqual(item["outcome"], "observed")
+        self.assertFalse(item["result"]["data_projected"])
+        self.assertIn("0.125", item["result"]["envelope_json"])
+        self.assertEqual(result["status"], "quiescent")
+        self.assertEqual(result["state"]["successes"], 0)
+
+    def test_cat_cafe_unknown_stays_claimed_and_cannot_be_resolved_generically(self):
+        p = self.cat_program("jobs.submit", {"body": {}})
+        claim = {"op": "claim", "id": "1.0", "binding": {
+            "effect": "paid_or_compute", "scope": {
+                "origin": "https://example.invalid", "workspace": "w", "project": "p"}}}
+        observation = {"op": "cat-observe", "id": "1.0", "receipt": "simulation",
+                       "envelope_json": cli.encode({"operation": "jobs.submit",
+                           "scope": {"workspace": "w", "project": "p"},
+                           "status": "effect_unknown"})}
+        trace = [self.trace[0], claim, observation]
+        result = cli.simulate(p, trace)
+        self.assertEqual(result["claimed"][0]["observations"][0]["result"]["status"],
+                         "effect_unknown")
+        self.assertEqual(result["status"], "awaiting_effects")
+        self.assertFalse(result["ready"])
+        with self.assertRaises(ValueError):
+            cli.simulate(p, trace + [claim])
+        with self.assertRaises(ValueError):
+            cli.simulate(p, trace + [{"op":"resolve","id":"1.0",
+                                      "outcome":"succeeded","result":{},"receipt":"forged"}])
+        bad = {**observation, "envelope_json": cli.encode({
+            "operation":"jobs.submit","scope":{"workspace":"w","project":"other"},
+            "status":"ok"})}
+        with self.assertRaises(ValueError):
+            cli.simulate(p, trace + [bad])
+
+    def test_cat_cafe_local_integration(self):
+        cat_dir = ROOT.parent / "cat-cafe"
+        self.assertTrue((cat_dir / "scripts/cat_cafe.py").is_file(),
+                        "install CAT Cafe alongside Gamelan to run integration tests")
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "run.sqlite"
+            cli.initialize(path, self.cat_program())
+            cli.stored(path, self.trace[0], 0)
+            result = cli.dispatch_cat_cafe(path, 1, "1.0", cat_dir)
+            self.assertEqual(result["completed"][0]["outcome"], "observed")
+            data = result["completed"][0]["result"]["data"]
+            self.assertEqual(data["counts"]["false_fail"], 1)
+            self.assertEqual(result, cli.stored(path))
+            with self.assertRaises(ValueError):
+                cli.dispatch_cat_cafe(path, result["revision"], "1.0", cat_dir)
+
     def test_parser(self):
         for text in ('{"a":1,"a":2}', '{"a":1.0}', '{"a":9223372036854775808}'):
             with self.assertRaises(ValueError):
