@@ -19,6 +19,8 @@ RESULT_FIELDS = {"key", "outcome", "result", "receipt"}
 CAT_FORMS = ({"type", "key", "operation", "arguments"},
              {"type", "key", "operation", "arguments_json"})
 EFFECTS = ("paid_or_compute", "write", "ongoing")
+RECEIPTS = {"resolve", "cat-observe", "abandon"}
+STORE_VERSION = 2
 
 
 def require(condition, message):
@@ -218,6 +220,7 @@ class Machine:
         self.revision = 0
         self.work = {}
         self.completed = []
+        self.cat_scope = None
         # Set when the program cannot react to a real result. The result is
         # still recorded; the program admits no further stimuli or claims.
         self.fault = None
@@ -233,14 +236,16 @@ class Machine:
         if self.fault is None:
             require(sorted(keys) == sorted(self.runner.pending),
                     "kernel pending and outstanding obligations disagree")
-        ready = [item for item in self.work.values() if item["state"] == "ready"]
+        available = [item for item in self.work.values() if item["state"] == "ready"]
+        ready, blocked = ([], available) if self.fault else (available, [])
         claimed = [item for item in self.work.values() if item["state"] == "claimed"]
         status = ("faulted" if self.fault else "awaiting_effects" if self.work else
                   "complete" if done else "quiescent")
         return {"run": self.run, "revision": self.revision, "status": status,
                 "program": digest(self.program), "kernel": VERSION,
                 "fault": self.fault, "state": state, "ready": ready,
-                "claimed": claimed, "completed": self.completed}
+                "blocked": blocked, "claimed": claimed, "completed": self.completed,
+                "cat_scope": self.cat_scope}
 
     def fold(self, event_tag, data):
         require(isinstance(data, dict) and not self.slots.intersection(data),
@@ -280,18 +285,51 @@ class Machine:
             self.work[oid] = {"id": oid, "state": "ready", "request": request,
                               "result_tag": self.program["routes"][request["type"]]}
 
-    def claimed(self, oid):
-        require(name(oid) and oid in self.work and self.work[oid]["state"] == "claimed",
-                "obligation is not claimed")
-        return self.work[oid]
+    def receipt(self, operation):
+        """Validate attribution without evaluating a successor."""
+        op = operation.get("op")
+        fields = {
+            "resolve": {"outcome", "result"},
+            "cat-observe": {"envelope_json"},
+            "abandon": {"reason"},
+        }
+        require(op in fields, "not a receipt operation")
+        shape(operation, {"op", "run", "id", "receipt"} | fields[op])
+        require(operation["run"] == self.run, "receipt names a different run")
+        oid = operation["id"]
+        require(name(oid) and name(operation["receipt"]), "occurrence and receipt required")
+        item = self.work.get(oid)
+        late = item is None
+        if late:
+            item = next((i for i in self.completed if i["id"] == oid), None)
+        require(item is not None and (late or item["state"] == "claimed"),
+                "receipt does not identify claimed work")
+        if op == "cat-observe":
+            require(cat_request(item["request"]), "not a CAT Cafe obligation")
+            result = cat_observation(item, operation["envelope_json"])
+            require(result["status"] != "effect_unknown" or
+                    item["binding"]["effect"] in EFFECTS,
+                    "only a potentially effectful invocation can be effect_unknown")
+            outcome = "observed"
+        elif op == "resolve":
+            require(not cat_request(item["request"]), "CAT Cafe results must use cat-observe")
+            outcome = operation["outcome"]
+            require(outcome in ("succeeded", "failed", "cancelled", "denied"),
+                    "terminal outcome required")
+            result = operation["result"]
+        else:
+            require(not late and name(operation["reason"]), "abandon requires claimed work and reason")
+            outcome = "unresolved"
+            result = {"reason": operation["reason"], "observations": item.get("observations", [])}
+        return item, late, outcome, result
 
-    def apply(self, operation):
+    def apply(self, operation, rejection=None):
         require(isinstance(operation, dict), "operation must be an object")
         op = operation.get("op")
         self.revision += 1
         if op in ("event", "claim"):
-            require(self.fault is None,
-                    "run is faulted; only results for claimed work are admitted")
+            require(rejection is None and self.fault is None,
+                    "run is faulted; only receipts for previously claimed work are admitted")
         if op == "event":
             shape(operation, {"op", "tag", "data"})
             require(not self.work and not self.view()["state"][self.program["complete"]],
@@ -308,44 +346,32 @@ class Machine:
             item = self.work[oid]
             if cat_request(item["request"]):
                 shape(operation, {"op", "id", "binding"})
-                validate_binding(operation["binding"])
-                item["binding"] = operation["binding"]
+                binding = operation["binding"]
+                validate_binding(binding)
+                scope = binding["scope"]
+                if scope is not None:
+                    require(self.cat_scope is None or self.cat_scope == scope,
+                            "CAT Cafe scope differs from the run's bound scope")
+                    self.cat_scope = scope
+                item["binding"] = binding
             else:
                 shape(operation, {"op", "id"})
             item["state"] = "claimed"
-        elif op == "cat-observe":
-            shape(operation, {"op", "id", "envelope_json", "receipt"})
-            oid = operation["id"]
-            item = self.claimed(oid)
-            require(cat_request(item["request"]), "not a CAT Cafe obligation")
-            require(name(operation["receipt"]), "observation receipt required")
-            result = cat_observation(item, operation["envelope_json"])
-            if result["status"] == "effect_unknown":
+        elif op in RECEIPTS:
+            item, late, outcome, result = self.receipt(operation)
+            if late:
+                item.setdefault("late_observations", []).append({
+                    "outcome": outcome, "receipt": operation["receipt"], "result": result,
+                })
+            elif op == "cat-observe" and result["status"] == "effect_unknown":
                 item.setdefault("observations", []).append({
                     "receipt": operation["receipt"], "result": result,
                 })
             else:
-                self.finish(oid, "observed", result, operation["receipt"])
-        elif op == "resolve":
-            shape(operation, {"op", "id", "outcome", "result", "receipt"})
-            oid = operation["id"]
-            item = self.claimed(oid)
-            require(operation["outcome"] in ("succeeded", "failed", "cancelled", "denied")
-                    and name(operation["receipt"]), "terminal outcome and receipt required")
-            require(not cat_request(item["request"]),
-                    "CAT Cafe results must use cat-observe")
-            self.finish(oid, operation["outcome"], operation["result"], operation["receipt"])
-        elif op == "abandon":
-            # The external outcome cannot be established. Say so, rather than
-            # inventing an observation; the program decides what follows.
-            shape(operation, {"op", "id", "reason", "receipt"})
-            oid = operation["id"]
-            item = self.claimed(oid)
-            require(name(operation["reason"]) and name(operation["receipt"]),
-                    "abandonment requires a reason and receipt")
-            self.finish(oid, "unresolved", {"reason": operation["reason"],
-                                            "observations": item.get("observations", [])},
-                        operation["receipt"])
+                if rejection is not None and self.fault is None:
+                    self.fault = {"revision": self.revision, "id": operation["id"],
+                                  "error": rejection}
+                self.finish(operation["id"], outcome, result, operation["receipt"])
         else:
             raise ValueError("unknown operation")
         return self.view()
@@ -355,78 +381,176 @@ class Machine:
         entry = {**item, "state": "resolved", "outcome": outcome, "receipt": receipt,
                  "result": result, "folded": self.fault is None}
         self.completed.append(entry)
-        if self.fault is not None:
-            return
-        try:
+        if self.fault is None:
             self.fold(item["result_tag"], {"outcome": outcome, "result": result,
                                            "receipt": receipt,
                                            "key": item["request"]["key"]})
-        except Exception as exc:
-            # The result is real and must not be lost because the program
-            # cannot react to it. Record it and stop the program instead.
-            entry["folded"] = False
-            self.fault = {"revision": self.revision, "id": oid, "error": str(exc)}
 
 
 def open_run(path):
     # mode=rw refuses to create a run on a misspelled path.
-    return sqlite3.connect(Path(path).absolute().as_uri() + "?mode=rw", uri=True,
-                           timeout=10)
+    db = sqlite3.connect(Path(path).absolute().as_uri() + "?mode=rw", uri=True, timeout=10)
+    db.execute("PRAGMA foreign_keys = ON")
+    return db
+
+
+def initialize_db(db, machine):
+    initial = machine.view()
+    with db:
+        db.execute("BEGIN IMMEDIATE")
+        db.execute(f"PRAGMA user_version = {STORE_VERSION}")
+        db.execute("CREATE TABLE program (body TEXT NOT NULL, run TEXT, initial TEXT NOT NULL)")
+        db.execute("CREATE TABLE receipts (id INTEGER PRIMARY KEY, body TEXT UNIQUE NOT NULL)")
+        db.execute("""CREATE TABLE journal (
+            revision INTEGER PRIMARY KEY, operation TEXT, successor TEXT NOT NULL,
+            receipt_id INTEGER UNIQUE REFERENCES receipts(id), rejection TEXT,
+            CHECK ((operation IS NULL) != (receipt_id IS NULL)),
+            CHECK (rejection IS NULL OR receipt_id IS NOT NULL))""")
+        db.execute("INSERT INTO program VALUES (?, ?, ?)",
+                   (encode(machine.program), machine.run, digest(initial)))
+    return {**initial, "unassimilated": []}
 
 
 def initialize(path, program):
     machine = Machine(program, secrets.token_hex(16))
-    initial = machine.view()
     fd = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
     os.close(fd)
     try:
         db = open_run(path)
         try:
-            with db:
-                db.execute("BEGIN IMMEDIATE")
-                db.execute("CREATE TABLE program (body TEXT NOT NULL, run TEXT NOT NULL, initial TEXT NOT NULL)")
-                db.execute("CREATE TABLE journal (revision INTEGER PRIMARY KEY, operation TEXT NOT NULL, successor TEXT NOT NULL)")
-                db.execute("INSERT INTO program VALUES (?, ?, ?)",
-                           (encode(program), machine.run, digest(initial)))
+            return initialize_db(db, machine)
         finally:
             db.close()
     except BaseException:
-        # An uninitialized file would block initialization and every inspect.
         os.unlink(path)
         raise
-    return initial
 
 
 def reconstruct(db):
+    require(db.execute("PRAGMA user_version").fetchone()[0] == STORE_VERSION,
+            "unsupported run store version; preserve the original journal")
     rows = db.execute("SELECT body, run, initial FROM program").fetchall()
     require(len(rows) == 1, "invalid run program")
     program, run, initial = rows[0]
     machine = Machine(decode(program), run)
     require(digest(machine.view()) == initial, "initial state no longer matches")
-    for rev, operation, successor in db.execute(
-            "SELECT revision, operation, successor FROM journal ORDER BY revision"):
-        require(rev == machine.revision + 1, "journal revision gap")
-        require(digest(machine.apply(decode(operation))) == successor,
+    for rev, operation, successor, rejection in db.execute("""
+            SELECT j.revision, COALESCE(j.operation, r.body), j.successor, j.rejection
+            FROM journal j LEFT JOIN receipts r ON j.receipt_id = r.id
+            ORDER BY j.revision"""):
+        require(rev == machine.revision + 1 and operation is not None, "journal revision gap")
+        require(digest(machine.apply(decode(operation), rejection)) == successor,
                 "replay diverged at revision " + str(rev))
     return machine
 
 
-def stored(path, operation=None, revision=None, *, correlated=False):
+def pending_receipts(db):
+    return [{"id": seq, "operation": decode(body)} for seq, body in db.execute("""
+        SELECT r.id, r.body FROM receipts r LEFT JOIN journal j ON j.receipt_id = r.id
+        WHERE j.receipt_id IS NULL ORDER BY r.id""")]
+
+
+def inspect_db(db, machine):
+    pending = pending_receipts(db)
+    view = machine.view()
+    if pending:
+        view["prior_status"] = view["status"]
+        view["status"] = "observation_pending"
+        view["blocked"] = view["blocked"] + view["ready"]
+        view["ready"] = []
+    return {**view, "unassimilated": pending}
+
+
+def stage(db, operation, revision, correlated=False):
+    """Commit attributable evidence before any attempt to assimilate it."""
+    with db:
+        db.execute("BEGIN IMMEDIATE")
+        machine = reconstruct(db)
+        if correlated:
+            require(operation.get("op") == "cat-observe", "not a correlated observation")
+        else:
+            require(revision == machine.revision, "stale revision; inspect and reconcile")
+        # Abandon is a decision, not an observation. Do not let it race an
+        # already retained result whose disposition has not yet been decided.
+        if operation["op"] == "abandon":
+            require(not pending_receipts(db), "assimilate retained receipts before abandonment")
+        machine.receipt(operation)
+        body = encode(operation)
+        require(db.execute("SELECT 1 FROM receipts WHERE body = ?", (body,)).fetchone() is None,
+                "receipt already retained; inspect instead of resubmitting")
+        cursor = db.execute("INSERT INTO receipts(body) VALUES (?)", (body,))
+        receipt_id = cursor.lastrowid
+    return receipt_id
+
+
+def assimilate_db(db, retain_reason=None):
+    """Admit a complete successor or retain evidence against its predecessor."""
+    if retain_reason is not None:
+        require(name(retain_reason), "retention requires a reason")
+    while True:
+        with db:
+            db.execute("BEGIN IMMEDIATE")
+            machine = reconstruct(db)
+            queue = pending_receipts(db)
+            if not queue:
+                require(retain_reason is None, "no pending receipt to retain")
+                return inspect_db(db, machine)
+            entry = queue[0]
+            operation = entry["operation"]
+            rejection = retain_reason
+            retain_reason = None
+            if rejection is None:
+                try:
+                    successor = digest(machine.apply(operation))
+                except Exception as exc:
+                    rejection = str(exc) or type(exc).__name__
+            if rejection is not None:
+                # Discard the mutated candidate. Record a non-assimilated
+                # disposition against the last admitted projection.
+                machine = reconstruct(db)
+                successor = digest(machine.apply(operation, rejection))
+            db.execute("""INSERT INTO journal(revision, successor, receipt_id, rejection)
+                          VALUES (?, ?, ?, ?)""",
+                       (machine.revision, successor, entry["id"], rejection))
+
+
+def execute_db(db, operation=None, revision=None, *, correlated=False, expected_run=None):
+    if operation is not None:
+        require(isinstance(operation, dict), "operation must be an object")
+    if operation is not None and operation.get("op") in RECEIPTS:
+        receipt_id = stage(db, operation, revision, correlated)
+        try:
+            return assimilate_db(db)
+        except Exception as exc:
+            return {"status": "observation_retained", "receipt_id": receipt_id,
+                    "message": str(exc)}
+    with db:
+        db.execute("BEGIN IMMEDIATE" if operation is not None else "BEGIN")
+        machine = reconstruct(db)
+        if operation is None:
+            return inspect_db(db, machine)
+        require(not correlated, "not a correlated observation")
+        require(expected_run is None or expected_run == machine.run, "run identity changed")
+        require(revision == machine.revision, "stale revision; inspect and reconcile")
+        require(not pending_receipts(db), "assimilate retained receipts before new work")
+        view = machine.apply(operation)
+        db.execute("INSERT INTO journal(revision, operation, successor) VALUES (?, ?, ?)",
+                   (machine.revision, encode(operation), digest(view)))
+        return inspect_db(db, machine)
+
+
+def stored(path, operation=None, revision=None, *, correlated=False, expected_run=None):
     db = open_run(path)
     try:
-        with db:
-            db.execute("BEGIN IMMEDIATE" if operation is not None else "BEGIN")
-            machine = reconstruct(db)
-            if operation is None:
-                return machine.view()
-            if correlated:
-                require(operation.get("op") == "cat-observe", "not a correlated observation")
-            else:
-                require(revision == machine.revision, "stale revision; inspect and reconcile")
-            view = machine.apply(operation)
-            db.execute("INSERT INTO journal VALUES (?, ?, ?)",
-                       (machine.revision, encode(operation), digest(view)))
-            return view
+        return execute_db(db, operation, revision, correlated=correlated, expected_run=expected_run)
+    finally:
+        db.close()
+
+
+def assimilate(path, retain_reason=None):
+    db = open_run(path)
+    try:
+        return assimilate_db(db, retain_reason)
     finally:
         db.close()
 
@@ -494,17 +618,20 @@ def invoke_cat_cafe(module, request, prepared, client, binding):
 def dispatch_cat_cafe(path, revision, oid, skill_dir, authorization=None):
     view = stored(path)
     require(view["revision"] == revision, "stale revision; inspect and reconcile")
-    require(view["status"] != "faulted", "run is faulted")
+    require(view["status"] not in ("faulted", "observation_pending"),
+            "run cannot admit new claims; inspect and assimilate retained receipts")
     item = next((i for i in view["ready"] if i["id"] == oid), None)
     require(item is not None and cat_request(item["request"]),
             "CAT Cafe obligation is not ready")
     module = load_cat_cafe(skill_dir)
     prepared, client, binding = prepare_cat_cafe(module, view["run"], oid,
                                                  item["request"], authorization)
-    stored(path, {"op": "claim", "id": oid, "binding": binding}, revision)
+    stored(path, {"op": "claim", "id": oid, "binding": binding}, revision,
+           expected_run=view["run"])
     # No transaction is held across the call; the claim is already durable.
     envelope_json = invoke_cat_cafe(module, item["request"], prepared, client, binding)
-    observation = {"op": "cat-observe", "id": oid, "envelope_json": envelope_json,
+    observation = {"op": "cat-observe", "run": view["run"], "id": oid,
+                   "envelope_json": envelope_json,
                    "receipt": "cat-cafe-response:" + digest(envelope_json)}
     try:
         return stored(path, observation, correlated=True)
@@ -516,10 +643,17 @@ def dispatch_cat_cafe(path, revision, oid, skill_dir, authorization=None):
 
 def simulate(program, trace, run=None):
     require(isinstance(trace, list), "trace must be a JSON array of operations")
-    machine = Machine(program, run)
-    for operation in trace:
-        machine.apply(operation)
-    return machine.view()
+    db = sqlite3.connect(":memory:")
+    try:
+        initialize_db(db, Machine(program, run))
+        view = execute_db(db)
+        for operation in trace:
+            require(isinstance(operation, dict), "operation must be an object")
+            view = execute_db(db, operation, view["revision"])
+            require(view.get("status") != "observation_retained", "simulation assimilation failed")
+        return view
+    finally:
+        db.close()
 
 
 def main(argv=None):
@@ -536,6 +670,9 @@ def main(argv=None):
     p.add_argument("run")
     p.add_argument("program")
     sub.add_parser("inspect").add_argument("run")
+    p = sub.add_parser("assimilate")
+    p.add_argument("run")
+    p.add_argument("--retain-reason", help="retain the first pending receipt without evaluating its successor")
     p = sub.add_parser("apply")
     p.add_argument("run")
     p.add_argument("--revision", type=int, required=True)
@@ -561,6 +698,8 @@ def main(argv=None):
             result = initialize(args.run, read(args.program))
         elif args.command == "inspect":
             result = stored(args.run)
+        elif args.command == "assimilate":
+            result = assimilate(args.run, args.retain_reason)
         elif args.command == "cat-cafe":
             authorization = (external_json(Path(args.authorization).read_text(encoding="utf-8"))
                              if args.authorization else None)
@@ -572,7 +711,7 @@ def main(argv=None):
             require(isinstance(operation, dict), "operation must be an object")
             result = stored(args.run, operation, args.revision)
         print(encode(result))
-        return 1 if result.get("status") == "observation_not_committed" else 0
+        return 1 if result.get("status") in ("observation_not_committed", "observation_retained") else 0
     except Exception as exc:
         print(encode({"status": "error", "message": str(exc)}))
         return 1
