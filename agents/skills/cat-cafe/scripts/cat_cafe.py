@@ -294,11 +294,14 @@ class Client:
             url += "?" + urlencode(query)
         def capture(response, status):
             # Read in chunks so a body interrupted by a timeout or reset keeps
-            # the bytes already received.
+            # the bytes already received. read1 returns what has arrived;
+            # read(n) can buffer a partial chunk internally and lose it when
+            # a stalled server times out.
+            read = getattr(response, "read1", None) or response.read
             chunks, size = [], 0
             try:
                 while size <= MAX_BYTES:
-                    chunk = response.read(min(CHUNK, MAX_BYTES + 1 - size))
+                    chunk = read(min(CHUNK, MAX_BYTES + 1 - size))
                     if not chunk:
                         break
                     chunks.append(chunk)

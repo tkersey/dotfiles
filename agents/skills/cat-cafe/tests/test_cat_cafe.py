@@ -4,6 +4,7 @@ import io
 import os
 import socket
 import sys
+import threading
 import unittest
 from contextlib import redirect_stdout
 from pathlib import Path
@@ -271,6 +272,34 @@ class Tests(unittest.TestCase):
         result = execute("jobs.get", {"job_id":"j", "expected_revision_id":"v2"}, client)
         self.assertEqual(result["status"], "pending")
         self.assertEqual(client.calls[-1][2], {})
+
+    def test_stalled_socket_keeps_received_prefix(self):
+        listener = socket.socket()
+        listener.bind(("127.0.0.1", 0))
+        listener.listen(1)
+        released = threading.Event()
+
+        def serve():
+            conn, _ = listener.accept()
+            with conn:
+                conn.recv(65536)
+                conn.sendall(b"HTTP/1.1 200 OK\r\nContent-Length: 100\r\n\r\n"
+                             b'{"id":"job-777",')
+                released.wait(5)
+
+        server = threading.Thread(target=serve, daemon=True)
+        server.start()
+        try:
+            client = Client(f"http://127.0.0.1:{listener.getsockname()[1]}", "w", "p",
+                            timeout=0.5)
+            observed = execute("jobs.submit", {"body": {}}, client, lambda *_: True)
+        finally:
+            released.set()
+            server.join(5)
+            listener.close()
+        self.assertEqual(observed["status"], "effect_unknown")
+        self.assertFalse(observed["capture"]["complete"])
+        self.assertEqual(base64.b64decode(observed["capture"]["body"]), b'{"id":"job-777",')
 
     def test_client_refuses_insecure_credentials(self):
         with self.assertRaises(ContractError):
