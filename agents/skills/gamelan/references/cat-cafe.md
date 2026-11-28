@@ -62,8 +62,9 @@ view's `run`) and occurrence and supplies this shape:
 
 The file is a caller assertion of authority, not an authentication mechanism.
 The bridge checks exact run, occurrence, operation, scope and effective
-arguments, the last in CAT Cafe's native callback. Because an occurrence is
-claimed once, a grant authorizes at most one invocation. The claim binding
+arguments, the last in CAT Cafe's native callback. Within one non-rolled-back journal lineage, an occurrence can be claimed
+once; a restored or copied pre-claim journal cannot establish external
+single-use authorization. Reconcile external state before restoring execution. The claim binding
 journals effect class, origin/workspace/project and the grant's digest
 (`authorization`, null for read/local), never the bearer credential. For
 rules.backfill the authorized body includes dry_run:false, as required by the
@@ -110,11 +111,11 @@ outcome `unresolved`, never a fabricated observation.
 If recording an actual response fails, the script returns
 observation_not_committed with the exact observation operation. Save it
 privately and apply it with the latest revision after reconciling; never
-repeat the external operation to obtain another response. A program that
-cannot react to the response does not cause this: the response is journaled
-and the run becomes `faulted` (see [model](model.md)). A crash before
-response recording can still leave an ambiguous claim; the skill does not
-claim exactly-once execution.
+repeat the external operation to obtain another response. Once admitted, the receipt is durable before the program reacts. A rejected
+candidate leaves the last admissible state intact and faults the run. If the
+command returns observation_retained or inspect shows observation_pending,
+resume with assimilate; do not reissue the effect. A crash before receipt
+admission can still leave an ambiguous claim (see [model](model.md)).
 
 For simulation or a separately established observation, use the ordinary
 apply protocol with these operations (local example):
@@ -124,11 +125,12 @@ apply protocol with these operations (local example):
 ```
 
 ```json
-{"op":"cat-observe","id":"1.0","receipt":"simulation-only","envelope_json":"{\"operation\":\"calibrate.binary\",\"status\":\"ok\",\"data\":{\"counts\":{\"false_pass\":0}}}"}
+{"op":"cat-observe","run":null,"id":"1.0","receipt":"simulation-only","envelope_json":"{\"operation\":\"calibrate.binary\",\"status\":\"ok\",\"data\":{\"counts\":{\"false_pass\":0}}}"}
 ```
 
-A remote claim binds the actual scope, effect class and, for an effect, the
-digest of the grant that authorized it. A remote observation
+The first remote claim binds the run to its origin/workspace/project, and
+all subsequent remote claims must use that scope. A remote claim binds the
+effect class and, for an effect, the digest of the grant that authorized it. A remote observation
 must carry the matching workspace/project in its envelope. Reconciliation
 may use a later read operation as evidence, but must submit an observation
 about the original operation, with its disposition and provenance explicitly

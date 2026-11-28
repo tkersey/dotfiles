@@ -49,6 +49,11 @@ class ContractTests(unittest.TestCase):
         self.trace = cli.read(ROOT / "assets/two-researchers.trace.json")
         self.cat = cli.load_cat_cafe(CAT_DIR)
 
+    def store(self, path, operation=None, revision=None):
+        if operation is not None and operation["op"] in cli.RECEIPTS:
+            operation = {**operation, "run": cli.stored(path)["run"]}
+        return cli.stored(path, operation, revision)
+
     @contextlib.contextmanager
     def remote(self, **mock):
         with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, ENV, clear=True), \
@@ -100,11 +105,13 @@ class ContractTests(unittest.TestCase):
             path = Path(tmp) / "run.sqlite"
             run = cli.initialize(path, self.program)["run"]
             for rev, op in enumerate(self.trace):
-                view = cli.stored(path, op, rev)
+                view = self.store(path, op, rev)
                 self.assertEqual(view, cli.stored(path))
-                self.assertEqual(view, cli.simulate(self.program, self.trace[:rev+1], run))
+                bound_trace = [{**x, "run": run} if x["op"] in cli.RECEIPTS else x
+                               for x in self.trace[:rev+1]]
+                self.assertEqual(view, cli.simulate(self.program, bound_trace, run))
                 with self.assertRaises(ValueError):
-                    cli.stored(path, op, rev)
+                    self.store(path, op, rev)
                 self.assertEqual(view, cli.stored(path))
             with self.assertRaises(FileExistsError):
                 cli.initialize(path, self.program)
@@ -128,16 +135,16 @@ class ContractTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "run.sqlite"
             cli.initialize(path, self.program)
-            view = cli.stored(path, self.trace[0], 0)
+            view = self.store(path, self.trace[0], 0)
             with self.assertRaises(ValueError):
-                cli.stored(path, self.trace[-1], 1)
+                self.store(path, self.trace[-1], 1)
             self.assertEqual(view, cli.stored(path))
 
     def test_replay_detects_divergence(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "run.sqlite"
             cli.initialize(path, self.program)
-            cli.stored(path, self.trace[0], 0)
+            self.store(path, self.trace[0], 0)
             with contextlib.closing(sqlite3.connect(path)) as db, db:
                 db.execute("UPDATE journal SET successor='wrong'")
             with self.assertRaises(ValueError):
@@ -175,17 +182,17 @@ class ContractTests(unittest.TestCase):
             path = Path(tmp) / "run.sqlite"
             cli.initialize(path, p)
             for rev, op in enumerate(self.trace[:3]):
-                cli.stored(path, op, rev)
-            view = cli.stored(path, self.trace[3], 3)
+                self.store(path, op, rev)
+            view = self.store(path, self.trace[3], 3)
             self.assertEqual(view["status"], "faulted")
             self.assertEqual(view["fault"]["id"], "1.1")
             self.assertEqual(view["completed"][0]["result"], {"finding": "independent challenge"})
             self.assertFalse(view["completed"][0]["folded"])
             for op in (START, {"op": "claim", "id": "1.0"}):
                 with self.assertRaises(ValueError):
-                    cli.stored(path, op, view["revision"])
+                    self.store(path, op, view["revision"])
             # Work already in flight can still deliver its evidence.
-            view = cli.stored(path, self.trace[4], view["revision"])
+            view = self.store(path, self.trace[4], view["revision"])
             self.assertEqual([i["folded"] for i in view["completed"]], [False, False])
             self.assertEqual(view["status"], "faulted")
             self.assertEqual(view, cli.stored(path))
@@ -218,7 +225,7 @@ class ContractTests(unittest.TestCase):
             self.trace[0],
             {"op": "claim", "id": "1.0", "binding": {"effect": "local", "scope": None,
                                                       "authorization": None}},
-            {"op": "cat-observe", "id": "1.0", "receipt": "simulation",
+            {"op": "cat-observe", "run": None, "id": "1.0", "receipt": "simulation",
              "envelope_json": '{"operation":"calibrate.binary","status":"ok","data":{"score":0.125}}'},
         ]
         result = cli.simulate(p, trace)
@@ -233,7 +240,7 @@ class ContractTests(unittest.TestCase):
         p = self.cat_program("jobs.submit", {"body": {}})
         claim = {"op": "claim", "id": "1.0", "binding": {
             "effect": "paid_or_compute", "scope": SCOPE, "authorization": "0" * 64}}
-        observation = {"op": "cat-observe", "id": "1.0", "receipt": "simulation",
+        observation = {"op": "cat-observe", "run": None, "id": "1.0", "receipt": "simulation",
                        "envelope_json": cli.encode({"operation": "jobs.submit",
                            "scope": {"workspace": "w", "project": "p"},
                            "status": "effect_unknown"})}
@@ -243,18 +250,18 @@ class ContractTests(unittest.TestCase):
                          "effect_unknown")
         self.assertEqual(result["status"], "awaiting_effects")
         self.assertFalse(result["ready"])
-        for bad in (claim, {"op": "resolve", "id": "1.0", "outcome": "succeeded",
+        for bad in (claim, {"op": "resolve", "run": None, "id": "1.0", "outcome": "succeeded",
                             "result": {}, "receipt": "forged"},
                     {**observation, "envelope_json": cli.encode({
                         "operation": "jobs.submit",
                         "scope": {"workspace": "w", "project": "other"}, "status": "ok"})},
                     {"op": "claim", "id": "1.0", "binding": {
                         "effect": "paid_or_compute", "scope": SCOPE, "authorization": None}},
-                    {"op": "abandon", "id": "1.0", "reason": "", "receipt": "r"}):
+                    {"op": "abandon", "run": None, "id": "1.0", "reason": "", "receipt": "r"}):
             with self.assertRaises(ValueError):
                 cli.simulate(p, trace + [bad])
         abandoned = cli.simulate(p, trace + [{
-            "op": "abandon", "id": "1.0", "reason": "no durable job record found",
+            "op": "abandon", "run": None, "id": "1.0", "reason": "no durable job record found",
             "receipt": "jobs.list:empty"}])
         item = abandoned["completed"][0]
         self.assertEqual(item["outcome"], "unresolved")
@@ -263,7 +270,7 @@ class ContractTests(unittest.TestCase):
         self.assertEqual(abandoned["status"], "quiescent")
         self.assertEqual(abandoned["state"]["successes"], 0)
         with self.assertRaises(ValueError):
-            cli.simulate(p, [self.trace[0], {"op": "abandon", "id": "1.0",
+            cli.simulate(p, [self.trace[0], {"op": "abandon", "run": None, "id": "1.0",
                                              "reason": "never claimed", "receipt": "r"}])
 
     def test_cat_cafe_local_integration(self):
@@ -272,7 +279,7 @@ class ContractTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "run.sqlite"
             cli.initialize(path, self.cat_program())
-            cli.stored(path, self.trace[0], 0)
+            self.store(path, self.trace[0], 0)
             result = cli.dispatch_cat_cafe(path, 1, "1.0", CAT_DIR)
             self.assertEqual(result["completed"][0]["outcome"], "observed")
             data = result["completed"][0]["result"]["data"]
@@ -286,7 +293,7 @@ class ContractTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "run.sqlite"
             cli.initialize(path, self.cat_program(args=duplicate))
-            ready = cli.stored(path, self.trace[0], 0)
+            ready = self.store(path, self.trace[0], 0)
             with self.assertRaises(ValueError):
                 cli.dispatch_cat_cafe(path, 1, "1.0", CAT_DIR)
             self.assertEqual(cli.stored(path), ready)
@@ -294,7 +301,7 @@ class ContractTests(unittest.TestCase):
     def test_read_rejection_leaves_obligation_ready(self):
         with self.remote() as (path, remote):
             cli.initialize(path, self.cat_program("rules.preview", {"rule_id": "r", "body": {}}))
-            ready = cli.stored(path, self.trace[0], 0)
+            ready = self.store(path, self.trace[0], 0)
             with self.assertRaises(ValueError):
                 cli.dispatch_cat_cafe(path, 1, "1.0", CAT_DIR)
             self.assertEqual(cli.stored(path), ready)
@@ -303,7 +310,7 @@ class ContractTests(unittest.TestCase):
     def test_failed_read_is_terminal(self):
         with self.remote(side_effect=self.cat.RemoteError("HTTP 503")) as (path, remote):
             cli.initialize(path, self.cat_program("traces.get", {"trace_id": "t"}))
-            cli.stored(path, self.trace[0], 0)
+            self.store(path, self.trace[0], 0)
             result = cli.dispatch_cat_cafe(path, 1, "1.0", CAT_DIR)
             self.assertEqual(result["completed"][0]["result"]["status"], "failed")
             self.assertEqual(result["status"], "quiescent")
@@ -313,7 +320,7 @@ class ContractTests(unittest.TestCase):
         args = {"body": {"trace_id": "t", "evaluator_template_id": "e"}}
         with self.remote(return_value={"id": "job-1", "status": "pending"}) as (path, remote):
             run = cli.initialize(path, self.cat_program("jobs.submit", args))["run"]
-            ready = cli.stored(path, self.trace[0], 0)
+            ready = self.store(path, self.trace[0], 0)
             good = grant(run, "1.0", "jobs.submit", args)
             for bad in (None, {**good, "scope": {**SCOPE, "project": "wrong"}},
                         {**good, "arguments": {"body": {"trace_id": "wrong"}}},
@@ -342,7 +349,7 @@ class ContractTests(unittest.TestCase):
         emits.append(second)
         with self.remote(return_value={"id": "job-1", "status": "pending"}) as (path, remote):
             run = cli.initialize(path, p)["run"]
-            cli.stored(path, self.trace[0], 0)
+            self.store(path, self.trace[0], 0)
             first = grant(run, "1.0", "jobs.submit", args)
             view = cli.dispatch_cat_cafe(path, 1, "1.0", CAT_DIR, first)
             with self.assertRaises(ValueError):
@@ -353,7 +360,7 @@ class ContractTests(unittest.TestCase):
         args = {"rule_id": "r", "body": {"from": "a", "to": "b", "limit": 5}}
         with self.remote(return_value={"complete": True, "incomplete": False}) as (path, remote):
             run = cli.initialize(path, self.cat_program("rules.backfill", args))["run"]
-            cli.stored(path, self.trace[0], 0)
+            self.store(path, self.trace[0], 0)
             with self.assertRaises(ValueError):
                 cli.dispatch_cat_cafe(path, 1, "1.0", CAT_DIR,
                                       grant(run, "1.0", "rules.backfill", args))
@@ -367,7 +374,7 @@ class ContractTests(unittest.TestCase):
         args = {"body": {"trace_id": "t"}}
         with self.remote(side_effect=self.cat.RemoteError("simulated connection loss")) as (path, remote):
             run = cli.initialize(path, self.cat_program("jobs.submit", args))["run"]
-            cli.stored(path, self.trace[0], 0)
+            self.store(path, self.trace[0], 0)
             good = grant(run, "1.0", "jobs.submit", args)
             result = cli.dispatch_cat_cafe(path, 1, "1.0", CAT_DIR, good)
             self.assertEqual(result["claimed"][0]["observations"][0]["result"]["status"],
@@ -381,7 +388,7 @@ class ContractTests(unittest.TestCase):
         args = {"body": {"trace_id": "t"}}
         with self.remote(return_value={"id": "job-777", "status": "queued"}) as (path, remote):
             run = cli.initialize(path, self.cat_program("jobs.submit", args))["run"]
-            cli.stored(path, self.trace[0], 0)
+            self.store(path, self.trace[0], 0)
             result = cli.dispatch_cat_cafe(path, 1, "1.0", CAT_DIR,
                                            grant(run, "1.0", "jobs.submit", args))
             observed = result["claimed"][0]["observations"][0]["result"]
@@ -413,7 +420,7 @@ class ContractTests(unittest.TestCase):
                      {"id": job, "status": "completed", "scores": [{"score": 1}]}]
         with self.remote(side_effect=responses) as (path, remote):
             run = cli.initialize(path, program)["run"]
-            view = cli.stored(path, START, 0)
+            view = self.store(path, START, 0)
             body = {"trace_id": "t", "evaluator_template_id": "e"}
             view = cli.dispatch_cat_cafe(path, view["revision"], "1.0", CAT_DIR,
                                          grant(run, "1.0", "jobs.submit", {"body": body}))
@@ -425,6 +432,115 @@ class ContractTests(unittest.TestCase):
                 ("POST", "/api/projects/p/eval-jobs"),
                 ("GET", "/api/projects/p/eval-jobs/job%221"),
                 ("GET", "/api/projects/p/eval-jobs/job%221")])
+            self.assertEqual(view, cli.stored(path))
+
+    def test_invalid_successor_preserves_receipt_and_last_admitted_state(self):
+        p = copy.deepcopy(self.program)
+        p["transducers"][0]["rules"][1]["updates"][1]["expr"] = lit(42)
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "run.sqlite"
+            cli.initialize(path, p)
+            for rev, op in enumerate(self.trace[:3]):
+                view = self.store(path, op, rev)
+            before = view["state"]
+            result = self.store(path, self.trace[3], 3)
+            self.assertEqual(result["status"], "faulted")
+            self.assertEqual(result["state"], before)
+            self.assertEqual(result["completed"][0]["result"], self.trace[3]["result"])
+            self.assertFalse(result["completed"][0]["folded"])
+            self.assertEqual(result, cli.stored(path))
+            original_fold = cli.Machine.fold
+
+            def forbid(machine, tag, data):
+                if tag == "ResearchResult":
+                    self.fail("replay attempted a rejected result transition")
+                return original_fold(machine, tag, data)
+
+            with patch.object(cli.Machine, "fold", forbid):
+                self.assertEqual(cli.stored(path), result)
+
+    def test_receipt_is_committed_before_candidate_and_resumes_after_interruption(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "run.sqlite"
+            run = cli.initialize(path, self.program)["run"]
+            for rev, op in enumerate(self.trace[:3]):
+                self.store(path, op, rev)
+            receipt = {**self.trace[3], "run": run}
+            original_fold = cli.Machine.fold
+
+            def interrupt(machine, tag, data):
+                if tag == "ResearchResult":
+                    with contextlib.closing(sqlite3.connect(path)) as reader:
+                        self.assertEqual(reader.execute("SELECT COUNT(*) FROM receipts").fetchone()[0], 1)
+                    raise KeyboardInterrupt()
+                return original_fold(machine, tag, data)
+
+            with patch.object(cli.Machine, "fold", interrupt):
+                with self.assertRaises(KeyboardInterrupt):
+                    cli.stored(path, receipt, 3)
+            pending = cli.stored(path)
+            self.assertEqual(pending["status"], "observation_pending")
+            self.assertEqual(pending["revision"], 3)
+            self.assertEqual(pending["unassimilated"][0]["operation"], receipt)
+            with self.assertRaises(ValueError):
+                cli.stored(path, START, 3)
+            result = cli.assimilate(path)
+            self.assertEqual(result["revision"], 4)
+            self.assertEqual(result["unassimilated"], [])
+            self.assertEqual(result["completed"][0]["result"], receipt["result"])
+            self.assertEqual(result, cli.stored(path))
+
+    def test_retention_without_evaluation_after_interruption(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "run.sqlite"
+            run = cli.initialize(path, self.program)["run"]
+            for rev, op in enumerate(self.trace[:3]):
+                self.store(path, op, rev)
+            with contextlib.closing(cli.open_run(path)) as db:
+                cli.stage(db, {**self.trace[3], "run": run}, 3)
+            result = cli.assimilate(path, "candidate exceeded the host resource budget")
+            self.assertEqual(result["status"], "faulted")
+            self.assertEqual(result["state"], {"successes": 0, "done": False})
+            self.assertFalse(result["completed"][0]["folded"])
+            self.assertEqual(result["unassimilated"], [])
+            self.assertEqual(result, cli.stored(path))
+
+    def test_cross_run_receipt_rejected_and_late_evidence_retained(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            a, b = Path(tmp) / "a.sqlite", Path(tmp) / "b.sqlite"
+            run_a = cli.initialize(a, self.program)["run"]
+            cli.initialize(b, self.program)
+            for path in (a, b):
+                for rev, op in enumerate(self.trace[:3]):
+                    self.store(path, op, rev)
+            receipt = {**self.trace[3], "run": run_a}
+            with self.assertRaises(ValueError):
+                cli.stored(b, receipt, 3)
+            self.assertEqual(cli.stored(b)["revision"], 3)
+            abandoned = cli.stored(a, {"op": "abandon", "run": run_a, "id": "1.1",
+                                       "reason": "outcome unknown", "receipt": "caller"}, 3)
+            late = cli.stored(a, receipt, 4)
+            self.assertEqual(late["state"], abandoned["state"])
+            item = late["completed"][0]
+            self.assertEqual(item["outcome"], "unresolved")
+            self.assertEqual(item["late_observations"][0]["result"], receipt["result"])
+            self.assertEqual(late, cli.stored(a))
+
+    def test_remote_scope_is_bound_across_occurrences(self):
+        p = self.cat_program("traces.get", {"trace_id": "t"})
+        emits = p["transducers"][0]["rules"][0]["emits"]
+        second = copy.deepcopy(emits[0])
+        second["fields"][1]["val_expr"] = lit("Research:second")
+        emits.append(second)
+        with self.remote(return_value={"trace_id": "t"}) as (path, remote):
+            cli.initialize(path, p)
+            self.store(path, START, 0)
+            view = cli.dispatch_cat_cafe(path, 1, "1.0", CAT_DIR)
+            self.assertEqual(view["cat_scope"], SCOPE)
+            with patch.dict(os.environ, {"CAT_CAFE_PROJECT": "different"}):
+                with self.assertRaises(ValueError):
+                    cli.dispatch_cat_cafe(path, view["revision"], "1.1", CAT_DIR)
+            self.assertEqual(remote.call_count, 1)
             self.assertEqual(view, cli.stored(path))
 
     def test_parser(self):

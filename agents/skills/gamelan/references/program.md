@@ -41,8 +41,8 @@ JSON values admitted at runtime are strings, Booleans, signed 64-bit integers,
 null, lists and string-keyed maps. Fractional numbers are not supported by
 the pinned kernel. Do not use floats or duplicate JSON object keys. The VM
 has no unbounded loop inside an expression, but nested folds and large values
-can be costly. The program and journal should remain small; replay is linear
-in admitted history, with the cost of actual VM evaluation in addition.
+can be costly. The program and journal should remain small; replay re-evaluates admitted transitions and checks their successor digests;
+its cumulative serialization cost can grow with retained evidence.
 
 This interface is purposefully not a general agent framework. It preserves
 the existing Gamelan transducer semantics and gives an already capable agent

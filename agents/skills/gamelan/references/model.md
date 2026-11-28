@@ -23,8 +23,11 @@ continuations, or fail-open check machinery.
 
 All output is JSON. Nonzero exit means the requested operation was not
 established. A mutation uses a compare-and-commit revision in an SQLite
-transaction. A successful apply appends a journal record; inspection replays
-all records and checks recorded successor digests. There is no cached
+transaction. An event or claim admits one journal transition. A receipt is committed
+independently before its candidate successor is evaluated; the journal then
+refers to that receipt and records its admitted or rejected disposition.
+Inspection replays only admitted transitions and recorded dispositions and
+checks successor digests. There is no cached
 authoritative projection. Program and SDK version are fixed for a run.
 Retain the database and its rollback journal if one is present; use SQLite's
 backup facilities rather than copying a live file. Do not edit journal rows.
@@ -37,7 +40,10 @@ uv run --script scripts/gamelan_cli.py inspect run.sqlite
 ```
 
 Every run has a random `run` identity, fixed at init and shown in the view.
-It distinguishes runs of the same program, e.g. in effect authorizations.
+It distinguishes runs of the same program, e.g. in effect authorizations and
+receipts. Run-store format 2 is incompatible with earlier experimental stores;
+keep earlier stores and their matching reader. Never rewrite or discard them
+to make them readable.
 
 Start operation:
 ```json
@@ -45,8 +51,8 @@ Start operation:
 ```
 
 Each returned ready item has a run-local occurrence ID (revision.index),
-the declared result tag, and the exact request. Claim one before contacting
-Cat Cafe:
+the declared result tag, and the exact request. Claim one before handing reasoning work to the harness (CAT Cafe has its own
+bound claim):
 ```json
 {"op":"claim","id":"1.0"}
 ```
@@ -61,7 +67,7 @@ occurrence, requiring a fresh claim and authority.
 
 Submit the observed terminal result:
 ```json
-{"op":"resolve","id":"1.0","outcome":"succeeded","result":{"finding":"..."},"receipt":"native execution reference"}
+{"op":"resolve","run":"RUN_ID","id":"1.0","outcome":"succeeded","result":{"finding":"..."},"receipt":"native execution reference"}
 ```
 
 Outcomes: succeeded, failed, cancelled, denied. The result may be any supported
@@ -72,11 +78,14 @@ claim and reconcile. No retry, takeover, or automatic external effects.
 
 If reconciliation cannot establish the outcome, abandon the occurrence:
 ```json
-{"op":"abandon","id":"1.0","reason":"no durable record of the attempt","receipt":"evidence reference"}
+{"op":"abandon","run":"RUN_ID","id":"1.0","reason":"no durable record of the attempt","receipt":"evidence reference"}
 ```
 The program receives outcome `unresolved` with result `{"reason", "observations"}`
-(any retained ambiguous observations). It is a terminal disposition that
-asserts nothing about the external effect; branch on it explicitly.
+(any retained ambiguous observations). It is a terminal computational disposition,
+not a claim about the external effect. Subsequent attributable evidence is
+retained in that occurrence's `late_observations` without folding it again or
+rewriting the historical disposition. Exact duplicate receipts are rejected;
+inspect the journal rather than resubmitting them.
 
 The script binds the result tag and kernel key from the claimed request,
 not from the supplied result, and delivers an event with exactly key, outcome,
@@ -87,21 +96,46 @@ completed are distinct. Multiple claims may coexist, and their results may
 arrive in either order. The run is complete only if the completion slot is true
 and ready and claimed are empty.
 
-The requests emitted by one transition are admitted together or not at all.
-If the program cannot react to a result (it emits an invalid request or fails
-to evaluate), the result is still journaled and the run becomes `faulted`:
-the view's `fault` names the revision, occurrence and error, and that
-completed entry has `folded: false`. A faulted run rejects stimuli and claims,
-but still records results and abandonment for work already claimed (also with
-`folded: false`), so no external evidence is lost. Correct the program and
-start a new run.
+## Receipt admission and assimilation
+
+The existence of an attributable observation does not depend on the adequacy
+of the program interpreting it. All result operations name the view's run and
+the immutable occurrence. Simulation uses run:null. Receipts are append-only
+facts in the same SQLite store; the semantic journal references them.
+
+A receipt is validated for attribution and committed before evaluating the
+candidate successor. The candidate must satisfy the full view invariants and
+serialize before the transition is admitted. A rejected candidate publishes
+neither its state nor its emitted requests. The original receipt is retained,
+the last admissible domain state survives, and the run faults. The rejection
+is recorded as a disposition rather than rerunning the rejected candidate on
+replay. Completed entries have folded:false when their result was not folded;
+previously ready work is blocked, not actionable.
+
+If execution stops after receipt admission, inspect reports observation_pending
+and the unassimilated receipts. A failure to finish the semantic journal update
+may return observation_retained. Neither case authorizes reexecution.
+
+```sh
+uv run --script scripts/gamelan_cli.py assimilate run.sqlite
+uv run --script scripts/gamelan_cli.py assimilate run.sqlite --retain-reason "established resource failure"
+```
+
+The first command resumes queued receipts without sending effects. The second
+records the first pending terminal disposition without evaluating its candidate
+and faults the run if it would otherwise fold. Use it only when evaluating the
+candidate is inadmissible or demonstrably unsafe. A faulted run still admits
+receipts for previously claimed work, including late evidence; it does not
+admit new claims or stimuli. New work is also blocked while receipts await
+assimilation. Preserve the original run and its evidence when constructing a
+successor. This does not provide automatic program migration.
 
 CAT Cafe requests use a bound claim and cat-observe instead of ordinary
 resolve. See [CAT Cafe integration](cat-cafe.md) for the exact contract.
 An observed pending job is not a completed measurement.
 
 For offline simulation, trace.json is an array of these same operations, with
-synthetic receipts explicitly confined to simulation. verify checks the final
+synthetic receipts explicitly confined to simulation (run:null). verify checks the final
 view against an independently authored expected JSON document: every object
 field it names must be present with a conforming value, lists must match by
 length and element, and scalars must be equal and of the same type. Name what

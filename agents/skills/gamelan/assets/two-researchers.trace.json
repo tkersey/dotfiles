@@ -19,7 +19,8 @@
     "result": {
       "finding": "independent challenge"
     },
-    "receipt": "simulation-right"
+    "receipt": "simulation-right",
+    "run": null
   },
   {
     "op": "resolve",
@@ -28,6 +29,7 @@
     "result": {
       "finding": "primary evidence"
     },
-    "receipt": "simulation-left"
+    "receipt": "simulation-left",
+    "run": null
   }
 ]

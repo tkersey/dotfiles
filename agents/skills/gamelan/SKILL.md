@@ -62,7 +62,8 @@ uv run --script "$skill_dir/scripts/gamelan_cli.py" inspect run.sqlite
 uv run --script "$skill_dir/scripts/gamelan_cli.py" apply run.sqlite --revision 0 start.json
 ```
 
-An operation is an event, claim, resolve, CAT Cafe observation, or abandon. The executable's JSON view is the
+An operation is an event, claim, resolve, CAT Cafe observation, or abandon.
+Receipts name the observed run and occurrence. The executable's JSON view is the
 authority for readiness and recorded completion, not conversational memory.
 Claim only a ready obligation, and commit that claim before requesting its
 realization. Claim is reservation, not permission. Never execute a request
@@ -73,7 +74,8 @@ solely because the program emitted it.
 For reasoning requests, claim the occurrence before using the consuming
 agent's reasoning or authorized native delegation facilities. Load a
 caller-selected skill only when its use is authorized. Submit the actual
-result and a nonempty execution reference with a correlated resolve operation.
+result and a nonempty execution reference with a correlated resolve operation
+naming the exact run and occurrence.
 Do not invent results or retry a claimed occurrence without reconciliation.
 When the outcome of claimed work cannot be established, close it with
 `abandon` (a reason and an evidence reference). The program receives outcome
@@ -111,11 +113,16 @@ a denied load.
 A CAT Cafe response is an observation, not a verdict that the investigation
 succeeded. Preserve pending jobs, coverage, unverified scores, failures, and
 inconclusive results. Only a paid, persistent or ongoing operation can be
-ambiguous; a failed read is a terminal observation. An ambiguous effect
+ambiguous; a failed read is a terminal observation. The first remote claim binds the run to its CAT Cafe origin/workspace/project;
+subsequent remote claims must use that scope. An ambiguous effect
 remains claimed and is never automatically retried. Reconcile using CAT
 Cafe's native read operations; record only established observations, or
 abandon the occurrence when its outcome cannot be established. If the response cannot be committed,
 retain the returned observation and submit it separately, not another effect.
+When the journal reports `observation_pending` or `observation_retained`, the
+receipt is already durable. Use `assimilate` on the same run, not another
+external call. If the candidate cannot safely be evaluated, retain it with
+`assimilate --retain-reason` and an established reason.
 
 The script is a single-session local substrate, not Gamelan's full network
 runner, a general external-effect executor, an authorization system, or a
@@ -127,8 +134,10 @@ Do not claim exactly-once execution or bypass authorization.
 A run is complete only when its declared Boolean completion slot is true and no
 obligation remains outstanding. Quiescence without completion is not success.
 State which obligations remain blocked or claimed and preserve the run for
-resumption. A `faulted` run recorded a real result that its program could not
-react to (for example, by emitting a malformed request); the view names the
-occurrence and error. It still records results for claimed work but admits no
-stimuli or claims. Correct the program and start a new run. Human or model judgment remains necessary for the truth of submitted
+resumption. A `faulted` run has evidence its program could not assimilate: the view names
+the occurrence and error, preserves the last admissible domain state, and
+never evaluates the rejected candidate on replay. It still admits evidence
+for previously claimed work (including late evidence after abandonment),
+but not new stimuli or claims. Use the retained receipts and observations when
+constructing a successor; do not invent a successful assimilation. Human or model judgment remains necessary for the truth of submitted
 results and adequacy of the constructed program.
