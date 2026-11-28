@@ -62,11 +62,12 @@ uv run --script "$skill_dir/scripts/gamelan_cli.py" inspect run.sqlite
 uv run --script "$skill_dir/scripts/gamelan_cli.py" apply run.sqlite --revision 0 start.json
 ```
 
-An operation is an event, claim, resolve, CAT Cafe observation, abandon, or
-admit-scope. Receipts name the observed run and occurrence. The executable's JSON view is the
+Operations include event, claim, resolve, CAT Cafe observation, abandon,
+admit-scope and affirm. Receipts name the observed run and occurrence. The executable's JSON view is the
 authority for readiness and recorded completion, not conversational memory.
 The view summarizes CAT Cafe evidence (status, identifiers, digests and sizes)
-so it stays small however much evidence the run holds. Read one occurrence's
+rather than reprinting full retained response bodies. Program state, request
+arguments and ordinary reasoning results may still contain large values. Read one occurrence's
 full record with `show`; write confidential or large evidence to a new
 owner-only file with `--out` instead of printing it into the transcript:
 
@@ -149,10 +150,9 @@ Do not claim exactly-once execution or bypass authorization.
 
 A run is complete only when its declared Boolean completion slot is true, no
 obligation remains outstanding, and no late evidence awaits adjudication.
-Quiescence without completion is not success. Evidence that
-arrives after an occurrence's disposition is listed in `late_evidence` as a
-`additional`, `inconclusive` or `after_abandonment` receipt. A distinct late receipt about a folded disposition suspends admission and completion until explicit adjudication.
-Evidence after abandonment may show that an abandoned effect did occur.
+Quiescence without completion is not success. Late evidence is retained
+without changing the original disposition. Evidence after abandonment may
+show that an abandoned effect did occur. See disputed premises below.
 State which obligations remain blocked or claimed and preserve the run for
 resumption. A `faulted` run has evidence its program could not assimilate: the view names
 the occurrence and error, preserves the last admissible domain state, and
@@ -164,4 +164,10 @@ results and adequacy of the constructed program.
 
 ## Disputed premises
 
-Distinct late evidence about a folded disposition suspends new work and completion, not evidence custody. Inspect `disputes`, retrieve the relevant raw receipts, and independently adjudicate whether the entire current continuation remains justified. Record `affirm` only if that relationship is established; otherwise preserve the run and construct a successor. Read [receipt admission and adjudication](references/model.md). Raw `receipts` and `show --receipt` work with Python alone even when replay fails.
+Distinct late evidence about a folded disposition suspends new work and
+completion, not evidence custody. Inspect `disputes`, retrieve the relevant
+raw receipts, and independently adjudicate whether the entire current
+continuation remains justified. Record `affirm` only if that relationship is
+established; otherwise preserve the run and construct a successor.
+Read [receipt admission and adjudication](references/model.md).
+Raw `receipts` and `show --receipt` work with Python alone even when replay fails.

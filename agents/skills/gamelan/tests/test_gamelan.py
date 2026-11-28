@@ -410,7 +410,8 @@ class ContractTests(unittest.TestCase):
 
     def test_arguments_record_composes_a_job_poll(self):
         poll = rec(type=lit("Poll"), key=lit("Poll:job"), operation=lit("jobs.get"),
-                   arguments=rec(job_id=field("id")))
+                   arguments=rec(job_id=field("id")),
+                   scope={**field("scope"), "type_ann": "TMap"})
         status_is = lambda value: {"op": "Eq", "left": field("status"), "right": lit(value)}
         program = {
             "version": 1, "stimuli": ["Start"], "complete": "done",
@@ -436,6 +437,13 @@ class ContractTests(unittest.TestCase):
             body = {"trace_id": "t", "evaluator_template_id": "e"}
             view = cli.dispatch_cat_cafe(path, view["revision"], "1.0", CAT_DIR,
                                          grant(run, "1.0", "jobs.submit", {"body": body}))
+            self.assertEqual(view["ready"][0]["request"]["scope"], SCOPE)
+            other = {**SCOPE, "project": "other"}
+            view = cli.stored(path, {"op": "admit-scope", "scope": other}, view["revision"])
+            with patch.dict(os.environ, {"CAT_CAFE_PROJECT": "other"}):
+                with self.assertRaises(ValueError):
+                    cli.dispatch_cat_cafe(path, view["revision"], view["ready"][0]["id"], CAT_DIR)
+            self.assertEqual(remote.call_count, 1)
             while view["ready"]:
                 view = cli.dispatch_cat_cafe(path, view["revision"], view["ready"][0]["id"],
                                              CAT_DIR)
@@ -691,6 +699,29 @@ class ContractTests(unittest.TestCase):
             self.assertEqual(view["state"], {"successes": 2, "done": True})
             self.assertEqual(view["status"], "disputed")
             self.assertEqual(view, cli.stored(path))
+
+    def test_disputed_premise_blocks_its_emitted_effect(self):
+        p = copy.deepcopy(self.program)
+        p["transducers"][0]["rules"][0]["emits"] = p["transducers"][0]["rules"][0]["emits"][:1]
+        p["routes"]["Publish"] = "Published"
+        p["transducers"][0]["rules"][1]["emits"] = [
+            rec(type=lit("Publish"), key=lit("Publish:evaluator"),
+                operation=lit("evaluators.publish"), arguments=rec(body=rec(name=lit("candidate"))))]
+        with self.remote(return_value={"id": "published"}) as (path, remote):
+            run = cli.initialize(path, p)["run"]
+            for rev, operation in enumerate([START, self.trace[1], self.trace[4]]):
+                view = self.store(path, operation, rev)
+            successor = view["ready"][0]["id"]
+            self.assertEqual(view["ready"][0]["request"]["operation"], "evaluators.publish")
+            late = {**self.trace[4], "run": run, "outcome": "failed", "receipt": "contrary"}
+            view = cli.stored(path, late, view["revision"])
+            self.assertEqual(view["status"], "disputed")
+            self.assertEqual([x["id"] for x in view["blocked"]], [successor])
+            grant_ = grant(run, successor, "evaluators.publish", {"body": {"name": "candidate"}})
+            with self.assertRaises(ValueError):
+                cli.dispatch_cat_cafe(path, view["revision"], successor, CAT_DIR, grant_)
+            remote.assert_not_called()
+            self.assertEqual(cli.stored(path), view)
 
     def test_raw_receipt_recovery_does_not_require_replay_or_kernel(self):
         with tempfile.TemporaryDirectory() as tmp:

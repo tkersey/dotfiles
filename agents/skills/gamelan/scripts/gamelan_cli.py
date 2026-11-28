@@ -190,8 +190,9 @@ def evidence_ref(text):
 def cat_summary(result, envelope):
     """What the view shows of an observation; `show` returns the full result.
 
-    Computed once at admission, so views and replay digests stay
-    proportional to the number of observations, not their size.
+    Computed for each replayed admission. View and successor digest omit
+    full CAT Cafe observation bodies; domain state and requests may still
+    contain materialized evidence.
     """
     summary = {k: result[k] for k in ("status", "data_projected", "scope", "id", "next_cursor", "revision_id")
                if k in result}
