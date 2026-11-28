@@ -699,17 +699,18 @@ class ContractTests(unittest.TestCase):
                                      ["capture"]["http_status"], 503)
                 remote.assert_called_once()
 
-    def test_malformed_credential_is_rejected_before_claim(self):
+    def test_malformed_configuration_is_rejected_before_claim(self):
         args = {"body": {"trace_id": "t"}}
-        with self.remote() as (path, remote), \
-                patch.dict(os.environ, {"CAT_CAFE_TOKEN": "secret\r\n"}):
-            run = cli.initialize(path, self.cat_program("jobs.submit", args))["run"]
-            ready = self.store(path, START, 0)
-            with self.assertRaises(ValueError):
-                cli.dispatch_cat_cafe(path, 1, "1.0", CAT_DIR,
-                                      grant(run, "1.0", "jobs.submit", args))
-            self.assertEqual(cli.stored(path), ready)
-            remote.assert_not_called()
+        for env in ({"CAT_CAFE_TOKEN": "secret\r\n"},
+                    {"CAT_CAFE_URL": "https://example.invalid:bad"}):
+            with self.remote() as (path, remote), patch.dict(os.environ, env):
+                run = cli.initialize(path, self.cat_program("jobs.submit", args))["run"]
+                ready = self.store(path, START, 0)
+                with self.assertRaises(ValueError):
+                    cli.dispatch_cat_cafe(path, 1, "1.0", CAT_DIR,
+                                          grant(run, "1.0", "jobs.submit", args))
+                self.assertEqual(cli.stored(path), ready)
+                remote.assert_not_called()
 
     def test_oversize_cat_effect_rejected_before_claim(self):
         args = {"body": {"trace_id": "a" * 30}}

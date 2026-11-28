@@ -158,12 +158,17 @@ class Tests(unittest.TestCase):
 
     def test_header_values_are_validated_locally(self):
         for kwargs in ({"token": "secret\r\n"}, {"token": "two words"}, {"token": "é"},
-                       {"workspace": "w\x00"}, {"project": "工"}):
+                       {"workspace": "w\x00"}, {"project": "工"},
+                       {"url": "https://example.invalid:bad"},
+                       {"url": "https://example.invalid:99999"},
+                       {"url": "https://" + "a" * 64 + ".invalid"}):
             values = {"url": "https://example.invalid", "workspace": "w", "project": "p",
                       **kwargs}
             with self.assertRaises(ContractError):
                 Client(**values)
         Client("https://example.invalid", "équipe", "p", "abc.DEF-123_~+/=")
+        Client("https://example.invalid:8443", "w", "p")
+        Client("http://[::1]:8080", "w", "p")
 
     def test_unsent_request_is_rejected_not_ambiguous(self):
         listener = socket.socket()

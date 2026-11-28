@@ -219,6 +219,13 @@ class Client:
                 u.username is not None or u.password is not None or
                 u.query or u.fragment or u.path not in {"", "/"}):
             raise ContractError("CAT_CAFE_URL must be an HTTP(S) origin")
+        try:
+            # urlsplit defers port parsing, and an unencodable host fails at
+            # name lookup: both are local errors, never ambiguous effects.
+            u.port
+            u.hostname.encode("idna")
+        except ValueError as exc:
+            raise ContractError("CAT_CAFE_URL must be an HTTP(S) origin") from exc
         if self.token and u.scheme != "https":
             raise ContractError("bearer credentials require HTTPS")
         segment(self.workspace)
