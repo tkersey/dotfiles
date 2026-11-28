@@ -2,6 +2,7 @@
 """Bounded CAT Cafe domain operations, shared by CLI and Gamelan."""
 import argparse
 import hashlib
+import http.client
 import json
 import os
 import sys
@@ -41,6 +42,7 @@ class Operation:
     effect: str = "read"
     body: bool = False
     global_route: bool = False
+    required: str = ""  # required query parameters
 
     def schema(self):
         properties = {}
@@ -49,8 +51,10 @@ class Operation:
         for name in self.query.split():
             properties[name] = ({"type": "integer", "minimum": 0}
                                 if name in {"limit", "offset"}
+                                else {"type": "string", "minLength": 1}
+                                if name in self.required.split()
                                 else {"type": "string"})
-        required = self.fields.split()
+        required = self.fields.split() + self.required.split()
         if self.body:
             properties["body"] = {"type": "object"}
             required.append("body")
@@ -61,7 +65,7 @@ class Operation:
 OPERATIONS = {
     "server.info": Operation("/api/info", global_route=True),
     "projects.list": Operation("/api/projects", global_route=True),
-    "traces.search": Operation("/traces", query="start end limit cursor service_name service_namespace"),
+    "traces.search": Operation("/traces", query="start end limit cursor service_name service_namespace", required="limit"),
     "traces.get": Operation("/traces/{trace_id}/tree", "trace_id"),
     "traces.node": Operation("/traces/{trace_id}/nodes/{node_id}", "trace_id node_id"),
     "scores.list": Operation("/traces/{trace_id}/scores", "trace_id", "limit"),
@@ -85,7 +89,7 @@ OPERATIONS = {
     "experiments.get": Operation("/experiments/{experiment_id}", "experiment_id"),
     "experiments.runs": Operation("/experiments/{experiment_id}/runs", "experiment_id"),
     "experiments.evaluations": Operation("/experiments/{experiment_id}/runs/{run_id}/evaluations", "experiment_id run_id"),
-    "experiments.compare": Operation("/experiments/compare", query="experiment_a experiment_b"),
+    "experiments.compare": Operation("/experiments/compare", query="experiment_a experiment_b", required="experiment_a experiment_b"),
     "rules.list": Operation("/online-eval-rules"),
     "rules.get": Operation("/online-eval-rules/{rule_id}", "rule_id"),
     "rules.create": Operation("/online-eval-rules", method="POST", effect="ongoing", body=True),
@@ -105,10 +109,7 @@ def describe(name):
     if name not in OPERATIONS:
         raise ContractError("unknown operation")
     op = OPERATIONS[name]
-    schema = op.schema()
-    if name == "experiments.compare":
-        schema["required"] = ["experiment_a", "experiment_b"]
-    return {"operation": name, "effect": op.effect, "arguments": schema}
+    return {"operation": name, "effect": op.effect, "arguments": op.schema()}
 
 
 def validate(value, schema):
@@ -203,7 +204,7 @@ class Client:
             return decode(raw)
         except HTTPError as exc:
             raise RemoteError(f"HTTP {exc.code}") from exc
-        except (URLError, OSError, ValueError) as exc:
+        except (URLError, OSError, ValueError, http.client.HTTPException) as exc:
             raise RemoteError("transport or response decoding failed") from exc
 
 
@@ -269,11 +270,16 @@ def interpret(name, value):
     return "ok"
 
 
-def execute(name, args, client=None, authorize=None):
+def plan(name, args, client=None):
+    """Decide everything that does not require I/O. Never contacts the server.
+
+    A ContractError here is a deterministic local rejection: nothing was sent.
+    Local operations are computed here because they are pure.
+    """
     contract = describe(name)
     validate(args, contract["arguments"])
     if name in LOCAL:
-        return {"operation": name, "status": "ok", "data": local(name, args)}
+        return {"operation": name, "effect": "local", "data": local(name, args)}
     op = OPERATIONS[name]
     if client is None:
         raise ContractError("remote operation requires an explicit client")
@@ -282,22 +288,51 @@ def execute(name, args, client=None, authorize=None):
         path = "/api/projects/" + segment(client.project) + path
     query = {k: args[k] for k in op.query.split() if k in args}
     body = dict(args["body"]) if op.body else None
-    if name.startswith("rules.") and name in {"rules.preview", "rules.backfill"}:
+    if name in {"rules.preview", "rules.backfill"}:
         if not isinstance(body.get("from"), str) or not isinstance(body.get("to"), str) or type(body.get("limit")) is not int or not 1 <= body["limit"] <= 10000:
             raise ContractError("backfill requires explicit from, to and limit")
         body["dry_run"] = name == "rules.preview"
-    scope = {"workspace": client.workspace, "project": client.project}
-    if op.effect != "read":
-        if authorize is None or authorize(name, scope, {**args, **({"body": body} if op.body else {})}) is not True:
-            raise ContractError("operation requires explicit effect authorization")
+    return {"operation": name, "effect": op.effect, "method": op.method, "path": path,
+            "query": query, "body": body,
+            "scope": {"workspace": client.workspace, "project": client.project},
+            "effective": {**args, **({"body": body} if op.body else {})}}
+
+
+def authorized(prepared, authorize):
+    """Require a host decision on the exact effective arguments of an effect."""
+    if prepared["effect"] in {"local", "read"}:
+        return
+    if authorize is None or authorize(prepared["operation"], prepared["scope"],
+                                      prepared["effective"]) is not True:
+        raise ContractError("operation requires explicit effect authorization")
+
+
+def send(prepared, client):
+    """Perform the I/O of a planned operation; remote outcomes become envelopes."""
+    name = prepared["operation"]
+    if prepared["effect"] == "local":
+        return {"operation": name, "status": "ok", "data": prepared["data"]}
+    scope = prepared["scope"]
+    # A failed read is terminal; a failed effect may still have occurred.
+    unknown = "failed" if prepared["effect"] == "read" else "effect_unknown"
     try:
-        value = client.request(op.method, path, query, body)
+        value = client.request(prepared["method"], prepared["path"],
+                               prepared["query"], prepared["body"])
+    except RemoteError as exc:
+        return {"operation": name, "scope": scope, "status": unknown, "error": str(exc)}
+    try:
         status = interpret(name, value)
     except RemoteError as exc:
-        return {"operation": name, "scope": scope,
-                "status": "failed" if op.effect == "read" else "effect_unknown",
-                "error": str(exc)}
+        # The response arrived. Keep it: it may identify a created resource.
+        return {"operation": name, "scope": scope, "status": unknown,
+                "error": str(exc), "data": value}
     return {"operation": name, "scope": scope, "status": status, "data": value}
+
+
+def execute(name, args, client=None, authorize=None):
+    prepared = plan(name, args, client)
+    authorized(prepared, authorize)
+    return send(prepared, client)
 
 
 def main(argv=None):

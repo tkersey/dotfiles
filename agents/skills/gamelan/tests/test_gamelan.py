@@ -1,6 +1,8 @@
 """Run with the pinned Gamelan SDK: uv run --with gamelan==0.0.11 python -m unittest discover -s tests."""
+import contextlib
 import copy
 import importlib.util
+import io
 from pathlib import Path
 import sqlite3
 import os
@@ -11,15 +13,48 @@ import tempfile
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
+CAT_DIR = ROOT.parent / "cat-cafe"
 spec = importlib.util.spec_from_file_location("gamelan_skill_cli", ROOT / "scripts/gamelan_cli.py")
 cli = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(cli)
+
+ENV = {"CAT_CAFE_URL": "https://example.invalid",
+       "CAT_CAFE_WORKSPACE": "w", "CAT_CAFE_PROJECT": "p"}
+SCOPE = {"origin": ENV["CAT_CAFE_URL"], "workspace": "w", "project": "p"}
+START = {"op": "event", "tag": "Start", "data": {}}
+
+
+def lit(value):
+    kind = {bool: "Bool", int: "Int", str: "Str"}[type(value)]
+    return {"op": "Lit", "value": {"type": kind, "value": value}}
+
+
+def rec(**fields):
+    return {"op": "Rec", "fields": [{"key": k, "val_expr": v} for k, v in fields.items()]}
+
+
+def field(key):
+    return {"op": "MGet", "map": {"op": "Ref", "name": "result"}, "key": lit(key),
+            "type_ann": "TStr"}
+
+
+def grant(run, occurrence, operation, arguments):
+    return {"run": run, "occurrence": occurrence, "operation": operation,
+            "scope": SCOPE, "arguments": arguments}
 
 
 class ContractTests(unittest.TestCase):
     def setUp(self):
         self.program = cli.read(ROOT / "assets/two-researchers.json")
         self.trace = cli.read(ROOT / "assets/two-researchers.trace.json")
+        self.cat = cli.load_cat_cafe(CAT_DIR)
+
+    @contextlib.contextmanager
+    def remote(self, **mock):
+        with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, ENV, clear=True), \
+                patch.object(cli, "load_cat_cafe", return_value=self.cat), \
+                patch.object(self.cat.Client, "request", **mock) as request:
+            yield Path(tmp) / "run.sqlite", request
 
     def test_join_in_reverse_order(self):
         partial = cli.simulate(self.program, self.trace[:-1])
@@ -63,16 +98,31 @@ class ContractTests(unittest.TestCase):
     def test_durable_replay_and_stale_revision(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "run.sqlite"
-            cli.initialize(path, self.program)
+            run = cli.initialize(path, self.program)["run"]
             for rev, op in enumerate(self.trace):
                 view = cli.stored(path, op, rev)
                 self.assertEqual(view, cli.stored(path))
-                self.assertEqual(view, cli.simulate(self.program, self.trace[:rev+1]))
+                self.assertEqual(view, cli.simulate(self.program, self.trace[:rev+1], run))
                 with self.assertRaises(ValueError):
                     cli.stored(path, op, rev)
                 self.assertEqual(view, cli.stored(path))
             with self.assertRaises(FileExistsError):
                 cli.initialize(path, self.program)
+
+    def test_runs_have_distinct_identities(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            a = cli.initialize(Path(tmp) / "a.sqlite", self.program)["run"]
+            b = cli.initialize(Path(tmp) / "b.sqlite", self.program)["run"]
+            self.assertNotEqual(a, b)
+
+    def test_failed_initialization_leaves_no_run_file(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "run.sqlite"
+            with patch.object(cli, "open_run", side_effect=sqlite3.OperationalError("disk")):
+                with self.assertRaises(sqlite3.OperationalError):
+                    cli.initialize(path, self.program)
+            self.assertFalse(path.exists())
+            cli.initialize(path, self.program)
 
     def test_failed_operation_does_not_publish(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -88,7 +138,7 @@ class ContractTests(unittest.TestCase):
             path = Path(tmp) / "run.sqlite"
             cli.initialize(path, self.program)
             cli.stored(path, self.trace[0], 0)
-            with sqlite3.connect(path) as db:
+            with contextlib.closing(sqlite3.connect(path)) as db, db:
                 db.execute("UPDATE journal SET successor='wrong'")
             with self.assertRaises(ValueError):
                 cli.stored(path)
@@ -102,25 +152,72 @@ class ContractTests(unittest.TestCase):
         )
         self.assertEqual(cli.decode(run.stdout)["status"], "complete")
 
-    def cat_program(self, operation="calibrate.binary", args=None):
+    def test_verify_checks_an_authored_subset(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            expected = Path(tmp) / "expected.json"
+            argv = ["verify", str(ROOT / "assets/two-researchers.json"),
+                    str(ROOT / "assets/two-researchers.trace.json"), str(expected)]
+            for document, code in (
+                    ({"status": "complete", "state": {"done": True},
+                      "completed": [{"outcome": "succeeded"}, {"outcome": "succeeded"}]}, 0),
+                    ({"state": {"done": False}}, 1),
+                    ({"state": {"successes": True}}, 1),
+                    ({"completed": [{"outcome": "succeeded"}]}, 1)):
+                expected.write_text(cli.encode(document), encoding="utf-8")
+                with contextlib.redirect_stdout(io.StringIO()):
+                    self.assertEqual(cli.main(argv), code, document)
+
+    def test_unreactable_result_is_recorded_and_faults_the_run(self):
+        p = copy.deepcopy(self.program)
+        p["transducers"][0]["rules"][1]["emits"] = [
+            rec(type=lit("Research"), key=lit("unscoped"), objective=lit("follow up"))]
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "run.sqlite"
+            cli.initialize(path, p)
+            for rev, op in enumerate(self.trace[:3]):
+                cli.stored(path, op, rev)
+            view = cli.stored(path, self.trace[3], 3)
+            self.assertEqual(view["status"], "faulted")
+            self.assertEqual(view["fault"]["id"], "1.1")
+            self.assertEqual(view["completed"][0]["result"], {"finding": "independent challenge"})
+            self.assertFalse(view["completed"][0]["folded"])
+            for op in (START, {"op": "claim", "id": "1.0"}):
+                with self.assertRaises(ValueError):
+                    cli.stored(path, op, view["revision"])
+            # Work already in flight can still deliver its evidence.
+            view = cli.stored(path, self.trace[4], view["revision"])
+            self.assertEqual([i["folded"] for i in view["completed"]], [False, False])
+            self.assertEqual(view["status"], "faulted")
+            self.assertEqual(view, cli.stored(path))
+
+    def cat_program(self, operation="calibrate.binary", args=None, record=None):
         p = copy.deepcopy(self.program)
         if args is None:
             args = {"cases": [{"id": "a", "reference": "pass", "candidate": "fail"}]}
         emit = p["transducers"][0]["rules"][0]["emits"][0]
         emit["fields"] = emit["fields"][:2] + [
-            {"key": "operation", "val_expr": {"op": "Lit",
-             "value": {"type": "Str", "value": operation}}},
-            {"key": "arguments_json", "val_expr": {"op": "Lit",
-             "value": {"type": "Str", "value": cli.encode(args)}}},
+            {"key": "operation", "val_expr": lit(operation)},
+            {"key": "arguments", "val_expr": record} if record is not None else
+            {"key": "arguments_json", "val_expr": lit(cli.encode(args))},
         ]
         p["transducers"][0]["rules"][0]["emits"] = [emit]
         return p
+
+    def test_cat_request_requires_exactly_one_argument_form(self):
+        p = self.cat_program()
+        emit = p["transducers"][0]["rules"][0]["emits"][0]
+        emit["fields"].append({"key": "arguments", "val_expr": rec()})
+        with self.assertRaises(ValueError):
+            cli.simulate(p, [START])
+        with self.assertRaises(ValueError):
+            cli.simulate(self.cat_program(record=lit("not a record")), [START])
 
     def test_cat_cafe_observation_is_not_success(self):
         p = self.cat_program()
         trace = [
             self.trace[0],
-            {"op": "claim", "id": "1.0", "binding": {"effect": "local", "scope": None}},
+            {"op": "claim", "id": "1.0", "binding": {"effect": "local", "scope": None,
+                                                      "authorization": None}},
             {"op": "cat-observe", "id": "1.0", "receipt": "simulation",
              "envelope_json": '{"operation":"calibrate.binary","status":"ok","data":{"score":0.125}}'},
         ]
@@ -132,11 +229,10 @@ class ContractTests(unittest.TestCase):
         self.assertEqual(result["status"], "quiescent")
         self.assertEqual(result["state"]["successes"], 0)
 
-    def test_cat_cafe_unknown_stays_claimed_and_cannot_be_resolved_generically(self):
+    def test_cat_cafe_unknown_stays_claimed_until_abandoned(self):
         p = self.cat_program("jobs.submit", {"body": {}})
         claim = {"op": "claim", "id": "1.0", "binding": {
-            "effect": "paid_or_compute", "scope": {
-                "origin": "https://example.invalid", "workspace": "w", "project": "p"}}}
+            "effect": "paid_or_compute", "scope": SCOPE, "authorization": "0" * 64}}
         observation = {"op": "cat-observe", "id": "1.0", "receipt": "simulation",
                        "envelope_json": cli.encode({"operation": "jobs.submit",
                            "scope": {"workspace": "w", "project": "p"},
@@ -147,91 +243,189 @@ class ContractTests(unittest.TestCase):
                          "effect_unknown")
         self.assertEqual(result["status"], "awaiting_effects")
         self.assertFalse(result["ready"])
+        for bad in (claim, {"op": "resolve", "id": "1.0", "outcome": "succeeded",
+                            "result": {}, "receipt": "forged"},
+                    {**observation, "envelope_json": cli.encode({
+                        "operation": "jobs.submit",
+                        "scope": {"workspace": "w", "project": "other"}, "status": "ok"})},
+                    {"op": "claim", "id": "1.0", "binding": {
+                        "effect": "paid_or_compute", "scope": SCOPE, "authorization": None}},
+                    {"op": "abandon", "id": "1.0", "reason": "", "receipt": "r"}):
+            with self.assertRaises(ValueError):
+                cli.simulate(p, trace + [bad])
+        abandoned = cli.simulate(p, trace + [{
+            "op": "abandon", "id": "1.0", "reason": "no durable job record found",
+            "receipt": "jobs.list:empty"}])
+        item = abandoned["completed"][0]
+        self.assertEqual(item["outcome"], "unresolved")
+        self.assertEqual(item["result"]["observations"][0]["result"]["status"],
+                         "effect_unknown")
+        self.assertEqual(abandoned["status"], "quiescent")
+        self.assertEqual(abandoned["state"]["successes"], 0)
         with self.assertRaises(ValueError):
-            cli.simulate(p, trace + [claim])
-        with self.assertRaises(ValueError):
-            cli.simulate(p, trace + [{"op":"resolve","id":"1.0",
-                                      "outcome":"succeeded","result":{},"receipt":"forged"}])
-        bad = {**observation, "envelope_json": cli.encode({
-            "operation":"jobs.submit","scope":{"workspace":"w","project":"other"},
-            "status":"ok"})}
-        with self.assertRaises(ValueError):
-            cli.simulate(p, trace + [bad])
+            cli.simulate(p, [self.trace[0], {"op": "abandon", "id": "1.0",
+                                             "reason": "never claimed", "receipt": "r"}])
 
     def test_cat_cafe_local_integration(self):
-        cat_dir = ROOT.parent / "cat-cafe"
-        self.assertTrue((cat_dir / "scripts/cat_cafe.py").is_file(),
+        self.assertTrue((CAT_DIR / "scripts/cat_cafe.py").is_file(),
                         "install CAT Cafe alongside Gamelan to run integration tests")
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "run.sqlite"
             cli.initialize(path, self.cat_program())
             cli.stored(path, self.trace[0], 0)
-            result = cli.dispatch_cat_cafe(path, 1, "1.0", cat_dir)
+            result = cli.dispatch_cat_cafe(path, 1, "1.0", CAT_DIR)
             self.assertEqual(result["completed"][0]["outcome"], "observed")
             data = result["completed"][0]["result"]["data"]
             self.assertEqual(data["counts"]["false_fail"], 1)
             self.assertEqual(result, cli.stored(path))
             with self.assertRaises(ValueError):
-                cli.dispatch_cat_cafe(path, result["revision"], "1.0", cat_dir)
+                cli.dispatch_cat_cafe(path, result["revision"], "1.0", CAT_DIR)
+
+    def test_local_rejection_leaves_obligation_ready(self):
+        duplicate = {"cases": [{"id": "a", "reference": "pass", "candidate": "pass"}] * 2}
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "run.sqlite"
+            cli.initialize(path, self.cat_program(args=duplicate))
+            ready = cli.stored(path, self.trace[0], 0)
+            with self.assertRaises(ValueError):
+                cli.dispatch_cat_cafe(path, 1, "1.0", CAT_DIR)
+            self.assertEqual(cli.stored(path), ready)
+
+    def test_read_rejection_leaves_obligation_ready(self):
+        with self.remote() as (path, remote):
+            cli.initialize(path, self.cat_program("rules.preview", {"rule_id": "r", "body": {}}))
+            ready = cli.stored(path, self.trace[0], 0)
+            with self.assertRaises(ValueError):
+                cli.dispatch_cat_cafe(path, 1, "1.0", CAT_DIR)
+            self.assertEqual(cli.stored(path), ready)
+            remote.assert_not_called()
+
+    def test_failed_read_is_terminal(self):
+        with self.remote(side_effect=self.cat.RemoteError("HTTP 503")) as (path, remote):
+            cli.initialize(path, self.cat_program("traces.get", {"trace_id": "t"}))
+            cli.stored(path, self.trace[0], 0)
+            result = cli.dispatch_cat_cafe(path, 1, "1.0", CAT_DIR)
+            self.assertEqual(result["completed"][0]["result"]["status"], "failed")
+            self.assertEqual(result["status"], "quiescent")
+            remote.assert_called_once()
 
     def test_native_cat_cafe_effect_authorization_and_pending_job(self):
-        module = cli.load_cat_cafe(ROOT.parent / "cat-cafe")
-        p = self.cat_program("jobs.submit", {
-            "body": {"trace_id": "t", "evaluator_template_id": "e"}})
-        env = {"CAT_CAFE_URL": "https://example.invalid",
-               "CAT_CAFE_WORKSPACE": "w", "CAT_CAFE_PROJECT": "p"}
-        authorization = {"operation": "jobs.submit",
-                         "scope": {"origin": env["CAT_CAFE_URL"],
-                                   "workspace": "w", "project": "p"},
-                         "arguments": {"body": {"trace_id": "t",
-                                                "evaluator_template_id": "e"}}}
-        with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, env, clear=True), \
-                patch.object(cli, "load_cat_cafe", return_value=module), \
-                patch.object(module.Client, "request",
-                             return_value={"id": "job-1", "status": "pending"}) as remote:
-            path = Path(tmp) / "run.sqlite"
-            cli.initialize(path, p)
+        args = {"body": {"trace_id": "t", "evaluator_template_id": "e"}}
+        with self.remote(return_value={"id": "job-1", "status": "pending"}) as (path, remote):
+            run = cli.initialize(path, self.cat_program("jobs.submit", args))["run"]
             ready = cli.stored(path, self.trace[0], 0)
-            for grant in (None, {**authorization, "scope": {
-                    **authorization["scope"], "project": "wrong"}},
-                    {**authorization, "arguments": {"body": {"trace_id": "wrong"}}}):
+            good = grant(run, "1.0", "jobs.submit", args)
+            for bad in (None, {**good, "scope": {**SCOPE, "project": "wrong"}},
+                        {**good, "arguments": {"body": {"trace_id": "wrong"}}},
+                        {**good, "run": "another-run"}, {**good, "occurrence": "1.1"},
+                        {k: v for k, v in good.items() if k != "run"}):
                 with self.assertRaises(ValueError):
-                    cli.dispatch_cat_cafe(path, 1, "1.0", ROOT.parent / "cat-cafe", grant)
+                    cli.dispatch_cat_cafe(path, 1, "1.0", CAT_DIR, bad)
                 self.assertEqual(cli.stored(path), ready)
                 remote.assert_not_called()
-            result = cli.dispatch_cat_cafe(path, 1, "1.0",
-                                           ROOT.parent / "cat-cafe", authorization)
+            result = cli.dispatch_cat_cafe(path, 1, "1.0", CAT_DIR, good)
             remote.assert_called_once_with("POST", "/api/projects/p/eval-jobs", {},
-                                           authorization["arguments"]["body"])
-            observation = result["completed"][0]["result"]
-            self.assertEqual(observation["status"], "pending")
-            self.assertEqual(observation["id"], "job-1")
+                                           args["body"])
+            item = result["completed"][0]
+            self.assertEqual(item["binding"]["authorization"], cli.digest(good))
+            self.assertEqual(item["result"]["status"], "pending")
+            self.assertEqual(item["result"]["id"], "job-1")
             self.assertEqual(result["status"], "quiescent")
             self.assertFalse(result["state"]["done"])
 
-    def test_native_cat_cafe_ambiguous_effect_is_not_reissued(self):
-        module = cli.load_cat_cafe(ROOT.parent / "cat-cafe")
-        p = self.cat_program("jobs.submit", {"body": {"trace_id": "t"}})
-        env = {"CAT_CAFE_URL": "https://example.invalid",
-               "CAT_CAFE_WORKSPACE": "w", "CAT_CAFE_PROJECT": "p"}
-        grant = {"operation": "jobs.submit",
-                 "scope": {"origin": env["CAT_CAFE_URL"], "workspace": "w", "project": "p"},
-                 "arguments": {"body": {"trace_id": "t"}}}
-        with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, env, clear=True), \
-                patch.object(cli, "load_cat_cafe", return_value=module), \
-                patch.object(module.Client, "request",
-                             side_effect=module.RemoteError("simulated connection loss")) as remote:
-            path = Path(tmp) / "run.sqlite"
-            cli.initialize(path, p)
+    def test_grant_authorizes_one_occurrence_only(self):
+        args = {"body": {"trace_id": "t", "evaluator_template_id": "e"}}
+        p = self.cat_program("jobs.submit", args)
+        emits = p["transducers"][0]["rules"][0]["emits"]
+        second = copy.deepcopy(emits[0])
+        second["fields"][1]["val_expr"] = lit("Research:second")
+        emits.append(second)
+        with self.remote(return_value={"id": "job-1", "status": "pending"}) as (path, remote):
+            run = cli.initialize(path, p)["run"]
             cli.stored(path, self.trace[0], 0)
-            result = cli.dispatch_cat_cafe(path, 1, "1.0", ROOT.parent / "cat-cafe", grant)
+            first = grant(run, "1.0", "jobs.submit", args)
+            view = cli.dispatch_cat_cafe(path, 1, "1.0", CAT_DIR, first)
+            with self.assertRaises(ValueError):
+                cli.dispatch_cat_cafe(path, view["revision"], "1.1", CAT_DIR, first)
+            self.assertEqual(remote.call_count, 1)
+
+    def test_backfill_grant_names_native_effective_arguments(self):
+        args = {"rule_id": "r", "body": {"from": "a", "to": "b", "limit": 5}}
+        with self.remote(return_value={"complete": True, "incomplete": False}) as (path, remote):
+            run = cli.initialize(path, self.cat_program("rules.backfill", args))["run"]
+            cli.stored(path, self.trace[0], 0)
+            with self.assertRaises(ValueError):
+                cli.dispatch_cat_cafe(path, 1, "1.0", CAT_DIR,
+                                      grant(run, "1.0", "rules.backfill", args))
+            effective = {**args, "body": {**args["body"], "dry_run": False}}
+            result = cli.dispatch_cat_cafe(path, 1, "1.0", CAT_DIR,
+                                           grant(run, "1.0", "rules.backfill", effective))
+            self.assertEqual(result["completed"][0]["result"]["status"], "ok")
+            self.assertIs(remote.call_args.args[3]["dry_run"], False)
+
+    def test_native_cat_cafe_ambiguous_effect_is_not_reissued(self):
+        args = {"body": {"trace_id": "t"}}
+        with self.remote(side_effect=self.cat.RemoteError("simulated connection loss")) as (path, remote):
+            run = cli.initialize(path, self.cat_program("jobs.submit", args))["run"]
+            cli.stored(path, self.trace[0], 0)
+            good = grant(run, "1.0", "jobs.submit", args)
+            result = cli.dispatch_cat_cafe(path, 1, "1.0", CAT_DIR, good)
             self.assertEqual(result["claimed"][0]["observations"][0]["result"]["status"],
                              "effect_unknown")
             with self.assertRaises(ValueError):
-                cli.dispatch_cat_cafe(path, result["revision"], "1.0",
-                                      ROOT.parent / "cat-cafe", grant)
+                cli.dispatch_cat_cafe(path, result["revision"], "1.0", CAT_DIR, good)
             remote.assert_called_once()
             self.assertEqual(cli.stored(path), result)
+
+    def test_uninterpretable_effect_response_is_retained(self):
+        args = {"body": {"trace_id": "t"}}
+        with self.remote(return_value={"id": "job-777", "status": "queued"}) as (path, remote):
+            run = cli.initialize(path, self.cat_program("jobs.submit", args))["run"]
+            cli.stored(path, self.trace[0], 0)
+            result = cli.dispatch_cat_cafe(path, 1, "1.0", CAT_DIR,
+                                           grant(run, "1.0", "jobs.submit", args))
+            observed = result["claimed"][0]["observations"][0]["result"]
+            self.assertEqual(observed["status"], "effect_unknown")
+            self.assertEqual(observed["id"], "job-777")
+            remote.assert_called_once()
+
+    def test_arguments_record_composes_a_job_poll(self):
+        poll = rec(type=lit("Poll"), key=lit("Poll:job"), operation=lit("jobs.get"),
+                   arguments=rec(job_id=field("id")))
+        status_is = lambda value: {"op": "Eq", "left": field("status"), "right": lit(value)}
+        program = {
+            "version": 1, "stimuli": ["Start"], "complete": "done",
+            "routes": {"Submit": "Submitted", "Poll": "Polled"},
+            "transducers": [{"name": "job", "slots": [
+                {"name": "done", "initial": {"type": "Bool", "value": False}}], "rules": [
+                {"on": "Start", "guard": lit(True), "updates": [], "emits": [
+                    rec(type=lit("Submit"), key=lit("Submit:job"), operation=lit("jobs.submit"),
+                        arguments=rec(body=rec(trace_id=lit("t"),
+                                               evaluator_template_id=lit("e"))))]},
+                {"on": "Submitted", "guard": status_is("pending"), "updates": [],
+                 "emits": [poll]},
+                {"on": "Polled", "guard": status_is("pending"), "updates": [],
+                 "emits": [poll]},
+                {"on": "Polled", "guard": status_is("unverified_measurement"),
+                 "updates": [{"slot": "done", "expr": lit(True)}], "emits": []}]}]}
+        job = 'job"1'  # quotes compose safely in a record
+        responses = [{"id": job, "status": "pending"}, {"id": job, "status": "running"},
+                     {"id": job, "status": "completed", "scores": [{"score": 1}]}]
+        with self.remote(side_effect=responses) as (path, remote):
+            run = cli.initialize(path, program)["run"]
+            view = cli.stored(path, START, 0)
+            body = {"trace_id": "t", "evaluator_template_id": "e"}
+            view = cli.dispatch_cat_cafe(path, view["revision"], "1.0", CAT_DIR,
+                                         grant(run, "1.0", "jobs.submit", {"body": body}))
+            while view["ready"]:
+                view = cli.dispatch_cat_cafe(path, view["revision"], view["ready"][0]["id"],
+                                             CAT_DIR)
+            self.assertEqual(view["status"], "complete")
+            self.assertEqual([c.args[:2] for c in remote.call_args_list], [
+                ("POST", "/api/projects/p/eval-jobs"),
+                ("GET", "/api/projects/p/eval-jobs/job%221"),
+                ("GET", "/api/projects/p/eval-jobs/job%221")])
+            self.assertEqual(view, cli.stored(path))
 
     def test_parser(self):
         for text in ('{"a":1,"a":2}', '{"a":1.0}', '{"a":9223372036854775808}'):

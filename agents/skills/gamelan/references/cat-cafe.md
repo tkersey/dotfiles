@@ -7,11 +7,13 @@ HTTP, measurement interpretation, and calibration. Do not invoke its higher-orde
 Gamelan composition guidance from inside a Gamelan operation.
 
 The sibling skill exposes `scripts/cat_cafe.py` with `describe(operation)`,
-`validate(arguments, schema)`, `Client.from_env()`, and
-`execute(operation, arguments, client, authorize)`. Gamelan calls those
-actual functions. It does not duplicate the operation catalog or issue its
-own HTTP requests. The CAT Cafe skill also supports native ToolSource
-registration for other Gamelan SDK hosts; do not start another such host
+`Client.from_env()`, and `execute(operation, arguments, client, authorize)`,
+which is `plan` (all validation, no I/O), `authorized` (the effect callback)
+and `send` (the only I/O). Gamelan calls `plan` and `authorized` before the
+claim and `send` after it, so every deterministic rejection precedes the
+claim. It does not duplicate the operation catalog or issue its own HTTP
+requests. The CAT Cafe skill also supports native ToolSource registration for
+hosts that run the Gamelan SDK runtime directly; do not start such a host
 inside this local step protocol.
 
 ## Worked local example
@@ -26,15 +28,18 @@ and independently established reference judgments. No network is needed.
 
 ## Request representation
 
-A transducer emits an ordinary record with exactly these fields:
+A transducer emits an ordinary record with type, key, operation and exactly
+one argument form:
 
 ```json
-{"type":"Evidence","key":"Evidence:case-a","operation":"traces.get","arguments_json":"{\"trace_id\":\"TRACE_ID\"}"}
+{"type":"Evidence","key":"Evidence:case-a","operation":"traces.get","arguments":{"trace_id":"TRACE_ID"}}
 ```
 
-Choose a declared result route for Evidence. arguments_json is a JSON object
-encoded as text so fractional CAT Cafe numbers are preserved even though
-Gamelan values have no fractional numeric type. Use native CAT Cafe describe
+Choose a declared result route for Evidence. Prefer the `arguments` record:
+values computed from state or results (e.g. `MGet` of a returned job `id`)
+compose without escaping. Use `arguments_json`, a JSON object encoded as text,
+only when an argument needs a fractional number, which Gamelan values cannot
+represent; never assemble it from untrusted strings with `StrCat`. Use native CAT Cafe describe
 to establish the argument contract. The runtime resolves the selected skill
 directory explicitly; a program cannot choose a script path, HTTP origin,
 credentials, workspace or project.
@@ -46,21 +51,27 @@ uv run --script "$skill_dir/scripts/gamelan_cli.py" cat-cafe run.sqlite \
 
 Remote operations require the explicitly selected CAT Cafe environment.
 Local calibration and fingerprint operations do not. The native client is
-bound before claim; the journal retains effect class and origin/workspace/project,
-never the bearer credential. For paid, persistent, or ongoing effects, add
-`--authorization approved.json`, where the trusted caller independently
-establishes the actual grant and supplies this shape:
+bound and the operation planned before claim. A rejected plan (invalid
+arguments, missing backfill bounds, duplicate calibration cases) or grant
+leaves the obligation ready; nothing is sent or claimed. For paid,
+persistent, or ongoing effects, add `--authorization approved.json`, where the
+trusted caller independently establishes the actual grant for this run (the
+view's `run`) and occurrence and supplies this shape:
 
 ```json
-{"operation":"jobs.submit","scope":{"origin":"https://AUTHORIZED_ORIGIN","workspace":"WORKSPACE","project":"PROJECT"},"arguments":{"body":{"trace_id":"TRACE_ID","evaluator_template_id":"TEMPLATE_ID"}}}
+{"run":"RUN_ID","occurrence":"1.0","operation":"jobs.submit","scope":{"origin":"https://AUTHORIZED_ORIGIN","workspace":"WORKSPACE","project":"PROJECT"},"arguments":{"body":{"trace_id":"TRACE_ID","evaluator_template_id":"TEMPLATE_ID"}}}
 ```
 
 The file is a caller assertion of authority, not an authentication mechanism.
-The bridge checks exact operation, scope and effective arguments in CAT Cafe's
-native callback. For rules.backfill the authorized body includes dry_run:false,
-as required by the native normalization. Do not manufacture grants from
-program output. No implicit approval, automatic resubmission or credential
-persistence. Restrict the local run and authorization file to trusted callers.
+The bridge checks exact run, occurrence, operation, scope and effective
+arguments, the last in CAT Cafe's native callback. Because an occurrence is
+claimed once, a grant authorizes at most one invocation. The claim binding
+journals effect class, origin/workspace/project and the grant's digest
+(`authorization`, null for read/local), never the bearer credential. For
+rules.backfill the authorized body includes dry_run:false, as required by the
+native normalization. Do not manufacture grants from program output. No
+implicit approval, automatic resubmission or credential persistence. Restrict
+the local run and authorization file to trusted callers.
 
 ## Observations and continuations
 
@@ -86,16 +97,24 @@ appropriate. Do not treat submission as completion. For partial pages retain
 the cursor, coverage and prior data. For a measurement, independently establish
 what its scores mean. The script does not poll autonomously.
 
-effect_unknown leaves the occurrence claimed and retains the envelope in
-its observations. The command never reissues claimed work. Reconcile
-against CAT Cafe's durable records before any authorized new attempt.
-A response with an unexpected operation, scope, or status is not a valid
-observation. The bridge records uncertainty instead.
+Only a paid, persistent or ongoing operation can yield effect_unknown: a
+transport failure, an uninterpretable response, or an inadmissible response
+after it was sent. A received response is retained in the envelope's data
+even when its status cannot be interpreted, so a returned job `id` remains
+available for reconciliation. A read or local failure is a terminal `failed`
+observation. effect_unknown leaves the occurrence claimed and retains the
+envelope in its observations. The command never reissues claimed work.
+Reconcile against CAT Cafe's durable records before any authorized new
+attempt. If reconciliation cannot establish what happened, `abandon` the
+occurrence with the reason and evidence reference; the program receives
+outcome `unresolved`, never a fabricated observation.
 
 If recording an actual response fails, the script returns
 observation_not_committed with the exact observation operation. Save it
 privately and apply it with the latest revision after reconciling; never
-repeat the external operation to obtain another response. A crash before
+repeat the external operation to obtain another response. A program that
+cannot react to the response does not cause this: the response is journaled
+and the run becomes `faulted` (see [model](model.md)). A crash before
 response recording can still leave an ambiguous claim; the skill does not
 claim exactly-once execution.
 
@@ -103,14 +122,15 @@ For simulation or a separately established observation, use the ordinary
 apply protocol with these operations (local example):
 
 ```json
-{"op":"claim","id":"1.0","binding":{"effect":"local","scope":null}}
+{"op":"claim","id":"1.0","binding":{"effect":"local","scope":null,"authorization":null}}
 ```
 
 ```json
 {"op":"cat-observe","id":"1.0","receipt":"simulation-only","envelope_json":"{\"operation\":\"calibrate.binary\",\"status\":\"ok\",\"data\":{\"counts\":{\"false_pass\":0}}}"}
 ```
 
-A remote claim binds the actual scope and effect class. A remote observation
+A remote claim binds the actual scope, effect class and, for an effect, the
+digest of the grant that authorized it. A remote observation
 must carry the matching workspace/project in its envelope. Reconciliation
 may use a later read operation as evidence, but must submit an observation
 about the original operation, with its disposition and provenance explicitly

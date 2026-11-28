@@ -1,6 +1,6 @@
 ---
 name: gamelan
-description: "Construct and execute deterministic coordination programs around intelligent work. Use when asked to compose agents or skills, model event-driven coordination, simulate transducers, or persist and resume outstanding computational obligations. CAT Cafe supplies empirical investigation operations; other skills are optional caller-supplied parameters."
+description: "Construct, simulate, and durably execute deterministic Gamelan coordination programs whose outstanding obligations must be claimed, correlated, and resumed, including CAT Cafe empirical operations through the cat-cafe skill. Use for explicit Gamelan requests or when work needs a persisted, replayable coordination state machine; not for ordinary multi-step tasks or ad hoc subagent fan-out."
 ---
 
 # Gamelan
@@ -11,8 +11,9 @@ computational consequences of observations. CAT Cafe supplies empirical
 operations (traces, evaluators, jobs, datasets, experiments and calibration),
 not a general agent launcher. Use it liberally as a native source of evidence.
 Use the consuming harness for reasoning and authorized native delegation, not
-a separate provider SDK. Do not depend on any other skill. A skill named by a
-caller or program is an opaque parameter, not a Gamelan dependency.
+a separate provider SDK. Gamelan depends on the sibling cat-cafe skill for
+empirical operations and on no other skill. A skill named by a caller or
+program is an opaque parameter, not a Gamelan dependency.
 
 Use this when deterministic coordination, composition, or durable outstanding
 work is useful. Do not impose a coordination program on ordinary one-step work.
@@ -43,7 +44,10 @@ uv run --script "$skill_dir/scripts/gamelan_cli.py" verify program.json trace.js
 Validation establishes only the checks reported. It does not establish full
 type soundness, resource bounds, or correctness of the intended coordination.
 Supply positive and adverse traces; verify completion, failure, correlation,
-and independence. Do not treat a successful simulation as authorization.
+and independence. `verify` requires every field of the independently authored
+expected document to be present in the final view with an equal value (lists
+match by length and element). Do not treat a successful simulation as
+authorization.
 
 ## Execute
 
@@ -58,7 +62,7 @@ uv run --script "$skill_dir/scripts/gamelan_cli.py" inspect run.sqlite
 uv run --script "$skill_dir/scripts/gamelan_cli.py" apply run.sqlite --revision 0 start.json
 ```
 
-An operation is an event, claim, resolve, or CAT Cafe observation. The executable's JSON view is the
+An operation is an event, claim, resolve, CAT Cafe observation, or abandon. The executable's JSON view is the
 authority for readiness and recorded completion, not conversational memory.
 Claim only a ready obligation, and commit that claim before requesting its
 realization. Claim is reservation, not permission. Never execute a request
@@ -71,6 +75,9 @@ agent's reasoning or authorized native delegation facilities. Load a
 caller-selected skill only when its use is authorized. Submit the actual
 result and a nonempty execution reference with a correlated resolve operation.
 Do not invent results or retry a claimed occurrence without reconciliation.
+When the outcome of claimed work cannot be established, close it with
+`abandon` (a reason and an evidence reference). The program receives outcome
+`unresolved` and decides what follows; it is never counted as an observation.
 
 For empirical work, load the installed $cat-cafe skill through the host
 mechanism and resolve its actual directory. Use its atomic operations rather
@@ -88,20 +95,26 @@ uv run --script "$skill_dir/scripts/gamelan_cli.py" cat-cafe run.sqlite \
   --revision 1 --id 1.0 --cat-cafe-dir "$cat_cafe_dir"
 ```
 
-It commits the claim, invokes CAT Cafe's actual execute contract, and records
-the correlated response without holding a database transaction across I/O.
+It first runs CAT Cafe's own planning and authorization checks, so a local
+rejection leaves the obligation ready and sends nothing. It then commits the
+claim, sends the planned operation, and records the correlated response
+without holding a database transaction across I/O.
 Read/local operations do not require an effect grant; paid, persistent and
-ongoing operations require an explicit per-invocation authorization file
-matching the actual scope and effective arguments. Never derive authorization
+ongoing operations require an authorization file naming this run (the `run`
+field of the view), the occurrence, and the actual scope and effective
+arguments. A grant therefore authorizes one occurrence, and its digest is
+journaled with the claim. Never derive authorization
 from emitted requests or results. Use the host's permissions and approved
 scope in addition to this interface. Do not invent a CAT Cafe path or bypass
 a denied load.
 
 A CAT Cafe response is an observation, not a verdict that the investigation
 succeeded. Preserve pending jobs, coverage, unverified scores, failures, and
-inconclusive results. An ambiguous effect remains claimed and is never
-automatically retried. Reconcile using CAT Cafe's native read operations;
-record only established observations. If the response cannot be committed,
+inconclusive results. Only a paid, persistent or ongoing operation can be
+ambiguous; a failed read is a terminal observation. An ambiguous effect
+remains claimed and is never automatically retried. Reconcile using CAT
+Cafe's native read operations; record only established observations, or
+abandon the occurrence when its outcome cannot be established. If the response cannot be committed,
 retain the returned observation and submit it separately, not another effect.
 
 The script is a single-session local substrate, not Gamelan's full network
@@ -114,5 +127,8 @@ Do not claim exactly-once execution or bypass authorization.
 A run is complete only when its declared Boolean completion slot is true and no
 obligation remains outstanding. Quiescence without completion is not success.
 State which obligations remain blocked or claimed and preserve the run for
-resumption. Human or model judgment remains necessary for the truth of submitted
+resumption. A `faulted` run recorded a real result that its program could not
+react to (for example, by emitting a malformed request); the view names the
+occurrence and error. It still records results for claimed work but admits no
+stimuli or claims. Correct the program and start a new run. Human or model judgment remains necessary for the truth of submitted
 results and adequacy of the constructed program.

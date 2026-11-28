@@ -10,11 +10,15 @@ import importlib.util
 import json
 import os
 from pathlib import Path
+import secrets
 import sqlite3
 import sys
 
 VERSION = "0.0.11"
 RESULT_FIELDS = {"key", "outcome", "result", "receipt"}
+CAT_FORMS = ({"type", "key", "operation", "arguments"},
+             {"type", "key", "operation", "arguments_json"})
+EFFECTS = ("paid_or_compute", "write", "ongoing")
 
 
 def require(condition, message):
@@ -91,15 +95,40 @@ def cat_request(request):
     return "operation" in request
 
 
+def cat_arguments(request):
+    """A record composes safely; JSON text carries fractional numbers."""
+    if "arguments" in request:
+        return request["arguments"]
+    return external_json(request["arguments_json"])
+
+
+def conforms(actual, expected):
+    """Every field of expected is present in actual with a conforming value."""
+    if isinstance(expected, dict):
+        return isinstance(actual, dict) and all(
+            k in actual and conforms(actual[k], v) for k, v in expected.items())
+    if isinstance(expected, list):
+        return (isinstance(actual, list) and len(actual) == len(expected) and
+                all(map(conforms, actual, expected)))
+    return type(actual) is type(expected) and actual == expected
+
+
 def validate_binding(binding):
-    shape(binding, {"effect", "scope"})
-    require(binding["effect"] in ("local", "read", "paid_or_compute", "write", "ongoing"),
-            "unknown CAT Cafe effect class")
-    if binding["effect"] == "local":
+    shape(binding, {"effect", "scope", "authorization"})
+    effect = binding["effect"]
+    require(effect in ("local", "read", *EFFECTS), "unknown CAT Cafe effect class")
+    if effect == "local":
         require(binding["scope"] is None, "local operation has no remote scope")
     else:
         shape(binding["scope"], {"origin", "workspace", "project"})
         require(all(map(name, binding["scope"].values())), "incomplete CAT Cafe scope")
+    grant = binding["authorization"]
+    if effect in EFFECTS:
+        require(isinstance(grant, str) and len(grant) == 64 and
+                set(grant) <= set("0123456789abcdef"),
+                "effect claim must record its authorization digest")
+    else:
+        require(grant is None, "read/local operation carries no authorization")
 
 
 def cat_observation(item, envelope_json):
@@ -141,10 +170,11 @@ def kernel():
 
 
 class Machine:
-    def __init__(self, program):
+    def __init__(self, program, run=None):
         shape(program, {"version", "transducers", "stimuli", "routes", "complete"})
         require(type(program["version"]) is int and program["version"] == 1,
                 "unsupported program version")
+        require(run is None or name(run), "invalid run identity")
         stimuli, routes = program["stimuli"], program["routes"]
         require(isinstance(stimuli, list) and all(map(tag, stimuli)) and
                 len(set(stimuli)) == len(stimuli), "invalid stimuli")
@@ -183,10 +213,14 @@ class Machine:
         }))
         self.runner = Runner(loaded, config)
         self.program = program
+        self.run = run
         self.slots = set(slots)
         self.revision = 0
         self.work = {}
         self.completed = []
+        # Set when the program cannot react to a real result. The result is
+        # still recorded; the program admits no further stimuli or claims.
+        self.fault = None
         self.view()
 
     def view(self):
@@ -195,17 +229,18 @@ class Machine:
         require(type(done) is bool, "completion slot ceased to be Boolean")
         require(set(state) == self.slots, "kernel changed declared slot set")
         keys = [item["request"]["key"] for item in self.work.values()]
-        pending = self.runner.pending
-        require(len(keys) == len(set(keys)) and sorted(keys) == sorted(pending),
-                "kernel pending and outstanding obligations disagree")
+        require(len(keys) == len(set(keys)), "duplicate outstanding obligation")
+        if self.fault is None:
+            require(sorted(keys) == sorted(self.runner.pending),
+                    "kernel pending and outstanding obligations disagree")
         ready = [item for item in self.work.values() if item["state"] == "ready"]
         claimed = [item for item in self.work.values() if item["state"] == "claimed"]
-        status = ("awaiting_effects" if self.work else
+        status = ("faulted" if self.fault else "awaiting_effects" if self.work else
                   "complete" if done else "quiescent")
-        return {"revision": self.revision, "status": status,
+        return {"run": self.run, "revision": self.revision, "status": status,
                 "program": digest(self.program), "kernel": VERSION,
-                "state": state, "ready": ready, "claimed": claimed,
-                "completed": self.completed}
+                "fault": self.fault, "state": state, "ready": ready,
+                "claimed": claimed, "completed": self.completed}
 
     def fold(self, event_tag, data):
         require(isinstance(data, dict) and not self.slots.intersection(data),
@@ -214,38 +249,49 @@ class Machine:
                 "inbound checks are not supported")
         result = self.runner.fold_event(event_tag, data)
         keys = {item["request"]["key"] for item in self.work.values()}
+        admitted = []
         for i, action in enumerate(result.requests):
             request = action.request
             require(action.action == "Dispatch" and isinstance(request, dict),
                     "unsupported checked or non-record request")
             if cat_request(request):
-                shape(request, {"type", "key", "operation", "arguments_json"})
-                require(name(request["operation"]) and
-                        isinstance(request["arguments_json"], str) and
-                        isinstance(external_json(request["arguments_json"]), dict),
-                        "CAT Cafe request requires operation and JSON object arguments")
+                require(set(request) in CAT_FORMS and name(request["operation"]) and
+                        ("arguments" in request or
+                         isinstance(request["arguments_json"], str)) and
+                        isinstance(cat_arguments(request), dict),
+                        "CAT Cafe request requires type, key, operation and exactly "
+                        "one of an arguments record or arguments_json object text")
             else:
                 require({"type", "key", "objective"} <= set(request) <=
                         {"type", "key", "objective", "input", "skill"},
                         "invalid intelligent-work request shape")
+                require(name(request["objective"]) and
+                        ("skill" not in request or name(request["skill"])),
+                        "objective and optional skill must be nonempty strings")
             kind, key = request["type"], request["key"]
             require(tag(kind) and kind in self.program["routes"], "unknown request route")
             require(isinstance(key, str) and key.startswith(kind + ":") and
                     name(key[len(kind) + 1:]) and key not in keys,
                     "malformed or duplicate request key")
-            if not cat_request(request):
-                require(name(request["objective"]) and
-                        ("skill" not in request or name(request["skill"])),
-                        "objective and optional skill must be nonempty strings")
             keys.add(key)
-            oid = f"{self.revision}.{i}"
+            admitted.append((f"{self.revision}.{i}", request))
+        # Admit the whole batch or none of it.
+        for oid, request in admitted:
             self.work[oid] = {"id": oid, "state": "ready", "request": request,
-                              "result_tag": self.program["routes"][kind]}
+                              "result_tag": self.program["routes"][request["type"]]}
+
+    def claimed(self, oid):
+        require(name(oid) and oid in self.work and self.work[oid]["state"] == "claimed",
+                "obligation is not claimed")
+        return self.work[oid]
 
     def apply(self, operation):
         require(isinstance(operation, dict), "operation must be an object")
         op = operation.get("op")
         self.revision += 1
+        if op in ("event", "claim"):
+            require(self.fault is None,
+                    "run is faulted; only results for claimed work are admitted")
         if op == "event":
             shape(operation, {"op", "tag", "data"})
             require(not self.work and not self.view()["state"][self.program["complete"]],
@@ -270,11 +316,9 @@ class Machine:
         elif op == "cat-observe":
             shape(operation, {"op", "id", "envelope_json", "receipt"})
             oid = operation["id"]
-            require(name(oid) and oid in self.work and
-                    self.work[oid]["state"] == "claimed" and
-                    cat_request(self.work[oid]["request"]), "CAT Cafe obligation is not claimed")
+            item = self.claimed(oid)
+            require(cat_request(item["request"]), "not a CAT Cafe obligation")
             require(name(operation["receipt"]), "observation receipt required")
-            item = self.work[oid]
             result = cat_observation(item, operation["envelope_json"])
             if result["status"] == "effect_unknown":
                 item.setdefault("observations", []).append({
@@ -285,24 +329,43 @@ class Machine:
         elif op == "resolve":
             shape(operation, {"op", "id", "outcome", "result", "receipt"})
             oid = operation["id"]
-            require(name(oid) and oid in self.work and
-                    self.work[oid]["state"] == "claimed", "obligation is not claimed")
+            item = self.claimed(oid)
             require(operation["outcome"] in ("succeeded", "failed", "cancelled", "denied")
                     and name(operation["receipt"]), "terminal outcome and receipt required")
-            require(not cat_request(self.work[oid]["request"]),
+            require(not cat_request(item["request"]),
                     "CAT Cafe results must use cat-observe")
             self.finish(oid, operation["outcome"], operation["result"], operation["receipt"])
+        elif op == "abandon":
+            # The external outcome cannot be established. Say so, rather than
+            # inventing an observation; the program decides what follows.
+            shape(operation, {"op", "id", "reason", "receipt"})
+            oid = operation["id"]
+            item = self.claimed(oid)
+            require(name(operation["reason"]) and name(operation["receipt"]),
+                    "abandonment requires a reason and receipt")
+            self.finish(oid, "unresolved", {"reason": operation["reason"],
+                                            "observations": item.get("observations", [])},
+                        operation["receipt"])
         else:
             raise ValueError("unknown operation")
         return self.view()
 
     def finish(self, oid, outcome, result, receipt):
         item = self.work.pop(oid)
-        data = {"outcome": outcome, "result": result, "receipt": receipt,
-                "key": item["request"]["key"]}
-        self.completed.append({**item, "state": "resolved", "outcome": outcome,
-                               "receipt": receipt, "result": result})
-        self.fold(item["result_tag"], data)
+        entry = {**item, "state": "resolved", "outcome": outcome, "receipt": receipt,
+                 "result": result, "folded": self.fault is None}
+        self.completed.append(entry)
+        if self.fault is not None:
+            return
+        try:
+            self.fold(item["result_tag"], {"outcome": outcome, "result": result,
+                                           "receipt": receipt,
+                                           "key": item["request"]["key"]})
+        except Exception as exc:
+            # The result is real and must not be lost because the program
+            # cannot react to it. Record it and stop the program instead.
+            entry["folded"] = False
+            self.fault = {"revision": self.revision, "id": oid, "error": str(exc)}
 
 
 def open_run(path):
@@ -312,27 +375,33 @@ def open_run(path):
 
 
 def initialize(path, program):
-    machine = Machine(program)
+    machine = Machine(program, secrets.token_hex(16))
     initial = machine.view()
     fd = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
     os.close(fd)
-    db = open_run(path)
     try:
-        with db:
-            db.execute("BEGIN IMMEDIATE")
-            db.execute("CREATE TABLE program (body TEXT NOT NULL, initial TEXT NOT NULL)")
-            db.execute("CREATE TABLE journal (revision INTEGER PRIMARY KEY, operation TEXT NOT NULL, successor TEXT NOT NULL)")
-            db.execute("INSERT INTO program VALUES (?, ?)", (encode(program), digest(initial)))
-    finally:
-        db.close()
+        db = open_run(path)
+        try:
+            with db:
+                db.execute("BEGIN IMMEDIATE")
+                db.execute("CREATE TABLE program (body TEXT NOT NULL, run TEXT NOT NULL, initial TEXT NOT NULL)")
+                db.execute("CREATE TABLE journal (revision INTEGER PRIMARY KEY, operation TEXT NOT NULL, successor TEXT NOT NULL)")
+                db.execute("INSERT INTO program VALUES (?, ?, ?)",
+                           (encode(program), machine.run, digest(initial)))
+        finally:
+            db.close()
+    except BaseException:
+        # An uninitialized file would block initialization and every inspect.
+        os.unlink(path)
+        raise
     return initial
 
 
 def reconstruct(db):
-    rows = db.execute("SELECT body, initial FROM program").fetchall()
+    rows = db.execute("SELECT body, run, initial FROM program").fetchall()
     require(len(rows) == 1, "invalid run program")
-    program, initial = rows[0]
-    machine = Machine(decode(program))
+    program, run, initial = rows[0]
+    machine = Machine(decode(program), run)
     require(digest(machine.view()) == initial, "initial state no longer matches")
     for rev, operation, successor in db.execute(
             "SELECT revision, operation, successor FROM journal ORDER BY revision"):
@@ -372,73 +441,69 @@ def load_cat_cafe(skill_dir):
     return module
 
 
-def prepare_cat_cafe(module, request, authorization):
+def prepare_cat_cafe(module, run, oid, request, authorization):
+    """Establish everything decidable before the claim; nothing is sent here.
+
+    A rejection here leaves the obligation ready: no claim, no ambiguity.
+    """
     operation = request["operation"]
-    args = external_json(request["arguments_json"])
-    contract = module.describe(operation)
-    module.validate(args, contract["arguments"])
-    effect = contract["effect"]
+    effect = module.describe(operation)["effect"]
     client = None if effect == "local" else module.Client.from_env()
+    prepared = module.plan(operation, cat_arguments(request), client)
     scope = None if client is None else {
         "origin": client.url.rstrip("/"), "workspace": client.workspace,
         "project": client.project,
     }
-    binding = {"effect": effect, "scope": scope}
-    validate_binding(binding)
-    if effect not in ("local", "read"):
-        shape(authorization, {"operation", "scope", "arguments"})
+    grant = None
+    if effect in EFFECTS:
+        shape(authorization, {"run", "occurrence", "operation", "scope", "arguments"})
+        require(authorization["run"] == run and authorization["occurrence"] == oid,
+                "CAT Cafe effect authorization names a different run or occurrence")
         require(authorization["operation"] == operation and authorization["scope"] == scope,
                 "CAT Cafe effect authorization does not match operation and scope")
-        # The native adapter forces dry_run for backfill. Compare the actual
-        # effective arguments in its authorization callback, not an inferred grant.
-        effective = args
-        if operation == "rules.backfill":
-            effective = {**args, "body": {**args["body"], "dry_run": False}}
-        require(encode(authorization["arguments"]) == encode(effective),
-                "CAT Cafe effect authorization does not match effective arguments")
+        # CAT Cafe's own callback compares the effective arguments it will
+        # send (e.g. the dry_run flag forced for backfill), not an inferred grant.
+        module.authorized(prepared, lambda actual_operation, actual_scope, actual_args: (
+            actual_operation == operation and
+            actual_scope == {k: scope[k] for k in ("workspace", "project")} and
+            encode(actual_args) == encode(authorization["arguments"])))
+        grant = digest(authorization)
     else:
         require(authorization is None, "authorization not applicable to read/local operation")
-
-    def authorize(actual_operation, actual_scope, actual_args):
-        return (effect not in ("local", "read") and authorization is not None and
-                actual_operation == operation and
-                actual_scope == {k: scope[k] for k in ("workspace", "project")} and
-                encode(actual_args) == encode(authorization["arguments"]))
-
-    return args, client, binding, authorize
+    binding = {"effect": effect, "scope": scope, "authorization": grant}
+    validate_binding(binding)
+    return prepared, client, binding
 
 
-def invoke_cat_cafe(module, request, prepared):
-    args, client, binding, authorize = prepared
-    operation = request["operation"]
+def invoke_cat_cafe(module, request, prepared, client, binding):
     scope = binding["scope"]
-    expected_scope = {} if scope is None else {
-        "scope": {k: scope[k] for k in ("workspace", "project")}
-    }
     try:
-        envelope = module.execute(operation, args, client, authorize)
-        envelope_json = encode(envelope)
+        envelope_json = encode(module.send(prepared, client))
         cat_observation({"request": request, "binding": binding}, envelope_json)
     except Exception:
-        # An exception or unrecognized response after claim cannot establish
-        # whether the external operation occurred. Do not retry it.
-        envelope_json = encode({"operation": operation, **expected_scope,
-                                "status": "effect_unknown",
-                                "error": "CAT Cafe did not return an admissible observation"})
+        # Only an effect can have happened without an admissible response.
+        # A failed read or local computation is a terminal observation.
+        envelope_json = encode({
+            "operation": request["operation"],
+            **({} if scope is None else {"scope": {k: scope[k] for k in ("workspace", "project")}}),
+            "status": "effect_unknown" if binding["effect"] in EFFECTS else "failed",
+            "error": "CAT Cafe did not return an admissible observation"})
     return envelope_json
 
 
 def dispatch_cat_cafe(path, revision, oid, skill_dir, authorization=None):
     view = stored(path)
     require(view["revision"] == revision, "stale revision; inspect and reconcile")
+    require(view["status"] != "faulted", "run is faulted")
     item = next((i for i in view["ready"] if i["id"] == oid), None)
     require(item is not None and cat_request(item["request"]),
             "CAT Cafe obligation is not ready")
     module = load_cat_cafe(skill_dir)
-    prepared = prepare_cat_cafe(module, item["request"], authorization)
-    stored(path, {"op": "claim", "id": oid, "binding": prepared[2]}, revision)
+    prepared, client, binding = prepare_cat_cafe(module, view["run"], oid,
+                                                 item["request"], authorization)
+    stored(path, {"op": "claim", "id": oid, "binding": binding}, revision)
     # No transaction is held across the call; the claim is already durable.
-    envelope_json = invoke_cat_cafe(module, item["request"], prepared)
+    envelope_json = invoke_cat_cafe(module, item["request"], prepared, client, binding)
     observation = {"op": "cat-observe", "id": oid, "envelope_json": envelope_json,
                    "receipt": "cat-cafe-response:" + digest(envelope_json)}
     try:
@@ -449,9 +514,9 @@ def dispatch_cat_cafe(path, revision, oid, skill_dir, authorization=None):
                 "message": str(exc)}
 
 
-def simulate(program, trace):
+def simulate(program, trace, run=None):
     require(isinstance(trace, list), "trace must be a JSON array of operations")
-    machine = Machine(program)
+    machine = Machine(program, run)
     for operation in trace:
         machine.apply(operation)
     return machine.view()
@@ -480,7 +545,8 @@ def main(argv=None):
     p.add_argument("--revision", type=int, required=True)
     p.add_argument("--id", required=True)
     p.add_argument("--cat-cafe-dir", required=True)
-    p.add_argument("--authorization", help="exact per-invocation effect authorization JSON")
+    p.add_argument("--authorization",
+                   help="authorization JSON for exactly this run, occurrence, scope and arguments")
     args = parser.parse_args(argv)
     try:
         if args.command == "validate":
@@ -490,7 +556,7 @@ def main(argv=None):
         elif args.command in ("simulate", "verify"):
             result = simulate(read(args.program), read(args.trace))
             if args.command == "verify":
-                require(encode(result) == encode(read(args.expected)), "trace expectation mismatch")
+                require(conforms(result, read(args.expected)), "trace expectation mismatch")
         elif args.command == "init":
             result = initialize(args.run, read(args.program))
         elif args.command == "inspect":

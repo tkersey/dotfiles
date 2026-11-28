@@ -31,10 +31,13 @@ backup facilities rather than copying a live file. Do not edit journal rows.
 The database is not tamper-proof or a security sandbox.
 
 ```sh
-python scripts/gamelan_cli.py init run.sqlite program.json
-python scripts/gamelan_cli.py apply run.sqlite --revision 0 start.json
-python scripts/gamelan_cli.py inspect run.sqlite
+uv run --script scripts/gamelan_cli.py init run.sqlite program.json
+uv run --script scripts/gamelan_cli.py apply run.sqlite --revision 0 start.json
+uv run --script scripts/gamelan_cli.py inspect run.sqlite
 ```
+
+Every run has a random `run` identity, fixed at init and shown in the view.
+It distinguishes runs of the same program, e.g. in effect authorizations.
 
 Start operation:
 ```json
@@ -67,6 +70,14 @@ evidence of the disposition. Neither is verified by the script. Do not invent
 a receipt. An unknown external outcome is not a terminal result; keep the
 claim and reconcile. No retry, takeover, or automatic external effects.
 
+If reconciliation cannot establish the outcome, abandon the occurrence:
+```json
+{"op":"abandon","id":"1.0","reason":"no durable record of the attempt","receipt":"evidence reference"}
+```
+The program receives outcome `unresolved` with result `{"reason", "observations"}`
+(any retained ambiguous observations). It is a terminal disposition that
+asserts nothing about the external effect; branch on it explicitly.
+
 The script binds the result tag and kernel key from the claimed request,
 not from the supplied result, and delivers an event with exactly key, outcome,
 result, receipt. External stimuli cannot use result tags or key. A stimulus
@@ -76,14 +87,26 @@ completed are distinct. Multiple claims may coexist, and their results may
 arrive in either order. The run is complete only if the completion slot is true
 and ready and claimed are empty.
 
+The requests emitted by one transition are admitted together or not at all.
+If the program cannot react to a result (it emits an invalid request or fails
+to evaluate), the result is still journaled and the run becomes `faulted`:
+the view's `fault` names the revision, occurrence and error, and that
+completed entry has `folded: false`. A faulted run rejects stimuli and claims,
+but still records results and abandonment for work already claimed (also with
+`folded: false`), so no external evidence is lost. Correct the program and
+start a new run.
+
 CAT Cafe requests use a bound claim and cat-observe instead of ordinary
 resolve. See [CAT Cafe integration](cat-cafe.md) for the exact contract.
 An observed pending job is not a completed measurement.
 
 For offline simulation, trace.json is an array of these same operations, with
-synthetic receipts explicitly confined to simulation. verify compares the
-entire final view with an independently authored expected JSON document;
-a mismatch fails. Do not derive the expected result from the actual result
+synthetic receipts explicitly confined to simulation. verify checks the final
+view against an independently authored expected JSON document: every object
+field it names must be present with a conforming value, lists must match by
+length and element, and scalars must be equal and of the same type. Name what
+the trace is meant to establish (status, state, outcomes) rather than digests.
+A mismatch fails. Do not derive the expected result from the actual result
 and claim conformance.
 
 ## Assurance boundary

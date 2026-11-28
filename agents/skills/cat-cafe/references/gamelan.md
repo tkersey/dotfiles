@@ -1,8 +1,8 @@
 # Gamelan integration
 
-CAT Cafe is a domain skill, not a coordinator. Use the Gamelan skill for native session construction, sources, transducers, checks, durable event logs, fan-out/fan-in, branching and replay where supported by the selected runtime. Use its current documentation and installed version as the authority on topology and runtime syntax.
+CAT Cafe is a domain skill, not a coordinator. Use the Gamelan skill for transducer construction, simulation, durable claims and journals, fan-out/fan-in, branching and replay. Within that skill, emit CAT Cafe requests from a transducer and execute them with its `cat-cafe` command, as described in its CAT Cafe reference; it plans and authorizes before claiming, journals each observation, and never retries. Use its documentation and pinned version as the authority on program syntax.
 
-The included Python adapter registers actual Gamelan ToolSource operations, not a hypothetical CLI. In a host with the Gamelan Python SDK available, add this skill's scripts directory to the import path and compose:
+For a host that runs the Gamelan SDK runtime directly, the included Python adapter registers actual Gamelan ToolSource operations, not a hypothetical CLI. Add this skill's scripts directory to the import path and compose:
 
 ```python
 from cat_cafe import Client
@@ -13,7 +13,7 @@ tools = build_tools(client)
 # Wire tools as a native ToolSource using the installed Gamelan runtime.
 ```
 
-The default registers read-only remote operations and pure local computations. Bind the client in trusted host configuration; tool arguments cannot override its URL, workspace or project. To expose a paid or persistent effect, the host must explicitly select its name in `operations` and supply `authorize(operation, scope, args) -> bool`. Check the exact payload, scope, budget and authorization on each request. The callback runs in a worker thread and must be safe under concurrent calls. Do not use an unconditional approval callback. Native Gamelan checks may impose additional constraints. The adapter returns a JSON envelope in the ToolResult text; decode it and branch on the domain status. A successful ToolResult is not necessarily a successful measurement. A rejected operation can instead produce a native tool error.
+The default registers read-only remote operations and pure local computations. Bind the client in trusted host configuration; tool arguments cannot override its URL, workspace or project. To expose a paid or persistent effect, the host must explicitly select its name in `operations` and supply `authorize(operation, scope, args) -> bool`. Check the exact payload, scope, budget and authorization on each request. The callback runs in a worker thread and must be safe under concurrent calls. Do not use an unconditional approval callback. Native Gamelan checks may impose additional constraints. The adapter returns a JSON envelope in the ToolResult text; decode it and branch on the domain status. A successful ToolResult is not necessarily a successful measurement. A rejected operation can instead produce a native tool error. The 0.0.11 ToolSource substitutes `{}` for tool arguments it cannot parse, so no operation that enumerates traces accepts `{}`: `traces.search` requires an explicit `limit`.
 
 A useful calibration construction:
 

@@ -13,7 +13,8 @@ See [two-researchers.json](../assets/two-researchers.json) for a runnable exampl
   are nonempty strings without colon. No default route and no implicit check
   or approval behavior. Each emitted request is either a reasoning record with type, key,
   objective and optional input and skill, or a CAT Cafe record with exactly
-  type, key, operation and arguments_json. The objective is nonempty; skill
+  type, key, operation and one of arguments (a record) or arguments_json
+  (JSON object text). The objective is nonempty; skill
   is an opaque caller-chosen name, never a built-in dependency. See
   [CAT Cafe integration](cat-cafe.md) for the second form. Key must be
   type:instance (nonempty instance). Within a transition duplicate emitted
