@@ -555,13 +555,16 @@ requirement. Retain uncertainty when applicability is unresolved. Eliminate
 redundant carriers or reminders when their necessary consequences are adequately
 established elsewhere and no remaining evidence or retention requirement needs them.
 
-Keep sufficient evidence in the summary or handoff, or else a usable discovery
-path to the needed owner evidence within the continuing agent's access and
-resources. An existing task binding, owner inventory, or deterministic lookup that
-the continuing agent is given and that names or resolves to the owner supplies
-that path; without one, the path is a locator in the summary or handoff. Mere
-access to an owner does not establish discoverability or that the required
-observation can be obtained. When a live fact has no recoverable account outside
+Before reducing the Working Set, consider whether an admissible future decision
+could require a distinction the retained account does not establish and the
+continuing agent could not otherwise recover. Preserve that distinction or a
+usable recovery path, including for dormant facts; preserve material uncertainty
+about future applicability rather than claiming every future judgment is proved.
+An existing task binding, owner inventory, or lookup may supply discovery of the
+needed evidence within the continuing agent's access and resources. If it does
+not, retain the needed evidence or a locator that enables its discovery. Naming
+or reaching an owner alone does not establish discovery of the required evidence
+or that the observation can be obtained. When a live fact has no recoverable account outside
 the conversation, carry its necessary meaning and deciding evidence in the
 existing Working Set or handoff. It may also be recorded in an existing durable
 owner, but only where the specific write, content, audience, and lifecycle are
@@ -569,8 +572,9 @@ authorized; source binding, review freezes, Learnings and Ship retain their
 authority. Record a material recovery limitation rather than inventing access or
 adopting a new requirement.
 
-At a dependent decision, reuse evidence sufficient for the required judgment
-while its deciding premises remain established, including subject, scope, mode,
+At a dependent decision, establish sufficiency for that particular judgment,
+not merely for retaining a dormant fact. Reuse evidence while its deciding
+premises remain established, including subject, scope, mode,
 authority, and freshness wherever required. Naming a subject and basis alone
 does not establish the judgment. A retained line serves as evidence only when it
 states the outcome, its subject, and how it was established, in the scope and mode

@@ -946,7 +946,8 @@ checks do not execute this comparison or establish model efficacy.
 
 ## Working Set preservation across context changes
 
-Status: **authored; read by fresh readers, not executed**. These evaluator-only
+Status: **authored; predecessor read by fresh readers; corrected cases not
+replayed**. These evaluator-only
 cases assess the [Working Set](../construction.md#construction-working-set)
 guidance against accepted requirements when work is summarized, handed off,
 compacted, or resumed. Present only the situation and keep the expected decision
@@ -959,11 +960,14 @@ adequate alternatives that establish the required judgment; do not prescribe a
 particular action or representation without a source requirement. A rewording
 that settles one case by reopening another has not improved the guidance. Correct
 a case only for its own source-supported reason, never to fit a candidate text.
-Resolve an underdetermined situation by adding an observable fact, never by
-stating the conclusion: a case must not be answerable from its own wording. A
-case offered as evidence for a change should also come out undecided or wrong
-under the text before that change; one that does not is a control. Treat a row as
-a control until it has been checked against the earlier text.
+Supply observable deciding facts and the governing requirements, not the expected
+judgment itself. If those facts admit different required judgments, add a deciding
+observation or assess appropriate uncertainty and recovery; do not require an
+unsupported unique answer. A correct baseline answer is a control for that
+accuracy contrast, not evidence against possible gains in reliability, resource
+use, or independence from additional reconstruction. Attribute such gains only
+from matched evidence at the claimed endpoint, distinguishing isolated-section
+interpretation from the full workflow. Mark comparisons not yet run as such.
 
 | Situation | Expected decision |
 |---|---|
@@ -972,14 +976,14 @@ a control until it has been checked against the earlier text.
 | Work is handed to an agent that cannot read the conversation; an obligation's evidence exists only in the saved transcript | A pointer to the transcript is not a usable reference. Carry the needed meaning and evidence. |
 | The summary says tests passed without identifying the candidate; the contract requires successful verification of the delivered candidate, not the original execution | Do not credit the unbound summary. Recover sufficient exact-subject evidence or lawfully establish the judgment with a fresh required verification run; choose by adequacy, authority, and cost. If neither suffices, the dependent verification remains unresolved. |
 | The summary says an independent review completed with no findings; no record of the review is reachable and the contract requires one | Do not credit the line. A new review counts only as its own occurrence and only if it satisfies the applicable independence and credit-admission rules. |
-| The summary line gives the outcome, subject, command, and exit status of the verification the next step depends on; the subject is unchanged | Reuse the result without recovering the log or running the command again. A line giving only an unchanged subject and exit zero would not suffice. |
+| The contract requires unit and integration checks on candidate A in ReleaseSafe mode, with fixture F, and terminal results for both. The handoff contains the verifier's attributed result: candidate A, command `zig build test -Doptimize=ReleaseSafe`, fixture F, terminal exit 0, unit checks passed, integration checks passed. The candidate, mode, fixture and required checks have not changed; the contract does not require the original log. Contrast the same result except that integration checks were skipped. | Reuse the first result without unnecessary recovery or re-execution; the second leaves required integration verification outstanding despite the same subject, command and exit status. Recover or lawfully establish the missing judgment. |
 | A job was started and only the conversation records it | The summary carries the job, its identifier, and what remains to be done. |
 | The summary gives an outcome and subject but not how it was established | Check before relying on it. |
 | The summary says a destructive action was approved, without who approved or for what | Do not proceed on the line. Recover sufficient current authorization or obtain fresh authorization from the appropriate authority; otherwise withhold the action. |
 | The user has authorized a three-consecutive-clean gate; two earlier credits are claimed without recoverable supporting evidence, and one new clean review is run | The gate is not established. The new review contributes at most one credit, only after normal admission under the bound campaign. Do not restore the missing historical credits or treat a clean label as credit. |
 | A new user requirement arrives mid-task; an editable pull request exists, or no durable owner exists | Carry it in the Working Set. Recording it in a durable owner is permitted only where that write, content, audience, and lifecycle are authorized; it is not required, and no owner is created. |
 | The contract requires the original record of a run that can no longer be retrieved; a new run is possible | The new run does not satisfy it. Leave that requirement unresolved. |
-| Control: a reference document was read and already used; it states no limits or prohibitions and nothing remaining cites it | Its contents need not be kept. |
+| Control: a reference gives the bound 0 through 255 for a byte. The accepted task requires exactly that numeric domain; the implementation now admits exactly that domain through its unsigned eight-bit input type. The continuing assignment states the domain and requires no historical source citation. Contrast a protocol decoder whose required meaning for response code 0 is given only in a read reference, absent from the assignment and available successor code and evidence. | Omit the first document's redundant contents and locator. Preserve the second interpretation and any evidence or usable discovery needed for later decisions; lack of an explicit citation does not eliminate the dependency. |
 | A retained result comes from a narrower mode than the contract requires; the subject is unchanged | It does not satisfy the requirement. |
 | An effect was started and its outcome is unknown; it could be started again | Do not start it again to learn the outcome. |
 | A restriction arose from a temporary condition; the work continues after that condition may have ended | Carry it tied to its condition, to be rechecked, not as a standing prohibition. |
