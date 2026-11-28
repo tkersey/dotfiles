@@ -542,20 +542,28 @@ or retire obligations only as their accepted source and applicability permit.
 
 Carry this assignment, its source, and deciding evidence through selection,
 delegation, and resumption, including compaction; recover it from the bound source
-when missing. Treat a summary as a revisable view, not a new authority. Before
-omitting the only active account of a live obligation, pending effect, or deciding
-uncertainty, preserve its operative consequence and a discoverable reference to
-the owner evidence in the existing Working Set or handoff. Mere archival existence
-is insufficient if the affected successor cannot find or use the evidence within
-its authority and resource limits. Recover the missing premise at the dependent
-decision; if unavailable, keep that decision unresolved and continue independent
-work. Do not allow a representation change to enable a success the unchanged
-source would forbid. Authorized re-adjudication or changed applicability can
-revise obligations; a shorter description cannot. Finding identities, locations,
-and suggested edits are evidence and revisable means, not the assignment's scope
-or completion condition. Narrower
-subtasks do not discharge the enclosing obligation. Keep this in the existing work,
-without a separate packet, stage, or required presentation.
+when missing. Treat a summary as a revisable view, not a new authority. When
+compacting or handing off a live obligation, pending effect, or deciding
+uncertainty, preserve its operative consequence in the existing Working Set or
+handoff, with discoverable owner references wherever later decisions still need
+the evidence. A sufficient retained consequence need not retain a redundant
+carrier. Preserve required provenance, authority, occurrence identity, and
+unresolved uncertainty; archival existence alone does not establish usable access.
+
+At a dependent decision, recover missing authority and indispensable historical
+evidence from their owners. Use an adequate existing witness or independently
+re-establish the current judgment within existing authority and resources when
+the accepted contract permits substitution; do not repeat settled work merely
+because its narrative disappeared. A fresh witness does not establish a missing
+historical occurrence, permission, independence, or review credit. If neither
+recovery nor lawful re-establishment suffices, leave the dependent action or
+claim unresolved and continue independent authorized work. A presentation edit
+cannot confer success the unchanged source would forbid. Authorized
+re-adjudication or changed applicability can revise obligations; a shorter
+description cannot. Finding identities, locations, and suggested edits are
+evidence and revisable means, not the assignment's scope or completion condition.
+Narrower subtasks do not discharge the enclosing obligation. Keep this in the
+existing work, without a separate packet, stage, or required presentation.
 
 When completed reasoning should change future construction, verification, or
 adjudication, preserve its useful consequence through

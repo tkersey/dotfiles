@@ -4,7 +4,7 @@
     "skill": {
       "name": "actuating",
       "kind": "mixed",
-      "source_fingerprint": "actuating-construction-core-v48"
+      "source_fingerprint": "actuating-construction-core-v49"
     },
     "triggers": [
       {
@@ -139,7 +139,7 @@
           "source-fixed requirements remain distinct from proposed means and execution authority; consequential restrictions recover their accepted authority, while agent-selected boundaries remain revisable unless the source adopted them; a restriction whose authority cannot be recovered or whose adoption is unclear stays binding and is reported unresolved",
           "source revisions reclassify applicable evidence without erasing unresolved provenance",
           "adequate bindings reuse the Working Set and existing owner formats without a separate Goal Contract packet",
-          "the next construction assignment preserves the source-required relationship, required-valid behavior, and deciding uncertainty through selection, delegation, resumption, and compaction; omitted live premises remain discoverable and usable at the dependent decision or that decision remains unresolved; a presentation edit cannot confer forbidden success",
+          "the next construction assignment preserves the source-required relationship, required-valid behavior, and deciding uncertainty through selection, delegation, resumption, and compaction; sufficient retained consequences or discoverable owner evidence support dependent decisions, and an authorized fresh witness may re-establish a substitutable current judgment; required authority, provenance, historical occurrences, independence, and review credit are not reconstructed from substitutes; unresolved dependent decisions stay unresolved and a presentation edit cannot confer forbidden success",
           "compact working history retains or recovers completed review epochs, candidate-invalidating screen returns and observation-only recovery, relevant terminal unsuccessful verification attempts, persistent obligations or obstructions, interventions and expected versus actual results, last supported progress, and the prior activation basis from existing evidence",
           "attempt history survives head and credit resets, resumption, and compaction; unknown history remains unknown rather than restarting at zero",
           "closing a finding does not retire its continuing source-required obligation",

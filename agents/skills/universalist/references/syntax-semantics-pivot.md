@@ -169,18 +169,25 @@ state must remain unchanged; this does not imply identical future decisions,
 text, latent inference state, or full observational equivalence. A legitimate
 change of authority is a separate semantic operation, not erasure.
 
-Derive recoverability against required future uses, not just current relevance.
-An omitted observation must have a discoverable, authorized path to its bound
-source and be usable within the claimed resources; an archive reference alone
-proves neither discovery nor availability. Unrestricted future observations
-cannot in general be preserved by bounded self-contained lossy summaries. When
-branching or resumption is admitted, include the corresponding noninterference,
-effect and dependency-lifetime cases in the preservation argument. An exact
-cache hit needs all governing premises, not just equal visible bytes; stale
-causal or positional dependencies can invalidate a suffix despite token equality.
-If only approximate reuse is justified, state its observation and error contract
-and assess it accordingly. Reuse native authority, retrieval and continuation
-owners; do not require a new context plane, store or formalism to make the argument.
+Preserve distinctions needed by admissible future observations and operations,
+not their original carriers by default. Establish the required observations
+through sufficient retained state, discoverable authorized recovery, or lawful
+reconstruction within the claimed resources. Original identity and evidence
+must survive where provenance, authority, historical occurrence, or exact replay
+requires them; a new witness cannot fabricate those facts. An archive reference
+alone proves neither discovery nor availability. Eliminate unnecessary
+representation or recovery work when the required meaning and retention policy
+permit it. Unrestricted future observations cannot in general be preserved by
+bounded self-contained lossy summaries.
+
+When branching or resumption is admitted, include the corresponding
+noninterference, effect and dependency-lifetime cases in the preservation
+argument. An exact cache hit needs all governing premises, not just equal visible
+bytes; stale causal or positional dependencies can invalidate a suffix despite
+token equality. If only approximate reuse is justified, state its observation
+and error contract and assess it accordingly. Reuse native authority, retrieval
+and continuation owners; do not require a new context plane, store or formalism
+to make the argument.
 
 ### From construction rules to interpretation
 
