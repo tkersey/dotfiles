@@ -171,15 +171,22 @@ latent inference state, or full observational equivalence. A legitimate change o
 authority is a separate semantic operation, not erasure.
 
 Preserve the distinctions admissible future observations and operations need, not
-by default the original artifacts that recorded them. An observation that depends
-only on present state can be re-observed; one that depends on unrecorded history
-can only be retained or recovered. Establish each required observation through
-sufficient retained state, discoverable authorized recovery, or lawful
-reconstruction within the claimed resources. Reconstruction is admissible unless
-provenance, authority, historical occurrence, or exact replay requires the
-original; a new witness cannot fabricate those facts. An archive reference alone
-proves neither discovery nor availability. Eliminate unnecessary representation
-or recovery work when the required meaning and retention policy permit it.
+by default the original artifacts that recorded them. Determine the required
+judgment from sufficient retained state, discoverable authorized recovery, or
+lawful reconstruction within the claimed resources. A new observation of mutable
+state does not by itself establish an earlier state. A historical fact can follow
+from retained state and an established invariant without its original record,
+but only to the strength of that implication. Preserve original identity and
+evidence where provenance, authority, historical occurrence, or exact replay
+requires them; a new witness cannot fabricate those facts.
+
+Reuse an established judgment while its deciding premises remain established.
+Neither unchanged subject or named basis nor access to an owner establishes
+sufficiency; subject identity can be a necessary premise without being the only
+one. Distinguish retrieving evidence from executing a new effect. Eliminate
+unnecessary representation or recovery work when the required meaning and
+retention policy permit it; do not treat a need to retain evidence as authority
+to write or publish it.
 Unrestricted future observations cannot in general be preserved by bounded
 self-contained lossy summaries.
 
