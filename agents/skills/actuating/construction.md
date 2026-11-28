@@ -555,10 +555,11 @@ requirement. Retain uncertainty when applicability is unresolved. Eliminate
 redundant carriers or reminders when their necessary consequences are adequately
 established elsewhere and no remaining evidence or retention requirement needs them.
 
-Keep in the summary or handoff sufficient evidence or a path to the needed owner
-evidence that the continuing agent can follow within its access and resources.
-That path is never a redundant reminder: an owner the agent can read but is not
-led to is not discoverable. An accessible owner does not establish that the
+Keep sufficient evidence or a usable discovery path to the needed owner evidence
+within the continuing agent's access and resources. An existing task binding,
+owner inventory, or deterministic lookup may already supply that path; retain an
+additional locator in the summary or handoff only when its absence would impair
+discovery. Mere access to an owner does not establish discoverability or that the
 required observation can be obtained. When a live fact has no recoverable account
 outside the conversation, carry its necessary meaning and deciding evidence in
 the existing Working Set or handoff. It may also be recorded
