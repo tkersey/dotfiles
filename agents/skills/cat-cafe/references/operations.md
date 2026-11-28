@@ -1,0 +1,28 @@
+# Operations
+
+Run `list` or `describe OPERATION` on the CLI to obtain the exact supported argument envelope. These operations use project-scoped REST routes; the global operations discover server information, workspaces' projects, and evaluator kinds. There is no silent fallback to an unscoped route on an older server.
+
+Examples (after explicitly binding scope):
+
+```sh
+cc() { uv run --no-project "$skill_dir/scripts/cat_cafe.py" "$@"; }
+cc traces.search --args '{"start":"2026-01-01T00:00:00Z","end":"2026-01-02T00:00:00Z","limit":20}'
+cc traces.get --args '{"trace_id":"TRACE_ID"}'
+cc evaluators.kinds
+cc evaluators.test --args-file candidate.json --allow-effect
+cc jobs.submit --args-file job.json --allow-effect
+cc jobs.get --args '{"job_id":"JOB_ID"}'
+cc datasets.examples --args '{"dataset_id":"DATASET_ID","limit":100,"offset":0}'
+cc experiments.compare --args '{"experiment_a":"BASE_ID","experiment_b":"CANDIDATE_ID"}'
+cc rules.preview --args-file backfill.json
+```
+
+Effect commands accept an explicit `body` object containing the server's request shape. Discover the server's API schema and evaluator kind schemas before authoring it; the wrapper does not invent or validate every domain field. For an unsaved test, for instance, put the trace ID and evaluator kind/configuration inside `body`. A durable job uses `body.trace_id`, `body.evaluator_template_id` and optionally `body.span_id`. Preview/backfill take `rule_id` and a `body` with explicit `from`, `to`, `limit` and optional `cursor`; the adapter forces the intended dry-run flag. The backend can exceed the requested job limit for a single trace, so it is not a spend cap. Use `rules.create` with explicit inactive configuration until deployment is authorized; rule creation/update may schedule continuing work.
+
+Read each page with a fixed time window, retaining cursor and all coverage flags; never discard an incomplete flag from an earlier page. Trace enumeration is not a snapshot. For datasets, page through current examples and preserve actual contents. Fingerprint a privately retained, ordered array via `datasets.fingerprint` with `{"examples":[...]}`; the result identifies the supplied JSON, not a transactionally consistent server snapshot. Record order, capture window and any gaps; compare against an independent capture if consistency matters.
+
+For controlled task execution use the installed, authorized cat-experiments runner (discover its version and `run --help` first). Bind its storage URL and project/workspace according to its supported options; use a frozen local JSONL dataset. Do not assume a runner inherits the wrapper's scope, or start a paid experiment if scope, budget or data transfer policy is unresolved. Use Gamelan to coordinate the runner, reference judgments and comparisons, rather than writing a second experiment engine.
+
+The HTTP adapter has a per-socket timeout (default 30 seconds, maximum 120), 16 MiB request/response cap, no redirect following and no automatic mutation retries. Use Gamelan or the host to impose an overall deadline. An `effect_unknown` result means a mutation or paid call may have occurred; reconcile against durable job, rule or resource state before any retry. The server may not support idempotency for manual requests. Do not retry ambiguous effects simply because the transport failed.
+
+CLI exit 0: operation returned a response (possibly partial, pending, inconclusive or an unverified measurement); 1: remote failure, ambiguous effect or measurement failure; 2: local rejection. Invocation syntax errors use argparse's exit 2. `list` and `describe` need no server.

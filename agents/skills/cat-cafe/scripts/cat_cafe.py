@@ -1,0 +1,338 @@
+#!/usr/bin/env python3
+"""Bounded CAT Cafe domain operations, shared by CLI and Gamelan."""
+import argparse
+import hashlib
+import json
+import os
+import sys
+from dataclasses import dataclass
+from urllib.error import HTTPError, URLError
+from urllib.parse import quote, urlencode, urlsplit
+from urllib.request import HTTPRedirectHandler, Request, build_opener
+
+MAX_BYTES = 16 * 1024 * 1024
+
+
+class ContractError(ValueError):
+    pass
+
+
+class RemoteError(Exception):
+    pass
+
+
+def canonical(value):
+    return json.dumps(value, sort_keys=True, separators=(",", ":"),
+                      ensure_ascii=False, allow_nan=False)
+
+
+def decode(value):
+    def reject_constant(name):
+        raise ContractError("nonfinite JSON number")
+    return json.loads(value, parse_constant=reject_constant)
+
+
+@dataclass(frozen=True)
+class Operation:
+    path: str
+    fields: str = ""
+    query: str = ""
+    method: str = "GET"
+    effect: str = "read"
+    body: bool = False
+    global_route: bool = False
+
+    def schema(self):
+        properties = {}
+        for name in self.fields.split():
+            properties[name] = {"type": "string", "minLength": 1}
+        for name in self.query.split():
+            properties[name] = ({"type": "integer", "minimum": 0}
+                                if name in {"limit", "offset"}
+                                else {"type": "string"})
+        required = self.fields.split()
+        if self.body:
+            properties["body"] = {"type": "object"}
+            required.append("body")
+        return {"type": "object", "properties": properties,
+                "required": required, "additionalProperties": False}
+
+
+OPERATIONS = {
+    "server.info": Operation("/api/info", global_route=True),
+    "projects.list": Operation("/api/projects", global_route=True),
+    "traces.search": Operation("/traces", query="start end limit cursor service_name service_namespace"),
+    "traces.get": Operation("/traces/{trace_id}/tree", "trace_id"),
+    "traces.node": Operation("/traces/{trace_id}/nodes/{node_id}", "trace_id node_id"),
+    "scores.list": Operation("/traces/{trace_id}/scores", "trace_id", "limit"),
+    "scores.record": Operation("/scores", method="POST", effect="write", body=True),
+    "evaluators.kinds": Operation("/api/evaluator-kinds", global_route=True),
+    "evaluators.list": Operation("/evaluator-templates"),
+    "evaluators.get": Operation("/evaluator-templates/{template_id}", "template_id"),
+    "evaluators.test": Operation("/evaluator-templates/test", method="POST", effect="paid_or_compute", body=True),
+    "evaluators.publish": Operation("/evaluator-templates", method="POST", effect="write", body=True),
+    "evaluators.revise": Operation("/evaluator-templates/{template_id}", "template_id", method="PUT", effect="write", body=True),
+    "jobs.submit": Operation("/eval-jobs", method="POST", effect="paid_or_compute", body=True),
+    "jobs.get": Operation("/eval-jobs/{job_id}", "job_id"),
+    "jobs.list": Operation("/traces/{trace_id}/eval-jobs", "trace_id", "limit"),
+    "jobs.replay": Operation("/eval-jobs/{job_id}/replay", "job_id", method="POST", effect="paid_or_compute"),
+    "datasets.list": Operation("/datasets"),
+    "datasets.get": Operation("/datasets/{dataset_id}", "dataset_id"),
+    "datasets.examples": Operation("/datasets/{dataset_id}/examples", "dataset_id", "limit offset"),
+    "datasets.import": Operation("/datasets/import", method="POST", effect="write", body=True),
+    "datasets.add": Operation("/datasets/{dataset_id}/examples", "dataset_id", method="POST", effect="write", body=True),
+    "experiments.list": Operation("/experiments"),
+    "experiments.get": Operation("/experiments/{experiment_id}", "experiment_id"),
+    "experiments.runs": Operation("/experiments/{experiment_id}/runs", "experiment_id"),
+    "experiments.evaluations": Operation("/experiments/{experiment_id}/runs/{run_id}/evaluations", "experiment_id run_id"),
+    "experiments.compare": Operation("/experiments/compare", query="experiment_a experiment_b"),
+    "rules.list": Operation("/online-eval-rules"),
+    "rules.get": Operation("/online-eval-rules/{rule_id}", "rule_id"),
+    "rules.create": Operation("/online-eval-rules", method="POST", effect="ongoing", body=True),
+    "rules.update": Operation("/online-eval-rules/{rule_id}", "rule_id", method="PATCH", effect="ongoing", body=True),
+    "rules.preview": Operation("/online-eval-rules/{rule_id}/backfill", "rule_id", method="POST", body=True),
+    "rules.backfill": Operation("/online-eval-rules/{rule_id}/backfill", "rule_id", method="POST", effect="paid_or_compute", body=True),
+}
+LOCAL = {
+    "datasets.fingerprint": {"type": "object", "properties": {"examples": {"type": "array", "items": {"type": "object"}}}, "required": ["examples"], "additionalProperties": False},
+    "calibrate.binary": {"type": "object", "properties": {"cases": {"type": "array", "items": {"type": "object", "properties": {"id": {"type": "string"}, "reference": {"enum": ["pass", "fail"]}, "candidate": {"enum": ["pass", "fail", "inconclusive"]}}, "required": ["id", "reference", "candidate"], "additionalProperties": False}}}, "required": ["cases"], "additionalProperties": False},
+}
+
+
+def describe(name):
+    if name in LOCAL:
+        return {"operation": name, "effect": "local", "arguments": LOCAL[name]}
+    if name not in OPERATIONS:
+        raise ContractError("unknown operation")
+    op = OPERATIONS[name]
+    schema = op.schema()
+    if name == "experiments.compare":
+        schema["required"] = ["experiment_a", "experiment_b"]
+    return {"operation": name, "effect": op.effect, "arguments": schema}
+
+
+def validate(value, schema):
+    if "enum" in schema and value not in schema["enum"]:
+        raise ContractError("unexpected enum value")
+    kind = schema.get("type")
+    if kind == "object":
+        if not isinstance(value, dict):
+            raise ContractError("expected object")
+        props = schema.get("properties", {})
+        if any(k not in value for k in schema.get("required", [])):
+            raise ContractError("missing required argument")
+        if schema.get("additionalProperties") is False and value.keys() - props.keys():
+            raise ContractError("unknown argument")
+        for key, item in value.items():
+            if key in props:
+                validate(item, props[key])
+    elif kind == "array":
+        if not isinstance(value, list):
+            raise ContractError("expected array")
+        for item in value:
+            validate(item, schema["items"])
+    elif kind == "string":
+        if not isinstance(value, str) or len(value) < schema.get("minLength", 0):
+            raise ContractError("expected string")
+    elif kind == "integer":
+        if type(value) is not int or value < schema.get("minimum", 0):
+            raise ContractError("expected nonnegative integer")
+
+
+def segment(value):
+    if not isinstance(value, str) or not value or value in {".", ".."} or any(c in value for c in "/\\\r\n"):
+        raise ContractError("invalid path segment")
+    return quote(value, safe="")
+
+
+class NoRedirect(HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+@dataclass(frozen=True)
+class Client:
+    url: str
+    workspace: str
+    project: str
+    token: str = ""
+    timeout: float = 30
+
+    def __post_init__(self):
+        u = urlsplit(self.url)
+        if (u.scheme not in {"http", "https"} or not u.hostname or
+                u.username is not None or u.password is not None or
+                u.query or u.fragment or u.path not in {"", "/"}):
+            raise ContractError("CAT_CAFE_URL must be an HTTP(S) origin")
+        if self.token and u.scheme != "https":
+            raise ContractError("bearer credentials require HTTPS")
+        segment(self.workspace)
+        segment(self.project)
+        if not 0 < self.timeout <= 120:
+            raise ContractError("timeout must be in (0, 120] seconds")
+
+    @classmethod
+    def from_env(cls):
+        try:
+            return cls(os.environ["CAT_CAFE_URL"], os.environ["CAT_CAFE_WORKSPACE"],
+                       os.environ["CAT_CAFE_PROJECT"], os.getenv("CAT_CAFE_TOKEN", ""),
+                       float(os.getenv("CAT_CAFE_HTTP_TIMEOUT", "30")))
+        except KeyError as exc:
+            raise ContractError("explicit CAT_CAFE_URL, CAT_CAFE_WORKSPACE and CAT_CAFE_PROJECT required") from exc
+
+    def request(self, method, path, query, body):
+        headers = {"Accept": "application/json", "x-cat-cafe-workspace": self.workspace,
+                   "x-cat-cafe-project": self.project}
+        if self.token:
+            headers["Authorization"] = "Bearer " + self.token
+        data = None
+        if body is not None:
+            data = canonical(body).encode("utf-8")
+            if len(data) > MAX_BYTES:
+                raise ContractError("request exceeds byte budget")
+            headers["Content-Type"] = "application/json"
+        url = self.url.rstrip("/") + path
+        if query:
+            url += "?" + urlencode(query)
+        try:
+            with build_opener(NoRedirect()).open(Request(url, data=data, headers=headers, method=method),
+                                                 timeout=self.timeout) as response:
+                raw = response.read(MAX_BYTES + 1)
+            if len(raw) > MAX_BYTES:
+                raise RemoteError("response exceeds byte budget")
+            return decode(raw)
+        except HTTPError as exc:
+            raise RemoteError(f"HTTP {exc.code}") from exc
+        except (URLError, OSError, ValueError) as exc:
+            raise RemoteError("transport or response decoding failed") from exc
+
+
+def local(name, args):
+    if name == "datasets.fingerprint":
+        examples = args["examples"]
+        return {"sha256": hashlib.sha256(canonical(examples).encode("utf-8")).hexdigest(),
+                "records": len(examples), "coverage": "supplied_examples_only",
+                "encoding": "sorted-json-keys-utf8-v1", "order_sensitive": True}
+    counts = {k: 0 for k in ("true_pass", "true_fail", "false_pass", "false_fail", "inconclusive")}
+    seen = set()
+    disagreements = []
+    for case in args["cases"]:
+        identity = case["id"]
+        if not identity or identity in seen:
+            raise ContractError("case identities must be nonempty and unique")
+        seen.add(identity)
+        ref, result = case["reference"], case["candidate"]
+        if result == "inconclusive":
+            key = "inconclusive"
+        elif ref == result:
+            key = "true_" + result
+        else:
+            key = "false_" + result
+        counts[key] += 1
+        if key.startswith("false_") or key == "inconclusive":
+            disagreements.append({"id": identity, "outcome": key})
+    return {"counts": counts, "total": len(seen), "disagreements": disagreements,
+            "coverage": "supplied_cases_only"}
+
+
+def interpret(name, value):
+    if name == "traces.search":
+        if not isinstance(value, dict) or not isinstance(value.get("traces"), list) or type(value.get("has_more")) is not bool:
+            raise RemoteError("unrecognized trace search response")
+        more = value["has_more"]
+        if more != bool(value.get("next_cursor")):
+            raise RemoteError("inconsistent trace continuation")
+        if any(type(value.get(k, False)) is not bool for k in ("truncated", "incomplete")):
+            raise RemoteError("unrecognized coverage flags")
+        return "partial" if more or value.get("truncated") or value.get("incomplete") else "ok"
+    if name in {"rules.preview", "rules.backfill"}:
+        if not isinstance(value, dict) or any(type(value.get(k)) is not bool for k in ("complete", "incomplete")):
+            raise RemoteError("unrecognized backfill response")
+        return "partial" if not value["complete"] or value["incomplete"] or value.get("traces_unreadable") else "ok"
+    if name == "evaluators.test":
+        if not isinstance(value, dict):
+            raise RemoteError("unrecognized evaluator response")
+        if value.get("error"):
+            return "measurement_failed"
+        return "unverified_measurement" if value.get("scores") else "inconclusive"
+    if name in {"jobs.submit", "jobs.get", "jobs.replay"}:
+        if not isinstance(value, dict) or not value.get("id"):
+            raise RemoteError("unrecognized job response")
+        status = value.get("status")
+        if status in {"pending", "running"}:
+            return "pending"
+        if status == "completed":
+            return "unverified_measurement" if value.get("scores") else "inconclusive"
+        if status in {"failed", "skipped"}:
+            return "measurement_failed"
+        raise RemoteError("unrecognized job status")
+    return "ok"
+
+
+def execute(name, args, client=None, authorize=None):
+    contract = describe(name)
+    validate(args, contract["arguments"])
+    if name in LOCAL:
+        return {"operation": name, "status": "ok", "data": local(name, args)}
+    op = OPERATIONS[name]
+    if client is None:
+        raise ContractError("remote operation requires an explicit client")
+    path = op.path.format(**{k: segment(args[k]) for k in op.fields.split()})
+    if not op.global_route:
+        path = "/api/projects/" + segment(client.project) + path
+    query = {k: args[k] for k in op.query.split() if k in args}
+    body = dict(args["body"]) if op.body else None
+    if name.startswith("rules.") and name in {"rules.preview", "rules.backfill"}:
+        if not isinstance(body.get("from"), str) or not isinstance(body.get("to"), str) or type(body.get("limit")) is not int or not 1 <= body["limit"] <= 10000:
+            raise ContractError("backfill requires explicit from, to and limit")
+        body["dry_run"] = name == "rules.preview"
+    scope = {"workspace": client.workspace, "project": client.project}
+    if op.effect != "read":
+        if authorize is None or authorize(name, scope, {**args, **({"body": body} if op.body else {})}) is not True:
+            raise ContractError("operation requires explicit effect authorization")
+    try:
+        value = client.request(op.method, path, query, body)
+        status = interpret(name, value)
+    except RemoteError as exc:
+        return {"operation": name, "scope": scope,
+                "status": "failed" if op.effect == "read" else "effect_unknown",
+                "error": str(exc)}
+    return {"operation": name, "scope": scope, "status": status, "data": value}
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("operation", choices=["list", "describe", *OPERATIONS, *LOCAL])
+    parser.add_argument("subject", nargs="?", help="operation for describe")
+    group = parser.add_mutually_exclusive_group()
+    group.add_argument("--args", help="JSON argument object")
+    group.add_argument("--args-file", help="JSON argument object in a file")
+    parser.add_argument("--allow-effect", action="store_true", help="authorize this invocation only")
+    ns = parser.parse_args(argv)
+    try:
+        if ns.operation == "list":
+            result = [describe(name) for name in (*OPERATIONS, *LOCAL)]
+        elif ns.operation == "describe":
+            result = describe(ns.subject)
+        else:
+            if ns.subject is not None:
+                raise ContractError("unexpected positional argument")
+            if ns.args_file:
+                with open(ns.args_file, "rb") as f:
+                    raw = f.read(MAX_BYTES + 1)
+                if len(raw) > MAX_BYTES:
+                    raise ContractError("argument file exceeds byte budget")
+                args = decode(raw)
+            else:
+                args = decode(ns.args or "{}")
+            client = None if ns.operation in LOCAL else Client.from_env()
+            result = execute(ns.operation, args, client, lambda *_: ns.allow_effect)
+        print(canonical(result))
+        return 1 if isinstance(result, dict) and result.get("status") in {"failed", "effect_unknown", "measurement_failed"} else 0
+    except (ContractError, OSError, ValueError) as exc:
+        print(canonical({"operation": ns.operation, "status": "rejected", "error": str(exc)}))
+        return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main())
