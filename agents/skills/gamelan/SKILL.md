@@ -162,3 +162,7 @@ for previously claimed work (including late evidence after abandonment),
 but not new stimuli or claims. Use the retained receipts and observations when
 constructing a successor; do not invent a successful assimilation. Human or model judgment remains necessary for the truth of submitted
 results and adequacy of the constructed program.
+
+## Disputed premises
+
+Distinct late evidence about a folded disposition suspends new work and completion, not evidence custody. Inspect `disputes`, retrieve the relevant raw receipts, and independently adjudicate whether the entire current continuation remains justified. Record `affirm` only if that relationship is established; otherwise preserve the run and construct a successor. Read [receipt admission and adjudication](references/model.md). Raw `receipts` and `show --receipt` work with Python alone even when replay fails.

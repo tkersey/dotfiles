@@ -20,7 +20,7 @@ CAT_FORMS = ({"type", "key", "operation", "arguments"},
              {"type", "key", "operation", "arguments_json"})
 EFFECTS = ("paid_or_compute", "write", "ongoing")
 RECEIPTS = {"resolve", "cat-observe", "abandon"}
-STORE_VERSION = 3
+STORE_VERSION = 4
 
 
 def require(condition, message):
@@ -115,6 +115,11 @@ def conforms(actual, expected):
     return type(actual) is type(expected) and actual == expected
 
 
+def validate_scope(scope):
+    shape(scope, {"origin", "workspace", "project"})
+    require(all(map(name, scope.values())), "incomplete CAT Cafe scope")
+
+
 def validate_binding(binding):
     shape(binding, {"effect", "scope", "authorization"})
     effect = binding["effect"]
@@ -122,8 +127,7 @@ def validate_binding(binding):
     if effect == "local":
         require(binding["scope"] is None, "local operation has no remote scope")
     else:
-        shape(binding["scope"], {"origin", "workspace", "project"})
-        require(all(map(name, binding["scope"].values())), "incomplete CAT Cafe scope")
+        validate_scope(binding["scope"])
     grant = binding["authorization"]
     if effect in EFFECTS:
         require(isinstance(grant, str) and len(grant) == 64 and
@@ -149,7 +153,8 @@ def cat_observation(item, envelope_json):
     require(status in ("ok", "partial", "pending", "unverified_measurement",
                        "inconclusive", "measurement_failed", "failed", "rejected",
                        "effect_unknown"), "unrecognized CAT Cafe result status")
-    result = {"status": status, "envelope_json": envelope_json, "data_projected": False}
+    result = {"status": status, "envelope_json": envelope_json,
+              "data_projected": False, "scope": scope}
     if item["request"]["operation"] == "jobs.get" and status in (
             "pending", "unverified_measurement", "inconclusive", "measurement_failed", "ok"):
         require(isinstance(envelope.get("data"), dict) and
@@ -180,7 +185,7 @@ def cat_summary(result, envelope):
     Computed once at admission, so views and replay digests stay
     proportional to the number of observations, not their size.
     """
-    summary = {k: result[k] for k in ("status", "data_projected", "id", "next_cursor")
+    summary = {k: result[k] for k in ("status", "data_projected", "scope", "id", "next_cursor")
                if k in result}
     summary["envelope"] = evidence_ref(result["envelope_json"])
     if "data" in envelope:
@@ -285,12 +290,20 @@ class Machine:
         # scope; further scopes need an explicit admit-scope operation, so a
         # changed environment cannot silently redirect later reads.
         self.cat_scopes = []
-        # Evidence received after an occurrence's disposition, classified.
+        # Distinct late evidence is not a proof of contradiction. When its
+        # original disposition was folded, it requires explicit review of
+        # the continuation before any further work may be admitted.
         self.late = []
+        self.affirmations = []
         # Set when the program cannot react to a real result. The result is
         # still recorded; the program admits no further stimuli or claims.
         self.fault = None
         self.view()
+
+    def disputes(self):
+        affirmed = {rev for decision in self.affirmations for rev in decision["late_revisions"]}
+        return [entry["revision"] for entry in self.late
+                if entry["requires_review"] and entry["revision"] not in affirmed]
 
     def view(self):
         state = self.runner.get_state()
@@ -303,19 +316,18 @@ class Machine:
             require(sorted(keys) == sorted(self.runner.pending),
                     "kernel pending and outstanding obligations disagree")
         available = [public(i) for i in self.work.values() if i["state"] == "ready"]
-        ready, blocked = ([], available) if self.fault else (available, [])
+        disputed = self.disputes()
+        ready, blocked = ([], available) if self.fault or disputed else (available, [])
         claimed = [public(i) for i in self.work.values() if i["state"] == "claimed"]
-        # Contradictory late evidence withholds completion: the disposition
-        # the program acted on is disputed by a later attributable receipt.
-        conflicted = any(x["class"] == "conflict" for x in self.late)
-        status = ("faulted" if self.fault else "awaiting_effects" if self.work else
-                  "conflicted" if conflicted else "complete" if done else "quiescent")
+        status = ("faulted" if self.fault else "disputed" if disputed else
+                  "awaiting_effects" if self.work else "complete" if done else "quiescent")
         return {"run": self.run, "revision": self.revision, "status": status,
                 "program": digest(self.program), "kernel": VERSION,
                 "fault": self.fault, "state": state, "ready": ready,
                 "blocked": blocked, "claimed": claimed,
                 "completed": [public(i) for i in self.completed],
-                "late_evidence": self.late, "cat_scopes": self.cat_scopes}
+                "late_evidence": self.late, "disputes": disputed,
+                "affirmations": self.affirmations, "cat_scopes": self.cat_scopes}
 
     def show(self, oid):
         item = self.work.get(oid) or next((i for i in self.completed if i["id"] == oid), None)
@@ -323,19 +335,14 @@ class Machine:
         return full(item)
 
     @staticmethod
-    def evidence(outcome, result, summary):
-        if summary is not None and "status" in summary:
-            return [outcome, summary["status"], summary.get("data_sha256"), summary.get("id")]
-        return [outcome, digest(result)]
-
-    def classify(self, item, outcome, result, summary):
+    def classify(item, summary):
+        # These are provenance/disposition classes, not logical equivalence
+        # or contradiction. Exact receipt duplicates are rejected at custody.
         if item["outcome"] == "unresolved":
             return "after_abandonment"
         if summary is not None and summary.get("status") == "effect_unknown":
             return "inconclusive"
-        same = (self.evidence(outcome, result, summary) ==
-                self.evidence(item["outcome"], item["result"], item.get("summary")))
-        return "duplicate" if same else "conflict"
+        return "additional"
 
     def fold(self, event_tag, data):
         require(isinstance(data, dict) and not self.slots.intersection(data),
@@ -350,12 +357,14 @@ class Machine:
             require(action.action == "Dispatch" and isinstance(request, dict),
                     "unsupported checked or non-record request")
             if cat_request(request):
-                require(set(request) in CAT_FORMS and name(request["operation"]) and
+                require(set(request) - {"scope"} in CAT_FORMS and name(request["operation"]) and
                         ("arguments" in request or
                          isinstance(request["arguments_json"], str)) and
                         isinstance(cat_arguments(request), dict),
                         "CAT Cafe request requires type, key, operation and exactly "
                         "one of an arguments record or arguments_json object text")
+                if "scope" in request:
+                    validate_scope(request["scope"])
             else:
                 require({"type", "key", "objective"} <= set(request) <=
                         {"type", "key", "objective", "input", "skill"},
@@ -425,6 +434,8 @@ class Machine:
         if op in ("event", "claim", "admit-scope"):
             require(rejection is None and self.fault is None,
                     "run is faulted; only receipts for previously claimed work are admitted")
+            require(not self.disputes(),
+                    "late evidence requires adjudication before admitting new work")
         if op == "event":
             shape(operation, {"op", "tag", "data"})
             require(not self.work and not self.view()["state"][self.program["complete"]],
@@ -444,7 +455,12 @@ class Machine:
                 binding = operation["binding"]
                 validate_binding(binding)
                 scope = binding["scope"]
+                intended = item["request"].get("scope")
+                if intended is not None:
+                    require(intended == scope, "CAT Cafe request scope differs from claim")
                 if scope is not None:
+                    require(len(self.cat_scopes) <= 1 or intended is not None,
+                            "multiple scopes admitted; request must name its intended scope")
                     require(not self.cat_scopes or scope in self.cat_scopes,
                             "CAT Cafe scope is not admitted for this run; "
                             "admit it explicitly with admit-scope")
@@ -460,6 +476,16 @@ class Machine:
                               "authorization": None})
             require(operation["scope"] not in self.cat_scopes, "scope already admitted")
             self.cat_scopes.append(operation["scope"])
+        elif op == "affirm":
+            shape(operation, {"op", "run", "late_revisions", "reason", "receipt"})
+            require(self.fault is None, "faulted continuation cannot be affirmed")
+            require(operation["run"] == self.run and name(operation["reason"]) and
+                    name(operation["receipt"]), "affirmation requires run, reason and evidence")
+            revisions = operation["late_revisions"]
+            require(isinstance(revisions, list) and revisions and
+                    all(type(rev) is int for rev in revisions) and revisions == self.disputes(),
+                    "affirmation must name exactly the current disputed revisions in order")
+            self.affirmations.append({**operation, "revision": self.revision})
         elif op in RECEIPTS:
             item, late, outcome, result, summary = self.receipt(operation)
             record = {"receipt": operation["receipt"], "result": result}
@@ -471,9 +497,12 @@ class Machine:
                 record["retained"] = rejection
             if late:
                 record["outcome"] = outcome
-                record["class"] = self.classify(item, outcome, result, summary)
+                record["class"] = self.classify(item, summary)
+                record["revision"] = self.revision
+                record["requires_review"] = item["folded"]
                 item.setdefault("late_observations", []).append(record)
                 self.late.append({"id": item["id"], "class": record["class"],
+                                  "revision": self.revision, "requires_review": item["folded"],
                                   "outcome": outcome, "receipt": operation["receipt"]})
             elif unknown:
                 item.setdefault("observations", []).append(record)
@@ -541,6 +570,19 @@ def initialize(path, program):
         raise
 
 
+def checked_receipt(body, expected_digest):
+    require(isinstance(body, str) and hashlib.sha256(body.encode()).hexdigest() == expected_digest,
+            "receipt body digest mismatch")
+    return decode(body)
+
+
+def receipt_store(db):
+    # The raw receipt schema is stable across these versions; semantic
+    # replay is not. Recovery must not need a compatible kernel.
+    require(db.execute("PRAGMA user_version").fetchone()[0] in (3, STORE_VERSION),
+            "unsupported raw receipt store format")
+
+
 def reconstruct(db):
     require(db.execute("PRAGMA user_version").fetchone()[0] == STORE_VERSION,
             "unsupported run store version; preserve the original journal")
@@ -549,19 +591,22 @@ def reconstruct(db):
     program, run, initial = rows[0]
     machine = Machine(decode(program), run)
     require(digest(machine.view()) == initial, "initial state no longer matches")
-    for rev, operation, successor, rejection in db.execute("""
-            SELECT j.revision, COALESCE(j.operation, r.body), j.successor, j.rejection
+    for rev, operation, successor, rejection, receipt_id, checksum in db.execute("""
+            SELECT j.revision, COALESCE(j.operation, r.body), j.successor, j.rejection,
+                   j.receipt_id, r.digest
             FROM journal j LEFT JOIN receipts r ON j.receipt_id = r.id
             ORDER BY j.revision"""):
         require(rev == machine.revision + 1 and operation is not None, "journal revision gap")
-        require(digest(machine.apply(decode(operation), rejection)) == successor,
+        parsed = checked_receipt(operation, checksum) if receipt_id is not None else decode(operation)
+        require(digest(machine.apply(parsed, rejection)) == successor,
                 "replay diverged at revision " + str(rev))
     return machine
 
 
 def pending_receipts(db):
-    return [{"id": seq, "operation": decode(body)} for seq, body in db.execute("""
-        SELECT r.id, r.body FROM receipts r LEFT JOIN journal j ON j.receipt_id = r.id
+    return [{"id": seq, "operation": checked_receipt(body, checksum)}
+            for seq, body, checksum in db.execute("""
+        SELECT r.id, r.body, r.digest FROM receipts r LEFT JOIN journal j ON j.receipt_id = r.id
         WHERE j.receipt_id IS NULL ORDER BY r.id""")]
 
 
@@ -581,12 +626,28 @@ def show_db(db, oid=None, receipt_id=None):
     require((oid is None) != (receipt_id is None), "name exactly one occurrence or receipt")
     with db:
         db.execute("BEGIN")
-        machine = reconstruct(db)
         if oid is not None:
-            return machine.show(oid)
-        row = db.execute("SELECT body FROM receipts WHERE id = ?", (receipt_id,)).fetchone()
+            return reconstruct(db).show(oid)
+        receipt_store(db)
+        row = db.execute("SELECT body, digest FROM receipts WHERE id = ?", (receipt_id,)).fetchone()
         require(row is not None, "unknown receipt")
-        return {"id": receipt_id, "operation": decode(row[0])}
+        return {"id": receipt_id, "operation": checked_receipt(*row)}
+
+
+def receipts(path):
+    """Enumerate custody records without importing or replaying Gamelan."""
+    db = open_run(path)
+    try:
+        with db:
+            db.execute("BEGIN")
+            receipt_store(db)
+            return {"receipts": [
+                {"id": seq, "digest": checksum, "revision": rev}
+                for seq, checksum, rev in db.execute("""
+                    SELECT r.id, r.digest, j.revision FROM receipts r
+                    LEFT JOIN journal j ON j.receipt_id = r.id ORDER BY r.id""")]}
+    finally:
+        db.close()
 
 
 def write_private(path, value):
@@ -730,6 +791,8 @@ def prepare_cat_cafe(module, run, oid, request, authorization):
         "origin": client.url.rstrip("/"), "workspace": client.workspace,
         "project": client.project,
     }
+    if "scope" in request:
+        require(request["scope"] == scope, "CAT Cafe request scope differs from client")
     grant = None
     if effect in EFFECTS:
         shape(authorization, {"run", "occurrence", "operation", "scope", "arguments"})
@@ -774,8 +837,8 @@ def invoke_cat_cafe(module, request, prepared, client, binding):
 def dispatch_cat_cafe(path, revision, oid, skill_dir, authorization=None):
     view = stored(path)
     require(view["revision"] == revision, "stale revision; inspect and reconcile")
-    require(view["status"] not in ("faulted", "observation_pending"),
-            "run cannot admit new claims; inspect and assimilate retained receipts")
+    require(view["status"] not in ("faulted", "observation_pending", "disputed"),
+            "run cannot admit new claims; inspect and resolve the admission barrier")
     item = next((i for i in view["ready"] if i["id"] == oid), None)
     require(item is not None and cat_request(item["request"]),
             "CAT Cafe obligation is not ready")
@@ -826,6 +889,7 @@ def main(argv=None):
     p.add_argument("run")
     p.add_argument("program")
     sub.add_parser("inspect").add_argument("run")
+    sub.add_parser("receipts").add_argument("run")
     p = sub.add_parser("assimilate")
     p.add_argument("run")
     p.add_argument("--retain-reason", help="retain the named pending receipt without evaluating its successor")
@@ -861,6 +925,8 @@ def main(argv=None):
             result = initialize(args.run, read(args.program))
         elif args.command == "inspect":
             result = stored(args.run)
+        elif args.command == "receipts":
+            result = receipts(args.run)
         elif args.command == "assimilate":
             result = assimilate(args.run, args.retain_reason, args.receipt_id)
         elif args.command == "show":

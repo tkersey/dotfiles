@@ -41,21 +41,29 @@ uv run --script scripts/gamelan_cli.py inspect run.sqlite
 
 Every run has a random `run` identity, fixed at init and shown in the view.
 It distinguishes runs of the same program, e.g. in effect authorizations and
-receipts. Run-store format 3 is incompatible with earlier experimental stores;
+receipts. Run-store format 4 is incompatible with earlier experimental semantic journals;
 keep earlier stores and their matching reader. Never rewrite or discard them
 to make them readable.
 
-The view carries a summary of each CAT Cafe observation: status,
-data_projected, string id and next_cursor, envelope and data digests and
-sizes, error, and capture metadata. Views and replay digests therefore grow
-with the number of observations, not their size. `show` returns the full
+The view summarizes CAT Cafe observations (status, scope, ids, digests,
+error and capture metadata). It avoids reprinting their full retained bodies.
+Program state, request arguments, ordinary reasoning results and uncommitted
+receipts can still be large; replay still decodes and evaluates retained inputs. `show` returns the full
 record of one occurrence or retained receipt; `--out PATH` writes it to a new
 file with owner-only permissions and refuses to overwrite:
 
 ```sh
 uv run --script scripts/gamelan_cli.py show run.sqlite --id 1.0
-uv run --script scripts/gamelan_cli.py show run.sqlite --receipt 3 --out receipt.json
+python3 scripts/gamelan_cli.py show run.sqlite --receipt 3 --out receipt.json
+python3 scripts/gamelan_cli.py receipts run.sqlite
 ```
+
+The raw custody commands (`receipts` and `show --receipt`) require only Python
+3.11+ and SQLite, not the Gamelan package, an available program, or successful
+replay. The list is index metadata; the selected receipt's body is checked
+against its digest before return. These commands support raw format 3 and 4.
+`show --id` requires semantic replay. Replay and pending-receipt admission
+also verify stored receipt body digests; the store is not tamper-proof.
 
 Start operation:
 ```json
@@ -96,15 +104,34 @@ The program receives outcome `unresolved` with result `{"reason", "observations"
 (any retained ambiguous observations). It is a terminal computational disposition,
 not a claim about the external effect.
 
-Attributable evidence that arrives after any disposition is retained in that
-occurrence's `late_observations` without folding it again or rewriting the
-historical disposition, and is listed in the view's `late_evidence` with a
-class: `after_abandonment` (the disposition was `unresolved`), `inconclusive`
-(a late effect_unknown observation), `duplicate` (same outcome and result, or
-for CAT Cafe the same status, data digest and id) or `conflict` (anything
-else). A conflict withholds completion: the view reports `conflicted` once no
-work is outstanding. Exact duplicate receipts are rejected; inspect the
-journal rather than resubmitting them.
+Attributable evidence arriving after a disposition is retained in the original
+occurrence's late_observations without folding it again. Exact duplicate
+receipt bodies are rejected at admission. A new receipt is classified by
+provenance as additional, inconclusive (effect_unknown), or after_abandonment.
+Neither equal data digests nor unequal captures establish semantic equivalence
+or contradiction. Even receipt identity is visible to a transducer.
+
+Every distinct late receipt concerning a folded disposition requires review.
+The view lists disputed journal revisions in disputes and reports disputed
+even while work is outstanding. Ready work becomes blocked; no new claim,
+stimulus or scope admission can proceed. Previously claimed work can still
+deliver evidence and be folded, but no resulting request becomes actionable.
+The original state and historical dispositions are retained.
+
+If independent adjudication establishes that the entire current continuation
+(including outstanding obligations and newly folded results) remains justified,
+record an affirmation at the current observed journal revision:
+
+```json
+{"op":"affirm","run":"RUN_ID","late_revisions":[7,9],"reason":"established justification","receipt":"adjudication evidence reference"}
+```
+
+It must name exactly the current disputes in order, and is a trusted caller's
+attestation, not a proof or new authorization. It cannot rewrite a prior result,
+clear a fault, or pre-approve new evidence. If a premise or successor must
+change, leave the barrier in place and construct a successor using the retained
+evidence. This implementation conservatively holds the whole continuation:
+it has no established fine-grained premise dependencies.
 
 The script binds the result tag and kernel key from the claimed request,
 not from the supplied result, and delivers an event with exactly key, outcome,
@@ -113,7 +140,7 @@ is admitted only when there is no outstanding work and the run is not complete.
 After any successful apply, inspect the resulting view: ready, claimed, and
 completed are distinct. Multiple claims may coexist, and their results may
 arrive in either order. The run is complete only if the completion slot is true,
-ready and claimed are empty, and no late evidence conflicts with a disposition.
+ready and claimed are empty, and no late evidence awaits adjudication.
 
 ## Receipt admission and assimilation
 

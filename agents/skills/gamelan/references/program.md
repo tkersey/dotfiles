@@ -14,7 +14,8 @@ See [two-researchers.json](../assets/two-researchers.json) for a runnable exampl
   or approval behavior. Each emitted request is either a reasoning record with type, key,
   objective and optional input and skill, or a CAT Cafe record with exactly
   type, key, operation and one of arguments (a record) or arguments_json
-  (JSON object text). The objective is nonempty; skill
+  (JSON object text), optionally with an intended scope record. When several
+  remote scopes are admitted, scope is required and must match the client. The objective is nonempty; skill
   is an opaque caller-chosen name, never a built-in dependency. See
   [CAT Cafe integration](cat-cafe.md) for the second form. Key must be
   type:instance (nonempty instance). Within a transition duplicate emitted

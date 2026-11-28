@@ -143,8 +143,10 @@ apply protocol with these operations (local example):
 ```
 
 The first remote claim admits its origin/workspace/project to the run's
-`cat_scopes`. A remote claim in a scope that is not admitted is rejected, so
-a changed environment cannot silently redirect later reads. To work in
+`cat_scopes`. A remote claim in a scope that is not admitted is rejected.
+Once multiple scopes are admitted, every remote request must include its
+intended `scope` record (origin, workspace, project); permission to use a
+scope alone never chooses the target. The configured client must match it. To work in
 another project deliberately, admit its scope first (revision-checked like a
 claim):
 
@@ -152,7 +154,11 @@ claim):
 {"op":"admit-scope","scope":{"origin":"https://AUTHORIZED_ORIGIN","workspace":"WORKSPACE","project":"OTHER_PROJECT"}}
 ```
 
-A remote claim binds the
+A remote result includes the original `scope` record even if the response
+data cannot be projected. Propagate that scope together with a returned job
+ID or cursor into subsequent requests. A program may choose an admitted
+scope explicitly; this does not grant arbitrary network access. Local
+operations must not name a remote scope. A remote claim binds the
 effect class and, for an effect, the digest of the grant that authorized it. A remote observation
 must carry the matching workspace/project in its envelope. Reconciliation
 may use a later read operation as evidence, but must submit an observation

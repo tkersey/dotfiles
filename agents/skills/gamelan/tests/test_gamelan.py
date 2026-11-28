@@ -556,8 +556,10 @@ class ContractTests(unittest.TestCase):
             self.assertEqual(item["late_observations"][0]["result"], receipt["result"])
             self.assertEqual(item["late_observations"][0]["class"], "after_abandonment")
             self.assertEqual(late["late_evidence"], [{"id": "1.1", "class": "after_abandonment",
+                                                      "revision": 5, "requires_review": True,
                                                       "outcome": "succeeded",
                                                       "receipt": receipt["receipt"]}])
+            self.assertEqual(late["status"], "disputed")
             self.assertEqual(late, cli.stored(a))
 
     def test_remote_scope_is_bound_across_occurrences(self):
@@ -565,7 +567,11 @@ class ContractTests(unittest.TestCase):
         emits = p["transducers"][0]["rules"][0]["emits"]
         second = copy.deepcopy(emits[0])
         second["fields"][1]["val_expr"] = lit("Research:second")
-        emits.append(second)
+        other = {**SCOPE, "project": "different"}
+        third = copy.deepcopy(second)
+        third["fields"][1]["val_expr"] = lit("Research:third")
+        third["fields"].append({"key": "scope", "val_expr": rec(**{k: lit(v) for k, v in other.items()})})
+        emits.extend([second, third])
         with self.remote(return_value={"trace_id": "t"}) as (path, remote):
             cli.initialize(path, p)
             self.store(path, START, 0)
@@ -577,14 +583,16 @@ class ContractTests(unittest.TestCase):
             self.assertEqual(remote.call_count, 1)
             self.assertEqual(view, cli.stored(path))
             # A second project is admitted deliberately, never by ambient drift.
-            other = {**SCOPE, "project": "different"}
             view = cli.stored(path, {"op": "admit-scope", "scope": other}, view["revision"])
             with self.assertRaises(ValueError):
                 cli.stored(path, {"op": "admit-scope", "scope": other}, view["revision"])
             with patch.dict(os.environ, {"CAT_CAFE_PROJECT": "different"}):
-                view = cli.dispatch_cat_cafe(path, view["revision"], "1.1", CAT_DIR)
+                with self.assertRaises(ValueError):
+                    cli.dispatch_cat_cafe(path, view["revision"], "1.1", CAT_DIR)
+                view = cli.dispatch_cat_cafe(path, view["revision"], "1.2", CAT_DIR)
             self.assertEqual(view["cat_scopes"], [SCOPE, other])
             self.assertEqual(view["completed"][1]["binding"]["scope"], other)
+            self.assertEqual(view["completed"][1]["result"]["scope"], other)
             self.assertEqual(remote.call_count, 2)
 
     def test_view_summarizes_evidence_and_show_returns_it(self):
@@ -642,25 +650,84 @@ class ContractTests(unittest.TestCase):
             self.assertEqual(pending["envelope"], cli.evidence_ref(envelope_json))
             self.assertEqual(cli.show(path, receipt_id=receipt_id)["operation"], observation)
 
-    def test_late_evidence_is_classified_and_conflict_withholds_completion(self):
+    def test_late_evidence_blocks_new_work_until_explicit_affirmation(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "run.sqlite"
             run = cli.initialize(path, self.program)["run"]
-            for rev, op in enumerate(self.trace):
+            # Leave one ready occurrence after a prior result was folded.
+            for rev, op in enumerate([START, self.trace[1], self.trace[4]]):
                 view = self.store(path, op, rev)
-            self.assertEqual(view["status"], "complete")
-            last = {**self.trace[-1], "run": run}
-            view = cli.stored(path, {**last, "receipt": "resubmitted"}, view["revision"])
-            self.assertEqual(view["status"], "complete")
-            self.assertEqual([x["class"] for x in view["late_evidence"]], ["duplicate"])
-            view = cli.stored(path, {**last, "outcome": "failed", "receipt": "contradiction"},
+            self.assertEqual([i["id"] for i in view["ready"]], ["1.1"])
+            old = {**self.trace[4], "run": run}
+            with self.assertRaises(ValueError):
+                cli.stored(path, old, view["revision"])
+            # A different receipt with the same outcome/data is still
+            # distinguishable to the program, which can read receipt.
+            view = cli.stored(path, {**old, "receipt": "new provenance"}, view["revision"])
+            self.assertEqual(view["status"], "disputed")
+            self.assertEqual(view["ready"], [])
+            self.assertEqual([i["id"] for i in view["blocked"]], ["1.1"])
+            self.assertEqual(view["late_evidence"][0]["class"], "additional")
+            for operation in (START, {"op": "claim", "id": "1.1"},
+                              {"op": "admit-scope", "scope": SCOPE}):
+                with self.assertRaises(ValueError):
+                    cli.stored(path, operation, view["revision"])
+            affirmation = {"op": "affirm", "run": run, "late_revisions": view["disputes"],
+                           "reason": "adjudication establishes unchanged continuation",
+                           "receipt": "adjudication-record"}
+            with self.assertRaises(ValueError):
+                cli.stored(path, {**affirmation, "late_revisions": [999]}, view["revision"])
+            view = cli.stored(path, affirmation, view["revision"])
+            self.assertFalse(view["disputes"])
+            self.assertEqual([i["id"] for i in view["ready"]], ["1.1"])
+            view = cli.stored(path, self.trace[2], view["revision"])
+            # A new distinct receipt reestablishes the barrier.
+            view = cli.stored(path, {**old, "outcome": "failed", "receipt": "contrary"},
                               view["revision"])
-            self.assertEqual(view["status"], "conflicted")
-            self.assertEqual([x["class"] for x in view["late_evidence"]], ["duplicate", "conflict"])
-            item = next(i for i in view["completed"] if i["id"] == "1.0")
-            self.assertEqual(item["outcome"], "succeeded")
+            self.assertEqual(view["status"], "disputed")
+            self.assertEqual([i["id"] for i in view["claimed"]], ["1.1"])
+            # Already claimed work may return, but not release the barrier.
+            view = self.store(path, self.trace[3], view["revision"])
             self.assertEqual(view["state"], {"successes": 2, "done": True})
+            self.assertEqual(view["status"], "disputed")
             self.assertEqual(view, cli.stored(path))
+
+    def test_raw_receipt_recovery_does_not_require_replay_or_kernel(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "run.sqlite"
+            run = cli.initialize(path, self.program)["run"]
+            for rev, op in enumerate(self.trace[:3]):
+                self.store(path, op, rev)
+            operation = {**self.trace[3], "run": run}
+            with contextlib.closing(cli.open_run(path)) as db:
+                receipt_id = cli.stage(db, operation, 3)
+            with patch.object(cli, "kernel", side_effect=AssertionError("no kernel")):
+                self.assertEqual(cli.show(path, receipt_id=receipt_id)["operation"], operation)
+                self.assertEqual(cli.receipts(path)["receipts"], [
+                    {"id": receipt_id, "digest": cli.digest(operation), "revision": None}])
+            with contextlib.closing(sqlite3.connect(path)) as db, db:
+                db.execute("UPDATE journal SET successor='wrong'")
+            self.assertEqual(cli.show(path, receipt_id=receipt_id)["operation"], operation)
+            with self.assertRaises(ValueError):
+                cli.stored(path)
+            with contextlib.closing(sqlite3.connect(path)) as db, db:
+                db.execute("UPDATE receipts SET body='{}' WHERE id=?", (receipt_id,))
+            with self.assertRaisesRegex(ValueError, "receipt body digest mismatch"):
+                cli.show(path, receipt_id=receipt_id)
+
+    def test_different_captures_are_not_equivalent_despite_equal_data_digest(self):
+        p = self.cat_program("traces.get", {"trace_id": "t"})
+        claim = {"op": "claim", "id": "1.0", "binding": {
+            "effect": "read", "scope": SCOPE, "authorization": None}}
+        def observe(code):
+            return {"op": "cat-observe", "run": None, "id": "1.0",
+                    "receipt": str(code), "envelope_json": cli.encode({
+                        "operation": "traces.get", "scope": {"workspace": "w", "project": "p"},
+                        "status": "failed", "capture": {"http_status": code}})}
+        view = cli.simulate(p, [START, claim, observe(404), observe(503)])
+        self.assertEqual(view["status"], "disputed")
+        self.assertEqual(view["late_evidence"][0]["class"], "additional")
+        self.assertEqual(view["disputes"], [4])
 
     def test_retention_reason_is_kept_for_late_receipt(self):
         with tempfile.TemporaryDirectory() as tmp:
