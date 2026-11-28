@@ -555,25 +555,30 @@ requirement. Retain uncertainty when applicability is unresolved. Eliminate
 redundant carriers or reminders when their necessary consequences are adequately
 established elsewhere and no remaining evidence or retention requirement needs them.
 
-Keep sufficient evidence or a discoverable path to the needed owner evidence
-within the continuing agent's access and resources. An accessible owner does not
-establish that the required observation can be obtained. When a live fact has no
-recoverable account outside the conversation, carry its necessary meaning and
-deciding evidence in the existing Working Set or handoff. Retain it in an existing
-durable owner only where the specific write, content, audience, and lifecycle
-are authorized; source binding, review freezes, Learnings and Ship retain their
-authority. Record a material recovery limitation rather than inventing access or
-adopting a new requirement.
+Keep in the summary or handoff sufficient evidence or a path to the needed owner
+evidence that the continuing agent can follow within its access and resources.
+That path is never a redundant reminder: an owner the agent can read but is not
+led to is not discoverable. An accessible owner does not establish that the
+required observation can be obtained. When a live fact has no recoverable account
+outside the conversation, carry its necessary meaning and deciding evidence in
+the existing Working Set or handoff. It may also be recorded
+in an existing durable owner, but only where the specific write, content,
+audience, and lifecycle are authorized; source binding, review freezes, Learnings
+and Ship retain their authority. Record a material recovery limitation rather
+than inventing access or adopting a new requirement.
 
 At a dependent decision, reuse evidence sufficient for the required judgment
 while its deciding premises remain established, including subject, scope, mode,
 authority, and freshness wherever required. Naming a subject and basis alone
-does not establish the judgment. Reuse unaffected reasoning across unrelated
-changes, without waiving exact-head verification or review requirements. When
-evidence is missing or a premise no longer holds, recover owner evidence or
-lawfully establish a sufficient new witness for the required judgment; re-establish
-only what is affected. Retrieving a result is distinct from executing an effect
-again; do not repeat a pending or unknown effect to recover its occurrence.
+does not establish the judgment. A retained line serves as evidence only when it
+states the outcome, its subject, and how it was established, in the scope and mode
+the judgment requires; otherwise it is a claim to check. Reuse unaffected
+reasoning across unrelated changes, without waiving exact-head verification or
+review requirements. When evidence is missing or a premise no longer holds,
+recover owner evidence or lawfully establish a sufficient new witness for the
+required judgment; re-establish only what is affected. Retrieving a result is
+distinct from executing an effect again; do not repeat a pending or unknown
+effect to recover its occurrence.
 A new run or review counts as itself, subject to the actual acceptance and
 independence rules, not as a lost approval, earlier occurrence, or count. If
 neither recovery nor lawful re-establishment suffices, leave only the dependent
