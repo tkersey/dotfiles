@@ -159,6 +159,44 @@ emit a duplicate certificate or a new durable record.
 - **Falsifier**: an admitted construction violates its judgment, its execution
   differs in a required observation, or required behavior cannot be constructed.
 
+### Mutable presentations of retained state
+
+When a transformation edits a context, summary, projection, checkpoint view, or
+cached representation, derive which distinctions belong to authoritative state,
+which are recoverable observations, and which are realization-specific state.
+A pure presentation edit leaves the designated authoritative state unchanged and
+keeps every distinction that state requires of the view's consumer either in the
+view or reachable from it. It need not preserve identical future decisions, text,
+latent inference state, or full observational equivalence. A legitimate change of
+authority is a separate semantic operation, not erasure.
+
+Preserve the distinctions admissible future observations and operations need, not
+by default the original artifacts that recorded them. Determine the required
+judgment from sufficient retained state, discoverable authorized recovery, or
+lawful reconstruction within the claimed resources. A new observation of mutable
+state does not by itself establish an earlier state. A historical fact can follow
+from retained state and an established invariant without its original record,
+but only to the strength of that implication. Preserve original identity and
+evidence where provenance, authority, historical occurrence, or exact replay
+requires them; a new witness cannot fabricate those facts.
+
+Reuse an established judgment while its deciding premises remain established.
+Neither unchanged subject or named basis nor access to an owner establishes
+sufficiency; subject identity can be a necessary premise without being the only
+one. Distinguish retrieving evidence from executing a new effect. Eliminate
+unnecessary representation or recovery work when the required meaning and
+retention policy permit it; do not treat a need to retain evidence as authority
+to write or publish it.
+Unrestricted future observations cannot in general be preserved by bounded
+self-contained lossy summaries.
+
+When branching or resumption is admitted, include the corresponding
+noninterference, effect and dependency-lifetime cases in the preservation
+argument. Cache reuse is exact only when every governing premise holds, not
+merely when visible bytes match; otherwise state and assess its observation and
+error contract. Reuse native authority, retrieval and continuation owners; do not
+require a new context plane, store or formalism to make the argument.
+
 ### From construction rules to interpretation
 
 When admission is intended to establish a behavioral guarantee, state the judgment

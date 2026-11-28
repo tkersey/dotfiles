@@ -42,7 +42,7 @@ function check(src) {
     'Completion':'dc56a54f2fd79d07f4d801b030cbf5b5a1ec6758be7a8c72eae0e8c2f630f58f'
   })) assert.equal(hash(section(skill,h)),digest,`changed acceptance/authority section: ${h}`);
   assert.equal(hash(section(skill,'Construction Working Set')),
-    'cb4b5c0f65ef2e97170cd10f6abdd141d683786eec2c6f47fb37f4a45c8bd0a1','changed construction assignment binding');
+    '9300b75d546be886357451cb430ba503ec3c38a2f04791db146d0d7e2891cf27','changed construction assignment binding');
   const admissionStart=counter.indexOf('Before counterexample-driven selection,');
   const admissionEnd=counter.indexOf('\n## Compile the first loss of guarantee');
   assert(admissionStart>=0 && admissionEnd>admissionStart);
@@ -257,7 +257,7 @@ function check(src) {
   assert.equal(policy.universalist_compilation.nomination_result_required,false);
   assert.equal(policy.universalist_compilation.nomination_is_executed_proof,false);
   assert.equal(policy.efficacy.policy_unit_tests_prove_model_efficacy,false);
-  assert.equal(contract.skill.source_fingerprint,'actuating-construction-core-v47');
+  assert.equal(contract.skill.source_fingerprint,'actuating-construction-core-v56');
   const clauses=Object.fromEntries(contract.clauses.map(c=>[c.clause_id,c]));
   assert(clauses['ACT-IMPLEMENT-ENTRY-001'].success_signals.some(s=>s.includes('without a fixed reasoning sequence')));
   const initial=clauses['ACT-IMPLEMENT-ENTRY-001'];

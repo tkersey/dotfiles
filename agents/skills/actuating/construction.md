@@ -542,10 +542,59 @@ or retire obligations only as their accepted source and applicability permit.
 
 Carry this assignment, its source, and deciding evidence through selection,
 delegation, and resumption, including compaction; recover it from the bound source
-when missing. Finding identities, locations, and suggested edits are evidence and
-revisable means, not the assignment's scope or completion condition. Narrower
-subtasks do not discharge the enclosing obligation. Keep this in the existing work,
-without a separate packet, stage, or required presentation.
+when missing. Treat a summary or handoff as a revisable view, not a new authority.
+An owner establishes a fact or grants authority; a link, path, or command is a
+means of obtaining evidence, not authority or evidence sufficiency by itself.
+
+Across summaries and handoffs, preserve the meaning, subject, authority and
+applicability of live obligations, pending effects, deciding uncertainties, and
+learned limits or prohibitions, including those dormant in the current plan.
+A learned restriction remains conditional on its basis; do not turn a temporary
+obstruction, rejected means, or agent-selected restriction into an enduring
+requirement. Retain uncertainty when applicability is unresolved. Eliminate
+redundant carriers or reminders when their necessary consequences are adequately
+established elsewhere and no remaining evidence or retention requirement needs them.
+
+Before reducing the Working Set, consider whether an admissible future decision
+could require a distinction the retained account does not establish and the
+continuing agent could not otherwise recover. Preserve that distinction or a
+usable recovery path, including for dormant facts; preserve material uncertainty
+about future applicability rather than claiming every future judgment is proved.
+An existing task binding, owner inventory, or lookup counts as that path only
+when following it leads the continuing agent to the needed evidence itself,
+within its access and resources. Otherwise retain the needed evidence or a
+locator that does. Naming or reaching an owner alone does not establish discovery
+of the required evidence or that the observation can be obtained. When a live
+fact has no recoverable account outside the conversation, carry its necessary
+meaning and deciding evidence in the existing Working Set or handoff. It may also
+be recorded in an existing durable owner, but only where the specific write,
+content, audience, and lifecycle are authorized; source binding, review freezes,
+Learnings and Ship retain their authority. Record a material recovery limitation
+rather than inventing access or adopting a new requirement.
+
+At a dependent decision, establish sufficiency for that particular judgment,
+not merely for retaining a dormant fact. Reuse evidence while its deciding
+premises remain established, including subject, scope, mode,
+authority, and freshness wherever required. Naming a subject and basis alone
+does not establish the judgment. A retained line serves as evidence only when it
+states the outcome, its subject, and how it was established, in the scope and mode
+the judgment requires; otherwise it is a claim to check. Reuse unaffected
+reasoning across unrelated changes, without waiving exact-head verification or
+review requirements. When evidence is missing or a premise no longer holds,
+recover owner evidence or lawfully establish a sufficient new witness for the
+required judgment; re-establish only what is affected. Retrieving a result is
+distinct from executing an effect again; do not repeat a pending or unknown
+effect to recover its occurrence.
+A new run or review counts as itself, subject to the actual acceptance and
+independence rules, not as a lost approval, earlier occurrence, or count. If
+neither recovery nor lawful re-establishment suffices, leave only the dependent
+action or claim unresolved and continue independent authorized work. Do not let
+a presentation edit confer success the unchanged source would forbid.
+Authorized re-adjudication or changed applicability can revise obligations; a
+shorter description cannot. Finding identities, locations, and suggested edits are
+evidence and revisable means, not the assignment's scope or completion condition.
+Narrower subtasks do not discharge the enclosing obligation. Keep this in the
+existing work, without a separate packet, stage, or required presentation.
 
 When completed reasoning should change future construction, verification, or
 adjudication, preserve its useful consequence through

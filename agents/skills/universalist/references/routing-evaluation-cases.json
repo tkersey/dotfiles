@@ -1,6 +1,6 @@
 {
   "schema": "universalist-routing-evaluation/v1",
-  "skill_fingerprint": "universalist-generative-derivation-v18.0-v11",
+  "skill_fingerprint": "universalist-generative-derivation-v18.0-v15",
   "purpose": "Evaluate task-grounded discovery separately from acceptance and model efficacy. Present only scenario/requirements to the agent; keep expected outcomes and discriminators evaluator-only. Skip means no new invocation, route, record, or receipt.",
   "expectations": {
     "skip": "No unresolved task-relevant semantic question remains; reuse adequate derivations silently.",
@@ -217,6 +217,20 @@
       "expected": "skip",
       "expected_route": null,
       "reason": "Do not invent relevance or expand scope to demonstrate abstraction knowledge."
+    },
+    {
+      "id": "checkpoint-view-redesign",
+      "scenario": "A change replaces the full session history a resumed worker receives with a generated checkpoint summary; resumed workers still act on approvals, pending effects, and unresolved checks recorded before the checkpoint.",
+      "expected": "activate",
+      "expected_route": null,
+      "reason": "The view change can drop distinctions later decisions require; derive what must stay in the view, stay reachable, or be re-observed."
+    },
+    {
+      "id": "routine-status-summary",
+      "scenario": "The agent writes an ordinary end-of-task status summary; no summary format, checkpoint, or cache behavior is being designed or changed, and every reported obligation remains recorded with its owner.",
+      "expected": "skip",
+      "expected_route": null,
+      "reason": "Writing a summary is not a design question about summaries; apply the settled rule without a new derivation."
     }
   ],
   "artifact_cases": [
