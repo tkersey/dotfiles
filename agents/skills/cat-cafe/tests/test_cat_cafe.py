@@ -185,14 +185,13 @@ class Tests(unittest.TestCase):
         with patch.dict(os.environ, env, clear=True), redirect_stdout(io.StringIO()):
             self.assertEqual(main(["jobs.submit", "--args", '{"body":{}}', "--allow-effect"]), 1)
 
-    def test_request_refusals_are_terminal_for_effects(self):
+    def test_http_refusal_does_not_establish_effect_non_execution(self):
         client = Client("https://example.invalid", "w", "p")
-        for code, effect_status in ((401, "rejected"), (422, "rejected"),
-                                    (409, "effect_unknown"), (503, "effect_unknown")):
+        for code in (400, 401, 403, 422, 429, 409, 503):
             error = HTTPError("https://example.invalid", code, "x", {}, io.BytesIO(b'{"detail":1}'))
             with patch("urllib.request.OpenerDirector.open", side_effect=error):
                 observed = execute("jobs.submit", {"body": {}}, client, lambda *_: True)
-            self.assertEqual(observed["status"], effect_status, code)
+            self.assertEqual(observed["status"], "effect_unknown", code)
             self.assertEqual(observed["capture"]["http_status"], code)
             self.assertEqual(base64.b64decode(observed["capture"]["body"]), b'{"detail":1}')
             error = HTTPError("https://example.invalid", code, "x", {}, io.BytesIO(b""))
@@ -223,6 +222,48 @@ class Tests(unittest.TestCase):
         self.assertEqual(observed["status"], "effect_unknown")
         self.assertFalse(observed["capture"]["complete"])
         self.assertEqual(base64.b64decode(observed["capture"]["body"]), b'{"id":"j",')
+
+    def test_paired_comparison_preserves_missingness_and_measurement_identity(self):
+        def observed(value, identity="v1"):
+            return {"status": "observed", "measurement_id": identity, "score": value}
+        args = {"measurement_id": "v1", "direction": "higher", "cases": [
+            {"id": "a", "baseline": observed("0.7"), "candidate": observed("0.9")},
+            {"id": "b", "baseline": {"status": "missing"}, "candidate": observed("0.9")},
+            {"id": "c", "baseline": observed("0.8"), "candidate": observed("0.9", "v2")},
+            {"id": "d", "baseline": observed("0.6"), "candidate": observed("0.8")},
+            {"id": "e", "baseline": observed("0"), "candidate": observed("0")},
+        ]}
+        result = execute("compare.paired", args)["data"]
+        self.assertEqual(result["counts"], {"better": 2, "worse": 0, "equal": 1,
+                                           "unavailable": 1, "incomparable": 1})
+        self.assertEqual((result["total"], result["comparable"], result["mean_delta"]), (5, 3, "2/15"))
+        self.assertNotIn("delta", result["rows"][1])
+        self.assertNotIn("delta", result["rows"][2])
+        lower = execute("compare.paired", {**args, "direction": "lower"})["data"]
+        self.assertEqual(lower["counts"]["worse"], 2)
+        self.assertEqual(lower["mean_delta"], "2/15")
+        absent = execute("compare.paired", {**args, "cases": args["cases"][1:3]})["data"]
+        self.assertIsNone(absent["mean_delta"])
+        for invalid in ([args["cases"][0]] * 2,
+                        [{"id":"z", "baseline":{"status":"missing", "score":"0"},
+                          "candidate":observed("1")}],
+                        [{"id":"z", "baseline":observed("NaN"), "candidate":observed("1")}],
+                        [{"id":"z", "baseline":observed("1e999999"), "candidate":observed("1")}]):
+            with self.assertRaises(ContractError):
+                execute("compare.paired", {**args, "cases": invalid})
+
+    def test_revision_expectation_is_postcondition_not_server_selector(self):
+        response = {"id": "j", "status": "pending", "revision_id": "v2"}
+        client = FakeClient(response)
+        args = {"body": {"trace_id": "t", "evaluator_template_id": "e"},
+                "expected_revision_id": "v1"}
+        result = execute("jobs.submit", args, client, lambda *_: True)
+        self.assertEqual(result["status"], "measurement_mismatch")
+        self.assertEqual(result["data"], response)
+        self.assertEqual(client.calls[0][3], args["body"])
+        result = execute("jobs.get", {"job_id":"j", "expected_revision_id":"v2"}, client)
+        self.assertEqual(result["status"], "pending")
+        self.assertEqual(client.calls[-1][2], {})
 
     def test_client_refuses_insecure_credentials(self):
         with self.assertRaises(ContractError):

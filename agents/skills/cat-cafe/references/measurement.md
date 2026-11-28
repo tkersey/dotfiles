@@ -13,3 +13,63 @@ Historical dataset metadata/version numbers alone may not reconstruct example co
 Workspaces and projects select data scope; they are not an authorization boundary. Use an authorized private endpoint, appropriate network controls, gateway authentication and redaction. Do not send credentials or trace content to unauthorized services. Do not activate rules or spend provider credits without explicit authorization. No hardcoded endpoint, provider, credentials, installation-specific paths, or other skill dependency belongs in this skill.
 
 A native HTTP capture digest identifies the exact retained bytes, while `datasets.fingerprint` identifies the supplied decoded, normalized JSON representation. Fractional values in the decoded view may be rounded by binary floating-point decoding. Preserve the capture where those distinctions matter; do not call a canonical fingerprint a byte-level capture digest. A failed or mismatched job poll cannot establish the requested job's outcome.
+
+## Paired comparison
+
+Use the local compare.paired operation instead of treating server comparison
+summaries as evidence of improvement. The supplied cases must enumerate the
+intended paired population, including failures and omissions. Case IDs bind
+the same input, expected output and repetition on both sides; use an
+independently established capture/fingerprint. The measurement_id is a
+caller-attested identity for the shared property, evaluator revision,
+score semantics and necessary execution conditions. An evaluator name alone
+is insufficient; different revisions are incomparable absent a separately
+established common measurement interpretation. Direction is explicit
+(higher or lower).
+
+```json
+{
+  "measurement_id": "attested-evaluator-and-metric-v1",
+  "direction": "higher",
+  "cases": [
+    {
+      "id": "case-a/repetition-1",
+      "baseline": {
+        "status": "observed",
+        "measurement_id": "attested-evaluator-and-metric-v1",
+        "score": "0.7"
+      },
+      "candidate": {
+        "status": "observed",
+        "measurement_id": "attested-evaluator-and-metric-v1",
+        "score": "0.9"
+      }
+    },
+    {
+      "id": "case-b/repetition-1",
+      "baseline": {
+        "status": "missing"
+      },
+      "candidate": {
+        "status": "failed"
+      }
+    }
+  ]
+}
+```
+
+Use exact decimal strings (at most 128 characters, no exponent) from retained
+evidence; do not reconstruct precision from already rounded floats. Missing,
+failed and inconclusive sides carry no score. The operation reports each
+pair's disposition and exact candidate-minus-baseline delta only where both
+observed scores share the requested measurement identity. Arithmetic uses
+exact rational strings (for example "1/5"); mean_delta is null with no
+comparable pairs. The mean concerns only comparable pairs, and coverage is
+comparable/total over the supplied cases. No automatic ranking across
+different metrics, extrapolation to missing cases, or claim of causal
+improvement. The operation checks the supplied identities, not their truth
+or the adequacy of the chosen population. Use the full evidence for review.
+
+An expected_revision_id on a job request checks the returned revision, not
+the server's atomic choice before execution. A measurement_mismatch response
+retains the actual job and revision; do not count it as the intended measurement.

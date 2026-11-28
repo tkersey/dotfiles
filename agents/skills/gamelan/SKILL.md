@@ -123,14 +123,14 @@ a denied load.
 A CAT Cafe response is an observation, not a verdict that the investigation
 succeeded. Preserve pending jobs, coverage, unverified scores, failures, and
 inconclusive results. Only a paid, persistent or ongoing operation can be
-ambiguous; a failed read is a terminal observation. When non-execution is
-established (the connection was never made, or the server refused the request
-itself, e.g. HTTP 401, 403 or 422), an effect is a terminal `rejected`
-observation with its capture, not an ambiguous one. The first remote claim
+ambiguous; a failed read is a terminal observation. When non-execution is established by a pre-send failure, an effect is a
+terminal rejected observation. A remote HTTP refusal is not by itself proof
+that an effect did not occur; preserve ambiguity and reconcile. The first remote claim
 admits the run's CAT Cafe origin/workspace/project; a remote claim in any other
 scope is rejected until that scope is admitted with an explicit
-`{"op":"admit-scope","scope":{...}}`, so a changed environment cannot silently
-redirect the run. An ambiguous effect
+`{"op":"admit-scope","scope":{...}}`. With multiple scopes, every remote
+request must also identify its intended scope, and the client must match it.
+Propagate the scope alongside resource IDs or cursors. An ambiguous effect
 remains claimed and is never automatically retried. Reconcile using CAT
 Cafe's native read operations; record only established observations, or
 abandon the occurrence when its outcome cannot be established. If the response cannot be committed,
@@ -148,11 +148,10 @@ Do not claim exactly-once execution or bypass authorization.
 ## Completion
 
 A run is complete only when its declared Boolean completion slot is true, no
-obligation remains outstanding, and no late evidence conflicts with a
-disposition. Quiescence without completion is not success. Evidence that
+obligation remains outstanding, and no late evidence awaits adjudication.
+Quiescence without completion is not success. Evidence that
 arrives after an occurrence's disposition is listed in `late_evidence` as a
-`duplicate`, `conflict`, `inconclusive` or `after_abandonment` receipt. A
-conflict makes the run `conflicted`: report it rather than completion.
+`additional`, `inconclusive` or `after_abandonment` receipt. A distinct late receipt about a folded disposition suspends admission and completion until explicit adjudication.
 Evidence after abandonment may show that an abandoned effect did occur.
 State which obligations remain blocked or claimed and preserve the run for
 resumption. A `faulted` run has evidence its program could not assimilate: the view names

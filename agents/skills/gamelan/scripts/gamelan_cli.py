@@ -151,15 +151,23 @@ def cat_observation(item, envelope_json):
     require(envelope.get("scope") == expected_scope, "CAT Cafe response scope mismatch")
     status = envelope.get("status")
     require(status in ("ok", "partial", "pending", "unverified_measurement",
-                       "inconclusive", "measurement_failed", "failed", "rejected",
+                       "inconclusive", "measurement_failed", "measurement_mismatch", "failed", "rejected",
                        "effect_unknown"), "unrecognized CAT Cafe result status")
     result = {"status": status, "envelope_json": envelope_json,
               "data_projected": False, "scope": scope}
     if item["request"]["operation"] == "jobs.get" and status in (
-            "pending", "unverified_measurement", "inconclusive", "measurement_failed", "ok"):
+            "pending", "unverified_measurement", "inconclusive", "measurement_failed",
+            "measurement_mismatch", "ok"):
         require(isinstance(envelope.get("data"), dict) and
                 envelope["data"].get("id") == cat_arguments(item["request"]).get("job_id"),
                 "job response identity differs from request")
+    if item["request"]["operation"] in ("jobs.submit", "jobs.get"):
+        expected = cat_arguments(item["request"]).get("expected_revision_id")
+        if expected is not None and status in (
+                "pending", "unverified_measurement", "inconclusive", "measurement_failed", "ok"):
+            require(isinstance(envelope.get("data"), dict) and
+                    envelope["data"].get("revision_id") == expected,
+                    "expected evaluator revision not established")
     if "data" in envelope:
         try:
             result["data"] = decode(encode(envelope["data"]))
@@ -167,7 +175,7 @@ def cat_observation(item, envelope_json):
         except ValueError:
             pass
         if isinstance(envelope["data"], dict) and status not in ("failed", "rejected"):
-            for field in ("id", "next_cursor"):
+            for field in ("id", "next_cursor", "revision_id"):
                 value = envelope["data"].get(field)
                 if isinstance(value, str):
                     result[field] = value
@@ -185,7 +193,7 @@ def cat_summary(result, envelope):
     Computed once at admission, so views and replay digests stay
     proportional to the number of observations, not their size.
     """
-    summary = {k: result[k] for k in ("status", "data_projected", "scope", "id", "next_cursor")
+    summary = {k: result[k] for k in ("status", "data_projected", "scope", "id", "next_cursor", "revision_id")
                if k in result}
     summary["envelope"] = evidence_ref(result["envelope_json"])
     if "data" in envelope:

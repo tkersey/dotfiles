@@ -749,7 +749,7 @@ class ContractTests(unittest.TestCase):
         args = {"body": {"trace_id": "t"}}
         for response, status in (
                 ({"side_effect": self.cat.NotSent("connection refused")}, "rejected"),
-                ({"return_value": self.cat.Capture(b'{"detail":"denied"}', True, 401)}, "rejected"),
+                ({"return_value": self.cat.Capture(b'{"detail":"denied"}', True, 401)}, "effect_unknown"),
                 ({"return_value": self.cat.Capture(b"upstream", True, 503)}, "effect_unknown")):
             with self.remote(**response) as (path, remote):
                 run = cli.initialize(path, self.cat_program("jobs.submit", args))["run"]
@@ -763,8 +763,23 @@ class ContractTests(unittest.TestCase):
                     self.assertEqual(view["claimed"][0]["observations"][0]["result"]["status"],
                                      status)
                     self.assertEqual(view["claimed"][0]["observations"][0]["result"]
-                                     ["capture"]["http_status"], 503)
+                                     ["capture"]["http_status"], response["return_value"].http_status)
                 remote.assert_called_once()
+
+    def test_measurement_revision_mismatch_is_retained_not_success(self):
+        args = {"body":{"trace_id":"t", "evaluator_template_id":"e"},
+                "expected_revision_id":"v1"}
+        with self.remote(return_value={"id":"job-1", "status":"pending",
+                                       "revision_id":"v2"}) as (path, remote):
+            run = cli.initialize(path, self.cat_program("jobs.submit", args))["run"]
+            self.store(path, START, 0)
+            view = cli.dispatch_cat_cafe(path, 1, "1.0", CAT_DIR,
+                                         grant(run, "1.0", "jobs.submit", args))
+            self.assertEqual(view["completed"][0]["result"]["status"], "measurement_mismatch")
+            self.assertEqual(view["completed"][0]["result"]["revision_id"], "v2")
+            self.assertEqual(view["status"], "quiescent")
+            self.assertEqual(view["state"]["successes"], 0)
+            self.assertEqual(remote.call_count, 1)
 
     def test_malformed_configuration_is_rejected_before_claim(self):
         args = {"body": {"trace_id": "t"}}

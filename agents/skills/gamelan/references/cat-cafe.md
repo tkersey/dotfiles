@@ -82,7 +82,8 @@ recorded status and completion predicate. The CLI does not emit a new effect
 on replay or inspection.
 
 A successful native invocation can report ok, partial, pending,
-unverified_measurement, inconclusive, measurement_failed, failed or rejected.
+unverified_measurement, inconclusive, measurement_failed, measurement_mismatch,
+failed or rejected.
 These are terminal **observations of this invocation**, not evidence that the
 underlying job or investigation succeeded. The kernel receives the declared
 result event with outcome "observed" and a result object containing status,
@@ -102,17 +103,17 @@ Branch on the native status and coverage. For a pending job, emit a subsequent
 jobs.get request using the recorded job ID when polling is authorized and
 appropriate. Do not treat submission as completion. For partial pages retain
 the cursor, coverage and prior data. For a measurement, independently establish
-what its scores mean. The script does not poll autonomously.
+what its scores mean. For a fixed evaluator revision, pass the optional
+expected_revision_id argument to jobs.submit/jobs.get; a measurement_mismatch
+observation is not success and may describe an already-created job. This
+checks the returned revision, not an atomic server-side selection. The script does not poll autonomously.
 
 Only a paid, persistent or ongoing operation can yield effect_unknown: a
-transport failure, an uninterpretable response, or an inadmissible response
-after it was sent. Established non-execution is `rejected`, a terminal
-observation: the connection was refused, the name did not resolve or the
-certificate failed verification (nothing was sent), or the server refused
-the request itself with HTTP 400, 401, 403, 404, 405, 406, 411, 413, 414,
-415, 422 or 429. Other non-2xx responses (408, 409, 5xx) may follow execution
-and remain effect_unknown. Malformed credentials and header values are
-rejected while planning, before the claim. A received response is retained in the envelope's data
+transport failure or an uninterpretable or inadmissible response after
+dispatch. Established pre-send failure is a terminal rejected observation.
+A remote non-2xx status by itself does not establish non-execution or rollback,
+so effectful HTTP failures retain effect_unknown. Malformed credentials and
+header values are rejected while planning, before the claim. A received response is retained in the envelope's data
 even when its status cannot be interpreted, so a returned job `id` remains
 available for reconciliation. A read or local failure is a terminal `failed`
 observation. effect_unknown leaves the occurrence claimed and retains the
@@ -172,3 +173,5 @@ uninterpretable or malformed JSON); the projected data is not necessarily
 numerically exact. A failed or mismatched poll is not a measurement of the
 requested job. The operation response and its capture remain part of the
 receipt; avoid storing confidential evidence outside the approved run.
+
+For paired empirical comparisons use CAT Cafe's native local `compare.paired` operation with explicitly identified paired cases and measurement semantics. It computes exact deltas only for comparable observed pairs and reports missingness; it does not establish empirical adequacy or authorize a subsequent effect.

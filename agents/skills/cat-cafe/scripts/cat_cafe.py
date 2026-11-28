@@ -2,11 +2,13 @@
 """Bounded CAT Cafe domain operations, shared by CLI and Gamelan."""
 import argparse
 import base64
+from fractions import Fraction
 import hashlib
 import http.client
 import json
 import math
 import os
+import re
 import socket
 import ssl
 import sys
@@ -17,9 +19,8 @@ from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 MAX_BYTES = 16 * 1024 * 1024
 CHUNK = 64 * 1024
-# Refusals a server decides from the request itself, before any operation
-# runs. Other non-2xx responses (408, 409, 5xx, ...) may follow execution.
-REFUSED = frozenset({400, 401, 403, 404, 405, 406, 411, 413, 414, 415, 422, 429})
+# A remote HTTP error alone does not establish rollback or non-execution.
+# Only an established pre-send failure is classified as rejected.
 
 
 class ContractError(ValueError):
@@ -151,7 +152,32 @@ OPERATIONS = {
     "rules.preview": Operation("/online-eval-rules/{rule_id}/backfill", "rule_id", method="POST", body=True),
     "rules.backfill": Operation("/online-eval-rules/{rule_id}/backfill", "rule_id", method="POST", effect="paid_or_compute", body=True),
 }
+MEASUREMENT = {
+    "type": "object",
+    "properties": {
+        "status": {"enum": ["observed", "missing", "inconclusive", "failed"]},
+        "measurement_id": {"type": "string", "minLength": 1},
+        "score": {"type": "string", "minLength": 1},
+    },
+    "required": ["status"], "additionalProperties": False,
+}
 LOCAL = {
+    "compare.paired": {
+        "type": "object",
+        "properties": {
+            "measurement_id": {"type": "string", "minLength": 1},
+            "direction": {"enum": ["higher", "lower"]},
+            "cases": {"type": "array", "items": {
+                "type": "object",
+                "properties": {"id": {"type": "string", "minLength": 1},
+                               "baseline": MEASUREMENT, "candidate": MEASUREMENT},
+                "required": ["id", "baseline", "candidate"],
+                "additionalProperties": False,
+            }},
+        },
+        "required": ["measurement_id", "direction", "cases"],
+        "additionalProperties": False,
+    },
     "datasets.fingerprint": {"type": "object", "properties": {"examples": {"type": "array", "items": {"type": "object"}}}, "required": ["examples"], "additionalProperties": False},
     "calibrate.binary": {"type": "object", "properties": {"cases": {"type": "array", "items": {"type": "object", "properties": {"id": {"type": "string"}, "reference": {"enum": ["pass", "fail"]}, "candidate": {"enum": ["pass", "fail", "inconclusive"]}}, "required": ["id", "reference", "candidate"], "additionalProperties": False}}}, "required": ["cases"], "additionalProperties": False},
 }
@@ -163,7 +189,11 @@ def describe(name):
     if name not in OPERATIONS:
         raise ContractError("unknown operation")
     op = OPERATIONS[name]
-    return {"operation": name, "effect": op.effect, "arguments": op.schema()}
+    schema = op.schema()
+    if name in {"jobs.submit", "jobs.get"}:
+        # Client-side postcondition, not a server-side revision selector.
+        schema["properties"]["expected_revision_id"] = {"type": "string", "minLength": 1}
+    return {"operation": name, "effect": op.effect, "arguments": schema}
 
 
 def validate(value, schema):
@@ -302,7 +332,56 @@ class Client:
             raise RemoteError("transport or response decoding failed") from exc
 
 
+def paired(args):
+    """Compare one attested measurement identity over an explicit population."""
+    identity = args["measurement_id"]
+    if not identity.strip():
+        raise ContractError("measurement identity must not be blank")
+    seen, rows, deltas = set(), [], []
+    counts = {k: 0 for k in ("better", "worse", "equal", "unavailable", "incomparable")}
+
+    def score(side):
+        if side["status"] != "observed":
+            if set(side) != {"status"}:
+                raise ContractError("unobserved measurement cannot carry a score")
+            return None
+        if set(side) != {"status", "measurement_id", "score"} or not side["measurement_id"].strip():
+            raise ContractError("observed measurement requires identity and score")
+        text = side["score"]
+        if len(text) > 128 or not re.fullmatch(r"-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?", text):
+            raise ContractError("score must be a bounded decimal string")
+        return Fraction(text)
+
+    for case in args["cases"]:
+        cid = case["id"]
+        if not cid.strip() or cid in seen:
+            raise ContractError("case identities must be nonempty and unique")
+        seen.add(cid)
+        a, b = case["baseline"], case["candidate"]
+        av, bv = score(a), score(b)
+        row = {"id": cid, "baseline_status": a["status"], "candidate_status": b["status"]}
+        if av is None or bv is None:
+            disposition = "unavailable"
+        elif a["measurement_id"] != identity or b["measurement_id"] != identity:
+            disposition = "incomparable"
+        else:
+            delta = bv - av
+            deltas.append(delta)
+            row["delta"] = str(delta)
+            directed = delta if args["direction"] == "higher" else -delta
+            disposition = "better" if directed > 0 else "worse" if directed < 0 else "equal"
+        row["disposition"] = disposition
+        counts[disposition] += 1
+        rows.append(row)
+    return {"measurement_id": identity, "direction": args["direction"],
+            "total": len(seen), "comparable": len(deltas), "counts": counts,
+            "mean_delta": str(sum(deltas, Fraction()) / len(deltas)) if deltas else None,
+            "rows": rows, "coverage": "supplied_cases_only", "arithmetic": "exact_rational"}
+
+
 def local(name, args):
+    if name == "compare.paired":
+        return paired(args)
     if name == "datasets.fingerprint":
         examples = args["examples"]
         return {"sha256": hashlib.sha256(canonical(examples).encode("utf-8")).hexdigest(),
@@ -438,8 +517,7 @@ def send(admitted, client):
     if isinstance(received, Capture):
         envelope["capture"] = received.evidence()
         if received.http_status is not None and not 200 <= received.http_status < 300:
-            status = refused if received.http_status in REFUSED else unknown
-            return {**envelope, "status": status, "error": f"HTTP {received.http_status}"}
+            return {**envelope, "status": unknown, "error": f"HTTP {received.http_status}"}
         if not received.complete:
             return {**envelope, "status": unknown, "error": "incomplete response capture"}
         try:
@@ -456,6 +534,11 @@ def send(admitted, client):
                                    value.get("id") != prepared["effective"]["job_id"]):
             raise RemoteError("job response identity differs from request")
         status = interpret(name, value)
+        expected = prepared["effective"].get("expected_revision_id")
+        if expected is not None and value.get("revision_id") != expected:
+            return {**envelope, "status": "measurement_mismatch",
+                    "error": "expected evaluator revision not established",
+                    "data": value}
     except RemoteError as exc:
         return {**envelope, "status": unknown, "error": str(exc), "data": value}
     return {**envelope, "status": status, "data": value}
@@ -493,7 +576,7 @@ def main(argv=None):
             client = None if ns.operation in LOCAL else Client.from_env()
             result = execute(ns.operation, args, client, lambda *_: ns.allow_effect)
         print(canonical(result))
-        return 1 if isinstance(result, dict) and result.get("status") in {"failed", "rejected", "effect_unknown", "measurement_failed"} else 0
+        return 1 if isinstance(result, dict) and result.get("status") in {"failed", "rejected", "effect_unknown", "measurement_failed", "measurement_mismatch"} else 0
     except (ContractError, OSError, ValueError) as exc:
         print(canonical({"operation": ns.operation, "status": "rejected", "error": str(exc)}))
         return 2
