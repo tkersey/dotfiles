@@ -14,8 +14,9 @@ See [two-researchers.json](../assets/two-researchers.json) for a runnable exampl
   or approval behavior. Each emitted request is either a reasoning record with type, key,
   objective and optional input and skill, or a CAT Cafe record with exactly
   type, key, operation and one of arguments (a record) or arguments_json
-  (JSON object text), optionally with an intended scope record. When several
-  remote scopes are admitted, scope is required and must match the client. The objective is nonempty; skill
+  (JSON object text), optionally with an intended scope record. Without one,
+  a remote request targets the run's first admitted scope; the client must
+  match the target. The objective is nonempty; skill
   is an opaque caller-chosen name, never a built-in dependency. See
   [CAT Cafe integration](cat-cafe.md) for the second form. Key must be
   type:instance (nonempty instance). Within a transition duplicate emitted
@@ -34,7 +35,9 @@ as a state slot name: the VM otherwise shadows state with event data.
 Reserve key, outcome, result, receipt as event fields, not slots.
 
 Result events have a kernel-generated key, outcome, result, and receipt. An
-outcome is a terminal disposition, not a claim of successful work. If a
+outcome is a terminal disposition, not a claim of successful work: succeeded,
+failed, cancelled or denied (reasoning), observed (CAT Cafe), unresolved
+(abandoned) or declined (closed without being realized). If a
 result should drive more work, emit it from a rule on the result event.
 Do not invent results to advance a fold.
 

@@ -58,8 +58,11 @@ established common measurement interpretation. Direction is explicit
 }
 ```
 
-Use exact decimal strings (at most 128 characters, no exponent) from retained
-evidence; do not reconstruct precision from already rounded floats. Missing,
+Use exact decimal strings (at most 128 characters; an exponent of at most
+three digits, as JSON encoders emit for small values such as `1e-07`) from
+retained evidence; do not reconstruct precision from already rounded floats.
+Inside Gamelan, a job result's `data_decimal` carries scores as the server's
+own decimal text, ready to pass here. Missing,
 failed and inconclusive sides carry no score. The operation reports each
 pair's disposition and exact candidate-minus-baseline delta only where both
 observed scores share the requested measurement identity. Arithmetic uses

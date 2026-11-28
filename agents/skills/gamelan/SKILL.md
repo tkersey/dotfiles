@@ -63,7 +63,7 @@ uv run --script "$skill_dir/scripts/gamelan_cli.py" apply run.sqlite --revision 
 ```
 
 Operations include event, claim, resolve, CAT Cafe observation, abandon,
-admit-scope and affirm. Receipts name the observed run and occurrence. The executable's JSON view is the
+decline, admit-scope and affirm. Receipts name the observed run and occurrence. The executable's JSON view is the
 authority for readiness and recorded completion, not conversational memory.
 The view summarizes CAT Cafe evidence (status, identifiers, digests and sizes)
 rather than reprinting full retained response bodies. Program state, request
@@ -89,6 +89,10 @@ Do not invent results or retry a claimed occurrence without reconciliation.
 When the outcome of claimed work cannot be established, close it with
 `abandon` (a reason and an evidence reference). The program receives outcome
 `unresolved` and decides what follows; it is never counted as an observation.
+Ready work that will never be realized (an invalid request, work outside the
+authorized scope, an operation the caller refuses) is closed with `decline`
+without claiming it; nothing ran, and the program receives outcome `declined`
+with the reason.
 
 For empirical work, load the installed $cat-cafe skill through the host
 mechanism and resolve its actual directory. Use its atomic operations rather
@@ -108,7 +112,9 @@ uv run --script "$skill_dir/scripts/gamelan_cli.py" cat-cafe run.sqlite \
 
 It first runs CAT Cafe's planning and authorization checks, including body
 encoding and size limits. Rejection at this stage leaves the obligation
-ready and sends nothing. It then commits the claim, sends the admitted
+ready and sends nothing. When the request itself is invalid the rejection
+recurs on every attempt and says so: `decline` the occurrence rather than
+retrying. Environment or grant errors can be corrected and retried. It then commits the claim, sends the admitted
 operation snapshot, and records the correlated response
 without holding a database transaction across I/O.
 Read/local operations do not require an effect grant; paid, persistent and
@@ -129,9 +135,10 @@ terminal rejected observation. A remote HTTP refusal is not by itself proof
 that an effect did not occur; preserve ambiguity and reconcile. The first remote claim
 admits the run's CAT Cafe origin/workspace/project; a remote claim in any other
 scope is rejected until that scope is admitted with an explicit
-`{"op":"admit-scope","scope":{...}}`. With multiple scopes, every remote
-request must also identify its intended scope, and the client must match it.
-Propagate the scope alongside resource IDs or cursors. An ambiguous effect
+`{"op":"admit-scope","scope":{...}}`. A request that names no scope targets
+the run's first admitted scope, so admitting another never strands earlier
+work; a request for another admitted scope names it, and the client must
+match. Propagate the scope alongside resource IDs or cursors. An ambiguous effect
 remains claimed and is never automatically retried. Reconcile using CAT
 Cafe's native read operations; record only established observations, or
 abandon the occurrence when its outcome cannot be established. If the response cannot be committed,

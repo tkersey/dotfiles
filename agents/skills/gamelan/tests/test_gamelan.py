@@ -837,6 +837,152 @@ class ContractTests(unittest.TestCase):
             remote.assert_not_called()
             self.assertEqual(ready, cli.stored(path))
 
+    def two_reads(self):
+        p = self.cat_program("traces.get", {"trace_id": "t"})
+        emits = p["transducers"][0]["rules"][0]["emits"]
+        second = copy.deepcopy(emits[0])
+        second["fields"][1]["val_expr"] = lit("Research:second")
+        emits.append(second)
+        return p
+
+    def test_admitting_a_scope_does_not_strand_earlier_requests(self):
+        with self.remote(return_value={"trace_id": "t"}) as (path, remote):
+            cli.initialize(path, self.two_reads())
+            view = self.store(path, START, 0)
+            view = cli.dispatch_cat_cafe(path, view["revision"], "1.0", CAT_DIR)
+            other = {**SCOPE, "project": "other"}
+            view = cli.stored(path, {"op": "admit-scope", "scope": other}, view["revision"])
+            # The scope-less request still targets the first admitted scope:
+            # not the environment's choice, and not stranded.
+            with patch.dict(os.environ, {"CAT_CAFE_PROJECT": "other"}):
+                with self.assertRaisesRegex(ValueError, "first admitted scope"):
+                    cli.dispatch_cat_cafe(path, view["revision"], "1.1", CAT_DIR)
+            view = cli.dispatch_cat_cafe(path, view["revision"], "1.1", CAT_DIR)
+            self.assertEqual(view["completed"][1]["binding"]["scope"], SCOPE)
+            self.assertEqual((view["status"], view["ready"]), ("quiescent", []))
+            self.assertEqual(remote.call_count, 2)
+
+    def test_decline_closes_work_that_will_never_be_realized(self):
+        duplicate = {"cases": [{"id": "a", "reference": "pass", "candidate": "pass"}] * 2}
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "run.sqlite"
+            run = cli.initialize(path, self.cat_program(args=duplicate))["run"]
+            self.store(path, START, 0)
+            with self.assertRaisesRegex(ValueError, "decline the occurrence"):
+                cli.dispatch_cat_cafe(path, 1, "1.0", CAT_DIR)
+            decline = {"op": "decline", "run": run, "id": "1.0",
+                       "reason": "calibration cases are not unique", "receipt": "plan rejection"}
+            for bad in ({**decline, "reason": ""}, {**decline, "id": "9.9"}):
+                with self.assertRaises(ValueError):
+                    cli.stored(path, bad, 1)
+            view = cli.stored(path, decline, 1)
+            item = view["completed"][0]
+            self.assertEqual((item["outcome"], item["result"]),
+                             ("declined", {"reason": decline["reason"]}))
+            self.assertNotIn("binding", item)
+            self.assertEqual(view["status"], "quiescent")
+            for late in ({**decline, "receipt": "again"},
+                         {"op": "cat-observe", "run": run, "id": "1.0", "receipt": "late",
+                          "envelope_json": cli.encode({"operation": "calibrate.binary",
+                                                       "status": "ok", "data": {}})}):
+                with self.assertRaises(ValueError):
+                    cli.stored(path, late, view["revision"])
+            self.assertEqual(view, cli.stored(path))
+        # Ordinary reasoning work can be declined without a claim, and a
+        # claimed occurrence cannot be declined.
+        result = cli.simulate(self.program, [START, self.trace[1], {
+            "op": "decline", "run": None, "id": "1.1", "reason": "out of scope",
+            "receipt": "caller"}])
+        self.assertEqual(result["completed"][0]["outcome"], "declined")
+        with self.assertRaises(ValueError):
+            cli.simulate(self.program, [START, self.trace[1], {
+                "op": "decline", "run": None, "id": "1.0", "reason": "late", "receipt": "c"}])
+
+    def test_local_operation_naming_a_scope_can_be_declined(self):
+        p = self.cat_program("datasets.fingerprint", record=rec(
+            examples={"op": "Lit", "value": {"type": "List", "value": []}}))
+        p["transducers"][0]["rules"][0]["emits"][0]["fields"].append(
+            {"key": "scope", "val_expr": rec(**{k: lit(v) for k, v in SCOPE.items()})})
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "run.sqlite"
+            run = cli.initialize(path, p)["run"]
+            self.store(path, START, 0)
+            with self.assertRaisesRegex(ValueError, "decline the occurrence"):
+                cli.dispatch_cat_cafe(path, 1, "1.0", CAT_DIR)
+            view = cli.stored(path, {"op": "decline", "run": run, "id": "1.0",
+                                     "reason": "local operation names a remote scope",
+                                     "receipt": "dispatch rejection"}, 1)
+            self.assertEqual(view["completed"][0]["outcome"], "declined")
+
+    def test_fractional_data_reaches_the_program_as_exact_decimals(self):
+        program = {
+            "version": 1, "stimuli": ["Start"], "complete": "done",
+            "routes": {"Poll": "Polled", "Review": "Reviewed"},
+            "transducers": [{"name": "job", "slots": [
+                {"name": "done", "initial": {"type": "Bool", "value": False}}], "rules": [
+                {"on": "Start", "guard": lit(True), "updates": [], "emits": [
+                    rec(type=lit("Poll"), key=lit("Poll:job"), operation=lit("jobs.get"),
+                        arguments=rec(job_id=lit("j")))]},
+                {"on": "Polled", "guard": lit(True), "updates": [], "emits": [
+                    rec(type=lit("Review"), key=lit("Review:job"), objective=lit("compare"),
+                        input={**field("data_decimal"), "type_ann": "TMap"})]},
+                {"on": "Reviewed", "guard": lit(True),
+                 "updates": [{"slot": "done", "expr": lit(True)}], "emits": []}]}]}
+        raw = (b'{"id":"j","status":"completed","revision_id":"r1",'
+               b'"scores":[{"metric_name":"m","score":0.850},{"metric_name":"n","score":1e-07}]}')
+        with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, ENV, clear=True), \
+                patch.object(cli, "load_cat_cafe", return_value=self.cat), \
+                patch("urllib.request.OpenerDirector.open",
+                      side_effect=lambda *a, **k: io.BytesIO(raw)):
+            path = Path(tmp) / "run.sqlite"
+            cli.initialize(path, program)
+            view = self.store(path, START, 0)
+            view = cli.dispatch_cat_cafe(path, view["revision"], "1.0", CAT_DIR)
+            summary = view["completed"][0]["result"]
+            self.assertEqual((summary["data_projected"], summary["data_decimal"]), (False, True))
+            shown = cli.show(path, "1.0")["result"]
+            self.assertNotIn("data", shown)
+            # The server's own digits, from the capture, not float reprs.
+            self.assertEqual([s["score"] for s in shown["data_decimal"]["scores"]],
+                             ["0.850", "1e-07"])
+            review = view["ready"][0]["request"]["input"]
+            self.assertEqual(review["scores"][0]["score"], "0.850")
+            measured = lambda score: {"status": "observed", "measurement_id": "m", "score": score}
+            paired = self.cat.execute("compare.paired", {
+                "measurement_id": "m", "direction": "higher", "cases": [
+                    {"id": "a", "baseline": measured("0.5"),
+                     "candidate": measured(review["scores"][0]["score"])},
+                    {"id": "b", "baseline": measured("0"),
+                     "candidate": measured(review["scores"][1]["score"])}]})["data"]
+            self.assertEqual(paired["counts"]["better"], 2)
+        # Without a capture the envelope's own decimal text is used.
+        with self.remote(return_value={"id": "j", "status": "completed", "revision_id": "r1",
+                                       "scores": [{"score": 0.85}]}) as (path, remote):
+            cli.initialize(path, self.cat_program("jobs.get", {"job_id": "j"}))
+            self.store(path, START, 0)
+            cli.dispatch_cat_cafe(path, 1, "1.0", CAT_DIR)
+            self.assertEqual(cli.show(path, "1.0")["result"]["data_decimal"]["scores"][0]["score"],
+                             "0.85")
+
+    def test_unknown_evidence_after_abandonment_needs_no_review(self):
+        p = self.cat_program("jobs.submit", {"body": {}})
+        claim = {"op": "claim", "id": "1.0", "binding": {
+            "effect": "paid_or_compute", "scope": SCOPE, "authorization": "0" * 64}}
+        def envelope(status, receipt):
+            return {"op": "cat-observe", "run": None, "id": "1.0", "receipt": receipt,
+                    "envelope_json": cli.encode({"operation": "jobs.submit",
+                        "scope": {"workspace": "w", "project": "p"}, "status": status,
+                        **({"data": {"id": "job-1", "status": "pending"}}
+                           if status == "pending" else {})})}
+        abandoned = [START, claim, envelope("effect_unknown", "first"),
+                     {"op": "abandon", "run": None, "id": "1.0", "reason": "unknown",
+                      "receipt": "caller"}]
+        view = cli.simulate(p, abandoned + [envelope("effect_unknown", "second")])
+        self.assertEqual(view["status"], "quiescent")
+        self.assertFalse(view["late_evidence"][0]["requires_review"])
+        view = cli.simulate(p, abandoned + [envelope("pending", "job found")])
+        self.assertEqual(view["status"], "disputed")
+
     def test_parser(self):
         for text in ('{"a":1,"a":2}', '{"a":1.0}', '{"a":9223372036854775808}'):
             with self.assertRaises(ValueError):

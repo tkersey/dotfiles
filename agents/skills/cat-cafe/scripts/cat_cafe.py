@@ -348,7 +348,10 @@ def paired(args):
         if set(side) != {"status", "measurement_id", "score"} or not side["measurement_id"].strip():
             raise ContractError("observed measurement requires identity and score")
         text = side["score"]
-        if len(text) > 128 or not re.fullmatch(r"-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?", text):
+        # JSON encoders emit exponents for small or large values (Go writes
+        # 1e-07); a three-digit exponent keeps the rational bounded.
+        if len(text) > 128 or not re.fullmatch(
+                r"-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?(?:[eE][+-]?[0-9]{1,3})?", text):
             raise ContractError("score must be a bounded decimal string")
         return Fraction(text)
 

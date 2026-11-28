@@ -248,9 +248,16 @@ class Tests(unittest.TestCase):
                         [{"id":"z", "baseline":{"status":"missing", "score":"0"},
                           "candidate":observed("1")}],
                         [{"id":"z", "baseline":observed("NaN"), "candidate":observed("1")}],
-                        [{"id":"z", "baseline":observed("1e999999"), "candidate":observed("1")}]):
+                        [{"id":"z", "baseline":observed("1e999999"), "candidate":observed("1")}],
+                        [{"id":"z", "baseline":observed("1e1000"), "candidate":observed("1")}],
+                        [{"id":"z", "baseline":observed(".5"), "candidate":observed("1")}]):
             with self.assertRaises(ContractError):
                 execute("compare.paired", {**args, "cases": invalid})
+        # Encoders emit exponents for small values (Go: 1e-07); exact either way.
+        exponent = execute("compare.paired", {**args, "cases": [
+            {"id": "x", "baseline": observed("1e-07"), "candidate": observed("2E-7")},
+            {"id": "y", "baseline": observed("-2.5e+2"), "candidate": observed("-250")}]})["data"]
+        self.assertEqual([r["delta"] for r in exponent["rows"]], ["1/10000000", "0"])
 
     def test_revision_expectation_is_postcondition_not_server_selector(self):
         response = {"id": "j", "status": "pending", "revision_id": "v2"}

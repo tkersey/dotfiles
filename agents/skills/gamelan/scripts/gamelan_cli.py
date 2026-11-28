@@ -4,6 +4,7 @@
 # ///
 """A durable Gamelan session with explicit CAT Cafe operation dispatch."""
 import argparse
+import base64
 import hashlib
 import importlib.metadata
 import importlib.util
@@ -19,8 +20,8 @@ RESULT_FIELDS = {"key", "outcome", "result", "receipt"}
 CAT_FORMS = ({"type", "key", "operation", "arguments"},
              {"type", "key", "operation", "arguments_json"})
 EFFECTS = ("paid_or_compute", "write", "ongoing")
-RECEIPTS = {"resolve", "cat-observe", "abandon"}
-STORE_VERSION = 4
+RECEIPTS = {"resolve", "cat-observe", "abandon", "decline"}
+STORE_VERSION = 5
 
 
 def require(condition, message):
@@ -173,13 +174,49 @@ def cat_observation(item, envelope_json):
             result["data"] = decode(encode(envelope["data"]))
             result["data_projected"] = True
         except ValueError:
-            pass
+            # Fractions or out-of-range integers: give the program exact
+            # decimal text rather than nothing.
+            decimal = decimal_projection(envelope, envelope_json)
+            if decimal is not None:
+                result["data_decimal"] = decimal
         if isinstance(envelope["data"], dict) and status not in ("failed", "rejected"):
             for field in ("id", "next_cursor", "revision_id"):
                 value = envelope["data"].get(field)
                 if isinstance(value, str):
                     result[field] = value
     return result, cat_summary(result, envelope)
+
+
+def decimal_json(source):
+    """JSON whose numbers outside the signed 64-bit integers keep their literal text."""
+    def whole(text):
+        value = int(text)
+        return value if -(2**63) <= value < 2**63 else text
+    return json.loads(source, object_pairs_hook=unique, parse_int=whole,
+                      parse_float=lambda text: text, parse_constant=unsupported)
+
+
+def decimal_projection(envelope, envelope_json):
+    """Data with exact decimal strings in place of numbers the VM cannot hold.
+
+    Prefers the captured response bytes, which carry the server's own
+    digits, when they decode to the same data; otherwise uses the envelope
+    text. Returns None rather than failing an otherwise valid observation.
+    """
+    try:
+        capture = envelope.get("capture")
+        if (isinstance(capture, dict) and capture.get("complete") is True and
+                isinstance(capture.get("body"), str)):
+            try:
+                raw = base64.b64decode(capture["body"], validate=True)
+                if json.loads(raw, object_pairs_hook=unique,
+                              parse_constant=unsupported) == envelope["data"]:
+                    return decode(encode(decimal_json(raw)))
+            except (ValueError, RecursionError):
+                pass
+        return decode(encode(decimal_json(envelope_json)["data"]))
+    except (ValueError, RecursionError, KeyError):
+        return None
 
 
 def evidence_ref(text):
@@ -197,6 +234,8 @@ def cat_summary(result, envelope):
     summary = {k: result[k] for k in ("status", "data_projected", "scope", "id", "next_cursor", "revision_id")
                if k in result}
     summary["envelope"] = evidence_ref(result["envelope_json"])
+    if "data_decimal" in result:
+        summary["data_decimal"] = True
     if "data" in envelope:
         summary["data_sha256"] = digest(envelope["data"])
     if isinstance(envelope.get("error"), str):
@@ -400,6 +439,7 @@ class Machine:
             "resolve": {"outcome", "result"},
             "cat-observe": {"envelope_json"},
             "abandon": {"reason"},
+            "decline": {"reason"},
         }
         require(op in fields, "not a receipt operation")
         shape(operation, {"op", "run", "id", "receipt"} | fields[op])
@@ -407,11 +447,19 @@ class Machine:
         oid = operation["id"]
         require(name(oid) and name(operation["receipt"]), "occurrence and receipt required")
         item = self.work.get(oid)
+        if op == "decline":
+            # Closing work that will never be realized is a decision, not an
+            # observation, and applies only to unclaimed work: nothing ran.
+            require(item is not None and item["state"] == "ready" and name(operation["reason"]),
+                    "decline requires ready (unclaimed) work and a reason")
+            return item, False, "declined", {"reason": operation["reason"]}, None
         late = item is None
         if late:
             item = next((i for i in self.completed if i["id"] == oid), None)
         require(item is not None and (late or item["state"] == "claimed"),
                 "receipt does not identify claimed work")
+        require(not late or item["outcome"] != "declined",
+                "declined work was never claimed, so it has no evidence")
         summary = None
         if op == "cat-observe":
             require(cat_request(item["request"]), "not a CAT Cafe obligation")
@@ -468,8 +516,13 @@ class Machine:
                 if intended is not None:
                     require(intended == scope, "CAT Cafe request scope differs from claim")
                 if scope is not None:
-                    require(len(self.cat_scopes) <= 1 or intended is not None,
-                            "multiple scopes admitted; request must name its intended scope")
+                    # A request without a scope targets the run's first
+                    # admitted scope: the environment never chooses, and
+                    # admitting another scope never strands earlier work.
+                    target = intended or (self.cat_scopes[0] if self.cat_scopes else scope)
+                    require(scope == target,
+                            "a request without a scope targets the run's first admitted "
+                            "scope; name the intended scope in the request")
                     require(not self.cat_scopes or scope in self.cat_scopes,
                             "CAT Cafe scope is not admitted for this run; "
                             "admit it explicitly with admit-scope")
@@ -505,13 +558,16 @@ class Machine:
                 # Retained without evaluation; keep the established reason visible.
                 record["retained"] = rejection
             if late:
+                # After abandonment the program already holds "unresolved";
+                # a further effect_unknown observation adds nothing to review.
+                review = item["folded"] and not (unknown and item["outcome"] == "unresolved")
                 record["outcome"] = outcome
                 record["class"] = self.classify(item, summary)
                 record["revision"] = self.revision
-                record["requires_review"] = item["folded"]
+                record["requires_review"] = review
                 item.setdefault("late_observations", []).append(record)
                 self.late.append({"id": item["id"], "class": record["class"],
-                                  "revision": self.revision, "requires_review": item["folded"],
+                                  "revision": self.revision, "requires_review": review,
                                   "outcome": outcome, "receipt": operation["receipt"]})
             elif unknown:
                 item.setdefault("observations", []).append(record)
@@ -588,7 +644,7 @@ def checked_receipt(body, expected_digest):
 def receipt_store(db):
     # The raw receipt schema is stable across these versions; semantic
     # replay is not. Recovery must not need a compatible kernel.
-    require(db.execute("PRAGMA user_version").fetchone()[0] in (3, STORE_VERSION),
+    require(db.execute("PRAGMA user_version").fetchone()[0] in (3, 4, STORE_VERSION),
             "unsupported raw receipt store format")
 
 
@@ -793,15 +849,25 @@ def prepare_cat_cafe(module, run, oid, request, authorization):
     A rejection here leaves the obligation ready: no claim, no ambiguity.
     """
     operation = request["operation"]
-    effect = module.describe(operation)["effect"]
+    # Defects of the request itself recur on every attempt; say how to
+    # close the occurrence. Environment and grant errors stay fixable.
+    decline = "; the request itself is invalid, so decline the occurrence"
+    try:
+        effect = module.describe(operation)["effect"]
+    except module.ContractError as exc:
+        raise ValueError(str(exc) + decline) from exc
     client = None if effect == "local" else module.Client.from_env()
-    prepared = module.plan(operation, cat_arguments(request), client)
+    try:
+        prepared = module.plan(operation, cat_arguments(request), client)
+    except module.ContractError as exc:
+        raise ValueError("CAT Cafe rejected the request: " + str(exc) + decline) from exc
     scope = None if client is None else {
         "origin": client.url.rstrip("/"), "workspace": client.workspace,
         "project": client.project,
     }
     if "scope" in request:
-        require(request["scope"] == scope, "CAT Cafe request scope differs from client")
+        require(request["scope"] == scope, "CAT Cafe request scope differs from client" +
+                (decline + " (a local operation has no remote scope)" if client is None else ""))
     grant = None
     if effect in EFFECTS:
         shape(authorization, {"run", "occurrence", "operation", "scope", "arguments"})

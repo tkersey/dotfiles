@@ -53,7 +53,10 @@ Remote operations require the explicitly selected CAT Cafe environment.
 Local calibration and fingerprint operations do not. The native client is
 bound and the operation planned before claim. A rejected plan (invalid
 arguments, missing backfill bounds, duplicate calibration cases) or grant
-leaves the obligation ready; nothing is sent or claimed. For paid,
+leaves the obligation ready; nothing is sent or claimed. A rejection of the
+request itself (invalid arguments, unknown operation, a local operation that
+names a remote scope) recurs on every attempt and says so: close it with
+`decline`, which the program receives as outcome `declined`. For paid,
 persistent, or ongoing effects, add `--authorization approved.json`, where the
 trusted caller independently establishes the actual grant for this run (the
 view's `run`) and occurrence and supplies this shape:
@@ -93,8 +96,17 @@ data cannot fit the VM's integer-only JSON domain, data_projected is false:
 the entire serialized envelope remains available. Do not substitute a
 rounded score, empty object or fabricated judgment.
 
+CAT Cafe scores are fractional, so such data is also delivered as
+`data_decimal`: the same structure with every number outside the signed
+64-bit integers replaced by its exact decimal text (`"0.850"`, `"1e-07"`).
+The digits come from the captured response bytes when the capture is
+complete and decodes to the same data, otherwise from the envelope. A
+program can branch on it or pass scores straight to `compare.paired`. Those
+numbers are strings there: a string field and a fractional number look alike,
+so consult the evidence (`show`) where that distinction matters.
+
 The program receives that full result. The view shows a summary instead:
-status, data_projected, id, next_cursor, `envelope` (sha256 and bytes of
+status, data_projected, data_decimal (when present), id, next_cursor, `envelope` (sha256 and bytes of
 envelope_json), `data_sha256`, error and capture metadata (bytes, sha256,
 complete, http_status). Use `show --id OCCURRENCE` for the full result,
 with `--out` for confidential or large evidence.
@@ -145,9 +157,11 @@ apply protocol with these operations (local example):
 
 The first remote claim admits its origin/workspace/project to the run's
 `cat_scopes`. A remote claim in a scope that is not admitted is rejected.
-Once multiple scopes are admitted, every remote request must include its
-intended `scope` record (origin, workspace, project); permission to use a
-scope alone never chooses the target. The configured client must match it. To work in
+A request without a `scope` record targets the run's first admitted scope,
+whatever the environment says, so admitting another scope never strands work
+emitted earlier. A request for another admitted scope includes its `scope`
+record (origin, workspace, project); permission to use a scope never chooses
+the target by itself. The configured client must match the target. To work in
 another project deliberately, admit its scope first (revision-checked like a
 claim):
 
