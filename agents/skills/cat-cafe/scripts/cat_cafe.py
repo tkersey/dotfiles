@@ -65,7 +65,7 @@ class Operation:
 OPERATIONS = {
     "server.info": Operation("/api/info", global_route=True),
     "projects.list": Operation("/api/projects", global_route=True),
-    "traces.search": Operation("/traces", query="start end limit cursor service_name service_namespace", required="limit"),
+    "traces.search": Operation("/traces", query="start end limit cursor service_name service_namespace"),
     "traces.get": Operation("/traces/{trace_id}/tree", "trace_id"),
     "traces.node": Operation("/traces/{trace_id}/nodes/{node_id}", "trace_id node_id"),
     "scores.list": Operation("/traces/{trace_id}/scores", "trace_id", "limit"),

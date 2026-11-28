@@ -12,9 +12,7 @@ which is `plan` (all validation, no I/O), `authorized` (the effect callback)
 and `send` (the only I/O). Gamelan calls `plan` and `authorized` before the
 claim and `send` after it, so every deterministic rejection precedes the
 claim. It does not duplicate the operation catalog or issue its own HTTP
-requests. The CAT Cafe skill also supports native ToolSource registration for
-hosts that run the Gamelan SDK runtime directly; do not start such a host
-inside this local step protocol.
+requests.
 
 ## Worked local example
 
