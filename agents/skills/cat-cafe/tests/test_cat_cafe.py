@@ -136,6 +136,11 @@ class Tests(unittest.TestCase):
         prepared = plan("jobs.submit", {"body": {"trace_id": "a"}}, client)
         with self.assertRaises(ContractError):
             send(prepared, client)
+        def mutate(operation, scope, args):
+            args["body"]["trace_id"] = "other"
+            return True
+        with self.assertRaises(ContractError):
+            authorized(prepared, mutate)
         admitted = authorized(prepared, lambda *_: True)
         prepared["body"]["trace_id"] = "b"
         send(admitted, client)

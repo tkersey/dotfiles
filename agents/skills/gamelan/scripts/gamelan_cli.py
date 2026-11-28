@@ -150,8 +150,11 @@ def cat_observation(item, envelope_json):
                        "inconclusive", "measurement_failed", "failed", "rejected",
                        "effect_unknown"), "unrecognized CAT Cafe result status")
     result = {"status": status, "envelope_json": envelope_json, "data_projected": False}
-    if "capture" in envelope:
-        result["capture"] = envelope["capture"]
+    if item["request"]["operation"] == "jobs.get" and status in (
+            "pending", "unverified_measurement", "inconclusive", "measurement_failed", "ok"):
+        require(isinstance(envelope.get("data"), dict) and
+                envelope["data"].get("id") == cat_arguments(item["request"]).get("job_id"),
+                "job response identity differs from request")
     if "data" in envelope:
         try:
             result["data"] = decode(encode(envelope["data"]))
@@ -485,10 +488,13 @@ def stage(db, operation, revision, correlated=False):
     return receipt_id
 
 
-def assimilate_db(db, retain_reason=None):
+def assimilate_db(db, retain_reason=None, receipt_id=None):
     """Admit a complete successor or retain evidence against its predecessor."""
+    require((retain_reason is None) == (receipt_id is None),
+            "retention requires both a reason and the observed pending receipt id")
     if retain_reason is not None:
-        require(name(retain_reason), "retention requires a reason")
+        require(name(retain_reason) and type(receipt_id) is int and receipt_id > 0,
+                "invalid retention reason or receipt id")
     while True:
         with db:
             db.execute("BEGIN IMMEDIATE")
@@ -498,9 +504,11 @@ def assimilate_db(db, retain_reason=None):
                 require(retain_reason is None, "no pending receipt to retain")
                 return inspect_db(db, machine)
             entry = queue[0]
+            if receipt_id is not None:
+                require(entry["id"] == receipt_id, "pending receipt changed; inspect again")
             operation = entry["operation"]
             rejection = retain_reason
-            retain_reason = None
+            retain_reason = receipt_id = None
             if rejection is None:
                 try:
                     successor = digest(machine.apply(operation))
@@ -549,10 +557,10 @@ def stored(path, operation=None, revision=None, *, correlated=False, expected_ru
         db.close()
 
 
-def assimilate(path, retain_reason=None):
+def assimilate(path, retain_reason=None, receipt_id=None):
     db = open_run(path)
     try:
-        return assimilate_db(db, retain_reason)
+        return assimilate_db(db, retain_reason, receipt_id)
     finally:
         db.close()
 
@@ -604,6 +612,7 @@ def prepare_cat_cafe(module, run, oid, request, authorization):
 
 def invoke_cat_cafe(module, request, prepared, client, binding):
     scope = binding["scope"]
+    envelope_json = None
     try:
         envelope_json = encode(module.send(prepared, client))
         cat_observation({"request": request, "binding": binding}, envelope_json)
@@ -614,7 +623,9 @@ def invoke_cat_cafe(module, request, prepared, client, binding):
             "operation": request["operation"],
             **({} if scope is None else {"scope": {k: scope[k] for k in ("workspace", "project")}}),
             "status": "effect_unknown" if binding["effect"] in EFFECTS else "failed",
-            "error": "CAT Cafe did not return an admissible observation"})
+            "error": "CAT Cafe did not return an admissible observation",
+            **({"uninterpretable_envelope_json": envelope_json}
+               if envelope_json is not None else {})})
     return envelope_json
 
 
@@ -675,7 +686,8 @@ def main(argv=None):
     sub.add_parser("inspect").add_argument("run")
     p = sub.add_parser("assimilate")
     p.add_argument("run")
-    p.add_argument("--retain-reason", help="retain the first pending receipt without evaluating its successor")
+    p.add_argument("--retain-reason", help="retain the named pending receipt without evaluating its successor")
+    p.add_argument("--receipt-id", type=int, help="observed first pending receipt id")
     p = sub.add_parser("apply")
     p.add_argument("run")
     p.add_argument("--revision", type=int, required=True)
@@ -702,7 +714,7 @@ def main(argv=None):
         elif args.command == "inspect":
             result = stored(args.run)
         elif args.command == "assimilate":
-            result = assimilate(args.run, args.retain_reason)
+            result = assimilate(args.run, args.retain_reason, args.receipt_id)
         elif args.command == "cat-cafe":
             authorization = (external_json(Path(args.authorization).read_text(encoding="utf-8"))
                              if args.authorization else None)

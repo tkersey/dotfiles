@@ -118,11 +118,11 @@ may return observation_retained. Neither case authorizes reexecution.
 
 ```sh
 uv run --script scripts/gamelan_cli.py assimilate run.sqlite
-uv run --script scripts/gamelan_cli.py assimilate run.sqlite --retain-reason "established resource failure"
+uv run --script scripts/gamelan_cli.py assimilate run.sqlite --receipt-id ID --retain-reason "established resource failure"
 ```
 
 The first command resumes queued receipts without sending effects. The second
-records the first pending terminal disposition without evaluating its candidate
+records the named first pending terminal disposition without evaluating its candidate
 and faults the run if it would otherwise fold. Use it only when evaluating the
 candidate is inadmissible or demonstrably unsafe. A faulted run still admits
 receipts for previously claimed work, including late evidence; it does not

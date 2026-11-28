@@ -97,15 +97,17 @@ uv run --script "$skill_dir/scripts/gamelan_cli.py" cat-cafe run.sqlite \
   --revision 1 --id 1.0 --cat-cafe-dir "$cat_cafe_dir"
 ```
 
-It first runs CAT Cafe's own planning and authorization checks, so a local
-rejection leaves the obligation ready and sends nothing. It then commits the
-claim, sends the planned operation, and records the correlated response
+It first runs CAT Cafe's planning and authorization checks, including body
+encoding and size limits. Rejection at this stage leaves the obligation
+ready and sends nothing. It then commits the claim, sends the admitted
+operation snapshot, and records the correlated response
 without holding a database transaction across I/O.
 Read/local operations do not require an effect grant; paid, persistent and
 ongoing operations require an authorization file naming this run (the `run`
 field of the view), the occurrence, and the actual scope and effective
-arguments. A grant therefore authorizes one occurrence, and its digest is
-journaled with the claim. Never derive authorization
+arguments. A grant authorizes one occurrence in a non-rolled-back journal lineage, and
+its digest is journaled with the claim. A copied or restored pre-claim store
+requires external reconciliation. Never derive authorization
 from emitted requests or results. Use the host's permissions and approved
 scope in addition to this interface. Do not invent a CAT Cafe path or bypass
 a denied load.
@@ -121,8 +123,8 @@ abandon the occurrence when its outcome cannot be established. If the response c
 retain the returned observation and submit it separately, not another effect.
 When the journal reports `observation_pending` or `observation_retained`, the
 receipt is already durable. Use `assimilate` on the same run, not another
-external call. If the candidate cannot safely be evaluated, retain it with
-`assimilate --retain-reason` and an established reason.
+external call. If the candidate cannot safely be evaluated, retain the named pending receipt with
+`assimilate --receipt-id ID --retain-reason REASON` and an established reason.
 
 The script is a single-session local substrate, not Gamelan's full network
 runner, a general external-effect executor, an authorization system, or a

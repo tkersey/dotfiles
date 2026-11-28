@@ -61,11 +61,12 @@ def body_bytes(body):
 class Capture:
     raw: bytes
     complete: bool = True
+    http_status: int | None = None
 
     def evidence(self):
         return {"encoding": "base64", "bytes": len(self.raw),
                 "sha256": hashlib.sha256(self.raw).hexdigest(),
-                "complete": self.complete,
+                "complete": self.complete, "http_status": self.http_status,
                 "body": base64.b64encode(self.raw).decode("ascii")}
 
 
@@ -235,13 +236,25 @@ class Client:
         url = self.url.rstrip("/") + path
         if query:
             url += "?" + urlencode(query)
+        def capture(response, status):
+            try:
+                raw = response.read(MAX_BYTES + 1)
+                remaining = getattr(response, "length", None)
+                complete = len(raw) <= MAX_BYTES and not (
+                    type(remaining) is int and remaining > 0)
+                return Capture(raw[:MAX_BYTES], complete, status)
+            except http.client.IncompleteRead as exc:
+                return Capture(exc.partial[:MAX_BYTES], False, status)
         try:
             with build_opener(NoRedirect()).open(Request(url, data=data, headers=headers, method=method),
                                                  timeout=self.timeout) as response:
-                raw = response.read(MAX_BYTES + 1)
-            return Capture(raw[:MAX_BYTES], len(raw) <= MAX_BYTES)
+                return capture(response, getattr(response, "status", None))
         except HTTPError as exc:
-            raise RemoteError(f"HTTP {exc.code}") from exc
+            with exc:
+                try:
+                    return capture(exc, exc.code)
+                except (URLError, OSError, ValueError, http.client.HTTPException):
+                    return Capture(b"", False, exc.code)
         except http.client.IncompleteRead as exc:
             return Capture(exc.partial[:MAX_BYTES], False)
         except (URLError, OSError, ValueError, http.client.HTTPException) as exc:
@@ -337,6 +350,7 @@ def plan(name, args, client=None):
     # Establish deterministic body encodability and the byte bound before
     # the caller claims anything. The admitted snapshot fixes these values.
     body_bytes(body)
+    urlencode(query)
     return {"operation": name, "effect": op.effect, "method": op.method, "path": path,
             "origin": client.url.rstrip("/"), "query": query, "body": body,
             "scope": {"workspace": client.workspace, "project": client.project},
@@ -351,6 +365,8 @@ def authorized(prepared, authorize):
         if authorize is None or authorize(fixed["operation"], fixed["scope"],
                                           fixed["effective"]) is not True:
             raise ContractError("operation requires explicit effect authorization")
+        if canonical(fixed) != snapshot:
+            raise ContractError("authorization callback changed admitted operation")
     return Admitted(snapshot)
 
 
@@ -375,6 +391,8 @@ def send(admitted, client):
         return {**envelope, "status": unknown, "error": str(exc)}
     if isinstance(received, Capture):
         envelope["capture"] = received.evidence()
+        if received.http_status is not None and not 200 <= received.http_status < 300:
+            return {**envelope, "status": unknown, "error": f"HTTP {received.http_status}"}
         if not received.complete:
             return {**envelope, "status": unknown, "error": "incomplete response capture"}
         try:

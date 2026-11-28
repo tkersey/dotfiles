@@ -497,12 +497,30 @@ class ContractTests(unittest.TestCase):
             for rev, op in enumerate(self.trace[:3]):
                 self.store(path, op, rev)
             with contextlib.closing(cli.open_run(path)) as db:
-                cli.stage(db, {**self.trace[3], "run": run}, 3)
-            result = cli.assimilate(path, "candidate exceeded the host resource budget")
+                receipt_id = cli.stage(db, {**self.trace[3], "run": run}, 3)
+            with self.assertRaises(ValueError):
+                cli.assimilate(path, "wrong receipt", receipt_id + 1)
+            result = cli.assimilate(path, "candidate exceeded the host resource budget", receipt_id)
             self.assertEqual(result["status"], "faulted")
             self.assertEqual(result["state"], {"successes": 0, "done": False})
             self.assertFalse(result["completed"][0]["folded"])
             self.assertEqual(result["unassimilated"], [])
+            self.assertEqual(result, cli.stored(path))
+
+    def test_concurrent_receipts_are_retained_before_assimilation(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "run.sqlite"
+            run = cli.initialize(path, self.program)["run"]
+            for rev, op in enumerate(self.trace[:3]):
+                self.store(path, op, rev)
+            with contextlib.closing(cli.open_run(path)) as db:
+                first = cli.stage(db, {**self.trace[3], "run": run}, 3)
+                second = cli.stage(db, {**self.trace[4], "run": run}, 3)
+            view = cli.stored(path)
+            self.assertEqual([x["id"] for x in view["unassimilated"]], [first, second])
+            result = cli.assimilate(path)
+            self.assertEqual(result["state"], {"successes": 2, "done": True})
+            self.assertEqual(result["status"], "complete")
             self.assertEqual(result, cli.stored(path))
 
     def test_cross_run_receipt_rejected_and_late_evidence_retained(self):
