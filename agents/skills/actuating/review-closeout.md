@@ -4,8 +4,8 @@
 
 Read [review-contract.md](references/review-contract.md). A review epoch opens on
 the first initial-inventory request against an exact locally proved `reviewable`
-head; the [pre-epoch screen](#pre-epoch-screen) precedes it and opens none. While
-open, freeze that subject and forbid successor mutation.
+head; the [pre-epoch screen](#pre-epoch-screen) precedes only a closeout's first
+epoch and opens none. While open, freeze that subject and forbid successor mutation.
 
 A material current entailed finding invalidates the candidate and all review
 credit immediately. It does not request a patch. Unless
@@ -28,8 +28,8 @@ repair rounds. Reset review credit without erasing unsuccessful approaches.
 
 ## Pre-epoch screen
 
-Before the first initial-inventory request on a reviewable head, run one changeset
-standard review of that exact head from the selected executor. The screen tests
+Before a closeout's first review epoch opens, run one changeset standard review of
+the exact reviewable head from the selected executor. The screen tests
 whether the candidate should enter the wide initial inventory. For stateful or
 concurrent software, the head's reviewable proof already includes the
 [simulator](construction.md#simulation-first-correctness) results.
@@ -57,10 +57,18 @@ invalidates the candidate and returns through the
 [construction decision](construction.md#construction-decision); with no epoch open, it
 triggers no initial evidence barrier. For stateful or concurrent software,
 [re-inject](counterexamples.md#re-inject-confirmed-defects) it like any confirmed
-defect. The screen binds its exact head: a successor, or any other change before
-the first initial-inventory request, needs a new screen. A held screen blocks the
-epoch until recovered; an unrecoverable observation is the obstruction the epoch's
-own changeset standard would face, so report it.
+defect. The screen binds its exact head: while no epoch has opened and fewer than
+five screens have returned, a successor, or any other change, needs a new screen,
+and a held screen blocks the epoch until recovered; an unrecoverable observation is
+the obstruction the epoch's own changeset standard would face, so report it.
+
+A closeout runs at most five screens; observation recovery belongs to the screen it
+recovers. Screening continues until a screen passes or the fifth returns. After the
+fifth, the epoch opens without another screen whatever that screen's disposition,
+observation-only holds included; Review Fold adjudicates its unresolved findings
+together with the epoch's findings rather than letting them block the epoch. Once a
+closeout has opened a review epoch, it runs no more screens: a successor goes
+straight to the next epoch.
 
 Retain screen findings, holds, and their corrections in the existing
 [attempt history](recurrence.md#progress-before-another-iteration). Candidate-invalidating

@@ -4,7 +4,7 @@
     "skill": {
       "name": "actuating",
       "kind": "mixed",
-      "source_fingerprint": "actuating-construction-core-v56"
+      "source_fingerprint": "actuating-construction-core-v57"
     },
     "triggers": [
       {
@@ -542,7 +542,7 @@
           "for pure libraries: property-based tests of their laws; for fail-fast one-shot tools also a fault-injection test at every effect seam",
           "for each fresh sweep: its seeds, generator version, and the event kinds it produced",
           "for each confirmed defect in stateful or concurrent software: the re-injection result, any generator or oracle extension after a miss, and a pinned seed and trace that fail on the defective version and pass with the fix",
-          "before every review epoch: a changeset standard screen of the exact reviewable head over the complete patch, with a recorded screen_disposition"
+          "before the first review epoch of a closeout, up to 5 screens, each a changeset standard screen of the exact reviewable head over the complete patch, with a recorded screen_disposition"
         ],
         "success_signals": [
           "classification follows durable state a later run or another actor relies on, concurrency, retry or recovery, time, and external effects whose outcome later behavior depends on; daemons, runtimes, stores, schedulers, and protocols are stateful or concurrent; fail-fast one-shot tools are classified with pure libraries and inject a failure at every effect seam",
@@ -557,6 +557,7 @@
           "every confirmed defect is re-injected before a head carrying its fix becomes reviewable or is published; a miss first extends the generator or oracle; every re-injected defect pins a seed and trace that fail on the defective version and pass with the fix",
           "a defect the simulator cannot be extended to express receives the ordinary control and leaves that law's simulation evidence unresolved, blocking dependent reviewability and completion until the simulator expresses it or the user accepts the gap",
           "the pre-epoch screen observes the complete patch, records screen_disposition, binds its exact head, opens no epoch, and earns no credit; the initial inventory and five-clean convergence are unchanged; a summary-only patch observation holds every changeset standard",
+          "screening stops when a screen passes or the fifth screen returns; the first epoch then opens whatever the fifth screen's disposition, adjudicating its unresolved findings through Review Fold with the epoch's findings; once any review epoch has opened, a successor goes straight to the next epoch without a screen",
           "recurring sequence- or trace-dependent findings calibrate the applicable simulator or property-test generator and oracle; pure software is reclassified only when evidence establishes a previously missed stateful or concurrent property",
           "candidate-invalidating screen returns count toward construction progress while observation-only holds retain recovery history and applicable causal triggers; neither counts as a review epoch or earns review credit; each hold basis states whether an admitted finding invalidated the candidate",
           "analyze classifies and judges against these rules without building, extending, or running mutating controls",
@@ -574,6 +575,7 @@
           "a sweep is credited without its seeds and generator version, or without producing the event kinds the changed code handles",
           "a confirmed defect's fix enters a reviewable or published head before re-injection, a scripted replay stands in for a generator or oracle extension, or a defect the current simulator does not reach is called outside the simulated behavior",
           "screen results are recorded as credit_disposition or credited as review lenses, confirmations, or clean counts, or a screen finding triggers the initial evidence barrier",
+          "a screen runs after a review epoch has opened, a closeout runs more than five screens, or a held fifth screen blocks the epoch",
           "analyze builds or extends a simulator or runs mutating controls",
           "runtime guidance cites one repository's history as policy",
           "a trace-dependent binding law has no executable law, a law citing no binding law gates the code, or a construction-rule assertion gates code without the required source law and its applicability",

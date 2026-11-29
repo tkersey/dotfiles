@@ -329,9 +329,10 @@ a summary does not itself recover the obligation or change the receipt.
 
 [Review-closeout](../review-closeout.md#review-epoch-immutability-and-evidence-acquisition)
 owns opening, freezing, invalidation, the initial evidence barrier, and closing.
-Its [pre-epoch screen](../review-closeout.md#pre-epoch-screen) precedes the
-epoch, opens none, records `screen_disposition` rather than `credit_disposition`,
-and earns no credit.
+Its [pre-epoch screen](../review-closeout.md#pre-epoch-screen) precedes only a
+closeout's first epoch, at most five times; after the fifth, that epoch opens
+whatever the screen's disposition. The screen opens no epoch, records
+`screen_disposition` rather than `credit_disposition`, and earns no credit.
 The epoch is ephemeral, derived from owner facts; all requests and credit stay
 bound to its exact head. An incomplete candidate can be implemented outside review
 but cannot enter closure review.

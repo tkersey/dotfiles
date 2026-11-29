@@ -1,6 +1,6 @@
 {
   "schema": "actuating-review-contract/v23",
-  "contract_id": "actuating-review-contract-v33",
+  "contract_id": "actuating-review-contract-v34",
   "required_lenses": [
     {
       "name": "standard",
@@ -256,9 +256,11 @@
   },
   "pre_epoch_screen": {
     "guidance_ref": "agents/skills/actuating/review-closeout.md#pre-epoch-screen",
-    "applies_to": "every-review-epoch",
+    "applies_to": "first-review-epoch-of-closeout",
     "changeset_standard_screen_required": true,
     "precedes_first_initial_inventory_dispatch": true,
+    "maximum_screens_per_closeout": 5,
+    "runs_after_any_review_epoch": false,
     "binds_exact_reviewable_head": true,
     "screen_admission": "review-credit-admission-predicate-without-credit",
     "disposition_field": "screen_disposition",
@@ -266,7 +268,9 @@
     "complete_patch_observation_required": true,
     "summary_only_patch_observation_holds_every_changeset_standard": true,
     "claude_missing_read_followup": "same-session-for-unread-paths",
-    "held_screen_blocks_epoch": true,
+    "held_screen_blocks_epoch_before_maximum": true,
+    "held_screen_blocks_epoch_at_maximum": false,
+    "final_screen_unresolved_findings_fold_with_epoch": true,
     "opens_review_epoch": false,
     "awards_review_credit": false,
     "replaces_initial_inventory_request": false,

@@ -31,7 +31,14 @@ function observe(i) {
   const credited = r => semantic(r) && r.credit_disposition === 'credit';
   const material = r => r.findings?.some(f => f.authority === 'entailed' && f.applicability === 'current');
   const screen = i.pre_epoch_screen;
+  // Screens run only before the closeout's first epoch, at most the policy maximum.
+  const maxScreens = policy.pre_epoch_screen.maximum_screens_per_closeout;
+  const priorEpochs = i.prior_epochs ?? 0;
+  assert(Number.isInteger(priorEpochs) && priorEpochs >= 0, 'unknown prior epoch count');
   if (screen) {
+    assert.equal(priorEpochs, 0, 'screen after a review epoch');
+    assert(Number.isInteger(screen.ordinal) && screen.ordinal >= 1, 'unknown screen ordinal');
+    assert(screen.ordinal <= maxScreens, 'screen cap exceeded');
     assert.equal(screen.phase, 'pre_epoch_screen', 'wrong screen phase');
     assert.equal(screen.scope, 'changeset', 'wrong screen scope');
     assert.equal(screen.lens, 'standard', 'wrong screen lens');
@@ -45,9 +52,13 @@ function observe(i) {
   const screenFolded = !screenNeedsFold || i.folded?.includes(screen.id) === true;
   const screenPassed = screenFolded && screen?.head === i.head && screen.screen_disposition === 'pass' &&
     screen.complete_patch_observed === true && semantic(screen) && !material(screen);
+  // After the final screen the epoch opens whatever its disposition; its unresolved
+  // findings fold with the epoch's. After any epoch, successors need no screen.
+  const finalScreen = screen?.ordinal === maxScreens;
+  const screenGate = priorEpochs > 0 || screenPassed || finalScreen;
   const initialComplete = () => [...initialSlots.keys()].every(slot => semantic(slots.get(slot)?.at(-1) ?? {}));
   for (const r of i.receipts) {
-    assert(screenPassed, 'initial inventory requires a current passed screen');
+    assert(screenGate, 'initial inventory requires a current passed screen');
     assert(!seen.has(r.id), 'duplicate receipt'); seen.add(r.id);
     assert.equal(r.head, i.head, 'stale receipt');
     assert(lenses.includes(r.lens), 'unknown lens');
@@ -72,7 +83,8 @@ function observe(i) {
       assert.equal(r.role, 'standard');
       assert.equal(r.focus ?? null, null, 'focused confirmation forbidden');
       assert(initialComplete(), 'confirmation before initial barrier');
-      assert(![...slots.values()].flat().some(material), 'confirmation after material finding');
+      assert(![...slots.values()].flat().some(material) && !(finalScreen && material(screen)),
+        'confirmation after material finding');
       assert([...slots.values()].every(xs => xs.at(-1).slot === r.slot || credited(xs.at(-1))),
         'confirmation before review credit');
     }
@@ -84,9 +96,9 @@ function observe(i) {
     history.push(r); slots.set(r.slot, history);
   }
   const last = [...slots.values()].map(xs => xs.at(-1));
-  const invalidated = i.receipts.some(material);
+  const invalidated = i.receipts.some(material) || (finalScreen && material(screen));
   const barrier = initialComplete() && last.every(semantic);
-  const folded = last.every(r => i.folded.includes(r.id));
+  const folded = last.every(r => i.folded.includes(r.id)) && (!finalScreen || screenFolded);
   const sourcesFolded = i.sources.every(s => s.status !== 'unfolded');
   const completionSources = i.sources.every(s => !s.required || ['folded', 'non-current'].includes(s.status));
   // Adjudication cannot turn a non-clean owner verdict into clean credit.
@@ -121,12 +133,12 @@ function observe(i) {
     mutable: mutating && !open && sourcesFolded && screenFolded,
     epoch_open: open,
     complete: ['review-closeout', 'bare'].includes(i.route) && converged && proofCurrent && completionSources,
-    may_dispatch: i.route !== 'implement' && proofCurrent && screenPassed && i.receipts.length === 0 && sourcesFolded
+    may_dispatch: i.route !== 'implement' && proofCurrent && screenGate && i.receipts.length === 0 && sourcesFolded
   };
 }
 const passedScreen = head => ({
   id:`screen-${head}`, head, phase:'pre_epoch_screen', scope:'changeset', lens:'standard', role:'standard',
-  verdict:'clean', screen_disposition:'pass', complete_patch_observed:true
+  verdict:'clean', screen_disposition:'pass', complete_patch_observed:true, ordinal:1
 });
 const screenedDefaults = {...fixture.defaults, pre_epoch_screen:passedScreen(fixture.defaults.head)};
 for (const c of fixture.scenarios) {
@@ -214,6 +226,46 @@ assert.throws(() => observe({...cleanInput,
 assert.throws(() => observe({...cleanInput,
   receipts:cleanInput.receipts.map(r => r.slot === 'standard' ? {...r, id:cleanInput.pre_epoch_screen.id} : r)}),
   /duplicate receipt/, 'screen identity cannot be reused as an inventory receipt');
+
+// Screen cap and first-epoch scope: screens one to four still gate the epoch; after the
+// fifth it opens whatever that screen's disposition, and once any epoch has opened a
+// successor goes straight to the next epoch without a screen.
+assert.equal(policy.pre_epoch_screen.maximum_screens_per_closeout, 5);
+const nthScreen = (n, delta = {}) => ({...passedScreen('h1'), id:`screen-h1-${n}`, ordinal:n, ...delta});
+for (const n of [1, 2, 3, 4])
+  assert.deepEqual(observe({...screenedDefaults, pre_epoch_screen:nthScreen(n, {screen_disposition:'hold'})}),
+    screenBlocked, `held screen ${n} opened the epoch`);
+for (const delta of [{}, {screen_disposition:'hold'}, {screen_disposition:'hold', complete_patch_observed:false},
+  {verdict:'verdictless'}, {head:'h0'}])
+  assert.deepEqual(observe({...screenedDefaults, pre_epoch_screen:nthScreen(5, delta)}), screenReady,
+    `fifth screen blocked the epoch: ${JSON.stringify(delta)}`);
+assert.throws(() => observe({...screenedDefaults, pre_epoch_screen:nthScreen(6)}), /screen cap exceeded/);
+for (const ordinal of [0, undefined])
+  assert.throws(() => observe({...screenedDefaults, pre_epoch_screen:nthScreen(1, {ordinal})}), /unknown screen ordinal/);
+// A rejected fifth screen does not return to construction first: the epoch may open
+// on its head, mutation waits for the joint fold, and an admitted material finding
+// from that screen still invalidates the epoch.
+const fifthRejected = nthScreen(5, {verdict:'findings', screen_disposition:'hold',
+  findings:fixture.receipt_catalog.r01.findings});
+assert.deepEqual(observe({...screenedDefaults, pre_epoch_screen:fifthRejected}), {...screenReady, mutable:false});
+const fifthInitial = {...cleanInput, pre_epoch_screen:fifthRejected,
+  receipts:cleanInput.receipts.filter(r => r.phase === 'initial')};
+assert.deepEqual(observe(fifthInitial), {mutable:false, epoch_open:true, complete:false, may_dispatch:false},
+  'fifth screen findings skipped the joint fold');
+assert.deepEqual(observe({...fifthInitial, folded:[...fifthInitial.folded, fifthRejected.id]}),
+  {mutable:true, epoch_open:false, complete:false, may_dispatch:false}, 'fifth screen finding did not invalidate the epoch');
+assert.throws(() => observe({...cleanInput, pre_epoch_screen:fifthRejected,
+  folded:[...cleanInput.folded, fifthRejected.id]}), /confirmation after material finding/);
+const fifthNonMaterial = nthScreen(5, {verdict:'findings', screen_disposition:'hold',
+  findings:[{authority:'strengthening', applicability:'current'}]});
+assert.equal(observe({...cleanInput, pre_epoch_screen:fifthNonMaterial}).complete, false,
+  'fifth screen findings skipped the joint fold');
+assert.equal(observe({...cleanInput, pre_epoch_screen:fifthNonMaterial,
+  folded:[...cleanInput.folded, fifthNonMaterial.id]}).complete, true);
+assert.throws(() => observe({...screenedDefaults, prior_epochs:1}), /screen after a review epoch/);
+assert.deepEqual(observe({...screenedDefaults, prior_epochs:1, pre_epoch_screen:undefined}), screenReady);
+assert.throws(() => observe({...screenedDefaults, prior_epochs:-1, pre_epoch_screen:undefined}),
+  /unknown prior epoch count/);
 for (const receipt of cleanInput.receipts) {
   assert.deepEqual(observe({...cleanInput, folded:cleanInput.folded.filter(id => id !== receipt.id)}),
     {mutable:false, epoch_open:true, complete:false, may_dispatch:false}, `unfolded ${receipt.id}`);
@@ -414,10 +466,12 @@ const partialRecovered = [...initial.filter(r=>r.lens!=='fresh-eyes'),partialFin
 assert.deepEqual(evaluate(partialRecovered),retired);
 assert.throws(()=>evaluate([...partialRecovered,confirmation(1)]),/confirmation after material finding/);
 // Successor qualification and full review are new-head obligations, not inherited credit.
+// It follows the superseded epoch on h1, so it goes straight to its epoch without a screen.
 const successor = {...cleanInput,head:'h2',proof:{head:'h2',status:'passed'},focused_files:focusedFiles,
-  pre_epoch_screen:passedScreen('h2'),
+  prior_epochs:1,pre_epoch_screen:undefined,
   receipts:focusedClean.map(r=>({...r,head:'h2'})),folded:focusedClean.map(r=>r.id)};
 assert.equal(observe(successor).complete,true);
+assert.throws(()=>observe({...successor,pre_epoch_screen:passedScreen('h2')}),/screen after a review epoch/);
 assert.throws(()=>observe({...successor,receipts:[...successor.receipts,initial[0]]}),/duplicate receipt|stale receipt/);
 assert.equal(observe({...successor,proof:supersession.proof}).complete,false);
 for (const omitted of fileReceipts)
