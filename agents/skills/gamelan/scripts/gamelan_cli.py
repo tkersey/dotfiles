@@ -22,8 +22,11 @@ CAT_FORMS = ({"type", "key", "operation", "arguments"},
              {"type", "key", "operation", "arguments_json"})
 EFFECTS = ("paid_or_compute", "write", "ongoing")
 RECEIPTS = {"resolve", "cat-observe", "abandon", "decline"}
-STORE_VERSION = 8
-MEASUREMENT_CONTRACT = "cat-cafe.measurement/v1"
+STORE_VERSION = 1
+INTERPRETATION_CONTRACT = "cat-cafe.observation/v1"
+# Statuses CAT Cafe derives from a response; its interpreter checks each.
+INTERPRETED = ("ok", "partial", "pending", "unverified_measurement", "inconclusive",
+               "measurement_failed")
 
 
 def require(condition, message):
@@ -168,14 +171,21 @@ def derive_interpretation(operation, cat_module=None, retain_reason=None):
         return None
     text = operation["envelope_json"]
     envelope = external_json(text)
-    decision = {"contract": MEASUREMENT_CONTRACT}
-    needs_interpretation = (envelope["status"] in ("unverified_measurement", "inconclusive") or
-                            "measurement_projection" in envelope or "measurement_withhold" in envelope)
-    if needs_interpretation:
+    decision = {"contract": INTERPRETATION_CONTRACT}
+    measurement = (envelope["status"] in ("unverified_measurement", "inconclusive") or
+                   "measurement_projection" in envelope or "measurement_withhold" in envelope)
+    # Every status CAT Cafe derives from a response (coverage, job progress,
+    # measurement) is checked by its interpreter, not only measurements.
+    if envelope["status"] in INTERPRETED or measurement:
         if retain_reason is not None:
-            decision["projection_rejected"] = "interpretation retained without evaluation: " + retain_reason
+            decision["retained"] = "interpretation retained without evaluation: " + retain_reason
+            if measurement:
+                decision["projection_rejected"] = decision["retained"]
         elif "capture" in envelope and not capture_integrity(envelope):
-            decision["projection_rejected"] = "capture integrity mismatch"
+            # The observation itself fails on custody; record why no
+            # measurement was interpreted.
+            if measurement:
+                decision["projection_rejected"] = "capture integrity mismatch"
         else:
             # Resolve an explicitly supplied directory only after custody.
             # The automatic dispatch path already holds the loaded module.
@@ -185,17 +195,17 @@ def derive_interpretation(operation, cat_module=None, retain_reason=None):
                 module = load_cat_cafe(cat_module)
             else:
                 module = cat_module
-            require(module.MEASUREMENT_CONTRACT == MEASUREMENT_CONTRACT,
-                    "CAT Cafe measurement contract is incompatible; receipt remains retained")
+            require(getattr(module, "INTERPRETATION_CONTRACT", None) == INTERPRETATION_CONTRACT,
+                    "CAT Cafe interpretation contract is incompatible; receipt remains retained")
             decision = decode(encode(module.admit_measurement(envelope)))
-            require(isinstance(decision, dict) and decision.get("contract") == MEASUREMENT_CONTRACT,
+            require(isinstance(decision, dict) and decision.get("contract") == INTERPRETATION_CONTRACT,
                     "CAT Cafe did not return the required interpretation contract")
     return {**decision, "envelope_sha256": evidence_ref(text)["sha256"]}
 
 
 def cat_observation(item, envelope_json, interpretation):
     envelope = cat_attribution(item, envelope_json)
-    require(isinstance(interpretation, dict) and interpretation.get("contract") == MEASUREMENT_CONTRACT and
+    require(isinstance(interpretation, dict) and interpretation.get("contract") == INTERPRETATION_CONTRACT and
             interpretation.get("envelope_sha256") == evidence_ref(envelope_json)["sha256"],
             "recorded interpretation does not identify the receipt")
     binding = item["binding"]
@@ -217,7 +227,9 @@ def cat_observation(item, envelope_json, interpretation):
         if not result["capture_verified"]:
             return failed_observation("CAT Cafe capture integrity mismatch")
     if interpretation.get("status_inconsistent") is True:
-        return failed_observation("CAT Cafe measurement status is inconsistent with evidence")
+        return failed_observation(interpretation.get("status_reason") or
+                                  interpretation.get("projection_rejected") or
+                                  "CAT Cafe status is inconsistent with evidence")
     if item["request"]["operation"] == "jobs.get" and status in (
             "pending", "unverified_measurement", "inconclusive", "measurement_failed",
             "measurement_mismatch", "ok"):
@@ -774,9 +786,8 @@ def checked_receipt(body, expected_digest):
 
 
 def receipt_store(db):
-    # The raw receipt schema is stable across these versions; semantic
-    # replay is not. Recovery must not need a compatible kernel.
-    require(db.execute("PRAGMA user_version").fetchone()[0] in (3, 4, 5, 6, 7, STORE_VERSION),
+    # Recovery must not need a compatible kernel or a replayable journal.
+    require(db.execute("PRAGMA user_version").fetchone()[0] == STORE_VERSION,
             "unsupported raw receipt store format")
 
 
@@ -1076,7 +1087,10 @@ def dispatch_cat_cafe(path, revision, oid, skill_dir, authorization=None):
                 "message": str(exc)}
 
 
-def simulate(program, trace, run=None):
+def simulate(program, trace, run=None, cat_module=None):
+    """Offline: no network or credentials. CAT Cafe observations are
+    interpreted by the CAT Cafe skill (cat_module, or the one installed
+    beside this skill), as in a durable run."""
     require(isinstance(trace, list), "trace must be a JSON array of operations")
     db = sqlite3.connect(":memory:")
     try:
@@ -1084,7 +1098,7 @@ def simulate(program, trace, run=None):
         view = execute_db(db)
         for operation in trace:
             require(isinstance(operation, dict), "operation must be an object")
-            view = execute_db(db, operation, view["revision"])
+            view = execute_db(db, operation, view["revision"], cat_module=cat_module)
             require(view.get("status") != "observation_retained", "simulation assimilation failed")
         return view
     finally:
@@ -1101,6 +1115,8 @@ def main(argv=None):
         p.add_argument("trace")
         if cmd == "verify":
             p.add_argument("expected")
+        p.add_argument("--cat-cafe-dir",
+                       help="CAT Cafe skill directory interpreting observations (default: installed beside Gamelan)")
     p = sub.add_parser("init")
     p.add_argument("run")
     p.add_argument("program")
@@ -1136,7 +1152,7 @@ def main(argv=None):
             result = {"status": "structurally_valid", "program": digest(machine.program),
                       "kernel": VERSION, "assurance": "SDK shape and ownership; not a proof"}
         elif args.command in ("simulate", "verify"):
-            result = simulate(read(args.program), read(args.trace))
+            result = simulate(read(args.program), read(args.trace), cat_module=args.cat_cafe_dir)
             if args.command == "verify":
                 require(conforms(result, read(args.expected)), "trace expectation mismatch")
         elif args.command == "init":

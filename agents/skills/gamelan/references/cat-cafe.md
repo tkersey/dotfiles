@@ -101,8 +101,14 @@ Original nulls and strings have no such entry. There is no duplicate result.data
 view; use result.data_exact.value. Preserve the side table when claiming full
 fidelity. Capture bytes remain authoritative for all original lexemes.
 
-CAT Cafe defines the versioned cat-cafe.measurement/v1 interpretation for
-completed evaluator responses, including available job/trace/template/revision
+CAT Cafe defines the versioned cat-cafe.observation/v1 interpretation. For
+every observation it checks that a status CAT Cafe derives from a response
+(ok or partial coverage, pending job progress, measurement_failed,
+unverified_measurement, inconclusive) is the status that response
+establishes; a claimed status without supporting data, such as `ok` for a page
+with `has_more`, or `pending` for a failed job, fails (reads) or stays
+unknown (effects) with the reason in `error`. For
+completed evaluator responses it also derives the measurement, including available job/trace/template/revision
 identities and all distinct metric identities with coverage and issues.
 Numeric, categorical, missing, invalid and explicitly withheld are distinct
 variants. Numeric values contain kind:decimal and the exact number text;
@@ -119,14 +125,16 @@ Omitting a proposal allows canonical derivation. Selective withholding requires
 a separate measurement_withhold object mapping observed metric names to
 nonblank reasons, and produces explicit withheld records with original
 disposition, identity and counts. It cannot fabricate missingness or suppress
-coverage. A rejected proposal is recorded as projection_rejected. An
-inconsistent positive measurement status is not admitted as positive.
+coverage. A rejected proposal is recorded as projection_rejected.
 
 Attributable receipts are committed before interpretation. The semantic journal
 retains the actual canonical decision, its contract, and the envelope digest;
-replay checks its identity without loading CAT Cafe. If the interpreter is
-unavailable, the receipt remains pending. Use assimilate with the appropriate
-CAT Cafe directory (or the installed sibling) rather than repeat the effect.
+replay checks its identity without loading CAT Cafe. The interpreter is the
+CAT Cafe that executed the call, the directory named by `--cat-cafe-dir`
+(apply, assimilate, simulate, verify), or otherwise the cat-cafe skill
+installed beside Gamelan. If it is unavailable or its contract differs, the
+receipt remains pending; assimilate with a matching CAT Cafe rather than
+repeat the effect.
 Manual envelopes remain caller-attested; this is consistency, not authenticity.
 
 Capture integrity (base64, length, digest, completeness and normalized-data

@@ -125,8 +125,10 @@ arguments. A grant authorizes one occurrence in a non-rolled-back journal lineag
 its digest is journaled with the claim. A copied or restored pre-claim store
 requires external reconciliation. Never derive authorization
 from emitted requests or results. Use the host's permissions and approved
-scope in addition to this interface. Do not invent a CAT Cafe path or bypass
-a denied load.
+scope in addition to this interface. Do not bypass a denied load. CAT Cafe
+observations are interpreted by the CAT Cafe skill: the one that executed the
+call, the directory named by `--cat-cafe-dir`, or otherwise the cat-cafe skill
+installed beside this one (its declared dependency).
 
 A CAT Cafe response is an observation, not a verdict that the investigation
 succeeded. Preserve pending jobs, coverage, unverified scores, failures, and
@@ -152,7 +154,9 @@ external call. If the candidate cannot safely be evaluated, retain the named pen
 
 The script is a single-session local substrate, not Gamelan's full network
 runner, a general external-effect executor, an authorization system, or a
-self-modifying runtime. Simulation does not require CAT Cafe or credentials.
+self-modifying runtime. Simulation needs no network or credentials; a trace
+containing CAT Cafe observations is interpreted by the CAT Cafe skill, as in a
+durable run (`simulate --cat-cafe-dir`, or the installed sibling).
 Do not claim exactly-once execution or bypass authorization.
 
 ## Completion

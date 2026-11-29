@@ -174,6 +174,10 @@ class Tests(unittest.TestCase):
                 Client(**values)
         Client("https://example.invalid", "équipe", "p", "abc.DEF-123_~+/=")
         Client("https://example.invalid:8443", "w", "p")
+        # Container service names may contain underscores.
+        Client("http://cat_cafe:8080", "w", "p")
+        with self.assertRaisesRegex(ContractError, "scheme must be lowercase"):
+            Client("HTTP://example.invalid", "w", "p")
         with self.assertRaisesRegex(ContractError, "xn--xample-9ua.invalid"):
             Client("http://éxample.invalid", "w", "p")
         Client("http://xn--xample-9ua.invalid", "w", "p")
@@ -326,6 +330,24 @@ class Tests(unittest.TestCase):
         self.assertEqual(paired["counts"]["unavailable"],1)
         self.assertEqual(paired["rows"][0]["candidate_status"],"withheld")
         self.assertIsNone(paired["mean_delta"])
+
+    def test_derived_statuses_must_match_their_response(self):
+        import cat_cafe
+        page = {"traces": [], "has_more": True, "next_cursor": "c"}
+        failed_job = {"id": "j", "status": "failed"}
+        for operation, status, data, consistent in (
+                ("traces.search", "ok", page, False),
+                ("traces.search", "partial", page, True),
+                ("jobs.get", "pending", failed_job, False),
+                ("traces.search", "ok", None, False),
+                ("traces.search", "failed", page, True),
+                ("jobs.submit", "effect_unknown", None, True)):
+            envelope = {"operation": operation, "status": status}
+            if data is not None:
+                envelope["data"] = data
+            decision = cat_cafe.admit_measurement(envelope)
+            self.assertEqual(decision["contract"], cat_cafe.INTERPRETATION_CONTRACT)
+            self.assertEqual("status_inconsistent" in decision, not consistent, (status, data))
 
     def test_finite_number_outside_native_decoder_is_retained_not_success(self):
         import cat_cafe

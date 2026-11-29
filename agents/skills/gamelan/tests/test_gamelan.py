@@ -1267,6 +1267,87 @@ class ContractTests(unittest.TestCase):
                 cli.stored(path)
             self.assertEqual(cli.show(path,receipt_id=pending["receipt_id"])["operation"],receipt)
 
+    def test_every_derived_status_is_checked_against_the_response(self):
+        claim = {"op": "claim", "id": "1.0", "binding": {
+            "effect": "read", "scope": SCOPE, "authorization": None}}
+
+        def observed(operation, arguments, envelope):
+            view = cli.simulate(self.cat_program(operation, arguments), [START, claim, {
+                "op": "cat-observe", "run": None, "id": "1.0", "receipt": "manual",
+                "envelope_json": cli.encode({"operation": operation,
+                                             "scope": {"workspace": "w", "project": "p"},
+                                             **envelope})}])
+            return view["completed"][0]["result"]
+
+        page = {"traces": [{"trace_id": "t1"}], "has_more": True, "next_cursor": "c2"}
+        search = ("traces.search", {"limit": 1})
+        claimed_complete = observed(*search, {"status": "ok", "data": page})
+        self.assertEqual(claimed_complete["status"], "failed")
+        self.assertIn("status ok is not established by the response (partial)",
+                      claimed_complete["error"])
+        self.assertEqual(observed(*search, {"status": "partial", "data": page})["status"], "partial")
+        failed_job = {"id": "j", "status": "failed"}
+        claimed_pending = observed("jobs.get", {"job_id": "j"},
+                                   {"status": "pending", "data": failed_job})
+        self.assertEqual(claimed_pending["status"], "failed")
+        self.assertIn("(measurement_failed)", claimed_pending["error"])
+        unsupported = observed("traces.get", {"trace_id": "t"}, {"status": "ok"})
+        self.assertEqual(unsupported["status"], "failed")
+        self.assertIn("not established by the response", unsupported["error"])
+
+    def test_simulation_interprets_with_an_explicit_or_installed_cat_cafe(self):
+        trace = [START, {"op": "claim", "id": "1.0", "binding": {
+            "effect": "local", "scope": None, "authorization": None}},
+            {"op": "cat-observe", "run": None, "id": "1.0", "receipt": "simulation",
+             "envelope_json": cli.encode({"operation": "calibrate.binary", "status": "ok",
+                                          "data": {"counts": {}}})}]
+        with patch.object(cli, "load_cat_cafe", side_effect=RuntimeError("not installed")):
+            with self.assertRaises(ValueError):
+                cli.simulate(self.cat_program(), trace)
+            self.assertEqual(cli.simulate(self.cat_program(), trace, cat_module=self.cat)["status"],
+                             "quiescent")
+            # Programs without CAT Cafe observations never load it.
+            self.assertEqual(cli.simulate(self.program, self.trace)["status"], "complete")
+        with tempfile.TemporaryDirectory() as tmp:
+            program, trace_file = Path(tmp) / "p.json", Path(tmp) / "t.json"
+            program.write_text(cli.encode(self.cat_program()))
+            trace_file.write_text(cli.encode(trace))
+            with contextlib.redirect_stdout(io.StringIO()) as out:
+                self.assertEqual(cli.main(["simulate", str(program), str(trace_file),
+                                           "--cat-cafe-dir", str(CAT_DIR)]), 0)
+            self.assertEqual(cli.decode(out.getvalue())["status"], "quiescent")
+
+    def test_incompatible_interpreter_keeps_the_receipt_pending(self):
+        class Older:
+            INTERPRETATION_CONTRACT = "cat-cafe.measurement/v1"
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "run.sqlite"
+            run = cli.initialize(path, self.cat_program())["run"]
+            self.store(path, START, 0)
+            self.store(path, {"op": "claim", "id": "1.0", "binding": {
+                "effect": "local", "scope": None, "authorization": None}}, 1)
+            receipt = {"op": "cat-observe", "run": run, "id": "1.0", "receipt": "r",
+                       "envelope_json": cli.encode({"operation": "calibrate.binary",
+                                                    "status": "ok", "data": {}})}
+            retained = cli.stored(path, receipt, 2, cat_module=Older())
+            self.assertEqual(retained["status"], "observation_retained")
+            self.assertIn("contract is incompatible", retained["message"])
+            self.assertEqual(cli.stored(path)["status"], "observation_pending")
+            self.assertEqual(cli.assimilate(path, cat_module=self.cat)["status"], "quiescent")
+
+    def test_run_store_format_is_one_and_others_are_refused(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "run.sqlite"
+            cli.initialize(path, self.program)
+            with contextlib.closing(sqlite3.connect(path)) as db:
+                self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0], 1)
+            with contextlib.closing(sqlite3.connect(path)) as db, db:
+                db.execute("PRAGMA user_version = 8")
+            with self.assertRaisesRegex(ValueError, "unsupported run store version"):
+                cli.stored(path)
+            with self.assertRaisesRegex(ValueError, "unsupported raw receipt store format"):
+                cli.receipts(path)
+
     def test_parser(self):
         for text in ('{"a":1,"a":2}', '{"a":1.0}', '{"a":9223372036854775808}'):
             with self.assertRaises(ValueError):

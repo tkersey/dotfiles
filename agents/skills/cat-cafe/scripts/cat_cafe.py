@@ -266,6 +266,10 @@ class Client:
             # Unicode host fails before connecting. Require the IDNA form
             # rather than rewriting the origin that grants must name.
             raise ContractError("CAT_CAFE_URL host must use its ASCII (IDNA) form: " + ascii_host)
+        if not self.url.startswith(u.scheme + "://"):
+            # urlsplit lowercases the scheme; the origin identity keeps the
+            # original spelling, so require the canonical one.
+            raise ContractError("CAT_CAFE_URL scheme must be lowercase http or https")
         if self.url not in (u.scheme + "://" + u.netloc, u.scheme + "://" + u.netloc + "/"):
             raise ContractError("CAT_CAFE_URL must be an unambiguous origin without query or fragment")
         host = u.hostname
@@ -278,12 +282,14 @@ class Client:
                 ipaddress.IPv6Address(host)
             else:
                 labels = host.rstrip(".").split(".")
-                if any(not re.fullmatch(r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?", label)
+                # Underscores are valid in DNS names and common in container
+                # service names (cat_cafe); urllib and resolvers accept them.
+                if any(not re.fullmatch(r"[A-Za-z0-9_](?:[A-Za-z0-9_-]{0,61}[A-Za-z0-9_])?", label)
                        for label in labels) or len(host.rstrip(".")) > 253 or host.endswith(".."):
                     raise ValueError("invalid hostname")
             # Validate the original authority spelling; use it unchanged
             # in the request and in every scope/authorization identity.
-            authority = r"\[[0-9A-Fa-f:.]+\]" if ":" in host else r"[A-Za-z0-9.-]+"
+            authority = r"\[[0-9A-Fa-f:.]+\]" if ":" in host else r"[A-Za-z0-9_.-]+"
             if not re.fullmatch(authority + r"(?::[0-9]+)?", u.netloc):
                 raise ValueError("invalid authority")
         except ValueError as exc:
@@ -375,8 +381,12 @@ def decimal_score(text):
     return Fraction(text)
 
 
-MEASUREMENT_CONTRACT = "cat-cafe.measurement/v1"
+INTERPRETATION_CONTRACT = "cat-cafe.observation/v1"
 MEASUREMENT_OPERATIONS = frozenset({"jobs.get", "jobs.submit", "jobs.replay", "evaluators.test"})
+# Statuses interpret() derives from a response: coverage, job progress and
+# measurement. Each is a claim about that response and is checked against it.
+INTERPRETED = frozenset({"ok", "partial", "pending", "unverified_measurement",
+                         "inconclusive", "measurement_failed"})
 
 
 @dataclass(frozen=True)
@@ -411,7 +421,7 @@ def measurement_projection(name, value, capture):
         return obj
     exact = json.loads(raw, parse_int=NumericLexeme, parse_float=NumericLexeme,
                        parse_constant=unsupported, object_pairs_hook=unique)
-    projection = {"contract": MEASUREMENT_CONTRACT, "source": source,
+    projection = {"contract": INTERPRETATION_CONTRACT, "source": source,
                   "metrics": {}, "issues": []}
     if capture is not None:
         projection["capture_sha256"] = hashlib.sha256(capture.raw).hexdigest()
@@ -498,26 +508,32 @@ def admit_measurement(envelope):
     A supplied projection is only an assertion of the canonical result;
     never evaluate its arbitrary fields as measurements.
     """
-    result = {"contract": MEASUREMENT_CONTRACT}
+    result = {"contract": INTERPRETATION_CONTRACT}
     status = envelope.get("status")
     name = envelope.get("operation")
     proposed = "measurement_projection" in envelope
     withholding = "measurement_withhold" in envelope
+    if status in INTERPRETED:
+        # "ok" claims complete coverage, "pending" claims job progress: the
+        # same response that interpret() reads must establish the status.
+        try:
+            derived = interpret(name, envelope["data"])
+        except (KeyError, RemoteError, TypeError, AttributeError):
+            derived = None
+        if derived != status:
+            reason = (f"status {status} is not established by the response ({derived})"
+                      if derived else f"status {status} is not established by the response")
+            return {**result, "status_inconsistent": True, "status_reason": reason,
+                    **({"projection_rejected": reason} if proposed or withholding else {})}
     eligible = status in ("unverified_measurement", "inconclusive") and name in MEASUREMENT_OPERATIONS
     if not eligible:
-        if proposed or withholding or status == "unverified_measurement":
+        if proposed or withholding:
             result["projection_rejected"] = "operation or status carries no measurement"
-            if status == "unverified_measurement":
-                result["status_inconsistent"] = True
         return result
-    value = envelope.get("data")
-    try:
-        if interpret(name, value) != status:
-            raise ContractError("measurement status differs from native response")
-        if name.startswith("jobs.") and value.get("status") != "completed":
-            raise ContractError("job is not completed")
-    except (RemoteError, ContractError, TypeError, AttributeError) as exc:
-        return {**result, "projection_rejected": str(exc), "status_inconsistent": True}
+    value = envelope["data"]
+    if name.startswith("jobs.") and value.get("status") != "completed":
+        return {**result, "projection_rejected": "job is not completed",
+                "status_inconsistent": True}
     captured = envelope.get("capture")
     try:
         capture = None
