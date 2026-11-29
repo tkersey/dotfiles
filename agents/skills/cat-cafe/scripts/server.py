@@ -862,7 +862,11 @@ def start(data, ports, archive=None, timeout=60, providers=False, *, admission_t
     if any(ch in str(data) for ch in ("?", "#", "\n", "\r")):
         raise ServerError("data directory has an ambiguous SQLite path")
     data.mkdir(parents=True, exist_ok=True, mode=0o700)
-    os.chmod(data, 0o700)
+    # Never change the permissions of a directory the caller already had
+    # (it may be shared); require it to be private instead.
+    if data.stat().st_mode & 0o077:
+        raise ServerError(f"data directory {data} is accessible to other users; "
+                          "choose a private dedicated directory (chmod 700)")
     with lifecycle_lock(data, timeout=admission_timeout):
         return start_locked(data, ports, archive, timeout, providers)
 
@@ -897,8 +901,13 @@ def start_locked(data, ports, archive, timeout, providers):
     # ambiguous and keeps the reservation until explicit reconciliation.
     atomic_json(data / "server.json", state)
     process = None
+    refused = False
     try:
-        reserve_endpoints(state)
+        try:
+            reserve_endpoints(state)
+        except ServerError:
+            refused = True  # raised before writing: nothing was reserved
+            raise
         busy = [f"{label}={port}" for label, port in ports.items() if not port_free(port)]
         if busy:
             raise ServerError("ports in use on 127.0.0.1: " + ", ".join(busy))
@@ -950,9 +959,10 @@ def start_locked(data, ports, archive, timeout, providers):
                 return result
             time.sleep(0.25)
         raise ServerError(f"CAT Cafe did not become healthy within {timeout}s:\n" + tail(log_path))
-    except BaseException:
+    except BaseException as failure:
         # Clean up the child we actually own, not another invocation's PID.
-        # If cleanup fails the launch record remains for reconciliation.
+        # If cleanup fails the launch record remains for reconciliation, and
+        # the error reports both the cleanup failure and the original one.
         if process is not None and process.poll() is None:
             process.terminate()
             try:
@@ -960,7 +970,11 @@ def start_locked(data, ports, archive, timeout, providers):
             except subprocess.TimeoutExpired:
                 process.kill()
                 process.wait(timeout=10)
-        release_endpoints(state)
+        if not refused:
+            try:
+                release_endpoints(state)
+            except Exception as cleanup:
+                raise ServerError(f"{cleanup}; launch failed first: {failure}") from failure
         (data / "server.json").unlink(missing_ok=True)
         raise
 

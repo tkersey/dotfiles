@@ -1559,6 +1559,62 @@ class ContractTests(unittest.TestCase):
             self.assertNotIn("Exception ignored", done.stderr)
             self.assertEqual(cli.stored(run)["revision"], 0)
 
+    def test_unterminated_string_scan_is_linear(self):
+        # The pre-parse scan must not be slower than the parser: retrying the
+        # string pattern from every escaped quote is quadratic (hours on 1 MB).
+        probe = ("import importlib.util\n"
+                 f"spec = importlib.util.spec_from_file_location('g', {str(ROOT / 'scripts/gamelan_cli.py')!r})\n"
+                 "g = importlib.util.module_from_spec(spec); spec.loader.exec_module(g)\n"
+                 "text = '{\"a\": [\"' + '\\\\\"' * (512 * 1024)\n"
+                 "try:\n    g.decode(text)\nexcept ValueError as exc:\n    print('rejected', exc)\n")
+        done = subprocess.run([sys.executable, "-c", probe], capture_output=True, text=True, timeout=60)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertTrue(done.stdout.startswith("rejected Unterminated string"), done.stdout)
+        # The bound still applies before an unterminated string.
+        with self.assertRaisesRegex(ValueError, "nested deeper"):
+            cli.decode("[" * (cli.MAX_NESTING + 1) + '"open')
+
+    def test_retained_interpretation_never_trusts_a_claimed_status(self):
+        # Without evaluation, a claimed "rejected" for an effect is unverified:
+        # an HTTP capture does not establish non-execution, so the claim stays.
+        raw = b'{"detail":"denied"}'
+        envelope = {"operation": "jobs.submit", "scope": {"workspace": "w", "project": "p"},
+                    "status": "rejected", "capture": {
+                        "encoding": "base64", "body": base64.b64encode(raw).decode(), "bytes": len(raw),
+                        "sha256": hashlib.sha256(raw).hexdigest(), "complete": True, "http_status": 401}}
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "run.sqlite"
+            run = cli.initialize(path, self.cat_program("jobs.submit", {"body": {}}))["run"]
+            self.store(path, START, 0)
+            self.store(path, {"op": "claim", "id": "1.0", "binding": {
+                "effect": "paid_or_compute", "scope": SCOPE, "authorization": "0" * 64}}, 1)
+            with contextlib.closing(cli.open_run(path)) as db:
+                receipt_id = cli.stage(db, {"op": "cat-observe", "run": run, "id": "1.0",
+                                            "receipt": "manual", "envelope_json": cli.encode(envelope)}, 2)
+            view = cli.assimilate(path, "interpreter unavailable", receipt_id)
+            self.assertEqual([item["id"] for item in view["claimed"]], ["1.0"])
+            observation = view["claimed"][0]["observations"][0]
+            self.assertEqual(observation["result"]["status"], "effect_unknown")
+            self.assertIn("without evaluation", observation["result"]["error"])
+            self.assertEqual(observation["retained"], "interpreter unavailable")
+            self.assertEqual(view["completed"], [])
+            self.assertEqual(view, cli.stored(path))
+
+    def test_simulation_reports_why_a_receipt_was_not_assimilated(self):
+        class Older:
+            INTERPRETATION_CONTRACT = "cat-cafe.observation/v2"
+        raw = b'{"trace_id":"t","all_nodes":[]}'
+        observe = {"op": "cat-observe", "run": None, "id": "1.0", "receipt": "simulation",
+                   "envelope_json": cli.encode({"operation": "traces.get",
+                       "scope": {"workspace": "w", "project": "p"}, "status": "acquired", "capture": {
+                           "encoding": "base64", "body": base64.b64encode(raw).decode(), "bytes": len(raw),
+                           "sha256": hashlib.sha256(raw).hexdigest(), "complete": True, "http_status": 200}})}
+        claim = {"op": "claim", "id": "1.0", "binding": {"effect": "read", "scope": SCOPE,
+                                                         "authorization": None}}
+        with self.assertRaisesRegex(ValueError, "simulation assimilation failed: .*contract is incompatible"):
+            cli.simulate(self.cat_program("traces.get", {"trace_id": "t"}), [START, claim, observe],
+                         cat_module=Older())
+
     def test_managed_source_lost_after_claim_is_rejected_without_sending(self):
         args = {"body":{"name":"candidate"}}
         scope = {**SCOPE, "store_id":"a"*32}

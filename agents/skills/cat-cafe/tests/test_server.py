@@ -152,7 +152,7 @@ class ServerTests(unittest.TestCase):
         self.assertIsNone(server.read_state(self.data))
 
     def test_stale_state_never_signals_another_process(self):
-        self.data.mkdir()
+        self.data.mkdir(mode=0o700)
         (self.data / "server.json").write_text(json.dumps({
             "pid": os.getpid(), "binary": "/nonexistent/catcafe", "ports": free_ports(),
             "version": server.VERSION, "data_dir": str(self.data), "log": "x"}))
@@ -326,7 +326,7 @@ class ServerTests(unittest.TestCase):
         self.assertEqual(len(sent), 1)
 
     def test_linux_identity_ignores_clock_derived_start_time(self):
-        self.data.mkdir()
+        self.data.mkdir(mode=0o700)
         domain = {"platform": "linux", "boot": "b1", "pid_ns": "p1", "net_ns": "n1"}
         witness = {"pgid": 4242, "started": "Sun Nov 29 04:09:24 2026", "command": ["catcafe"],
                    "start_ticks": "33", "boot": "b1", "exe": "/x/catcafe", "cwd": str(self.data)}
@@ -345,7 +345,7 @@ class ServerTests(unittest.TestCase):
             self.assertEqual(server.ownership({**record, "domain": {"platform": "darwin"}}), "unknown")
 
     def test_linux_reused_pid_is_an_established_exit_without_ownership_evidence(self):
-        self.data.mkdir()
+        self.data.mkdir(mode=0o700)
         domain = {"platform": "linux", "boot": "b1", "pid_ns": "p1", "net_ns": "n1"}
         witness = {"pgid": 4242, "command": ["catcafe"], "start_ticks": "33",
                    "boot": "b1", "exe": "/x/catcafe", "cwd": str(self.data)}
@@ -379,7 +379,7 @@ class ServerTests(unittest.TestCase):
             self.assertEqual(server.process_liveness(4242), "running")
 
     def test_foreign_pid_domain_does_not_authorize_exit_or_signal(self):
-        self.data.mkdir()
+        self.data.mkdir(mode=0o700)
         domain = {"platform": "linux", "boot": "b1", "pid_ns": "p1", "net_ns": "n1"}
         record = {"pid": 4242, "data_dir": str(self.data), "domain": domain,
                   "process": {"boot": "b1", "start_ticks": "33"}}
@@ -460,7 +460,7 @@ class ServerTests(unittest.TestCase):
         self.assertEqual(server.status(self.data)["store_id"], started["store_id"])
 
     def test_interrupted_reservation_is_recoverable_but_launch_intent_is_unknown(self):
-        self.data.mkdir()
+        self.data.mkdir(mode=0o700)
         domain = server.observation_domain()
         state = {"pid": None, "phase": "reserving", "domain": domain,
                  "data_dir": str(self.data), "ports": free_ports(), "generation": "g",
@@ -495,6 +495,33 @@ class ServerTests(unittest.TestCase):
                 pass
         self.assertEqual(server.stop(self.data)["status"], "stopped")
         self.assertEqual(started["status"], "running")
+
+    def test_reservation_lock_timeout_is_busy_and_leaves_no_record(self):
+        # Nothing was reserved: no second wait on the same lock, no record.
+        with patch.object(server, "reserve_endpoints", side_effect=server.Busy("endpoint registry busy")), \
+                patch.object(server, "release_endpoints") as release:
+            with self.assertRaises(server.Busy):
+                server.start(self.data, free_ports(), self.archive)
+        release.assert_not_called()
+        self.assertIsNone(server.read_state(self.data))
+
+    def test_cleanup_failure_still_reports_the_launch_failure(self):
+        cleanup = server.ServerError("endpoint reservation cleanup unavailable; retain launch record")
+        with patch.object(server, "port_free", return_value=False), \
+                patch.object(server, "release_endpoints", side_effect=cleanup):
+            with self.assertRaises(server.ServerError) as caught:
+                server.start(self.data, free_ports(), self.archive)
+        self.assertIn("cleanup unavailable", str(caught.exception))
+        self.assertIn("ports in use", str(caught.exception))
+        self.assertIsNotNone(server.read_state(self.data))  # retained for reconciliation
+
+    def test_existing_shared_data_directory_is_refused_unchanged(self):
+        self.data.mkdir(mode=0o700)
+        os.chmod(self.data, 0o755)
+        with self.assertRaisesRegex(server.ServerError, "accessible to other users"):
+            server.start(self.data, free_ports(), self.archive)
+        self.assertEqual(self.data.stat().st_mode & 0o777, 0o755)
+        self.assertEqual(list(self.data.iterdir()), [])
 
     def test_shutdown_waits_through_linux_exit_window(self):
         # A signalled Linux process drops exe/cmdline while procfs still says
@@ -550,7 +577,7 @@ class ServerTests(unittest.TestCase):
 
     def test_invalid_record_representation_never_releases_reservation(self):
         domain = server.observation_domain()
-        self.data.mkdir()
+        self.data.mkdir(mode=0o700)
         record = {"pid": None, "phase": "starting", "domain": domain, "data_dir": str(self.data),
                   "ports": free_ports(), "generation": "g", "store_id": "s",
                   "endpoint_directory": str(server.endpoint_directory(domain))}
@@ -671,7 +698,7 @@ class ServerTests(unittest.TestCase):
         self.assertEqual(server.start(self.data, ports, self.archive)["status"], "running")
 
     def test_reconcile_rejects_stale_record_and_known_generation(self):
-        self.data.mkdir()
+        self.data.mkdir(mode=0o700)
         domain = server.observation_domain()
         a = {"pid":None,"phase":"starting","data_dir":str(self.data),
              "domain":domain,"generation":"a","store_id":"s"}
@@ -696,7 +723,7 @@ class ServerTests(unittest.TestCase):
 
     def test_incomplete_record_reconciliation_does_not_infer_reservation_owner(self):
         domain = server.observation_domain()
-        self.data.mkdir()
+        self.data.mkdir(mode=0o700)
         state = {"pid": None, "phase":"starting", "domain":domain,
                  "data_dir":str(self.data), "ports":free_ports(), "generation":"g", "store_id":"s",
                  "endpoint_directory":str(server.endpoint_directory(domain))}
@@ -758,7 +785,7 @@ class ServerTests(unittest.TestCase):
         self.assertFalse((self.data.parent / "typo").exists())
 
     def test_damaged_records_name_their_file(self):
-        self.data.mkdir()
+        self.data.mkdir(mode=0o700)
         record = self.data / "server.json"
         for invalid in ('{"data_dir":', '{"value":1e400}', '{"value":0.5}',
                         '{"value":NaN}', '{"value":1,"value":2}'):
@@ -936,7 +963,7 @@ class ServerTests(unittest.TestCase):
                 server.main(["status", "--data-dir", str(self.data)])
 
     def test_reconcile_retires_records_with_malformed_domain_once(self):
-        self.data.mkdir()
+        self.data.mkdir(mode=0o700)
         domain = server.observation_domain()
         valid = {"pid": None, "phase": "starting", "domain": domain, "data_dir": str(self.data),
                  "ports": free_ports(), "generation": "g", "store_id": "s",
@@ -979,7 +1006,7 @@ class ServerTests(unittest.TestCase):
             server.stop(other)
 
     def test_unknown_process_observation_cannot_erase_record(self):
-        self.data.mkdir()
+        self.data.mkdir(mode=0o700)
         record = {"pid": os.getpid(), "data_dir": str(self.data), "domain": server.observation_domain()}
         server.atomic_json(self.data / "server.json", record)
         with patch.object(server, "alive", return_value=True), \
@@ -995,7 +1022,7 @@ class ServerTests(unittest.TestCase):
         self.assertEqual(server.read_state(self.data), record)
 
     def test_zombie_and_exit_during_identity_are_stopped_not_unknown(self):
-        self.data.mkdir()
+        self.data.mkdir(mode=0o700)
         domain = server.observation_domain()
         pid = os.getpid()
         if sys.platform == "linux":
@@ -1018,7 +1045,7 @@ class ServerTests(unittest.TestCase):
             self.assertEqual(server.ownership(record), "stopped")
 
     def test_generation_relation_rejects_inadmissible_witnesses_before_inference(self):
-        self.data.mkdir()
+        self.data.mkdir(mode=0o700)
         domain = {"platform":"linux","boot":"b1","pid_ns":"p1","net_ns":"n1"}
         record = {"pid":4242, "phase":"starting", "data_dir":str(self.data),
                   "domain":domain,"generation":"launch","store_id":"store",
@@ -1069,7 +1096,7 @@ class ServerTests(unittest.TestCase):
             (self.data / "server.json").unlink(missing_ok=True)
 
     def test_bare_spawn_pid_never_authorizes_exit_or_signal(self):
-        self.data.mkdir()
+        self.data.mkdir(mode=0o700)
         domain = server.observation_domain()
         state = {"pid":4242, "phase":"starting", "data_dir":str(self.data),
                  "domain":domain, "generation":"g","store_id":"s",

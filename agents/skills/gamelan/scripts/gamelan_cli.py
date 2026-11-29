@@ -62,9 +62,11 @@ def unique(pairs):
 # under every int_max_str_digits setting Python permits.
 MAX_NESTING = 128
 MAX_INTEGER_DIGITS = 640
-# Unrolled string pattern: linear and constant-memory on multi-megabyte strings
-# (an alternation inside the repeat keeps backtracking state per character).
-JSON_TOKENS = re.compile(r'"[^"\\]*(?:\\.[^"\\]*)*"|[\[\]{}]', re.DOTALL)
+# Unrolled string pattern: constant-memory on multi-megabyte strings (an
+# alternation inside the repeat keeps backtracking state per character). The
+# closing quote is optional, so an unterminated string ends the scan instead
+# of being rescanned from every escaped quote: linear on malformed input too.
+JSON_TOKENS = re.compile(r'"[^"\\]*(?:\\.[^"\\]*)*("?)|[\[\]{}]', re.DOTALL)
 SURROGATES = re.compile('\\\\u[dD][89a-fA-F]|[\ud800-\udfff]')
 
 
@@ -86,7 +88,12 @@ def check_nesting(text):
     depth = 0
     for match in JSON_TOKENS.finditer(text):
         token = match.group()
-        if token == "[" or token == "{":
+        if token[0] == '"':
+            if not match.group(1):
+                # Unterminated: the parser rejects the document at or before
+                # this point, never deeper than the depth already scanned.
+                return
+        elif token == "[" or token == "{":
             depth += 1
             if depth > MAX_NESTING:
                 raise ValueError(f"JSON nested deeper than {MAX_NESTING} levels")
@@ -315,10 +322,14 @@ def cat_observation(item, envelope_json, interpretation):
         result["capture_verified"] = capture_integrity(envelope)
         if not result["capture_verified"]:
             return failed_observation("CAT Cafe capture integrity mismatch")
+    if "retained" in interpretation:
+        # The status needed interpretation and was explicitly not evaluated:
+        # any claimed status (ok, rejected, ...) is unverified.
+        return failed_observation(interpretation["retained"])
     if status == "acquired":
         status = interpretation.get("observed_status")
         if status is None:
-            return failed_observation(interpretation.get("retained", "acquired evidence not interpreted"))
+            return failed_observation("acquired evidence not interpreted")
         require(status in (*INTERPRETED, "measurement_mismatch", "failed", "rejected", "effect_unknown"),
                 "invalid recorded observation status")
         result["status"] = status
@@ -1227,7 +1238,8 @@ def simulate(program, trace, run=None, cat_module=None):
         for operation in trace:
             require(isinstance(operation, dict), "operation must be an object")
             view = execute_db(db, operation, view["revision"], cat_module=cat_module)
-            require(view.get("status") != "observation_retained", "simulation assimilation failed")
+            require(view.get("status") != "observation_retained",
+                    f"simulation assimilation failed: {view.get('message')}")
         return view
     finally:
         db.close()

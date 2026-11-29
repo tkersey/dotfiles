@@ -22,7 +22,9 @@ uv run --no-project "$skill_dir/scripts/cat_cafe.py" traces.search --args '{"lim
 
 When no authorized existing server is available, provision an explicitly
 authorized local one using the CAT Cafe skill. Choose a private dedicated
-data directory for the investigation. The standard-library server manager
+data directory for the investigation: `start` creates a missing one
+owner-only and refuses an existing one other users can access, rather than
+changing its permissions. The standard-library server manager
 installs pinned v0.11.0 on macOS/Linux amd64 or arm64 using gh or --archive.
 It verifies the private archive snapshot and the actual server/plugin bytes,
 including on cache reuse, under a cache lock. A damaged cache is refused;

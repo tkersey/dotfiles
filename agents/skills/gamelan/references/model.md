@@ -205,7 +205,9 @@ The first command resumes queued receipts without sending effects. The second
 records the named first pending terminal disposition without evaluating its candidate
 and faults the run if it would otherwise fold. When the receipt would not fold
 (late evidence or an ambiguous observation), its record carries the reason as
-`retained`. Use it only when evaluating the
+`retained`. A CAT Cafe status that needed interpretation is then unverified:
+the observation is recorded as failed (effect_unknown for an effect, which
+keeps the claim open). Use it only when evaluating the
 candidate is inadmissible or demonstrably unsafe. A faulted run still admits
 receipts for previously claimed work, including late evidence; it does not
 admit new claims or stimuli. New work is also blocked while receipts await
