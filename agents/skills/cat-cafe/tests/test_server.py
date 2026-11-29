@@ -1,5 +1,6 @@
 """Offline tests of the local server script, using a fake release archive."""
 import contextlib
+import errno
 import fcntl
 from concurrent.futures import ThreadPoolExecutor
 import hashlib
@@ -805,6 +806,45 @@ class ServerTests(unittest.TestCase):
         self.assertEqual(server.process_liveness(child.pid), "stopped")
         self.assertIsNotNone(child.poll())
         self.assertEqual(server.exit_status(child), 3)
+
+    def test_port_probe_uses_the_conclusive_evidence_per_platform(self):
+        outcomes = []
+
+        class Probe:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *exc):
+                return False
+
+            def setsockopt(self, *args):
+                pass
+
+            def settimeout(self, *args):
+                pass
+
+            def bind(self, address):
+                pass
+
+            def connect(self, address):
+                outcome = outcomes.pop(0)
+                if outcome is not None:
+                    raise outcome
+
+        with patch.object(server.socket, "socket", side_effect=lambda *a: Probe()):
+            # Linux: the SO_REUSEADDR bind is conclusive; a connect probe could
+            # self-connect and leave TIME_WAIT that blocks the port.
+            with patch.object(server.sys, "platform", "linux"):
+                outcomes[:] = [AssertionError("no connect probe on Linux")]
+                self.assertTrue(server.port_free(46882))
+            with patch.object(server.sys, "platform", "darwin"):
+                # macOS declines a self-connection with EINVAL: probe again.
+                outcomes[:] = [OSError(errno.EINVAL, "Invalid argument"), ConnectionRefusedError()]
+                self.assertTrue(server.port_free(57000))
+                outcomes[:] = [None]  # something accepted the connection
+                self.assertFalse(server.port_free(57000))
+                outcomes[:] = [OSError(errno.EINVAL, "Invalid argument")] * 5
+                self.assertFalse(server.port_free(57000))
 
     def test_port_held_by_a_wildcard_listener_is_not_free(self):
         # macOS lets an SO_REUSEADDR bind of 127.0.0.1 succeed beside 0.0.0.0.

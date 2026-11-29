@@ -10,6 +10,7 @@ reconcile  retire an exact launch record or orphan reservation; never signals
 """
 import argparse
 import contextlib
+import errno
 import fcntl
 import hashlib
 import json
@@ -781,11 +782,15 @@ def managed_access(data, url, expected):
 
 
 def port_free(port):
-    """Free: bindable on loopback and no process accepting loopback connections.
+    """Free: bindable on loopback and, where that bind is not conclusive, no
+    process accepting loopback connections.
 
     The bind uses SO_REUSEADDR like the server's own listeners, so a port in
-    TIME_WAIT after a stop is free. On macOS that bind also succeeds beside a
-    wildcard listener, so a refused connection establishes that nothing listens.
+    TIME_WAIT after a stop is free. Linux refuses that bind while any listener
+    holds the port, so it is conclusive there; a connect probe would only risk
+    a self-connection (target in the ephemeral range) whose TIME_WAIT blocks
+    binding the port for a minute. macOS lets the bind succeed beside a wildcard
+    listener, so there a refused connection must establish that nothing listens.
     """
     with socket.socket() as s:
         s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
@@ -793,13 +798,19 @@ def port_free(port):
             s.bind(("127.0.0.1", port))
         except OSError:
             return False
-    with socket.socket() as probe:
-        probe.settimeout(1)
-        try:
-            probe.connect(("127.0.0.1", port))
-        except ConnectionRefusedError:
-            return True
-        except OSError:
+    if sys.platform != "darwin":
+        return True
+    for _ in range(5):
+        with socket.socket() as probe:
+            probe.settimeout(1)
+            try:
+                probe.connect(("127.0.0.1", port))
+            except ConnectionRefusedError:
+                return True
+            except OSError as exc:
+                if exc.errno == errno.EINVAL:
+                    continue  # macOS declined a self-connection; probe again
+                return False
             return False
     return False
 
