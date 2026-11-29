@@ -68,7 +68,8 @@ class LiveGamelanTests(unittest.TestCase):
         cls.server = server.start(cls.data, free_ports(), os.environ.get("CAT_CAFE_ARCHIVE"),
                                   timeout=90)
         cls.cat = cli.load_cat_cafe(CAT_DIR)
-        client = cls.cat.Client(cls.server["url"], "default", "default")
+        client = cls.cat.Client(cls.server["url"], "default", "default",
+                                managed_data=str(cls.data), store_id=cls.server["store_id"])
         cls.trace_id, now = secrets.token_hex(16), time.time_ns()
         body = {"resourceSpans": [{"resource": {"attributes": [
             {"key": "service.name", "value": {"stringValue": "gamelan-skill-live"}}]},

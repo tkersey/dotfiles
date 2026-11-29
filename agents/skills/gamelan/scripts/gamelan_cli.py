@@ -191,7 +191,8 @@ def derive_interpretation(operation, item, cat_module=None, retain_reason=None, 
     pinned = item["binding"].get("interpreter_sha256")
     if pinned is not None:
         decision["expected_interpreter_sha256"] = pinned
-    if envelope["status"] in (*INTERPRETED, "acquired", "measurement_mismatch") or measurement:
+    if (envelope["status"] in (*INTERPRETED, "acquired", "measurement_mismatch") or measurement or
+            (envelope["status"] == "rejected" and "capture" in envelope)):
         if retain_reason is not None:
             decision["retained"] = "interpretation retained without evaluation: " + retain_reason
             if measurement:

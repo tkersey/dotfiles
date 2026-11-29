@@ -1,5 +1,6 @@
 """Offline tests of the local server script, using a fake release archive."""
 import contextlib
+from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import io
 import json
@@ -192,6 +193,22 @@ class ServerTests(unittest.TestCase):
             with self.assertRaises(server.ServerError):
                 server.start(self.data,bad,self.archive,timeout)
         self.assertFalse(self.data.exists())
+
+    def test_concurrent_starts_share_one_owned_launch(self):
+        ports = free_ports()
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            results = list(pool.map(lambda _: server.start(self.data, ports, self.archive), range(2)))
+        self.assertEqual(results[0]["pid"], results[1]["pid"])
+        self.assertEqual(sum(bool(r.get("already_running")) for r in results), 1)
+        self.assertEqual(server.status(self.data)["status"], "running")
+
+    def test_start_failure_terminates_its_own_child(self):
+        ports = free_ports()
+        with patch.object(server, "healthy", return_value=False):
+            with self.assertRaisesRegex(server.ServerError, "did not become healthy"):
+                server.start(self.data, ports, self.archive, timeout=0.1)
+        self.assertIsNone(server.read_state(self.data))
+        self.assertTrue(server.port_free(ports["http"]))
 
     def test_unsupported_platform_is_reported(self):
         with patch.object(server.sys, "platform", "win32"):

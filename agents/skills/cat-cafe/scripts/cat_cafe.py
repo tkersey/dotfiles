@@ -553,7 +553,7 @@ def select_measurements(projection, withheld):
     return measurement_coverage(projection)
 
 
-def admit_measurement(envelope, arguments=None):
+def admit_measurement(envelope, arguments=None, *, already_interpreted=False):
     """Canonical versioned interpretation of an attributable envelope.
 
     Capture custody and invocation correlation are checked by the caller.
@@ -565,7 +565,7 @@ def admit_measurement(envelope, arguments=None):
     name = envelope.get("operation")
     proposed = "measurement_projection" in envelope
     withholding = "measurement_withhold" in envelope
-    if status in INTERPRETED:
+    if status in (*INTERPRETED, "measurement_mismatch"):
         # Transport and operation interpretation must agree. HTTP success
         # is not evidence of complete population coverage.
         capture = envelope.get("capture")
@@ -575,15 +575,16 @@ def admit_measurement(envelope, arguments=None):
                     (code is not None and (type(code) is not int or not 200 <= code < 300))):
                 return {**result, "status_inconsistent": True,
                         "status_reason": "positive status lacks a complete successful capture"}
-        try:
-            derived = interpret(name, envelope["data"], arguments)
-        except (KeyError, RemoteError, TypeError, AttributeError):
-            derived = None
-        if derived != status:
-            reason = (f"status {status} is not established by the response ({derived})"
-                      if derived else f"status {status} is not established by the response")
-            return {**result, "status_inconsistent": True, "status_reason": reason,
-                    **({"projection_rejected": reason} if proposed or withholding else {})}
+        if status in INTERPRETED and not already_interpreted:
+            try:
+                derived = interpret(name, envelope["data"], arguments)
+            except (KeyError, RemoteError, TypeError, AttributeError):
+                derived = None
+            if derived != status:
+                reason = (f"status {status} is not established by the response ({derived})"
+                          if derived else f"status {status} is not established by the response")
+                return {**result, "status_inconsistent": True, "status_reason": reason,
+                        **({"projection_rejected": reason} if proposed or withholding else {})}
     if status == "measurement_mismatch":
         expected = (arguments or {}).get("expected_revision_id")
         data = envelope.get("data")
@@ -892,7 +893,11 @@ def admit_observation(envelope, arguments, effect):
     """
     acquired = envelope.get("status") == "acquired"
     observed = interpret_acquired(envelope, arguments, effect) if acquired else envelope
-    decision = admit_measurement(observed, arguments)
+    decision = admit_measurement(observed, arguments, already_interpreted=acquired)
+    if observed.get("status") == "rejected" and "capture" in observed and effect in (
+            "paid_or_compute", "write", "ongoing"):
+        decision.update(status_inconsistent=True,
+                        status_reason="HTTP capture does not establish effect non-execution")
     if acquired:
         decision["observed_status"] = observed["status"]
         if "error" in observed:
@@ -904,10 +909,13 @@ def admit_observation(envelope, arguments, effect):
 
 def send(admitted, client):
     """Standalone composition: acquire, interpret, and present."""
+    if not isinstance(admitted, Admitted):
+        raise ContractError("send requires an admitted operation")
     prepared = decode(admitted.snapshot)
     acquired = acquire(admitted, client)
     result = interpret_acquired(acquired, prepared.get("effective", {}), prepared["effect"])
-    decision = admit_measurement(result, prepared.get("effective", {}))
+    decision = admit_measurement(result, prepared.get("effective", {}),
+                                 already_interpreted=acquired["status"] == "acquired")
     for key in ("measurement_projection", "projection_rejected"):
         if key in decision:
             result[key] = decision[key]

@@ -134,6 +134,8 @@ def install(archive=None):
     home = parent / f"{system}_{machine}-verified"
     name = f"catcafe_{VERSION[1:]}_{system}_{machine}.tar.gz"
     with locked(parent / f".{system}_{machine}.lock"):
+        if home.is_symlink():
+            raise ServerError("refusing symlinked release cache")
         if home.exists():
             return verify_install(home, expected)
         with tempfile.TemporaryDirectory(dir=parent) as tmp:
@@ -232,8 +234,6 @@ def alive(pid):
     except ChildProcessError:
         pass
     try:
-        if type(pid) is not int or pid <= 1:
-            return False
         os.kill(pid, 0)
         return True
     except ProcessLookupError:
@@ -313,7 +313,8 @@ def managed_source(data, url, expected=None):
     if not data.is_dir():
         raise ServerError("managed CAT Cafe data directory is unavailable")
     state = read_state(data)
-    if (not state or not ours(state) or endpoints(state)["url"] != url.rstrip("/") or
+    if (not state or state.get("phase") != "running" or not ours(state) or
+            endpoints(state)["url"] != url.rstrip("/") or
             state.get("store_id") != store_identity(data) or not healthy(state)):
         raise ServerError("managed CAT Cafe source is not established")
     if expected is not None and state["store_id"] != expected:
@@ -398,7 +399,8 @@ def start_locked(data, ports, archive, timeout, providers):
         if ours(state):
             if state["ports"] != ports or state.get("provider_enabled") != providers:
                 raise ServerError("server already runs with different configuration; stop it first")
-            if state.get("store_id") != store_identity(data) or not healthy(state):
+            if (state.get("phase") != "running" or state.get("store_id") != store_identity(data)
+                    or not healthy(state)):
                 raise ServerError("owned server is unhealthy or storage changed; inspect before restart")
             return {**describe(state), "already_running": True}
         if state.get("pid") is None or alive(state["pid"]):
