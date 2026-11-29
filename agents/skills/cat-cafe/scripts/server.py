@@ -165,8 +165,12 @@ def read_json_record(path):
             return result
         def reject_constant(value):
             raise ServerError("nonfinite record member: " + value)
-        with os.fdopen(os.dup(fd), "r", encoding="utf-8") as source:
-            value = json.load(source, object_pairs_hook=unique, parse_constant=reject_constant)
+        try:
+            with os.fdopen(os.dup(fd), "r", encoding="utf-8") as source:
+                value = json.load(source, object_pairs_hook=unique, parse_constant=reject_constant)
+        except (ValueError, ServerError) as exc:
+            # Name the file: the operator must find and inspect it.
+            raise ServerError(f"invalid record {path}: {exc}") from exc
     finally:
         os.close(fd)
     if not isinstance(value, dict):
@@ -264,7 +268,7 @@ def endpoint_records(directory):
         if (not port.isascii() or not port.isdecimal() or len(port) > 5 or
                 str(int(port)) != port or not 1 <= int(port) <= 65535 or
                 not valid_reservation_owner(owner)):
-            raise ServerError("invalid endpoint reservation record")
+            raise ServerError(f"invalid endpoint reservation record {directory / 'owners.json'}")
     return records
 
 
@@ -770,11 +774,22 @@ def start_locked(data, ports, archive, timeout, providers):
             process = subprocess.Popen([str(binary)], cwd=data, env=env, stdin=subprocess.DEVNULL,
                                        stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
         state["pid"] = process.pid
-        state["process"] = process_identity(process.pid)
+        deadline = time.monotonic() + timeout
+        # Popen returns once exec passes its point of no return, which can be
+        # before Linux publishes the new argv: a first read may find an empty
+        # cmdline. Retry the witness within the startup budget while the
+        # child runs; it is still required before the PID is published.
+        while True:
+            state["process"] = process_identity(process.pid)
+            if (state["process"] is not None or process.poll() is not None or
+                    time.monotonic() >= deadline):
+                break
+            time.sleep(0.05)
+        if process.poll() is not None:
+            raise ServerError(f"CAT Cafe exited with status {process.returncode}:\n" + tail(log_path))
         if state["process"] is None or state["process"]["pgid"] != process.pid:
             raise ServerError("cannot establish identity of launched server")
         atomic_json(data / "server.json", state)
-        deadline = time.monotonic() + timeout
         while time.monotonic() < deadline:
             if process.poll() is not None:
                 raise ServerError(f"CAT Cafe exited with status {process.returncode}:\n" + tail(log_path))
@@ -921,9 +936,15 @@ def reconcile(data, reason, *, expected_record=None, expected_reservation=None,
         raise ServerError("reconcile requires exactly one valid expected record or reservation digest")
     data = Path(data).expanduser().resolve()
     if expected_reservation is not None:
-        # Restore the lock directory if it was removed. No launch record is
-        # created; the actual retirement is checked under both locks.
-        data.mkdir(parents=True, exist_ok=True, mode=0o700)
+        if not existing_directory(data):
+            # Restore a removed lock directory only for a reservation that
+            # names this exact path, so a mistyped path leaves nothing behind.
+            # No launch record is created; retirement is checked under both locks.
+            if not any(group["reservation_sha256"] == expected_reservation and
+                       group["owner"]["data_dir"] == str(data)
+                       for group in reservations()["reservations"]):
+                raise ServerError("reservation changed or unavailable; inspect reservations again")
+            data.mkdir(parents=True, exist_ok=True, mode=0o700)
     elif not existing_directory(data):
         raise ServerError("launch record unavailable; inspect reservations for an orphan")
     with lifecycle_lock(data, timeout=admission_timeout):

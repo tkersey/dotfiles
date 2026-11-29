@@ -6,6 +6,7 @@ import hashlib
 import io
 import json
 import os
+import re
 import shutil
 import signal
 import socket
@@ -709,6 +710,55 @@ class ServerTests(unittest.TestCase):
         server.reconcile(self.data, "verified original reservation retired",
                          expected_reservation=group["reservation_sha256"])
         self.assertFalse(server.endpoints_reserved(state))
+
+    def test_launch_retries_a_transiently_missing_witness(self):
+        # Popen can return before Linux publishes the new argv; an empty first
+        # read must not abort a healthy launch.
+        original, calls = server.process_identity, []
+
+        def flaky(pid):
+            calls.append(pid)
+            return None if len(calls) <= 2 else original(pid)
+
+        with patch.object(server, "process_identity", side_effect=flaky):
+            started = server.start(self.data, free_ports(), self.archive)
+        self.assertEqual(started["status"], "running")
+        self.assertGreaterEqual(len(calls), 3)
+        self.assertEqual(server.status(self.data)["status"], "running")
+
+    def test_launch_without_a_witness_fails_within_its_budget(self):
+        ports = free_ports()
+        began = time.monotonic()
+        with patch.object(server, "process_identity", return_value=None), \
+                patch.object(server, "healthy", side_effect=AssertionError("unpublished launch")):
+            with self.assertRaisesRegex(server.ServerError, "cannot establish identity"):
+                server.start(self.data, ports, self.archive, timeout=0.5)
+        self.assertLess(time.monotonic() - began, 10)
+        self.assertIsNone(server.read_state(self.data))
+        self.assertTrue(server.port_free(ports["http"]))
+        self.assertEqual(server.reservations()["reservations"], [])
+
+    def test_orphan_reconcile_for_unknown_path_creates_nothing(self):
+        typo = self.data.parent / "typo" / "deeper"
+        with self.assertRaisesRegex(server.ServerError, "reservation changed or unavailable"):
+            server.reconcile(typo, "mistyped path", expected_reservation="0" * 64)
+        self.assertFalse((self.data.parent / "typo").exists())
+
+    def test_damaged_records_name_their_file(self):
+        self.data.mkdir()
+        record = self.data / "server.json"
+        record.write_text('{"data_dir":')
+        for operation in (lambda: server.status(self.data), lambda: server.stop(self.data),
+                          lambda: server.start(self.data, free_ports(), self.archive)):
+            with self.assertRaisesRegex(server.ServerError, re.escape(str(record))):
+                operation()
+        record.unlink()
+        registry = server.endpoint_directory(server.observation_domain()) / "owners.json"
+        registry.parent.mkdir(parents=True)
+        registry.write_text('{"8000": {"data_dir": "/x"}}')
+        with self.assertRaisesRegex(server.ServerError, re.escape(str(registry))):
+            server.reservations()
+        registry.unlink()
 
     def test_stale_client_cannot_send_to_replacement_store(self):
         ports = free_ports()
