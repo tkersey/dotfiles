@@ -141,11 +141,11 @@ requires external reconciliation. Never derive authorization
 from emitted requests or results. Use the host's permissions and approved
 scope in addition to this interface. Do not bypass a denied load. CAT Cafe
 observations are interpreted by the CAT Cafe skill under the versioned
-observation contract. Native claims pin the exact loaded interpreter source
-digest. If that interpreter changes, retain the receipt and recover with
-the same implementation, or explicitly adopt a reviewed compatible
-implementation for the named receipt. Manual claims without a pin retain the
-actual selected implementation identity at assimilation. See the model.
+observation contract. The contract version decides compatibility: any
+implementation of that contract may interpret a pending receipt. Native
+claims record the loaded interpreter source digest, and every interpretation
+records the digest of the implementation that produced it, as provenance
+rather than a gate. See the model.
 
 A CAT Cafe response is an observation, not a verdict that the investigation
 succeeded. Preserve pending jobs, coverage, unverified scores, failures, and

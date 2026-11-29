@@ -66,7 +66,9 @@ def fake_archive(path, extra=()):
 class ServerTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
-        root = Path(self.tmp.name)
+        # The manager canonicalizes data directories; on macOS the temporary
+        # directory sits behind the /var -> /private/var symlink.
+        root = Path(self.tmp.name).resolve()
         self.archive = root / "release.tar.gz"
         digest = fake_archive(self.archive, extra=[("../escape", b"no"), ("config/x.yaml", b"")])
         self.data = root / "data"

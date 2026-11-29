@@ -71,7 +71,13 @@ class LiveTests(unittest.TestCase):
                                   timeout=90)
         cls.client = Client(cls.server["url"], "default", "default",
                             managed_data=str(cls.data), store_id=cls.server["store_id"])
+        # Before any test publishes a template: the server answers `null`.
+        cls.fresh_evaluators = execute("evaluators.list", {}, cls.client)
         cls.trace_id = send_trace(cls.server["otlp_http"], cls.client)
+
+    def test_fresh_server_lists_no_evaluators(self):
+        self.assertEqual(self.fresh_evaluators["status"], "ok")
+        self.assertIsNone(self.fresh_evaluators["data"])
 
     def test_trace_round_trip(self):
         tree = execute("traces.get", {"trace_id": self.trace_id}, self.client)

@@ -1367,15 +1367,14 @@ class ContractTests(unittest.TestCase):
                 INTERPRETATION_CONTRACT = self.cat.INTERPRETATION_CONTRACT
                 __gamelan_source_sha256__ = "0" * 64
                 admit_observation = staticmethod(original)
-            with self.assertRaisesRegex(ValueError, "interpreter changed"):
-                cli.assimilate(path, cat_module=Compatible())
-            view = cli.assimilate(path, receipt_id=pending["receipt_id"], cat_module=Compatible(),
-                                  adopt_reason="independently reviewed compatible interpreter")
+            # The contract decides compatibility: a different implementation
+            # of the same contract recovers the receipt, and both source
+            # digests stay on record as provenance.
+            view = cli.assimilate(path, cat_module=Compatible())
             self.assertEqual(view["completed"][0]["result"]["status"], "ok")
             decision = view["completed"][0]["result"]["interpretation"]
             self.assertEqual(decision["interpreter_sha256"], "0"*64)
             self.assertEqual(decision["expected_interpreter_sha256"], self.cat.__gamelan_source_sha256__)
-            self.assertIn("interpreter_adoption", decision)
             remote.assert_called_once()
             self.assertEqual(view, cli.stored(path))
 

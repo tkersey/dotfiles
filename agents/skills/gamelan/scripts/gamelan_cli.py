@@ -177,8 +177,13 @@ def cat_attribution(item, envelope_json):
     return envelope
 
 
-def derive_interpretation(operation, item, cat_module=None, retain_reason=None, adopt_reason=None):
-    """Derive once, after custody. Replay consumes the recorded decision."""
+def derive_interpretation(operation, item, cat_module=None, retain_reason=None):
+    """Derive once, after custody. Replay consumes the recorded decision.
+
+    The versioned contract decides compatibility. Source digests of the
+    dispatching and interpreting implementations are provenance, not a gate:
+    an edit that keeps the contract must not strand a pending receipt.
+    """
     if operation["op"] != "cat-observe":
         return None
     text = operation["envelope_json"]
@@ -215,11 +220,6 @@ def derive_interpretation(operation, item, cat_module=None, retain_reason=None, 
                     "CAT Cafe interpretation contract is incompatible; receipt remains retained")
             actual = getattr(module, "__gamelan_source_sha256__", None)
             require(hex_digest(actual), "interpreter implementation identity is unavailable")
-            if pinned is not None and actual != pinned:
-                require(name(adopt_reason),
-                        "CAT Cafe interpreter changed; retain receipt or explicitly adopt for this receipt")
-            elif adopt_reason is not None:
-                raise ValueError("adoption requires a different pinned interpreter")
             decision = decode(encode(module.admit_observation(
                 envelope, cat_arguments(item["request"]), item["binding"]["effect"])))
             require(isinstance(decision, dict) and decision.get("contract") == INTERPRETATION_CONTRACT,
@@ -227,10 +227,6 @@ def derive_interpretation(operation, item, cat_module=None, retain_reason=None, 
             decision["interpreter_sha256"] = actual
             if pinned is not None:
                 decision["expected_interpreter_sha256"] = pinned
-            if adopt_reason is not None:
-                decision["interpreter_adoption"] = adopt_reason
-    require(adopt_reason is None or "interpreter_adoption" in decision,
-            "adoption must establish a new interpretation")
     return {**decision, "envelope_sha256": evidence_ref(text)["sha256"]}
 
 
@@ -246,7 +242,7 @@ def cat_observation(item, envelope_json, interpretation):
               "interpretation": {"contract": interpretation["contract"],
                                  "sha256": digest(interpretation),
                                  **{k: interpretation[k] for k in ("interpreter_sha256",
-                                     "expected_interpreter_sha256", "interpreter_adoption")
+                                     "expected_interpreter_sha256")
                                     if k in interpretation}}}
     if "projection_rejected" in interpretation:
         result["projection_rejected"] = interpretation["projection_rejected"]
@@ -942,23 +938,20 @@ def stage(db, operation, revision, correlated=False):
     return receipt_id
 
 
-def assimilate_db(db, retain_reason=None, receipt_id=None, *, cat_module=None, adopt_reason=None):
+def assimilate_db(db, retain_reason=None, receipt_id=None, *, cat_module=None):
     """Admit a complete successor or retain evidence against its predecessor."""
-    require(retain_reason is None or adopt_reason is None,
-            "retention and interpreter adoption are distinct decisions")
-    reason = retain_reason if retain_reason is not None else adopt_reason
-    require((reason is None) == (receipt_id is None),
-            "retention or adoption requires a reason and the observed pending receipt id")
-    if reason is not None:
-        require(name(reason) and type(receipt_id) is int and receipt_id > 0,
-                "invalid reason or receipt id")
+    require((retain_reason is None) == (receipt_id is None),
+            "retention requires both a reason and the observed pending receipt id")
+    if retain_reason is not None:
+        require(name(retain_reason) and type(receipt_id) is int and receipt_id > 0,
+                "invalid retention reason or receipt id")
     while True:
         with db:
             db.execute("BEGIN IMMEDIATE")
             machine = reconstruct(db)
             queue = pending_receipts(db)
             if not queue:
-                require(retain_reason is None and adopt_reason is None, "no pending receipt to decide")
+                require(retain_reason is None, "no pending receipt to retain")
                 return inspect_db(db, machine)
             entry = queue[0]
             if receipt_id is not None:
@@ -970,13 +963,8 @@ def assimilate_db(db, retain_reason=None, receipt_id=None, *, cat_module=None, a
             # original receipt pending; no effect is repeated. Retention
             # without evaluation is explicit. Reuse the same interpretation
             # for the rejected-candidate path.
-            item = None
-            if operation["op"] == "cat-observe":
-                item = machine.show(operation["id"])
-            elif adopt_reason is not None:
-                raise ValueError("interpreter adoption requires a CAT Cafe receipt")
-            interpretation = derive_interpretation(operation, item, cat_module, rejection, adopt_reason)
-            adopt_reason = None
+            item = machine.show(operation["id"]) if operation["op"] == "cat-observe" else None
+            interpretation = derive_interpretation(operation, item, cat_module, rejection)
             if rejection is None:
                 try:
                     successor = digest(machine.apply(operation, interpretation=interpretation))
@@ -1027,11 +1015,10 @@ def stored(path, operation=None, revision=None, *, correlated=False, expected_ru
         db.close()
 
 
-def assimilate(path, retain_reason=None, receipt_id=None, *, cat_module=None, adopt_reason=None):
+def assimilate(path, retain_reason=None, receipt_id=None, *, cat_module=None):
     db = open_run(path)
     try:
-        return assimilate_db(db, retain_reason, receipt_id, cat_module=cat_module,
-                             adopt_reason=adopt_reason)
+        return assimilate_db(db, retain_reason, receipt_id, cat_module=cat_module)
     finally:
         db.close()
 
@@ -1190,8 +1177,6 @@ def main(argv=None):
     p.add_argument("run")
     p.add_argument("--retain-reason", help="retain the named pending receipt without evaluating its successor")
     p.add_argument("--receipt-id", type=int, help="observed first pending receipt id")
-    p.add_argument("--adopt-interpreter-reason",
-                   help="explicitly adopt a different compatible implementation for the named receipt")
     p.add_argument("--cat-cafe-dir", help="actual CAT Cafe skill directory for new interpretation")
     p = sub.add_parser("show")
     p.add_argument("run")
@@ -1229,8 +1214,7 @@ def main(argv=None):
             result = receipts(args.run)
         elif args.command == "assimilate":
             result = assimilate(args.run, args.retain_reason, args.receipt_id,
-                                cat_module=args.cat_cafe_dir,
-                                adopt_reason=args.adopt_interpreter_reason)
+                                cat_module=args.cat_cafe_dir)
         elif args.command == "show":
             result = show(args.run, args.id, args.receipt)
             if args.out:

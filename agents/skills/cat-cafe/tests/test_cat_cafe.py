@@ -332,6 +332,15 @@ class Tests(unittest.TestCase):
         self.assertEqual(paired["rows"][0]["candidate_status"],"withheld")
         self.assertIsNone(paired["mean_delta"])
 
+    def test_empty_collection_encoded_as_null_is_ok(self):
+        import cat_cafe
+        # A fresh server answers evaluators.list with `null` (an empty Go slice).
+        empty = execute("evaluators.list", {}, FakeClient(cat_cafe.Capture(b"null\n", True, 200)))
+        self.assertEqual((empty["status"], empty["data"]), ("ok", None))
+        missing = execute("evaluators.get", {"template_id": "t"},
+                          FakeClient(cat_cafe.Capture(b"null\n", True, 200)))
+        self.assertEqual(missing["status"], "failed")
+
     def test_derived_statuses_must_match_their_response(self):
         import cat_cafe
         page = {"traces": [], "has_more": True, "next_cursor": "c"}

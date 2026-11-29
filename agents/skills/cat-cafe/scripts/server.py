@@ -242,6 +242,15 @@ def alive(pid):
         return True
 
 
+def running(pid):
+    """Alive and not a zombie: an exited process awaiting its reaper has stopped."""
+    if not alive(pid):
+        return False
+    done = subprocess.run(["ps", "-o", "stat=", "-p", str(pid)], capture_output=True, text=True)
+    state = done.stdout.strip()
+    return done.returncode == 0 and bool(state) and not state.startswith("Z")
+
+
 def process_identity(pid):
     """Observe process generation and full argv, not a binary substring."""
     if type(pid) is not int or pid <= 1 or not alive(pid):
@@ -495,18 +504,21 @@ def stop(data, timeout=15):
             atomic_json(data / "server.json", state)
             signal_owned(state, signal.SIGTERM)
             deadline = time.monotonic() + timeout
-            while alive(pid) and time.monotonic() < deadline:
-                if not ours(state):
+            while running(pid) and time.monotonic() < deadline:
+                # A process that exits between the two checks, or lingers as a
+                # zombie, has stopped; only a running process that is no
+                # longer ours is an ownership change.
+                if not ours(state) and running(pid):
                     raise ServerError("server ownership changed during shutdown; retain record")
                 time.sleep(0.1)
-            if alive(pid):
+            if running(pid):
                 signal_owned(state, signal.SIGKILL)
                 deadline = time.monotonic() + 5
-                while alive(pid) and time.monotonic() < deadline:
-                    if not ours(state):
+                while running(pid) and time.monotonic() < deadline:
+                    if not ours(state) and running(pid):
                         raise ServerError("server ownership changed during shutdown; retain record")
                     time.sleep(0.1)
-            if alive(pid):
+            if running(pid):
                 raise ServerError("server shutdown not established; retain record")
         (data / "server.json").unlink(missing_ok=True)
         return {"status": "stopped", "data_dir": str(data)}
