@@ -794,15 +794,26 @@ class ServerTests(unittest.TestCase):
             self.assertEqual(server.status(self.data)["status"], "running")
             self.assertEqual(server.stop(self.data)["status"], "stopped")
 
-    def test_alive_leaves_our_childs_exit_status_to_its_popen(self):
+    def test_alive_keeps_our_childs_exit_status(self):
+        # alive() reaps our own exited child (its Popen then sees ECHILD and
+        # reports 0); the real code must survive for the launcher to report.
         child = subprocess.Popen(["sh", "-c", "exit 3"])
         deadline = time.monotonic() + 10
-        while os.waitid(os.P_PID, child.pid, os.WEXITED | os.WNOHANG | os.WNOWAIT) is None:
+        while server.alive(child.pid):
             self.assertLess(time.monotonic(), deadline, "child did not exit")
             time.sleep(0.01)
-        self.assertFalse(server.alive(child.pid))
         self.assertEqual(server.process_liveness(child.pid), "stopped")
-        self.assertEqual(child.poll(), 3)
+        self.assertIsNotNone(child.poll())
+        self.assertEqual(server.exit_status(child), 3)
+
+    def test_port_held_by_a_wildcard_listener_is_not_free(self):
+        # macOS lets an SO_REUSEADDR bind of 127.0.0.1 succeed beside 0.0.0.0.
+        with socket.socket() as listener:
+            listener.bind(("0.0.0.0", 0))
+            listener.listen()
+            port = listener.getsockname()[1]
+            self.assertFalse(server.port_free(port))
+        self.assertTrue(server.port_free(port))
 
     def test_startup_crash_reports_the_real_exit_status(self):
         crashing = self.archive.with_name("crashing.tar.gz")
@@ -816,13 +827,10 @@ class ServerTests(unittest.TestCase):
         original = server.process_identity
 
         def after_exit(pid):
-            # Make the identity read meet an already exited child: the path on
-            # which observing liveness must not consume the exit status.
-            try:
-                while os.waitid(os.P_PID, pid, os.WEXITED | os.WNOHANG | os.WNOWAIT) is None:
-                    time.sleep(0.01)
-            except ChildProcessError:
-                pass  # already reaped by its Popen
+            # Make the identity read meet a child that liveness observation has
+            # already reaped: the path on which the exit status used to be lost.
+            while server.alive(pid):
+                time.sleep(0.01)
             return original(pid)
 
         with patch.dict(server.ARCHIVES, {server.target(): digest}), \

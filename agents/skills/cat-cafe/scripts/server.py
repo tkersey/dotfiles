@@ -498,13 +498,24 @@ def ps(pid, *columns):
     return subprocess.run(args + ["-p", str(pid)], capture_output=True, text=True, env=env)
 
 
+# Exit codes of our own children that alive() reaped. A reaped child's Popen
+# sees ECHILD and reports 0, so the launcher reads the real code from here.
+REAPED = {}
+
+
+def exit_status(process):
+    return REAPED.pop(process.pid, process.returncode)
+
+
 def alive(pid):
     if not valid_pid(pid):
         return False
     try:
-        # Our own exited child: observe the exit without reaping it, so the
-        # Popen that launched it still reads its real exit status.
-        if os.waitid(os.P_PID, pid, os.WEXITED | os.WNOHANG | os.WNOWAIT) is not None:
+        # Reap our own exited child so it does not linger, keeping its exit
+        # code (portable: os.waitid is absent on macOS before Python 3.13).
+        reaped, status = os.waitpid(pid, os.WNOHANG)
+        if reaped == pid:
+            REAPED[pid] = os.waitstatus_to_exitcode(status)
             return False
     except ChildProcessError:
         pass
@@ -770,15 +781,27 @@ def managed_access(data, url, expected):
 
 
 def port_free(port):
+    """Free: bindable on loopback and no process accepting loopback connections.
+
+    The bind uses SO_REUSEADDR like the server's own listeners, so a port in
+    TIME_WAIT after a stop is free. On macOS that bind also succeeds beside a
+    wildcard listener, so a refused connection establishes that nothing listens.
+    """
     with socket.socket() as s:
-        # Like the server's own listeners: a port still in TIME_WAIT after a
-        # stop is free, one another process listens on is not.
         s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         try:
             s.bind(("127.0.0.1", port))
+        except OSError:
+            return False
+    with socket.socket() as probe:
+        probe.settimeout(1)
+        try:
+            probe.connect(("127.0.0.1", port))
+        except ConnectionRefusedError:
             return True
         except OSError:
             return False
+    return False
 
 
 def tail(path, lines=20):
@@ -872,6 +895,7 @@ def start_locked(data, ports, archive, timeout, providers):
             process = subprocess.Popen([str(binary)], cwd=data, env=env, stdin=subprocess.DEVNULL,
                                        stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
         state["pid"] = process.pid
+        REAPED.pop(process.pid, None)  # an earlier child's code is not this one's
         deadline = time.monotonic() + timeout
         # Retain the successful spawn before attempting its interpretation.
         # A bare PID is deliberately not an ownership or exit witness.
@@ -888,7 +912,7 @@ def start_locked(data, ports, archive, timeout, providers):
                     atomic_json(data / "server.json", state)
             candidate = process_identity(process.pid)
             if process.poll() is not None:
-                raise ServerError(f"CAT Cafe exited with status {process.returncode}:\n" + tail(log_path))
+                raise ServerError(f"CAT Cafe exited with status {exit_status(process)}:\n" + tail(log_path))
             if complete_process_witness(state, candidate):
                 prior = recorded_generation(state)
                 if prior is not None and recorded_generation(state, candidate) != prior:
@@ -901,7 +925,7 @@ def start_locked(data, ports, archive, timeout, providers):
             time.sleep(0.05)
         while time.monotonic() < deadline:
             if process.poll() is not None:
-                raise ServerError(f"CAT Cafe exited with status {process.returncode}:\n" + tail(log_path))
+                raise ServerError(f"CAT Cafe exited with status {exit_status(process)}:\n" + tail(log_path))
             if healthy(state) and ours(state):
                 state["phase"] = "running"
                 atomic_json(data / "server.json", state)
