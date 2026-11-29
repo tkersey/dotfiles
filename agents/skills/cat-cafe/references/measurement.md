@@ -67,7 +67,9 @@ from evaluator responses. Only a record with status numeric supplies a
 a Boolean, invalid binary score, duplicate metric or missing value cannot
 supply that record. Both integer and fractional JSON scores have the same
 typed form. The source is capture (with its digest) or normalized; the latter
-cannot recover original digits. Adjudicate measurement identity before
+cannot recover original digits. Gamelan admits a projection only when each
+value it supplies matches the evidence it names, and records the reason
+otherwise (`projection_rejected`). Adjudicate measurement identity before
 passing the text here. Missing,
 failed and inconclusive sides carry no score. The operation reports each
 pair's disposition and exact candidate-minus-baseline delta only where both

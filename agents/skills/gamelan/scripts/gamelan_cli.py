@@ -5,12 +5,15 @@
 """A durable Gamelan session with explicit CAT Cafe operation dispatch."""
 import argparse
 import base64
+from dataclasses import dataclass
+from decimal import Decimal
 import hashlib
 import importlib.metadata
 import importlib.util
 import json
 import os
 from pathlib import Path
+import re
 import secrets
 import sqlite3
 import sys
@@ -21,7 +24,7 @@ CAT_FORMS = ({"type", "key", "operation", "arguments"},
              {"type", "key", "operation", "arguments_json"})
 EFFECTS = ("paid_or_compute", "write", "ongoing")
 RECEIPTS = {"resolve", "cat-observe", "abandon", "decline"}
-STORE_VERSION = 6
+STORE_VERSION = 7
 
 
 def require(condition, message):
@@ -183,27 +186,153 @@ def cat_observation(item, envelope_json):
             result["data"] = decode(encode(envelope["data"]))
             result["data_projected"] = True
         except ValueError:
-            # Nonrepresentable generic data remains in the retained envelope.
-            pass
+            # One fractional field must not hide the whole structure.
+            exact = exact_projection(envelope, envelope_json, result.get("capture_verified"))
+            if exact is not None:
+                result["data_exact"] = exact
         if isinstance(envelope["data"], dict) and status not in ("failed", "rejected"):
             for field in ("id", "next_cursor", "revision_id"):
                 value = envelope["data"].get(field)
                 if isinstance(value, str):
                     result[field] = value
-    projection = envelope.get("measurement_projection")
-    if status in ("unverified_measurement", "inconclusive") and isinstance(projection, dict):
-        source = projection.get("source")
-        if ((source == "capture" and result.get("capture_verified") is True and
-             capture.get("complete") is True and
-             projection.get("capture_sha256") == capture.get("sha256")) or
-                (source == "normalized" and capture is None)):
-            # CAT Cafe owns the projection's semantics. Manual receipts
-            # remain caller-attested; verify custody, not source truth.
-            try:
-                result["measurement_projection"] = decode(encode(projection))
-            except ValueError:
-                pass
+    if "measurement_projection" in envelope:
+        projection = envelope["measurement_projection"]
+        reason = projection_rejection(status, projection, envelope,
+                                      result.get("capture_verified"))
+        if reason is None:
+            result["measurement_projection"] = decode(encode(projection))
+        else:
+            result["projection_rejected"] = reason
     return result, cat_summary(result, envelope)
+
+
+@dataclass(frozen=True)
+class Lexeme:
+    """A JSON number's literal text."""
+    text: str
+
+
+def lexical_json(source, *, keep_integers=True):
+    """Parse JSON keeping every number outside the VM's domain as its text."""
+    def whole(text):
+        if keep_integers and -(2**63) <= int(text) < 2**63:
+            return int(text)
+        return Lexeme(text)
+    return json.loads(source, object_pairs_hook=unique, parse_int=whole,
+                      parse_float=Lexeme, parse_constant=unsupported)
+
+
+def evidence_text(envelope, envelope_json, verified):
+    """The data's own text: captured bytes when verified, else the envelope."""
+    capture = envelope.get("capture")
+    if verified is True and isinstance(capture, dict) and capture.get("complete") is True:
+        return "capture", base64.b64decode(capture["body"], validate=True), False
+    return "envelope", envelope_json, True
+
+
+def exact_projection(envelope, envelope_json, verified):
+    """Data with unrepresentable numbers as null, plus each one's path and text.
+
+    Strings stay strings and original nulls are not listed, so no type is
+    erased; ids, children and cursors stay visible to the program.
+    """
+    try:
+        source, text, nested = evidence_text(envelope, envelope_json, verified)
+        value = lexical_json(text)
+        if nested:
+            value = value["data"]
+        numbers = []
+
+        def walk(node, path):
+            if isinstance(node, Lexeme):
+                numbers.append({"path": path, "text": node.text})
+                return None
+            if isinstance(node, dict):
+                return {k: walk(v, path + [k]) for k, v in node.items()}
+            if isinstance(node, list):
+                return [walk(v, path + [i]) for i, v in enumerate(node)]
+            return node
+
+        return decode(encode({"source": source, "value": walk(value, []), "numbers": numbers}))
+    except (ValueError, RecursionError, KeyError, TypeError):
+        return None
+
+
+DECIMAL = re.compile(r"-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?(?:[eE][+-]?[0-9]{1,3})?")
+
+
+def projection_rejection(status, projection, envelope, verified):
+    """Why a measurement projection cannot be admitted, or None.
+
+    CAT Cafe owns which rows are numeric, missing or invalid. Gamelan admits
+    a projection only when every value it supplies is witnessed by the
+    evidence it names; it can suppress a value, never fabricate one.
+    """
+    if status not in ("unverified_measurement", "inconclusive"):
+        return "status carries no measurement"
+    if not isinstance(projection, dict):
+        return "projection is not an object"
+    capture = envelope.get("capture")
+    source = projection.get("source")
+    try:
+        if source == "capture":
+            if not (verified is True and isinstance(capture, dict) and
+                    capture.get("complete") is True and
+                    projection.get("capture_sha256") == capture.get("sha256")):
+                return "projection is not bound to a verified complete capture"
+            text = base64.b64decode(capture["body"], validate=True)
+        elif source == "normalized":
+            if capture is not None:
+                return "normalized projection although a capture is present"
+            if "data" not in envelope:
+                return "no data witnesses the projection"
+            text = encode(envelope["data"])
+        else:
+            return "unknown projection source"
+        decode(encode(projection))
+        return unwitnessed(projection, lexical_json(text, keep_integers=False))
+    except (ValueError, RecursionError, TypeError) as exc:
+        return "projection cannot be checked: " + str(exc)[:128]
+
+
+def unwitnessed(projection, evidence):
+    if not isinstance(evidence, dict):
+        return "evidence is not an object"
+    for key in ("id", "trace_id", "span_id", "evaluator_template_id", "revision_id"):
+        if key in projection and projection[key] != evidence.get(key):
+            return key + " differs from the evidence"
+    metrics = projection.get("metrics")
+    if not isinstance(metrics, dict):
+        return "metrics is not an object"
+    rows = evidence.get("scores") if isinstance(evidence.get("scores"), list) else []
+    for metric, record in metrics.items():
+        if not isinstance(record, dict):
+            return f"metric {metric} is not an object"
+        status = record.get("status")
+        if status not in ("numeric", "categorical"):
+            if "value" in record or "label" in record:
+                return f"metric {metric} supplies a value without a value status"
+            continue
+        matches = [r for r in rows if isinstance(r, dict) and r.get("metric_name") == metric]
+        if len(matches) != 1:
+            return f"metric {metric} is not uniquely witnessed"
+        row = matches[0]
+        if record.get("score_type") != row.get("score_type"):
+            return f"metric {metric} score type differs from the evidence"
+        if status == "categorical":
+            if record.get("label") != row.get("label") or row.get("score") is not None:
+                return f"metric {metric} label is not the evidence's"
+            continue
+        score = row.get("score")
+        if not (isinstance(score, Lexeme) and
+                record.get("value") == {"kind": "decimal", "text": score.text}):
+            return f"metric {metric} value is not the evidence's number"
+        # The same bounded grammar compare.paired accepts.
+        if len(score.text) > 128 or not DECIMAL.fullmatch(score.text):
+            return f"metric {metric} number is outside the bounded decimal grammar"
+        if row.get("score_type") == "binary" and Decimal(score.text) not in (0, 1):
+            return f"metric {metric} binary score is not zero or one"
+    return None
 
 
 def capture_integrity(envelope):
@@ -252,6 +381,11 @@ def cat_summary(result, envelope):
         projection = result["measurement_projection"]
         summary["measurement_projection"] = {
             "source": projection.get("source"), "sha256": digest(projection)}
+    if "projection_rejected" in result:
+        summary["projection_rejected"] = result["projection_rejected"]
+    if "data_exact" in result:
+        summary["data_exact"] = {"source": result["data_exact"]["source"],
+                                 "numbers": len(result["data_exact"]["numbers"])}
     if "data" in envelope:
         summary["data_sha256"] = digest(envelope["data"])
     error = result.get("error", envelope.get("error"))
@@ -668,7 +802,7 @@ def checked_receipt(body, expected_digest):
 def receipt_store(db):
     # The raw receipt schema is stable across these versions; semantic
     # replay is not. Recovery must not need a compatible kernel.
-    require(db.execute("PRAGMA user_version").fetchone()[0] in (3, 4, 5, STORE_VERSION),
+    require(db.execute("PRAGMA user_version").fetchone()[0] in (3, 4, 5, 6, STORE_VERSION),
             "unsupported raw receipt store format")
 
 

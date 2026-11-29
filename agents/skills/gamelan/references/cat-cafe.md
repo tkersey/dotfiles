@@ -108,19 +108,35 @@ a numeric value. Duplicate metric names are invalid. Numeric validity is
 only a representational check, not adjudication of the property measured.
 For compare.paired, use the numeric value's text only after establishing
 measurement identity and coverage. A normalized source cannot claim the
-original response's decimal lexemes. Other fractional generic data remains
-available in the original envelope, not a type-erasing string projection.
+original response's decimal lexemes.
+
+Generic data that the VM cannot hold (any fraction, such as a span's
+temperature attribute in a trace tree) is also delivered as `data_exact`,
+so one fractional field does not hide the structure: `value` is the data with
+each such number replaced by null, and `numbers` lists each one's `path`
+(keys and indices) and exact `text`. Strings stay strings and original nulls
+are not listed, so no type is erased: a null is a number exactly when its
+path is listed. `source` is `capture` (the server's own digits, from a
+verified complete capture) or `envelope`.
 
 Capture integrity (base64, length, digest, completeness metadata and
 agreement with normalized data when supplied) is checked before admitting a
 positive observation. A mismatch retains the envelope but withholds data
-and typed measurements; reads fail and effects remain unknown. A native
-capture-derived projection binds the capture digest; manual observations
-remain caller-attested rather than authenticated or independently proved.
+and typed measurements; reads fail and effects remain unknown. A
+measurement projection is admitted only when every value it supplies is
+witnessed by the evidence it names (the verified capture, or the data for a
+normalized source): its identifiers, and for each numeric or categorical
+metric a single row with that metric name, the same score type, and the same
+JSON number text (within the bounded decimal grammar, 0 or 1 for binary) or
+label. CAT Cafe still decides which rows are invalid or missing, so a
+projection can withhold a value but never supply one the evidence lacks. A
+projection that is not admitted is recorded as `projection_rejected` with the
+reason, never silently dropped. Manual observations remain caller-attested
+rather than authenticated.
 
 The program receives that full result. The view shows a summary instead:
 status, data_projected, capture_verified (when present), measurement_projection
-source/digest, id, next_cursor, `envelope` (sha256 and bytes of
+source/digest or projection_rejected, data_exact source and count, id, next_cursor, `envelope` (sha256 and bytes of
 envelope_json), `data_sha256`, error and capture metadata (bytes, sha256,
 complete, http_status). Use `show --id OCCURRENCE` for the full result,
 with `--out` for confidential or large evidence.

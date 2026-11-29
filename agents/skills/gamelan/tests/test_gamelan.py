@@ -1081,6 +1081,120 @@ class ContractTests(unittest.TestCase):
         view = cli.simulate(p, abandoned + [envelope("pending", "job found")])
         self.assertEqual(view["status"], "disputed")
 
+    def test_fractional_attribute_does_not_hide_the_trace_structure(self):
+        program = {
+            "version": 1, "stimuli": ["Start"], "complete": "done",
+            "routes": {"Read": "Read_", "Review": "Reviewed"},
+            "transducers": [{"name": "trace", "slots": [
+                {"name": "done", "initial": {"type": "Bool", "value": False}}], "rules": [
+                {"on": "Start", "guard": lit(True), "updates": [], "emits": [
+                    rec(type=lit("Read"), key=lit("Read:trace"), operation=lit("traces.get"),
+                        arguments=rec(trace_id=lit("t")))]},
+                {"on": "Read_", "guard": lit(True), "updates": [], "emits": [
+                    rec(type=lit("Review"), key=lit("Review:trace"), objective=lit("walk"),
+                        input={**field("data_exact"), "type_ann": "TMap"})]}]}]}
+        raw = (b'{"trace_id":"t","total_nodes":1,"all_nodes":[{"id":"n1","children":["n2"],'
+               b'"status_message":null,"raw_attributes":{"gen_ai.request.temperature":0.70,'
+               b'"gen_ai.request.model":"m"}}]}')
+        with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, ENV, clear=True), \
+                patch.object(cli, "load_cat_cafe", return_value=self.cat), \
+                patch("urllib.request.OpenerDirector.open",
+                      side_effect=lambda *a, **k: io.BytesIO(raw)):
+            path = Path(tmp) / "run.sqlite"
+            cli.initialize(path, program)
+            view = self.store(path, START, 0)
+            view = cli.dispatch_cat_cafe(path, view["revision"], "1.0", CAT_DIR)
+            summary = view["completed"][0]["result"]
+            self.assertFalse(summary["data_projected"])
+            self.assertEqual(summary["data_exact"], {"source": "capture", "numbers": 1})
+            exact = view["ready"][0]["request"]["input"]  # what the program received
+            node = exact["value"]["all_nodes"][0]
+            self.assertEqual((node["id"], node["children"]), ("n1", ["n2"]))
+            self.assertIsNone(node["raw_attributes"]["gen_ai.request.temperature"])
+            self.assertEqual(node["raw_attributes"]["gen_ai.request.model"], "m")
+            # Original nulls are not numbers; numbers keep the server's digits.
+            self.assertIsNone(node["status_message"])
+            self.assertEqual(exact["numbers"], [{
+                "path": ["all_nodes", 0, "raw_attributes", "gen_ai.request.temperature"],
+                "text": "0.70"}])
+        with self.remote(return_value={"trace_id": "t", "cost": 0.25}) as (path, remote):
+            cli.initialize(path, self.cat_program("traces.get", {"trace_id": "t"}))
+            self.store(path, START, 0)
+            cli.dispatch_cat_cafe(path, 1, "1.0", CAT_DIR)
+            exact = cli.show(path, "1.0")["result"]["data_exact"]
+            self.assertEqual((exact["source"], exact["value"], exact["numbers"]),
+                             ("envelope", {"trace_id": "t", "cost": None},
+                              [{"path": ["cost"], "text": "0.25"}]))
+
+    def measured(self, projection, raw=None, status="unverified_measurement", data=None):
+        """Simulate a caller-supplied jobs.get observation."""
+        claim = {"op": "claim", "id": "1.0", "binding": {
+            "effect": "read", "scope": SCOPE, "authorization": None}}
+        envelope = {"operation": "jobs.get", "scope": {"workspace": "w", "project": "p"},
+                    "status": status, "data": data if data is not None else cli.external_json(raw),
+                    "measurement_projection": projection}
+        if raw is not None:
+            envelope["capture"] = self.cat.Capture(raw, True, 200).evidence()
+        view = cli.simulate(self.cat_program("jobs.get", {"job_id": "j"}), [START, claim, {
+            "op": "cat-observe", "run": None, "id": "1.0", "receipt": "manual",
+            "envelope_json": cli.encode(envelope)}])
+        return view["completed"][0]["result"]
+
+    def test_projection_values_must_be_witnessed_by_the_evidence(self):
+        raw = (b'{"id":"j","status":"completed","revision_id":"r1","scores":['
+               b'{"metric_name":"m","score_type":"continuous","score":0.10},'
+               b'{"metric_name":"b","score_type":"binary","score":1},'
+               b'{"metric_name":"s","score_type":"continuous","score":"0.99"},'
+               b'{"metric_name":"two","score_type":"binary","score":2},'
+               b'{"metric_name":"c","score_type":"categorical","label":"ok"},'
+               b'{"metric_name":"d","score_type":"continuous","score":0},'
+               b'{"metric_name":"d","score_type":"continuous","score":1}]}')
+        honest = self.cat.measurement_projection(
+            "jobs.get", self.cat.decode(raw), self.cat.Capture(raw, True, 200))
+        self.assertIn("measurement_projection", self.measured(honest, raw))
+
+        def forged(**metrics):
+            p = copy.deepcopy(honest)
+            p["metrics"].update(metrics)
+            return p
+        numeric = lambda text, kind="continuous": {
+            "status": "numeric", "score_type": kind, "value": {"kind": "decimal", "text": text}}
+        for projection, reason in (
+                (forged(m=numeric("0.99")), "value is not the evidence's number"),
+                (forged(s=numeric("0.99")), "value is not the evidence's number"),
+                (forged(d=numeric("0")), "not uniquely witnessed"),
+                (forged(two=numeric("2", "binary")), "binary score is not zero or one"),
+                (forged(c={"status": "categorical", "score_type": "categorical",
+                           "label": "bad"}), "label is not the evidence's"),
+                (forged(m={"status": "missing", "value": {"kind": "decimal", "text": "0.10"}}),
+                 "supplies a value"),
+                (forged(m=numeric("0.10", "binary")), "score type differs"),
+                (forged(ghost=numeric("1")), "not uniquely witnessed"),
+                ({**honest, "revision_id": "r2"}, "revision_id differs")):
+            result = self.measured(projection, raw)
+            self.assertNotIn("measurement_projection", result)
+            self.assertIn(reason, result["projection_rejected"])
+        # Suppressing a value is not fabricating one: CAT Cafe classifies.
+        self.assertIn("measurement_projection",
+                      self.measured(forged(m={"status": "missing", "score_type": "continuous"}), raw))
+        data = self.cat.decode(raw)
+        normalized = self.cat.measurement_projection("jobs.get", data, None)
+        self.assertIn("measurement_projection", self.measured(normalized, data=data))
+        rejected = self.measured(
+            {**normalized, "metrics": {**normalized["metrics"], "m": numeric("0.99")}}, data=data)
+        self.assertIn("value is not the evidence's number", rejected["projection_rejected"])
+
+    def test_rejected_projection_is_recorded_not_dropped(self):
+        raw = b'{"id":"j","status":"completed","scores":[{"metric_name":"m","score_type":"binary","score":1}]}'
+        normalized = self.cat.measurement_projection("jobs.get", self.cat.decode(raw), None)
+        result = self.measured(normalized, raw)
+        self.assertEqual(result["projection_rejected"],
+                         "normalized projection although a capture is present")
+        self.assertEqual(result["status"], "unverified_measurement")
+        mismatch = self.measured(normalized, data=self.cat.decode(raw),
+                                 status="measurement_mismatch")
+        self.assertEqual(mismatch["projection_rejected"], "status carries no measurement")
+
     def test_parser(self):
         for text in ('{"a":1,"a":2}', '{"a":1.0}', '{"a":9223372036854775808}'):
             with self.assertRaises(ValueError):

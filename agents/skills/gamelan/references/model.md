@@ -41,7 +41,7 @@ uv run --script scripts/gamelan_cli.py inspect run.sqlite
 
 Every run has a random `run` identity, fixed at init and shown in the view.
 It distinguishes runs of the same program, e.g. in effect authorizations and
-receipts. Run-store format 6 is incompatible with earlier experimental semantic journals;
+receipts. Run-store format 7 is incompatible with earlier experimental semantic journals;
 keep earlier stores and their matching reader. Never rewrite or discard them
 to make them readable.
 
@@ -61,7 +61,7 @@ uv run --no-project python scripts/gamelan_cli.py receipts run.sqlite
 The raw custody commands (`receipts` and `show --receipt`) require only Python
 3.11+ and SQLite, not the Gamelan package, an available program, or successful
 replay. The list is index metadata; the selected receipt's body is checked
-against its digest before return. These commands support raw formats 3 to 6.
+against its digest before return. These commands support raw formats 3 to 7.
 `show --id` requires semantic replay. Replay and pending-receipt admission
 also verify stored receipt body digests; the store is not tamper-proof.
 
