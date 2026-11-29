@@ -124,7 +124,7 @@ class ServerTests(unittest.TestCase):
         self.assertFalse(server.alive(started["pid"]))
         self.assertEqual(server.status(self.data)["status"], "unrecorded")
         self.assertTrue(server.port_free(ports["http"]))
-        with contextlib.redirect_stdout(io.StringIO()):
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
             self.assertEqual(server.main(["env", "--data-dir", str(self.data)]), 1)
 
     def test_only_named_members_are_installed(self):
@@ -773,6 +773,81 @@ class ServerTests(unittest.TestCase):
         with self.assertRaisesRegex(server.ServerError, re.escape(str(registry))):
             server.reservations()
         registry.unlink()
+
+    def test_process_witness_ignores_caller_timezone_and_locale(self):
+        # macOS ps prints lstart in the caller's TZ and locale; the witness
+        # must have one spelling or a later command cannot recognize it.
+        child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"])
+        try:
+            witnesses = []
+            for extra in ({}, {"TZ": "America/New_York"}, {"TZ": "Asia/Tokyo", "LC_ALL": "ja_JP.UTF-8"},
+                          {"LC_ALL": "fr_FR.UTF-8"}):
+                with patch.dict(os.environ, extra):
+                    witnesses.append(server.process_identity(child.pid))
+            self.assertIsNotNone(witnesses[0])
+            self.assertEqual(witnesses, [witnesses[0]] * len(witnesses))
+        finally:
+            child.kill()
+            child.wait()
+        server.start(self.data, free_ports(), self.archive)
+        with patch.dict(os.environ, {"TZ": "Pacific/Auckland", "LC_ALL": "fr_FR.UTF-8"}):
+            self.assertEqual(server.status(self.data)["status"], "running")
+            self.assertEqual(server.stop(self.data)["status"], "stopped")
+
+    def test_alive_leaves_our_childs_exit_status_to_its_popen(self):
+        child = subprocess.Popen(["sh", "-c", "exit 3"])
+        deadline = time.monotonic() + 10
+        while os.waitid(os.P_PID, child.pid, os.WEXITED | os.WNOHANG | os.WNOWAIT) is None:
+            self.assertLess(time.monotonic(), deadline, "child did not exit")
+            time.sleep(0.01)
+        self.assertFalse(server.alive(child.pid))
+        self.assertEqual(server.process_liveness(child.pid), "stopped")
+        self.assertEqual(child.poll(), 3)
+
+    def test_startup_crash_reports_the_real_exit_status(self):
+        crashing = self.archive.with_name("crashing.tar.gz")
+        with tarfile.open(crashing, "w:gz") as tar:
+            for name, body in (("catcafe", b"#!/bin/sh\nexit 3\n"),
+                               ("catcafe-evaluator-python", b"#!/bin/sh\nexit 0\n")):
+                info = tarfile.TarInfo(name)
+                info.size, info.mode = len(body), 0o755
+                tar.addfile(info, io.BytesIO(body))
+        digest = hashlib.sha256(crashing.read_bytes()).hexdigest()
+        original = server.process_identity
+
+        def after_exit(pid):
+            # Make the identity read meet an already exited child: the path on
+            # which observing liveness must not consume the exit status.
+            try:
+                while os.waitid(os.P_PID, pid, os.WEXITED | os.WNOHANG | os.WNOWAIT) is None:
+                    time.sleep(0.01)
+            except ChildProcessError:
+                pass  # already reaped by its Popen
+            return original(pid)
+
+        with patch.dict(server.ARCHIVES, {server.target(): digest}), \
+                patch.object(server, "process_identity", side_effect=after_exit):
+            with self.assertRaisesRegex(server.ServerError, "exited with status 3"):
+                server.start(self.data, free_ports(), crashing, timeout=10)
+        self.assertIsNone(server.read_state(self.data))
+        self.assertEqual(server.reservations()["reservations"], [])
+
+    def test_env_failure_is_not_shell_code(self):
+        absent = self.data.parent / "absent $(touch pwned)"
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            self.assertEqual(server.main(["env", "--data-dir", str(absent)]), 1)
+        self.assertEqual(out.getvalue(), "false\n")
+        failure = json.loads(err.getvalue())
+        self.assertEqual(failure["status"], "error")
+        self.assertIn("no running CAT Cafe server", failure["message"])
+        # The documented recipe: the eval fails and executes none of the message.
+        script = Path(server.__file__).resolve()
+        recipe = f'eval "$("{sys.executable}" "{script}" env --data-dir "$1")"; echo "rc=$?"'
+        done = subprocess.run(["bash", "-c", recipe, "bash", str(absent)], capture_output=True,
+                              text=True, cwd=self.data.parent)
+        self.assertEqual(done.stdout.strip().splitlines()[-1], "rc=1")
+        self.assertFalse((self.data.parent / "pwned").exists())
 
     def test_stale_client_cannot_send_to_replacement_store(self):
         ports = free_ports()

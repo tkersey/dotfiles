@@ -479,12 +479,21 @@ def valid_pid(pid):
     return type(pid) is int and 1 < pid <= 2**31 - 1
 
 
+def ps(pid, *columns):
+    """ps output is part of the ownership witness, so it has one spelling: a
+    fixed locale and timezone, never the caller's TZ or LC_* settings."""
+    env = {"PATH": os.environ.get("PATH") or "/usr/bin:/bin", "LC_ALL": "C", "TZ": "UTC0"}
+    args = ["ps", "-ww"] + [arg for column in columns for arg in ("-o", column + "=")]
+    return subprocess.run(args + ["-p", str(pid)], capture_output=True, text=True, env=env)
+
+
 def alive(pid):
     if not valid_pid(pid):
         return False
     try:
-        # Reap it if it is our own exited child, so it does not linger.
-        if os.waitpid(pid, os.WNOHANG)[0] == pid:
+        # Our own exited child: observe the exit without reaping it, so the
+        # Popen that launched it still reads its real exit status.
+        if os.waitid(os.P_PID, pid, os.WEXITED | os.WNOHANG | os.WNOWAIT) is not None:
             return False
     except ChildProcessError:
         pass
@@ -540,8 +549,7 @@ def process_liveness(pid):
             except (OSError, ValueError, IndexError):
                 state = ""
         else:
-            done = subprocess.run(["ps", "-o", "stat=", "-p", str(pid)],
-                                  capture_output=True, text=True)
+            done = ps(pid, "stat")
             state = done.stdout.strip() if done.returncode == 0 else ""
         if state.startswith(("Z", "X", "x")):
             return "stopped"
@@ -572,8 +580,7 @@ def process_identity(pid):
                     "exe": exe, "cwd": cwd, "command": command}
         except (OSError, ValueError, IndexError):
             return None
-    done = subprocess.run(["ps", "-ww", "-o", "pgid=", "-o", "lstart=",
-                           "-o", "command=", "-p", str(pid)], capture_output=True, text=True)
+    done = ps(pid, "pgid", "lstart", "command")
     parts = done.stdout.strip().split(maxsplit=6)
     if done.returncode or len(parts) != 7:
         return None
@@ -1119,11 +1126,17 @@ def main(argv=None):
         print(json.dumps(result, indent=2, sort_keys=True))
         return 0
     except Busy as exc:
-        print(json.dumps({"status": "busy", "message": str(exc)}))
-        return 1
+        failure = {"status": "busy", "message": str(exc)}
     except (ServerError, OSError, ValueError, KeyError, tarfile.TarError) as exc:
-        print(json.dumps({"status": "error", "message": str(exc)}))
-        return 1
+        failure = {"status": "error", "message": str(exc)}
+    if args.command == "env":
+        # env's stdout is shell code for `eval`: report the failure on stderr
+        # and make the eval itself fail, never execute the message.
+        print(json.dumps(failure), file=sys.stderr)
+        print("false")
+    else:
+        print(json.dumps(failure))
+    return 1
 
 
 if __name__ == "__main__":

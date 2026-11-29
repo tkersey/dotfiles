@@ -81,6 +81,8 @@ disables the metrics exporter because the pinned local profile has no metrics
 pipeline. Verify the actual application/SDK configuration before sending
 sensitive traces; the shell exports do not govern every possible exporter.
 When switching to an unmanaged server clear both managed identity variables.
+If no server is running, env reports the error on stderr and prints `false`,
+so the `eval` fails instead of executing the message.
 The persistent store ID survives legitimate restarts, not replacement by a
 different managed directory. It is a cooperative local identity, not a
 cryptographic server identity or proof against copied storage. See
