@@ -1,8 +1,12 @@
 ---
 name: zig
 description: >-
-  Implement, debug, review, migrate, and optimize Zig code and build systems.
-  Use when the task requires Zig-specific language or toolchain expertise.
+  Write, debug, review, migrate, and optimize Zig code and build.zig projects.
+  Use when working with .zig, build.zig, or build.zig.zon files; `zig build` or
+  `zig test` failures; Zig version upgrades such as 0.16 to 0.17; allocators,
+  memory ownership, and error cleanup; comptime; C interop and
+  cross-compilation; Zig performance, fuzzing, or linting; or clearing
+  .zig-cache.
 metadata:
   version: "3.2.0"
   activation_cost: low

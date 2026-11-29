@@ -1,6 +1,14 @@
 ---
 name: memory-source-notes
-description: "Transport source-approved Learnings, Negative Ledger, and Synesthesia admissions through validated adapters to the native memory-note CLI; inspect selected memory layouts, copy extension instructions, and reconcile canonical records with immutable notes and compiled note references. Use for source handoffs or explicit memory transport, repair, or reconciliation requests. Never decides source eligibility or edits compiled memory."
+description: >-
+  Copy records that Learnings, Negative Ledger, or Synesthesia have already
+  accepted into Codex memory as immutable notes through the `memory-note` CLI,
+  and diagnose that path: inspect memory layouts, deploy extension instructions,
+  run doctors, and compare canonical records with notes and compiled
+  memory_summary.md to find what never arrived. Use right after one of those
+  skills admits a record, or when the user asks why a learning is missing from
+  Codex memory or to sync, repair, or reconcile memory notes. Not for plain
+  "remember/forget this" requests, which use Codex's native memory.
 metadata:
   version: "2.3.0"
 ---

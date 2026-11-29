@@ -1,6 +1,13 @@
 ---
 name: seq
-description: "Reconstruct bounded, provenance-preserving observations from supported native sessions and explicit input relations with Seq 1.x. Use for `$seq`, session, tool, and message forensics, token accounting, worker attribution, or historical evidence reports."
+description: >-
+  Query past Codex, Claude Code, Pi, and OpenCode session transcripts with the
+  `seq` CLI: find a session by ID or text, search messages and tool calls,
+  summarize what a session or turn did, count tokens and turns, and attribute
+  work to subagents or workers, stating sources and limits. Use when the user
+  asks "what did that session do?", "find where we discussed X", "which commands
+  ran?", "how many tokens did this use?", "what did the subagents do?", or wants
+  an evidence report from past sessions or rollouts.
 metadata:
   version: "3.2.0"
 ---

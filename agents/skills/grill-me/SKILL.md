@@ -1,6 +1,15 @@
 ---
 name: grill-me
-description: "Reduce unresolved user-owned judgments before planning or implementation. Research discoverable facts, resolve model-owned technical choices, order remaining decisions by dependency, ask only the material current frontier, and route questions that conversation cannot settle to the smallest deciding observation. Use explicitly for `$grill-me` or implicitly only when a non-discoverable user-owned decision materially blocks the requested outcome. Do not seize direct implementation when safe reversible defaults suffice."
+description: >-
+  Interview the user to settle the decisions only they can make (scope, values,
+  risk acceptance, compatibility breaks, policy, success criteria, irreversible
+  commitments) before planning or building, after first researching everything
+  that can be looked up. Use for 'grill me', 'ask me questions first',
+  'interview me before you start', or when the requested outcome hinges on a
+  user-owned choice that code, docs, and a safe reversible default cannot
+  settle. Asks one to three questions at a time in dependency order and stops
+  once no answer would change the outcome. Skip when a safe reversible default
+  suffices.
 metadata:
   version: "3.0.0"
   posture: "research-first, dependency-ordered, judgment-frontier, observation-bounded"

@@ -1,14 +1,17 @@
 ---
 name: universalist
 description: >-
-  Use algebraic and categorical reasoning to recognize mathematical structure
-  and derive simpler correct solutions.
-  Invoke when design, implementation, review, or simplification requires deriving
-  or reconsidering behavior, algorithms, representations, composition,
-  observations, effects, ownership, or proof, including internal choices under
-  an accepted interface. No named boundary defect, duplication, failed ordinary
-  design, or candidate abstraction is required. Reuse adequate derivations and
-  skip purely mechanical execution of settled decisions.
+  Find the simplest correct design by recognizing the structure under the code
+  or problem (laws, composition, invariants, representations), using algebra
+  and category theory as tools. Use when designing, reviewing, or changing a data model,
+  type, interface, state machine, or algorithm; when several functions, cases,
+  or special cases look alike and may share one construction; when combining,
+  merging, caching, retrying, undoing, or ordering operations must stay
+  correct; when asked to generalize, unify, find a cleaner formulation, or
+  prove something about behavior; or when choosing between implementations
+  whose semantics differ. No bug, duplication, or failed first attempt is
+  needed. Not for mechanical edits such as renames, formatting, rebases, ship,
+  or land.
 ---
 
 # Universalist

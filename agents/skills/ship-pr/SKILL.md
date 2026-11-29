@@ -1,6 +1,12 @@
 ---
 name: ship-pr
-description: "Create, update, or promote a pull request for validated work without merging. Also observe or adopt an exact already-public subject when Actuating explicitly hands off that route."
+description: >-
+  Claude Code name for Ship: open a GitHub pull request for finished, tested
+  work, or update an existing one or mark a draft ready, by pushing the
+  committed branch, writing a validation-proof block in the PR body, assigning
+  it to you, and reading the PR back. Use when the user asks to open, create,
+  update, or finalize a PR, open a draft PR, or mark one ready for review. It
+  never merges and does not watch CI afterward.
 ---
 
 # Ship PR

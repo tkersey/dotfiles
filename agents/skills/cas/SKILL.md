@@ -1,6 +1,14 @@
 ---
 name: cas
-description: "Operate native Codex: non-interactive reviews, exact-thread follow-ups, app-server sessions, account/goal facts, and prepared-history forks. The skill calls codex directly; it does not require the CAS executable."
+description: >-
+  Drive the Codex CLI from any agent: run a Codex code review of uncommitted
+  changes, a branch, or a commit (`codex exec review` or app-server
+  `review/start`), send a follow-up to an existing Codex thread, fork a thread,
+  or read Codex login, account, rate-limit, and thread-goal state. Use when the
+  user says "ask Codex to review this", "get a Codex second opinion", "have
+  Codex check the diff", "follow up on / continue that Codex thread", "queue a
+  message to thread <id>", or needs a `codex app-server` operation. To find out
+  what a past Codex session did, use seq instead.
 ---
 
 # CAS

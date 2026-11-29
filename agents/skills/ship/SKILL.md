@@ -1,6 +1,12 @@
 ---
 name: ship
-description: "Create, update, or promote a pull request for validated work without merging. Also observe or adopt an exact already-public subject when Actuating explicitly hands off that route."
+description: >-
+  Open a GitHub pull request for finished, tested work, or update an existing
+  one or mark a draft ready: push the committed branch, write a validation-proof
+  block in the PR body, assign it to you, and read the PR back to confirm. Use
+  when the user says "open a PR", "create or update the pull request", "open a
+  draft PR", "mark the PR ready for review", or "ship it". It never merges;
+  merging is land.
 ---
 
 # Ship

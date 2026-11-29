@@ -31,12 +31,14 @@ Reuse sufficient existing arguments; require universality or uniqueness only whe
 - When directed to use a skill, resolve it against the current agent's available skills and load it through that agent's supported mechanism. Prefer its native skill loader; when no loader is provided, read the resolved `SKILL.md` and follow it. Honor host invocation controls; file reads must not bypass a denied invocation.
 - Determine skill intent from context. Native slash commands, shell variables, paths, and literal examples retain their meanings; discussing or editing a skill does not by itself request its execution.
 - If a requested skill cannot be resolved or loaded, report the specific limitation and any required native invocation, and continue independent work where possible.
+- Load a skill unasked when the task, the user's words, or your own situation (a repeated failed fix, a design decision, a contradiction) matches its description. A matching skill is capability, not process overhead; it may conclude that nothing more is needed.
+- Use `$metanoetic` when the same fix has failed twice, patches keep piling up, or requirements contradict; use `$universalist` when designing or changing a data model, interface, algorithm, or invariant.
 
 ## Reuse consequential experience
 
-- Use `$learnings` when prior experience could materially change a current decision, or when new evidence changes a reusable decision rule.
-- Use `$negative-ledger` before consequential retries of failed approaches, when a proposed route resembles a documented failure, or when durable failure evidence changes which future approaches remain justified.
-- Consult the selected skill to assess what the evidence establishes, whether it applies, and where the result belongs. Routine completion alone is not a trigger, and invocation does not require creating a record.
+- Use `$learnings` before a non-trivial decision in an area with history (a recurring bug, a fragile system, a choice between approaches), after a surprise worth reusing (a fix that finally worked, a gotcha, a strategy change), and when new evidence changes a reusable decision rule.
+- Use `$negative-ledger` before retrying or choosing an approach after a failure, no-effect attempt, regression, or revert; when a proposed route resembles a documented failure; and when abandoning an approach future work might repeat.
+- Consult the selected skill to assess what the evidence establishes, whether it applies, and where the result belongs. Invocation does not require creating a record; a commit, PR, or handoff alone is not a trigger.
 
 ## Editing Constraints Override
 

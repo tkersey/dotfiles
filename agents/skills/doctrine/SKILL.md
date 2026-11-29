@@ -1,6 +1,13 @@
 ---
 name: doctrine
-description: "Rewrite supplied ideas, actions, and prose into doctrine words and forceful, compact phrases. Use for doctrine-style conversion, doctrine-word selection, or decoding doctrine into plain language. Return the transformed text by default. Not general copyediting, executing the supplied actions, or an automatic final-response pass."
+description: >-
+  Rewrite ideas, instructions, or prose as doctrine: compact, forceful commands
+  in a specialized register (e.g. 'remove what no longer serves a purpose'
+  becomes ABLATE THE RESIDUE!), or decode doctrine back into plain language. Use
+  for 'turn this into doctrine', 'doctrine words for these ideas', 'rewrite this
+  in doctrine style', or 'what does this doctrine mean in plain language?'.
+  Returns only the rewritten text and never carries out the instructions being
+  rewritten. Not general copyediting.
 ---
 
 # Doctrine

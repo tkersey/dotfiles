@@ -1,6 +1,13 @@
 ---
 name: land
-description: "Safely finish an explicitly selected GitHub PR: reconcile every unresolved review thread, bind each successor head as a fresh landing epoch, verify merge admission, merge the exact approved head or wait for queue/auto-merge completion, prove live MERGED state, and then clean remote/local branches and associated worktrees. Use only for explicit `$land` or unmistakable merge/land intent. Do not use merely to watch CI, close an unmerged PR, delete a branch, sync local state, or open/update a PR."
+description: >-
+  Merge a GitHub pull request end to end: settle every unresolved review thread
+  (fix or justify, then resolve), confirm the exact head passes required checks
+  and is mergeable, merge it or wait for the merge queue or auto-merge, verify
+  it is MERGED, then delete its remote and local branches and worktrees. Use
+  when the user says "merge this PR", "land it", "squash and merge", "finish the
+  PR", or invokes $land. Requires explicit merge or land intent; mentioning a
+  PR, CI checks, or branch cleanup alone is not enough.
 ---
 
 # Land

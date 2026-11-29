@@ -1,6 +1,14 @@
 ---
 name: actuating
-description: "Implement accepted goals, analyze counterexamples, or close out reviewed changes. Derive law-preserving constructions from requirements and counterexamples. Unqualified review or analysis is read-only."
+description: >-
+  Implement a requested change, or fix a bug, failing test, regression,
+  incident, or PR review finding, by designing a fix that rules out the whole
+  class of failure rather than patching only the reported case. Use when asked
+  to implement, fix, resolve, or address something with correctness stakes, or
+  when a repair keeps failing or reviewers keep finding the same kind of
+  problem. Implicit use keeps the requested scope (a local fix stays local);
+  bare `$actuating` runs end to end through PR and review. A plain review,
+  audit, or analysis request stays read-only (`$actuating analyze`).
 ---
 
 # Actuating
