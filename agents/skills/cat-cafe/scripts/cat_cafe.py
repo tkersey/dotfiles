@@ -247,7 +247,8 @@ class Client:
     def __post_init__(self):
         # urlsplit normalizes away certain controls, while urllib sends
         # the original URL. Reject ambiguous spellings before parsing.
-        if not isinstance(self.url, str) or any(ord(ch) <= 0x20 or ord(ch) == 0x7f for ch in self.url):
+        if not isinstance(self.url, str) or any(
+                ord(ch) <= 0x20 or ord(ch) == 0x7f or ch.isspace() for ch in self.url):
             raise ContractError("CAT_CAFE_URL must not contain whitespace or controls")
         u = urlsplit(self.url)
         if (u.scheme not in {"http", "https"} or not u.hostname or

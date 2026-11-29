@@ -165,6 +165,7 @@ class Tests(unittest.TestCase):
                        {"url": "https://" + "a" * 64 + ".invalid"},
                        {"url": "http://éxample.invalid"},
                        {"url": "http://exa\nmple.invalid"}, {"url": "http://exa\tmple.invalid"},
+                       {"url": "http://example.invalid "}, {"url": "http://example.invalid "},
                        {"url": "http://example .invalid"}, {"url": "http://example%20.invalid"},
                        {"url": "http://example.invalid?"}, {"url": "http://example.invalid#"},
                        {"url": "http://example.invalid:"}):
