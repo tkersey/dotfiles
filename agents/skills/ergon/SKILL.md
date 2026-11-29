@@ -1,14 +1,14 @@
 ---
 name: ergon
 description: >-
-  Keep a durable, repo-local task list with dependencies (stored under
-  .ledger/ergon/ through the ledger CLI): add, close, or reopen tasks, add or
-  remove "task B requires task A" links, and answer what is ready to work on,
-  what blocks a task, and a task's history. Use when the user asks to track
-  tasks across sessions, says "X depends on Y" or "X is blocked by Y", asks
-  "what can I work on next?" or "what's blocking X?", says "mark X done", or
-  invokes $ergon. Not for an in-session to-do checklist or bookkeeping on
-  ordinary coding.
+  Maintain a durable, repo-local task graph across sessions: create, close,
+  reopen, link or unlink prerequisites through Ledger; inspect ready tasks,
+  exact blockers, dependencies, or task history. Use when the user asks to
+  track work across sessions, says "X depends on Y", "mark X done", or "what
+  can I work on next?" about tracked tasks, asks for a task's blockers, or
+  invokes $ergon.
+  Not an in-session checklist, ordinary debugging, or routine coding
+  bookkeeping.
 ---
 
 # Ergon

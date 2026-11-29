@@ -1,15 +1,15 @@
 ---
 name: tune
 description: >-
-  Create or edit agent skills, and make software or agents faster, cheaper, or
-  more reliable from measurements. Use for 'create a skill', 'update or fix the
-  skill', a skill that fails to trigger or triggers wrongly, 'optimize this
-  code', profiling, bottlenecks, hotspots, p95/p99 latency, throughput, memory
-  or allocations, and agent task success, reliability, cost per successful task,
-  prompt caching, tool latency, or orchestration overhead. Baselines first,
-  makes an attributable change, and verifies the gain without breaking behavior.
-  Owns skill creation for this collection, using skill-creator helpers when
-  available. Not ordinary feature work.
+  Create or edit agent skills, or improve measured software and agent quality,
+  latency, throughput, memory, cost, or reliability. Use for "create a skill",
+  "update or fix the skill", a skill that fails to trigger or triggers wrongly,
+  "optimize this code", profiling, bottlenecks, p95/p99 latency, allocations,
+  prompt caching,
+  tool latency, orchestration overhead, or task-success and cost regressions.
+  Establish a baseline for measured improvement; known package edits do not
+  require unrelated benchmarks. Owns skill creation here, using skill-creator
+  helpers when available. Not ordinary feature work.
 ---
 
 # Tune

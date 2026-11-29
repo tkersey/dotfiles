@@ -1,15 +1,14 @@
 ---
 name: assay
 description: >-
-  Check whether the evidence really supports a claim about specific work: that
-  it is done, correct, still behaves as before, is faster or better, or that a
-  test, benchmark, or grader measures what it should. Use for 'is this done?',
-  'is it actually fixed or faster?', 'did anything regress?', when test,
-  benchmark, or eval results conflict, when a run was interrupted, timed out, or
-  lost output, when a done/fixed/faster claim rests on partial or indirect
-  evidence, or when choosing between candidates on evidence. Returns supported,
-  refuted, or unresolved with the deciding evidence. Not a bug-hunting code
-  review.
+  Determine whether evidence supports a claim that work is done, correct,
+  behavior-preserving, faster, better, or that a test, benchmark, or grader
+  measures what it should. Use for 'is it actually fixed?', 'did anything
+  regress?', conflicting results, partial or indirect evidence, an interrupted
+  or lost run that matters to the claim, or evidence-based candidate selection.
+  Return supported, refuted, or unresolved with the deciding evidence. Not a
+  bug-hunting review or an automatic audit of every passing check; an optional
+  inconclusive diagnostic alone does not create a new obligation.
 ---
 
 # Assay

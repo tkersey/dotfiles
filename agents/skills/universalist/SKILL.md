@@ -1,17 +1,16 @@
 ---
 name: universalist
 description: >-
-  Find the simplest correct design by recognizing the structure under the code
-  or problem (laws, composition, invariants, representations), using algebra
-  and category theory as tools. Use when designing, reviewing, or changing a data model,
-  type, interface, state machine, or algorithm; when several functions, cases,
-  or special cases look alike and may share one construction; when combining,
-  merging, caching, retrying, undoing, or ordering operations must stay
-  correct; when asked to generalize, unify, find a cleaner formulation, or
-  prove something about behavior; or when choosing between implementations
-  whose semantics differ. No bug, duplication, or failed first attempt is
-  needed. Not for mechanical edits such as renames, formatting, rebases, ship,
-  or land.
+  Recognize law-bearing structure and derive or assess simpler, adequate
+  constructions using algebra and category theory. Use when designing, reviewing, or changing
+  a data model, type, interface, state machine, or algorithm; when cases may
+  share a construction; when merging, caching, retrying, undoing, or ordering
+  must stay correct; when deciding what observations transformations preserve,
+  who owns a decision or effect, whether effects commute or behaviors are
+  equivalent; or when deriving laws, proofs, generalizations, or alternatives
+  with different semantics. No bug, duplication, named boundary, or failed
+  attempt is needed. Reuse adequate derivations. Not mechanical edits, unchanged
+  checks, formatting, rebases, Ship, or Land.
 ---
 
 # Universalist

@@ -1,13 +1,14 @@
 ---
 name: land
 description: >-
-  Merge a GitHub pull request end to end: settle every unresolved review thread
-  (fix or justify, then resolve), confirm the exact head passes required checks
-  and is mergeable, merge it or wait for the merge queue or auto-merge, verify
-  it is MERGED, then delete its remote and local branches and worktrees. Use
-  when the user says "merge this PR", "land it", "squash and merge", "finish the
-  PR", or invokes $land. Requires explicit merge or land intent; mentioning a
-  PR, CI checks, or branch cleanup alone is not enough.
+  Merge a selected GitHub PR end to end: reconcile unresolved review threads,
+  qualify the exact head, merge or wait for the queue or auto-merge, verify
+  live MERGED state, and perform authorized branch/worktree cleanup. Use only
+  on explicit $land or clear user intent to merge or land (e.g. "merge this PR",
+  "squash and merge", "land it"). "Finish/finalize the PR" qualifies only when
+  context clearly establishes merge intent; PR updates, readiness, CI watching,
+  or branch cleanup alone do not. Ship creates, updates, or promotes a PR
+  without merging.
 ---
 
 # Land
@@ -42,7 +43,12 @@ readiness.
 
 ## Activation boundary
 
-Use `$land` for explicit `$land`, merge, land, or finish-the-PR intent.
+Use `$land` for explicit `$land` or clear user intent to merge or land the PR.
+"Finish" or "finalize the PR" qualifies only when the surrounding request
+unambiguously establishes merge intent. An ambiguous completion request does
+not authorize merge, review-thread mutation for landing, or cleanup. Continue
+any independently authorized work and clarify only if the remaining endpoint
+depends on the unresolved choice.
 
 Do not use `$land` merely to:
 

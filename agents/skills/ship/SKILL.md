@@ -1,12 +1,14 @@
 ---
 name: ship
 description: >-
-  Open a GitHub pull request for finished, tested work, or update an existing
-  one or mark a draft ready: push the committed branch, write a validation-proof
-  block in the PR body, assign it to you, and read the PR back to confirm. Use
-  when the user says "open a PR", "create or update the pull request", "open a
-  draft PR", "mark the PR ready for review", or "ship it". It never merges;
-  merging is land.
+  Open, update, or promote a GitHub pull request for validated work without
+  merging; publish the intended branch, maintain validation evidence, assign
+  new PRs to the authenticated user, and read back the result. Use for "open a
+  PR", "create or update the pull request", "open a draft PR", "finalize for
+  review", "mark the PR ready for review", or "ship it". Also on an explicit
+  Actuating handoff to
+  observe or adopt an exact already-public subject; those routes are read-only.
+  Never merges; Land requires clear merge intent.
 ---
 
 # Ship
@@ -29,8 +31,11 @@ incomplete work with explicit warrant -> draft PR
 
 ## Activation
 
-Use Ship when the user asks to create, update, finalize, or promote a PR, or
-when Actuating supplies a current publication handoff.
+Use Ship when the user asks to create, update, finalize for review, or promote
+a PR, or when Actuating supplies a current publication handoff. A request to
+finish or finalize a PR selects this route only when context establishes a
+publication/readiness endpoint. Do not infer merge or publication authority
+from ambiguous completion wording.
 
 Only an explicit Actuating handoff may select `observe-existing` or
 `adopt-existing`. Direct Ship requests use the pull-request route.

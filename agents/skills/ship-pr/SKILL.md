@@ -1,12 +1,13 @@
 ---
 name: ship-pr
 description: >-
-  Claude Code name for Ship: open a GitHub pull request for finished, tested
-  work, or update an existing one or mark a draft ready, by pushing the
-  committed branch, writing a validation-proof block in the PR body, assigning
-  it to you, and reading the PR back. Use when the user asks to open, create,
-  update, or finalize a PR, open a draft PR, or mark one ready for review. It
-  never merges and does not watch CI afterward.
+  Host alias for Ship where the name ship is reserved (e.g. Claude Code).
+  Create, update, or promote a GitHub PR without merging, or handle Ship's
+  explicit Actuating publication handoff. Use when the user asks to open or
+  update a PR, open a draft, finalize it for review, or ship it. Follow the
+  canonical Ship contract, including its read-only already-public routes.
+  Use this alias only when the host's resolution selects it; never dispatch
+  both as independent workflows.
 ---
 
 # Ship PR

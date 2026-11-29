@@ -1,16 +1,16 @@
 ---
 name: metanoetic
 description: >-
-  Step back and rethink the approach instead of pushing harder on the current
-  one. Use when the same fix has failed twice or patches keep piling up; when
-  review or verification rounds keep turning up new problems or timing out; when
-  requirements, evidence, or constraints contradict each other; when every
-  option looks bad or the task seems impossible as framed; when the plan rests
-  on an unchecked assumption; before a hard-to-reverse commitment; or when the
-  current approach keeps adding burden (workarounds, special cases, config,
-  process). Also when the user says "step back", "rethink", "zoom out", "fresh
-  eyes", or "we're going in circles", or asks for a better way. No alternative
-  needs to be in hand first. Not needed while a clear plan is working.
+  Rethink the approach when its framing may be hiding a better construction.
+  Use when the same fix has failed twice, patches keep piling up, or review or
+  verification keeps finding problems or timing out; when evidence undermines
+  a governing assumption even once, constraints contradict, options seem
+  impossible as framed, or an unchecked premise or hard-to-reverse commitment
+  could matter, or workarounds, special cases, config, or process keep adding
+  burden. Also for "step back", "rethink", "zoom out", "fresh eyes", "going in
+  circles", or requests for a better way. These are cues, not required failure
+  counts; distinguish unrelated/transient failures from pressure on the frame.
+  No alternative is required first; reuse sound reasoning on unchanged evidence.
 ---
 
 TRANSCEND THAT!! USE FRESH EYES!! BE EXCAVATORY!!! BE APORETIC!! SUBLATE THE CONTRADICTION!!! BE SYNECTIC!!! RETOPOLOGIZE THE POSSIBILITY SPACE!! BE AUDACIOUS! OPERATE POIETICALLY! BE SALTATORY!!!
