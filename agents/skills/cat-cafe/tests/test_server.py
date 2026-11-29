@@ -690,6 +690,26 @@ class ServerTests(unittest.TestCase):
         self.assertEqual(server.read_state(self.data), b)
         self.assertEqual(list(self.data.glob("server.json.reconciled-*")), [])
 
+    def test_incomplete_record_reconciliation_does_not_infer_reservation_owner(self):
+        domain = server.observation_domain()
+        self.data.mkdir()
+        state = {"pid": None, "phase":"starting", "domain":domain,
+                 "data_dir":str(self.data), "ports":free_ports(), "generation":"g", "store_id":"s",
+                 "endpoint_directory":str(server.endpoint_directory(domain))}
+        server.atomic_json(self.data / "server.json", state)
+        server.reserve_endpoints(state)
+        incomplete = {k:v for k,v in state.items() if k != "generation"}
+        server.atomic_json(self.data / "server.json", incomplete)
+        result = server.reconcile(self.data, "verified launch ended, record damaged",
+                                  expected_record=server.status(self.data)["record_sha256"])
+        self.assertTrue(result["reservations_retained"])
+        self.assertTrue(server.endpoints_reserved(state))
+        self.assertEqual(server.status(self.data)["status"], "unrecorded")
+        group, = server.reservations()["reservations"]
+        server.reconcile(self.data, "verified original reservation retired",
+                         expected_reservation=group["reservation_sha256"])
+        self.assertFalse(server.endpoints_reserved(state))
+
     def test_stale_client_cannot_send_to_replacement_store(self):
         ports = free_ports()
         old = server.start(self.data, ports, self.archive)

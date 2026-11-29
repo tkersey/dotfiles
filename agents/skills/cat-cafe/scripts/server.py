@@ -942,10 +942,16 @@ def reconcile(data, reason, *, expected_record=None, expected_reservation=None,
         # Persist the attestation before releasing the matching reservations.
         # If cleanup fails, retain the active record; a retry must still name
         # that predecessor. Never signal on this path.
-        release_endpoints(state)
+        owner_known = valid_reservation_owner(
+            {k: state.get(k) for k in ("data_dir", "generation", "store_id")})
+        if owner_known:
+            release_endpoints(state)
+        # A legacy/incomplete record cannot name a reservation owner. Retire
+        # only the exact record; any orphan must be separately adjudicated.
         (data / "server.json").unlink()
         return {"status": "reconciled", "data_dir": str(data),
-                "record_sha256": expected_record, "record": str(archived)}
+                "record_sha256": expected_record, "record": str(archived),
+                **({"reservations_retained": True} if not owner_known else {})}
 
 
 def status(data, *, admission_timeout=ADMISSION_TIMEOUT):
