@@ -109,10 +109,11 @@ mechanism and resolve its actual directory. Use its atomic operations rather
 than writing HTTP calls or a second investigation engine. Discover the native
 operation with its list/describe commands; bind CAT_CAFE_URL, CAT_CAFE_WORKSPACE,
 and CAT_CAFE_PROJECT explicitly for remote calls. When no authorized server is
-given, run a local one with the cat-cafe skill's own script and bind its
-environment (`uv run --no-project "$cat_cafe_dir/scripts/server.py" start`, then
-`eval "$(uv run --no-project "$cat_cafe_dir/scripts/server.py" env)"`); stop it
-when the run ends. Do not invoke CAT Cafe's
+given, provision an authorized local one through the cat-cafe skill in a
+private dedicated data directory. Use its start/env/status/stop protocol and
+retain the exported managed storage identity with scope. Provider execution
+is opt-in; do not infer authority from existing credentials. Stop only the
+server owned for this investigation.  Do not invoke CAT Cafe's
 Gamelan composition procedure recursively: this is already the coordinator.
 Read [CAT Cafe integration](references/cat-cafe.md), including the runnable
 local calibration construction.
@@ -128,8 +129,8 @@ It first runs CAT Cafe's planning and authorization checks, including body
 encoding and size limits. Rejection at this stage leaves the obligation
 ready and sends nothing. When the request itself is invalid the rejection
 recurs on every attempt and says so: `decline` the occurrence rather than
-retrying. Environment or grant errors can be corrected and retried. It then commits the claim, sends the admitted
-operation snapshot, and records the correlated response
+retrying. Environment or grant errors can be corrected and retried. It then commits the claim, acquires bounded transport evidence from the admitted operation,
+and commits the correlated receipt before canonical domain interpretation,
 without holding a database transaction across I/O.
 Read/local operations do not require an effect grant; paid, persistent and
 ongoing operations require an authorization file naming this run (the `run`
@@ -139,9 +140,12 @@ its digest is journaled with the claim. A copied or restored pre-claim store
 requires external reconciliation. Never derive authorization
 from emitted requests or results. Use the host's permissions and approved
 scope in addition to this interface. Do not bypass a denied load. CAT Cafe
-observations are interpreted by the CAT Cafe skill: the one that executed the
-call, the directory named by `--cat-cafe-dir`, or otherwise the cat-cafe skill
-installed beside this one (its declared dependency).
+observations are interpreted by the CAT Cafe skill under the versioned
+observation contract. Native claims pin the exact loaded interpreter source
+digest. If that interpreter changes, retain the receipt and recover with
+the same implementation, or explicitly adopt a reviewed compatible
+implementation for the named receipt. Manual claims without a pin retain the
+actual selected implementation identity at assimilation. See the model.
 
 A CAT Cafe response is an observation, not a verdict that the investigation
 succeeded. Preserve pending jobs, coverage, unverified scores, failures, and
@@ -199,3 +203,5 @@ Read [receipt admission and adjudication](references/model.md).
 Raw `receipts` and `show --receipt` work with Python alone even when replay fails.
 
 Use `result.data_exact.value` and its numeric path table for generic CAT Cafe data; the same representation handles integer-only and fractional observations. Use the canonical `measurement_projection` for numeric evaluator values, and retain explicit withholding and coverage. Receipt custody precedes measurement interpretation; a pending receipt is resumed with the matching CAT Cafe interpreter, not another external effect.
+
+For managed CAT Cafe sources, preserve `store_id` with origin, workspace and project when composing follow-up requests or granting an effect. A restart of the same store need not invalidate the run; a different store at the same address must not silently inherit its scope.

@@ -62,7 +62,7 @@ The raw custody commands (`receipts` and `show --receipt`) require only Python
 3.11+ and SQLite, not the Gamelan package, an available program, or successful
 replay. The list is index metadata; the selected receipt's body is checked
 against its digest before return. CAT Cafe interpretation
-(`cat-cafe.observation/v1`) is derived after receipt custody, then retained
+(`cat-cafe.observation/v2`) is derived after receipt custody, then retained
 with its contract identity and the envelope digest in the semantic journal. It
 checks every status CAT Cafe derives from a response (coverage, job progress
 and measurement) against that response, and canonicalizes measurements.
@@ -234,3 +234,11 @@ does not prove all traces. The skill's scope excludes arbitrary external effects
 CAT Cafe operations are explicitly dispatched with their native authorization
 contract. The consuming agent and CAT Cafe must enforce their own permissions
 and constraints.
+
+For native CAT Cafe dispatch, the claim includes the loaded interpreter source digest and the receipt contains acquired transport evidence. The interpretation decision records the actual interpreter identity and envelope digest before successor admission. If recovery requires a different implementation of the same contract, explicitly name the first pending receipt and the reason it is admissible:
+
+```sh
+uv run --script scripts/gamelan_cli.py assimilate run.sqlite --receipt-id ID --cat-cafe-dir DIR --adopt-interpreter-reason 'independently established compatibility for this receipt'
+```
+
+The adoption applies only to that receipt; later pinned receipts retain their own requirements. It is an attestation, not a proof of equivalent semantics. Unpinned manual observations retain their selected implementation identity when interpreted. The initial view also binds the observation contract; earlier experimental format-1 semantic journals with a different initial view cannot be silently replayed by this implementation. Raw receipt recovery remains format-1 compatible.

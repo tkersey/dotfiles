@@ -428,6 +428,19 @@ class Tests(unittest.TestCase):
                     "capture":cat_cafe.Capture(raw,True,503).evidence()}
         self.assertTrue(cat_cafe.admit_observation(envelope,{"job_id":"j"},"read")["status_inconsistent"])
 
+    def test_loopback_ignores_ambient_http_proxy(self):
+        import cat_cafe
+        from urllib.request import ProxyHandler
+        client = Client("http://127.0.0.1:8000", "w", "p")
+        raw = b'{"trace_id":"t"}'
+        with patch.dict(os.environ, {"http_proxy":"http://proxy.invalid:8000","no_proxy":""}), \
+                patch("cat_cafe.build_opener", wraps=cat_cafe.build_opener) as opener, \
+                patch("urllib.request.OpenerDirector.open", return_value=io.BytesIO(raw)):
+            result = execute("traces.get", {"trace_id":"t"}, client)
+        self.assertEqual(result["status"], "ok")
+        self.assertTrue(any(isinstance(h, ProxyHandler) and h.proxies == {}
+                            for h in opener.call_args.args))
+
     def test_client_refuses_insecure_credentials(self):
         with self.assertRaises(ContractError):
             Client("http://example.com", "w", "p", "token")

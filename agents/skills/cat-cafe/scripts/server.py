@@ -525,7 +525,7 @@ def status(data):
             return {"status": "ownership_unknown", "data_dir": str(data), "pid": pid}
         if not alive(pid):
             return {"status": "stopped", "data_dir": str(data)}
-        return describe(state, "running" if healthy(state) and
+        return describe(state, "running" if state.get("phase") == "running" and healthy(state) and
                         store_identity(data) == state["store_id"] else "unhealthy")
 
 

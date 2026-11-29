@@ -53,3 +53,5 @@ its cumulative serialization cost can grow with retained evidence.
 This interface is purposefully not a general agent framework. It preserves
 the existing Gamelan transducer semantics and gives an already capable agent
 an explicit way to coordinate intelligent work and CAT Cafe evidence operations.
+
+For a managed local CAT Cafe source the intended scope record additionally includes store_id (the manager's persistent storage identity). Copy that field from the returned scope in subsequent requests; do not reconstruct it from the endpoint. External unmanaged scopes use origin/workspace/project only.

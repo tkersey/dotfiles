@@ -20,18 +20,51 @@ uv run --no-project "$skill_dir/scripts/cat_cafe.py" traces.search --args '{"lim
 
 ### A local server
 
-The skill is self-contained: when no authorized server is given, run one locally. `scripts/server.py` (standard library only) installs the pinned CAT Cafe release, verifying its SHA-256 against digests in the script, runs it on loopback with zero-config storage (SQLite and Badger) under its data directory, and waits until it is healthy. The first start downloads the release with `gh`, which needs access to the CAT Cafe repository; `--archive` uses an already downloaded release archive instead. CAT Cafe has no authentication, so the server listens on 127.0.0.1 only.
+When no authorized existing server is available, provision an explicitly
+authorized local one using the CAT Cafe skill. Choose a private dedicated
+data directory for the investigation. The standard-library server manager
+installs pinned v0.11.0 on macOS/Linux amd64 or arm64 using gh or --archive.
+It verifies the private archive snapshot and the actual server/plugin bytes,
+including on cache reuse, under a cache lock. A damaged cache is refused;
+repair it deliberately, not while an instance uses it.
 
 ```sh
-uv run --no-project "$skill_dir/scripts/server.py" start      # JSON: url, ports, env, data_dir, log
-eval "$(uv run --no-project "$skill_dir/scripts/server.py" env)"  # CAT_CAFE_URL/WORKSPACE/PROJECT, OTLP endpoint
-uv run --no-project "$skill_dir/scripts/server.py" status
-uv run --no-project "$skill_dir/scripts/server.py" stop
+uv run --no-project "$skill_dir/scripts/server.py" start --data-dir "$run_dir/cat-cafe"
+eval "$(uv run --no-project "$skill_dir/scripts/server.py" env --data-dir "$run_dir/cat-cafe")"
+uv run --no-project "$skill_dir/scripts/server.py" status --data-dir "$run_dir/cat-cafe"
+uv run --no-project "$skill_dir/scripts/server.py" stop --data-dir "$run_dir/cat-cafe"
 ```
 
-Installation happens on demand: if the pinned release (`v0.11.0`) is not in the skill's cache (`$XDG_CACHE_HOME/cat-cafe-skill/v0.11.0/<platform>/`, default `~/.cache`), `start` downloads and verifies it, extracting only the `catcafe` server and its Python evaluator plugin; a cached copy that matches the pinned digest is reused without network access. Releases are pinned for macOS and Linux on amd64 and arm64; other platforms are refused. The script does not look for CAT Cafe installed any other way (Docker, a binary on `PATH`): to use a server that already runs, set `CAT_CAFE_URL`, `CAT_CAFE_WORKSPACE` and `CAT_CAFE_PROJECT` instead of calling `start`. Moving to a newer release means changing `VERSION` and the pinned digests in `scripts/server.py`.
+The local profile fixes SQLite, Badger, plugin and WASM-cache paths under
+the selected storage/cache, and the four loopback endpoints. Provider
+credentials and ambient database/plugin configuration are excluded by default.
+Use --enable-providers only with explicit authority for the capability:
+the server's existing jobs and rules may realize paid work autonomously when
+keys are configured. CAT Cafe is unauthenticated, even on loopback; it is not
+a security boundary against other local processes. A dedicated private
+environment is necessary for stronger isolation.
 
-`start` is idempotent for a data directory (default under `$XDG_STATE_HOME`, or pass `--data-dir`); choose other ports with `--http-port`, `--otlp-http-port`, `--otlp-grpc-port` and `--health-port`. A fresh server has the `default` workspace and `default` project. Send traces to its OTLP endpoint (`OTEL_EXPORTER_OTLP_ENDPOINT`); built-in checks need no key, while LLM judges need `OPENAI_API_KEY` or `ANTHROPIC_API_KEY` in the environment of `start`. Stop the server when the investigation ends.
+Installation reuses verified bytes from the private cache under
+$XDG_CACHE_HOME (default ~/.cache)/cat-cafe-skill/v0.11.0/<platform>-verified.
+The manager serializes lifecycle decisions for a data directory, checks
+health and process-generation evidence, and refuses to signal or overwrite
+an uncertain ownership record. Stop only the instance owned for this
+investigation, not an unrelated or previously shared server. Linux uses
+pidfds when available; macOS uses a generation check before signalling, not
+an atomic process capability. After interruption, preserve uncertain records
+and reconcile them; do not delete one merely to enable another launch.
+
+The env command exports source identity (CAT_CAFE_MANAGED_DATA and
+CAT_CAFE_STORE_ID) as well as scope, direct loopback exclusions and trace/log
+OTLP endpoints. It clears the inherited bearer token and OTLP headers and
+disables the metrics exporter because the pinned local profile has no metrics
+pipeline. Verify the actual application/SDK configuration before sending
+sensitive traces; the shell exports do not govern every possible exporter.
+When switching to an unmanaged server clear both managed identity variables.
+The persistent store ID survives legitimate restarts, not replacement by a
+different managed directory. It is a cooperative local identity, not a
+cryptographic server identity or proof against copied storage. See
+[operations](references/operations.md).
 
 Use `describe` to discover the operation contract; pass arguments as JSON, or use `--args-file` for substantial inputs. Use private output files for sensitive evidence. The CLI emits one JSON envelope; its success is transport/domain-operation success, not proof that a measurement or investigation succeeded. Read the status and response, not only the exit code. See [operations](references/operations.md).
 

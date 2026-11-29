@@ -73,7 +73,7 @@ The bridge checks exact run, occurrence, operation, scope and effective
 arguments, the last in CAT Cafe's native callback. Within one non-rolled-back journal lineage, an occurrence can be claimed
 once; a restored or copied pre-claim journal cannot establish external
 single-use authorization. Reconcile external state before restoring execution. The claim binding
-journals effect class, origin/workspace/project and the grant's digest
+journals effect class, scope (including managed store_id when present), interpreter identity and the grant's digest
 (`authorization`, null for read/local), never the bearer credential. For
 rules.backfill the authorized body includes dry_run:false, as required by the
 native normalization. Do not manufacture grants from program output. No
@@ -104,7 +104,7 @@ Original nulls and strings have no such entry. There is no duplicate result.data
 view; use result.data_exact.value. Preserve the side table when claiming full
 fidelity. Capture bytes remain authoritative for all original lexemes.
 
-CAT Cafe defines the versioned cat-cafe.observation/v1 interpretation. For
+CAT Cafe defines the versioned cat-cafe.observation/v2 interpretation. For
 every observation it checks that a status CAT Cafe derives from a response
 (ok or partial coverage, pending job progress, measurement_failed,
 unverified_measurement, inconclusive) is the status that response
@@ -235,3 +235,7 @@ requested job. The operation response and its capture remain part of the
 receipt; avoid storing confidential evidence outside the approved run.
 
 For paired empirical comparisons use CAT Cafe's native local `compare.paired` operation with explicitly identified paired cases and measurement semantics. It computes exact deltas only for comparable observed pairs and reports missingness; it does not establish empirical adequacy or authorize a subsequent effect.
+
+### Realization identity and recovery
+
+Native dispatch uses CAT Cafe's acquire ability. The retained envelope may have status acquired and contain only the bounded raw capture, not decoded data or a positive domain disposition. The canonical observation/v2 interpreter derives the actual status from that evidence after custody. It checks capture success/completeness, trace/node/job identity where applicable and response shape; generic ok is not proof of exhaustive coverage. The semantic journal stores the interpretation decision, not a duplicate captured response. Historical replay uses that decision and the retained bytes without loading CAT Cafe. A native claim binds the exact loaded interpreter's source digest; an alternative compatible implementation requires an explicit receipt-specific adoption with reason. A managed source's scope includes store_id. Use the full scope from the returned result or server manager for follow-up work and grants. The client verifies its managed storage/process witness before realization under the lifecycle lock; this is a cooperative local guarantee, not server authentication or rollback protection.
