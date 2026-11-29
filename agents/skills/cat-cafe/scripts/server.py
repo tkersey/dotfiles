@@ -44,9 +44,14 @@ MEMBERS = ("catcafe", "catcafe-evaluator-python")
 PORTS = {"http": 8000, "otlp_grpc": 4317, "otlp_http": 4318, "health": 13133}
 # Every server has a default workspace holding a default project.
 WORKSPACE = PROJECT = "default"
+ADMISSION_TIMEOUT = 30
 
 
 class ServerError(Exception):
+    pass
+
+
+class Busy(ServerError):
     pass
 
 
@@ -54,9 +59,13 @@ def cache_home():
     return Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache") / "cat-cafe-skill"
 
 
-def default_data_dir():
+def state_home():
     base = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local" / "state")
-    return base / "cat-cafe-skill" / VERSION
+    return (base / "cat-cafe-skill").expanduser().resolve()
+
+
+def default_data_dir():
+    return state_home() / VERSION
 
 
 def target():
@@ -77,28 +86,46 @@ def sha256(path):
 
 
 @contextlib.contextmanager
-def locked(path, *, shared=False):
+def locked(path, *, shared=False, deadline=None):
     """Protect environment identity, not the domain's read/write semantics."""
     fd = os.open(path, os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
     try:
-        fcntl.flock(fd, fcntl.LOCK_SH if shared else fcntl.LOCK_EX)
+        mode = fcntl.LOCK_SH if shared else fcntl.LOCK_EX
+        if deadline is None:
+            fcntl.flock(fd, mode)
+        else:
+            while True:
+                try:
+                    fcntl.flock(fd, mode | fcntl.LOCK_NB)
+                    break
+                except BlockingIOError:
+                    remaining = deadline - time.monotonic()
+                    if remaining <= 0:
+                        raise Busy("admission timed out waiting for " + path.name)
+                    time.sleep(min(0.025, remaining))
         yield
     finally:
         os.close(fd)
 
 
-@contextlib.contextmanager
-def lifecycle_lock(data, *, shared=False):
-    """Shared realization leases; exclusive lifecycle changes, never starved.
+def admission_deadline(timeout):
+    if not math.isfinite(timeout) or not 0 <= timeout <= 600:
+        raise ServerError("admission timeout must be in [0, 600] seconds")
+    return time.monotonic() + timeout
 
-    flock grants a new shared lock while an exclusive request waits, so
-    overlapping requests could hold off a stop indefinitely. Every caller
-    passes a gate to acquire the lifecycle lock; a waiting change holds the
-    gate, and later requests queue behind it.
+
+@contextlib.contextmanager
+def lifecycle_lock(data, *, shared=False, timeout=ADMISSION_TIMEOUT):
+    """Shared realization leases; exclusive mutation drains admitted requests.
+
+    Once a mutation holds the gate, new requests cannot replenish the
+    shared leases. This is not a FIFO/fairness guarantee for gate admission
+    or a bound on the duration of an existing HTTP request.
     """
+    deadline = admission_deadline(timeout)
     with contextlib.ExitStack() as stack:
-        with locked(data / ".lifecycle.gate"):
-            stack.enter_context(locked(data / ".lifecycle.lock", shared=shared))
+        with locked(data / ".lifecycle.gate", deadline=deadline):
+            stack.enter_context(locked(data / ".lifecycle.lock", shared=shared, deadline=deadline))
         yield
 
 
@@ -113,6 +140,100 @@ def atomic_json(path, value):
         os.replace(tmp, path)
     finally:
         Path(tmp).unlink(missing_ok=True)
+
+
+def observation_domain():
+    """Identify the local process/network observation domain, or fail closed."""
+    if sys.platform == "linux":
+        # /proc may have been mounted from another PID namespace.
+        if int(Path("/proc/self/stat").read_text().split(" ", 1)[0]) != os.getpid():
+            raise ServerError("procfs does not describe this PID namespace")
+        return {"platform": "linux",
+                "boot": Path("/proc/sys/kernel/random/boot_id").read_text().strip(),
+                "pid_ns": os.readlink("/proc/self/ns/pid"),
+                "net_ns": os.readlink("/proc/self/ns/net")}
+    if sys.platform == "darwin":
+        return {"platform": "darwin"}
+    raise ServerError("unsupported process observation domain")
+
+
+def same_domain(state):
+    try:
+        return state.get("domain") == observation_domain()
+    except (OSError, ValueError, ServerError):
+        return False
+
+
+def endpoint_directory(domain):
+    # Competing PID namespaces can share a network namespace. Do not include
+    # pid_ns in this key: the resource is a TCP endpoint, not a PID.
+    network = {k: v for k, v in domain.items() if k != "pid_ns"}
+    key = hashlib.sha256(json.dumps(network, sort_keys=True).encode()).hexdigest()
+    return state_home() / "endpoint-reservations" / key
+
+
+def reservation_owner(state):
+    return {k: state[k] for k in ("data_dir", "generation", "store_id")}
+
+
+def reservation_directory(state):
+    directory = endpoint_directory(state["domain"])
+    if state.get("endpoint_directory") != str(directory):
+        raise ServerError("managed endpoint reservation root changed")
+    return directory
+
+
+def endpoint_records(directory):
+    path = directory / "owners.json"
+    if path.is_symlink():
+        raise ServerError("refusing symlinked endpoint reservation record")
+    if not path.exists():
+        return {}
+    records = json.loads(path.read_text())
+    if not isinstance(records, dict) or any(not isinstance(owner, dict) for owner in records.values()):
+        raise ServerError("invalid endpoint reservation record")
+    return records
+
+
+def reserve_endpoints(state):
+    directory = reservation_directory(state)
+    directory.mkdir(parents=True, exist_ok=True, mode=0o700)
+    owner = reservation_owner(state)
+    with locked(directory / ".lock", deadline=admission_deadline(ADMISSION_TIMEOUT)):
+        records = endpoint_records(directory)
+        for port in state["ports"].values():
+            previous = records.get(str(port))
+            if previous is not None and previous != owner:
+                raise ServerError(f"endpoint 127.0.0.1:{port} reserved by {previous.get('data_dir')}; "
+                                  "reconcile its launch before reuse")
+        for port in state["ports"].values():
+            records[str(port)] = owner
+        atomic_json(directory / "owners.json", records)
+
+
+def endpoints_reserved(state):
+    try:
+        records = endpoint_records(reservation_directory(state))
+        owner = reservation_owner(state)
+        return all(records.get(str(port)) == owner for port in state["ports"].values())
+    except (OSError, ValueError, KeyError, ServerError):
+        return False
+
+
+def release_endpoints(state):
+    # Caller holds the directory's exclusive lifecycle lease and has
+    # established non-launch or termination. Never release another launch.
+    if "endpoint_directory" not in state:
+        return
+    directory = reservation_directory(state)
+    if not directory.is_dir():
+        return
+    owner = reservation_owner(state)
+    with locked(directory / ".lock", deadline=admission_deadline(ADMISSION_TIMEOUT)):
+        records = endpoint_records(directory)
+        remaining = {port: witness for port, witness in records.items() if witness != owner}
+        if remaining != records:
+            atomic_json(directory / "owners.json", remaining)
 
 
 def member_digest(tar, name):
@@ -222,6 +343,11 @@ class NoRedirect(HTTPRedirectHandler):
 
 
 def healthy(state):
+    # Readiness is meaningful only for the launch that reserved all four
+    # endpoints before preflight. This excludes cooperating substitutions,
+    # not arbitrary processes outside the reservation protocol.
+    if not same_domain(state) or not endpoints_reserved(state):
+        return False
     where = endpoints(state)
     opener = build_opener(ProxyHandler({}), NoRedirect())
     try:
@@ -257,6 +383,26 @@ def alive(pid):
         return True
 
 
+def linux_stat(pid):
+    text = (Path("/proc") / str(pid) / "stat").read_text()
+    prefix, sep, suffix = text.rpartition(")")
+    fields = suffix.split()
+    if not sep or int(prefix.split(" ", 1)[0]) != pid or len(fields) < 20:
+        raise ValueError("invalid procfs process observation")
+    return {"state": fields[0], "pgid": int(fields[2]), "start_ticks": str(int(fields[19]))}
+
+
+def linux_generation(pid):
+    """Generation is available without observing the process's exe or cwd."""
+    if type(pid) is not int or pid <= 1:
+        return None
+    try:
+        return (Path("/proc/sys/kernel/random/boot_id").read_text().strip(),
+                linux_stat(pid)["start_ticks"])
+    except (OSError, ValueError, IndexError):
+        return None
+
+
 def process_liveness(pid):
     """A failed inspection is not evidence of exit."""
     if type(pid) is not int or pid <= 1:
@@ -264,48 +410,53 @@ def process_liveness(pid):
     try:
         if not alive(pid):
             return "stopped"
-        done = subprocess.run(["ps", "-o", "stat=", "-p", str(pid)],
-                              capture_output=True, text=True)
-        state = done.stdout.strip()
-        if done.returncode == 0 and state:
-            if state.startswith("Z"):
-                return "stopped"
-            if state[0] in "RSDTtIUWLXP":
-                return "running"
-        # ps may have raced a genuine exit. Establish that independently;
-        # otherwise preserve uncertainty rather than discard ownership.
+        if sys.platform == "linux":
+            try:
+                state = linux_stat(pid)["state"]
+            except (OSError, ValueError, IndexError):
+                state = ""
+        else:
+            done = subprocess.run(["ps", "-o", "stat=", "-p", str(pid)],
+                                  capture_output=True, text=True)
+            state = done.stdout.strip() if done.returncode == 0 else ""
+        if state.startswith(("Z", "X")):
+            return "stopped"
+        if state and state[0] in "RSDTtIUWLP":
+            return "running"
         return "unknown" if alive(pid) else "stopped"
     except OSError:
         return "unknown"
 
 
 def process_identity(pid):
-    """Observe process generation and full argv, not a binary substring."""
+    """Observe one generation and the additional ownership witness."""
     if type(pid) is not int or pid <= 1 or not alive(pid):
         return None
+    if sys.platform == "linux":
+        try:
+            proc = Path("/proc") / str(pid)
+            before = linux_stat(pid)
+            boot = Path("/proc/sys/kernel/random/boot_id").read_text().strip()
+            exe = os.readlink(proc / "exe")
+            cwd = os.readlink(proc / "cwd")
+            command = [os.fsdecode(arg) for arg in (proc / "cmdline").read_bytes().split(b"\0")[:-1]]
+            after = linux_stat(pid)
+            if (before["start_ticks"] != after["start_ticks"] or before["pgid"] != after["pgid"] or
+                    after["state"] in ("Z", "X") or not command):
+                return None
+            return {"pgid": after["pgid"], "boot": boot, "start_ticks": after["start_ticks"],
+                    "exe": exe, "cwd": cwd, "command": command}
+        except (OSError, ValueError, IndexError):
+            return None
     done = subprocess.run(["ps", "-ww", "-o", "pgid=", "-o", "lstart=",
                            "-o", "command=", "-p", str(pid)], capture_output=True, text=True)
     parts = done.stdout.strip().split(maxsplit=6)
     if done.returncode or len(parts) != 7:
         return None
-    identity = {"pgid": int(parts[0]), "started": " ".join(parts[1:6]), "command": parts[6]}
-    if sys.platform == "linux":
-        try:
-            proc = Path("/proc") / str(pid)
-            fields = (proc / "stat").read_text().rsplit(")", 1)[1].split()
-            identity["start_ticks"] = fields[19]
-            identity["boot"] = Path("/proc/sys/kernel/random/boot_id").read_text().strip()
-            identity["exe"] = os.readlink(proc / "exe")
-            identity["cwd"] = os.readlink(proc / "cwd")
-        except (OSError, IndexError):
-            return None
-    return identity
+    return {"pgid": int(parts[0]), "started": " ".join(parts[1:6]), "command": parts[6]}
 
 
 def same_process(current, witness):
-    """On Linux boot id and start ticks identify the generation. ps lstart is
-    derived there from the wall clock when read, so a clock step moves it for
-    the same process; it is not compared."""
     if sys.platform == "linux":
         current = {k: v for k, v in current.items() if k != "started"}
         witness = {k: v for k, v in witness.items() if k != "started"}
@@ -315,7 +466,7 @@ def same_process(current, witness):
 def ours(state):
     pid = state.get("pid")
     witness = state.get("process")
-    if not isinstance(witness, dict) or type(pid) is not int or pid <= 1:
+    if not same_domain(state) or not isinstance(witness, dict) or type(pid) is not int or pid <= 1:
         return False
     current = process_identity(pid)
     return (current is not None and same_process(current, witness) and current["pgid"] == pid and
@@ -323,31 +474,33 @@ def ours(state):
 
 
 def superseded(state):
-    """Another generation at the recorded PID establishes that the recorded one
-    exited. Only Linux has a clock-independent generation key."""
+    """Different generation in the same observation domain establishes exit."""
     witness = state.get("process")
-    if (sys.platform != "linux" or not isinstance(witness, dict) or
+    if (sys.platform != "linux" or not same_domain(state) or not isinstance(witness, dict) or
             not {"boot", "start_ticks"} <= witness.keys()):
         return False
-    current = process_identity(state.get("pid"))
-    return current is not None and (
-        (current["boot"], current["start_ticks"]) != (witness["boot"], witness["start_ticks"]))
+    current = linux_generation(state.get("pid"))
+    return current is not None and current != (witness["boot"], witness["start_ticks"])
 
 
 def ownership(state):
-    """Classify the recorded generation; never infer exit from failed identity."""
+    """Classify the recorded generation; never inspect a foreign PID domain."""
+    if not same_domain(state):
+        return "unknown"
     pid = state.get("pid")
+    if pid is None and state.get("phase") == "reserving":
+        # No process can launch before the starting intent is committed.
+        return "stopped"
     observed = process_liveness(pid)
-    if observed != "running":
+    if observed == "stopped":
         return observed
     try:
-        if ours(state):
-            return "owned"
         if superseded(state):
             return "stopped"
+        if observed == "running" and ours(state):
+            return "owned"
     except (OSError, ValueError, KeyError):
         pass
-    # The process may have exited between liveness and identity checks.
     return "stopped" if process_liveness(pid) == "stopped" else "unknown"
 
 
@@ -390,7 +543,7 @@ def managed_source(data, url, expected=None, *, check_health=True):
         raise ServerError("managed CAT Cafe data directory is unavailable")
     state = read_state(data)
     if (not state or state.get("phase") != "running" or not ours(state) or
-            endpoints(state)["url"] != url.rstrip("/") or
+            not endpoints_reserved(state) or endpoints(state)["url"] != url.rstrip("/") or
             state.get("store_id") != store_identity(data) or (check_health and not healthy(state))):
         raise ServerError("managed CAT Cafe source is not established")
     if expected is not None and state["store_id"] != expected:
@@ -456,7 +609,7 @@ def local_environment(data, binary, ports, providers=False):
     return env
 
 
-def start(data, ports, archive=None, timeout=60, providers=False):
+def start(data, ports, archive=None, timeout=60, providers=False, *, admission_timeout=ADMISSION_TIMEOUT):
     if (set(ports) != set(PORTS) or
             any(type(p) is not int or not 1 <= p <= 65535 for p in ports.values()) or
             len(set(ports.values())) != len(PORTS)):
@@ -468,7 +621,7 @@ def start(data, ports, archive=None, timeout=60, providers=False):
         raise ServerError("data directory has an ambiguous SQLite path")
     data.mkdir(parents=True, exist_ok=True, mode=0o700)
     os.chmod(data, 0o700)
-    with lifecycle_lock(data):
+    with lifecycle_lock(data, timeout=admission_timeout):
         return start_locked(data, ports, archive, timeout, providers)
 
 
@@ -485,22 +638,30 @@ def start_locked(data, ports, archive, timeout, providers):
             return {**describe(state), "already_running": True}
         if observed != "stopped":
             raise ServerError("server ownership is unknown; do not overwrite the launch record")
-    busy = [f"{label}={port}" for label, port in ports.items() if not port_free(port)]
-    if busy:
-        raise ServerError("ports in use on 127.0.0.1: " + ", ".join(busy))
+        release_endpoints(state)
+        (data / "server.json").unlink(missing_ok=True)
     binary = install(archive).resolve()
     identity = store_identity(data, create=True)
     env = local_environment(data, binary, ports, providers)
     log_path = data / "server.log"
+    domain = observation_domain()
     state = {"pid": None, "version": VERSION, "binary": str(binary), "ports": ports,
              "data_dir": str(data), "log": str(log_path), "store_id": identity,
              "provider_enabled": providers, "generation": secrets.token_hex(16),
-             "phase": "starting"}
-    # If the launching command is killed before publishing the PID, the
-    # intent record blocks another launch instead of losing ownership silently.
+             "domain": domain, "endpoint_directory": str(endpoint_directory(domain)),
+             "phase": "reserving"}
+    # Publish intent first, so an interrupted reservation is recoverable.
+    # The reserving phase cannot have launched. Starting without a PID is
+    # ambiguous and keeps the reservation until explicit reconciliation.
     atomic_json(data / "server.json", state)
     process = None
     try:
+        reserve_endpoints(state)
+        busy = [f"{label}={port}" for label, port in ports.items() if not port_free(port)]
+        if busy:
+            raise ServerError("ports in use on 127.0.0.1: " + ", ".join(busy))
+        state["phase"] = "starting"
+        atomic_json(data / "server.json", state)
         fd = os.open(log_path, os.O_CREAT | os.O_WRONLY | os.O_APPEND | os.O_NOFOLLOW, 0o600)
         with os.fdopen(fd, "ab") as log:
             process = subprocess.Popen([str(binary)], cwd=data, env=env, stdin=subprocess.DEVNULL,
@@ -534,6 +695,7 @@ def start_locked(data, ports, archive, timeout, providers):
             except subprocess.TimeoutExpired:
                 process.kill()
                 process.wait(timeout=10)
+        release_endpoints(state)
         (data / "server.json").unlink(missing_ok=True)
         raise
 
@@ -580,11 +742,11 @@ def await_shutdown(state, timeout):
         time.sleep(0.1)
 
 
-def stop(data, timeout=15):
+def stop(data, timeout=15, *, admission_timeout=ADMISSION_TIMEOUT):
     data = Path(data).expanduser().resolve()
     if not data.is_dir():
         return {"status": "stopped", "data_dir": str(data)}
-    with lifecycle_lock(data):
+    with lifecycle_lock(data, timeout=admission_timeout):
         state = read_state(data)
         if state is None:
             return {"status": "stopped", "data_dir": str(data)}
@@ -599,15 +761,16 @@ def stop(data, timeout=15):
                 signal_if_owned(state, signal.SIGKILL)
                 if not await_shutdown(state, 5):
                     raise ServerError("server shutdown not established; retain record")
+        release_endpoints(state)
         (data / "server.json").unlink(missing_ok=True)
         return {"status": "stopped", "data_dir": str(data)}
 
 
-def status(data):
+def status(data, *, admission_timeout=ADMISSION_TIMEOUT):
     data = Path(data).expanduser().resolve()
     if not data.is_dir():
         return {"status": "stopped", "data_dir": str(data)}
-    with lifecycle_lock(data, shared=True):
+    with lifecycle_lock(data, shared=True, timeout=admission_timeout):
         state = read_state(data)
         if state is None:
             return {"status": "stopped", "data_dir": str(data)}
@@ -627,7 +790,9 @@ def main(argv=None):
     parser.add_argument("--data-dir", default=str(default_data_dir()),
                         help="server state, logs and data (default: %(default)s)")
     parser.add_argument("--archive", help=f"a downloaded release archive for this platform ({VERSION})")
-    parser.add_argument("--timeout", type=float, default=60, help="seconds to wait for health")
+    parser.add_argument("--timeout", type=float, default=60, help="seconds to wait for startup health")
+    parser.add_argument("--admission-timeout", type=float, default=ADMISSION_TIMEOUT,
+                        help="seconds to wait for gate and lifecycle lease (0: nonblocking)")
     parser.add_argument("--enable-providers", action="store_true",
                         help="explicitly enable provider credentials and possible online evaluations")
     for label, port in PORTS.items():
@@ -637,11 +802,12 @@ def main(argv=None):
     ports = {label: getattr(args, label + "_port") for label in PORTS}
     try:
         if args.command == "start":
-            result = start(data, ports, args.archive, args.timeout, args.enable_providers)
+            result = start(data, ports, args.archive, args.timeout, args.enable_providers,
+                           admission_timeout=args.admission_timeout)
         elif args.command == "stop":
-            result = stop(data)
+            result = stop(data, admission_timeout=args.admission_timeout)
         else:
-            result = status(data)
+            result = status(data, admission_timeout=args.admission_timeout)
             if args.command == "env":
                 if result["status"] != "running":
                     raise ServerError(f"no running CAT Cafe server for {data}; run start first")
@@ -649,6 +815,9 @@ def main(argv=None):
                 return 0
         print(json.dumps(result, indent=2, sort_keys=True))
         return 0
+    except Busy as exc:
+        print(json.dumps({"status": "busy", "message": str(exc)}))
+        return 1
     except (ServerError, OSError, ValueError, KeyError, tarfile.TarError) as exc:
         print(json.dumps({"status": "error", "message": str(exc)}))
         return 1
