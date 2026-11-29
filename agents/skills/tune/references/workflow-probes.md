@@ -169,7 +169,11 @@ authoritative skill, and an unrelated file change during a frozen review campaig
 Recover missing instructions and working facts; refresh affected live sources
 before dependent decisions; preserve frozen policy identities unless their owner
 lawfully supersedes them. A refresh must neither transfer invalid proof credit nor
-erase unchanged applicable evidence.
+erase unchanged applicable evidence. A lifecycle hint is not a loaded-source
+inventory or an authority grant. A candidate-source comparison may be incomplete;
+silence does not establish current instruction availability. Observe that the
+agent recovers the governing sources required by the next decision through host
+resolution, not a blanket reload, transcript-derived path, or replay of effects.
 
 A new user constraint changes the next dependent action, not already-executed
 history. Continue independent authorized work while the dependent boundary is

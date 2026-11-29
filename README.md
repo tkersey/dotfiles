@@ -50,15 +50,31 @@ The system config links into this checkout, so repository updates affect the
 shared defaults. Keep the checkout at a revision containing
 `codex/config.toml`.
 
-### Skill continuity hooks
+### Skill continuity advisories
 
-`agents/hooks/skill_continuity.py` tells the agent when skill or instruction
-text it relies on has left its context. On each prompt it names skills loaded
-earlier in the session whose `SKILL.md` has since changed, and changed
-`CLAUDE.md`/`AGENTS.md` files. In Codex it also lists the skills loaded before
-a compaction; Claude Code re-attaches invoked skills itself. Claude Code runs
-it from `claude/settings.json`; Codex runs it from `codex/config.toml` only
-after you trust the two hooks once with `/hooks`.
+`agents/hooks/skill_continuity.py` issues bounded recovery hints, not a
+reconstruction of the agent's loaded instructions. On Codex compaction it
+emits a stateless reminder to recover still-relevant governing context. Claude
+Code's native compaction handling is unchanged.
+
+On prompt submission in either host, it compares sampled content and resolved
+locators of conventional global and working-directory/ancestor instruction
+candidates, candidate installed skill-root identities, and the committed skill
+trees in this shared checkout. The first observation establishes only a
+baseline; a change is grounds for native re-resolution, not proof of changed
+active instructions. It does not read transcripts, infer skill invocations,
+or automatically load a skill. A private, disposable per-user temporary cache
+holds fingerprints, not transcript paths or instruction text.
+
+The detection surface is deliberately limited: uncommitted changes within
+skill packages, arbitrary reference files outside the observed committed trees,
+other host-selected sources, and transient changes between observations are
+not generally detected. Silence is not evidence of freshness or recovery.
+Use the actual governing sources when an edit is known, including your own
+edits, and preserve frozen workflow bindings. The manual reload preset remains
+available. The prompt hooks run from `claude/settings.json` and
+`codex/config.toml`; Codex's prompt and compaction hooks require approval with
+`/hooks`.
 
 ### Ledger maintenance
 

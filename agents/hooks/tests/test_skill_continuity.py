@@ -2,184 +2,204 @@ from __future__ import annotations
 
 import json
 import os
-from datetime import datetime, timezone
-from pathlib import Path
+import shutil
+import stat
 import subprocess
 import sys
 import tempfile
 import unittest
+from pathlib import Path
 
 SCRIPT = Path(__file__).resolve().parents[1] / "skill_continuity.py"
-T0 = 1_790_000_000.0
 
 
-def iso(t: float) -> str:
-    return datetime.fromtimestamp(t, tz=timezone.utc).isoformat().replace("+00:00", "Z")
-
-
-class Harness(unittest.TestCase):
+class ContinuityTests(unittest.TestCase):
     def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
-        self.root = Path(self.tmp.name)
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.root = Path(self.temp.name)
         self.home = self.root / "home"
-        (self.home / ".claude").mkdir(parents=True)
-        (self.home / ".codex").mkdir(parents=True)
-        self.env = {**os.environ, "HOME": str(self.home), "TMPDIR": str(self.root / "state"),
-                    "CODEX_HOME": str(self.home / ".codex")}
-        self.transcript = self.root / "session.jsonl"
-        self.transcript.write_text("")
+        self.tmp = self.root / "tmp"
+        self.repo = self.root / "dotfiles"
+        self.cwd = self.root / "project/nested"
+        for path in (self.home / ".claude", self.home / ".codex", self.home / ".agents",
+                     self.tmp, self.repo / "agents/hooks", self.repo / "agents/skills/example",
+                     self.repo / "claude", self.cwd):
+            path.mkdir(parents=True)
+        self.script = self.repo / "agents/hooks/skill_continuity.py"
+        shutil.copyfile(SCRIPT, self.script)
+        self.env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+        self.env.update(HOME=str(self.home), TMPDIR=str(self.tmp), CODEX_HOME=str(self.home / ".codex"))
+        self.skill = self.repo / "agents/skills/example/SKILL.md"
+        self.skill.write_text("initial instructions\n")
+        (self.repo / "claude/skills").symlink_to("../agents/skills")
+        (self.home / ".agents/skills").symlink_to(self.repo / "agents/skills")
+        self.git("init", "-q")
+        self.commit()
+        self.state = self.tmp / f"skill-continuity-v2-{os.getuid()}"
 
-    def tearDown(self):
-        self.tmp.cleanup()
+    def git(self, *args):
+        subprocess.run(["git", "-C", str(self.repo), "-c", "user.name=Fixture",
+                        "-c", "user.email=fixture@example.invalid", "-c", "commit.gpgsign=false",
+                        *args], check=True, capture_output=True, env=self.env)
 
-    def skill(self, name: str, mtime: float) -> Path:
-        path = self.root / "skills" / name / "SKILL.md"
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(f"---\nname: {name}\n---\n")
-        os.utime(path, (mtime, mtime))
-        return path
+    def commit(self):
+        self.git("add", "-A")
+        self.git("commit", "-qm", "fixture")
 
-    def append(self, *entries):
-        with self.transcript.open("a") as stream:
-            for entry in entries:
-                stream.write(json.dumps(entry) + "\n")
-
-    def run_hook(self, agent: str, event: str, source: str | None = None, cwd: Path | None = None, raw=None):
-        payload = {"session_id": "s-1", "transcript_path": str(self.transcript), "hook_event_name": event,
-                   "cwd": str(cwd or self.root)}
-        if source:
-            payload["source"] = source
-        result = subprocess.run([sys.executable, str(SCRIPT), agent], input=raw if raw is not None else json.dumps(payload),
-                                capture_output=True, text=True, env=self.env, timeout=30)
+    def hook(self, agent="codex", event="UserPromptSubmit", raw=None, **extra):
+        payload = dict(hook_event_name=event, session_id="s/1", cwd=str(self.cwd), **extra)
+        result = subprocess.run([sys.executable, str(self.script), agent],
+                                input=raw if raw is not None else json.dumps(payload),
+                                capture_output=True, text=True, env=self.env, timeout=5)
         self.assertEqual(result.returncode, 0, result.stderr)
-        if not result.stdout.strip():
+        if not result.stdout:
             return ""
-        output = json.loads(result.stdout)["hookSpecificOutput"]
-        self.assertEqual(output["hookEventName"], event)
-        return output["additionalContext"]
+        out = json.loads(result.stdout)["hookSpecificOutput"]
+        self.assertEqual(out["hookEventName"], event)
+        return out["additionalContext"]
 
+    def test_compaction_is_stateless_and_needs_no_transcript(self):
+        message = self.hook(event="SessionStart", raw=json.dumps({"hook_event_name": "SessionStart", "source": "compact"}))
+        self.assertIn("Context was compacted", message)
+        self.assertIn("host's supported source resolution", message)
+        self.assertIn("explicit-only", message)
+        self.assertIn("frozen policy bindings", message)
+        self.assertIn("do not replay completed effects", message)
+        self.assertFalse(self.state.exists())
 
-def claude_load(path: Path, t: float) -> dict:
-    return {"type": "user", "timestamp": iso(t), "isMeta": True,
-            "message": {"role": "user", "content": [{"type": "text", "text": f"Base directory for this skill: {path.parent}\n\n# Skill"}]}}
+    def test_other_events_and_claude_compaction_are_silent(self):
+        self.assertEqual(self.hook(event="SessionStart", source="startup"), "")
+        self.assertEqual(self.hook(agent="claude", event="SessionStart", source="compact"), "")
+        self.assertEqual(self.hook(event="Other"), "")
+        self.assertFalse(self.state.exists())
 
+    def test_literal_and_failed_tool_evidence_is_never_consulted(self):
+        transcript = self.root / "arbitrary.jsonl"
+        transcript.write_text('\n'.join([
+            '{"type":"user","message":{"content":"Base directory for this skill: /fake/land"}}',
+            '{"payload":{"role":"user","content":"<skill><name>land</name><path>/fake/land/SKILL.md</path></skill>"}}',
+            '{"payload":{"name":"exec","arguments":"cat /fake/land/SKILL.md"}}',
+            '{"payload":{"type":"function_call_output","output":"permission denied"}}',
+        ]))
+        for agent in ("codex", "claude"):
+            self.assertEqual(self.hook(agent=agent, transcript_path=str(transcript)), "")
+            self.assertEqual(self.hook(agent=agent, transcript_path=str(transcript)), "")
+        message = self.hook(event="SessionStart", source="compact", transcript_path=str(transcript))
+        self.assertNotIn("/fake/", message)
+        self.assertNotIn("land", message)
+        transcript.unlink()
+        self.assertEqual(self.hook(transcript_path=str(transcript)), "")
 
-def claude_edit(path: Path, t: float) -> dict:
-    return {"type": "assistant", "timestamp": iso(t),
-            "message": {"role": "assistant", "content": [{"type": "tool_use", "name": "Edit", "input": {"file_path": str(path)}}]}}
+    def test_initial_and_unchanged_observations_are_silent(self):
+        self.assertEqual(self.hook(), "")
+        self.assertEqual(self.hook(), "")
 
+    def test_ancestor_instruction_created_changed_deleted(self):
+        path = self.cwd.parent / "AGENTS.md"
+        self.assertEqual(self.hook(), "")
+        path.write_text("first")
+        self.assertIn("instruction candidates differ", self.hook())
+        self.assertEqual(self.hook(), "")
+        times = path.stat()
+        path.write_text("other")
+        os.utime(path, ns=(times.st_atime_ns, times.st_mtime_ns))
+        self.assertIn("instruction candidates differ", self.hook())
+        path.unlink()
+        self.assertIn("instruction candidates differ", self.hook())
+        self.assertEqual(self.hook(), "")
 
-def codex_inject(name: str, path: Path, t: float) -> dict:
-    text = f"<skill>\n<name>{name}</name>\n<path>{path}</path>\n---\nname: {name}\n</skill>"
-    return {"type": "response_item", "timestamp": iso(t),
-            "payload": {"type": "message", "role": "user", "content": [{"type": "input_text", "text": text}]}}
+    def test_claude_global_instruction_symlink_retarget(self):
+        a, b = self.root / "a", self.root / "b"
+        a.write_text("same")
+        b.write_text("same")
+        path = self.home / ".claude/CLAUDE.md"
+        path.symlink_to(a)
+        self.assertEqual(self.hook(agent="claude"), "")
+        path.unlink()
+        path.symlink_to(b)
+        self.assertIn("instruction candidates differ", self.hook(agent="claude"))
+        self.assertEqual(self.hook(agent="claude"), "")
 
+    def test_own_edit_and_later_external_edit_are_not_suppressed(self):
+        path = self.home / ".codex/AGENTS.md"
+        path.write_text("old")
+        self.assertEqual(self.hook(), "")
+        transcript = self.root / "ignored.jsonl"
+        transcript.write_text(f'{{"payload":{{"name":"apply_patch","input":"*** Update File: {path}"}}}}\n')
+        path.write_text("own")
+        path.write_text("external")
+        self.assertIn("instruction candidates differ", self.hook(transcript_path=str(transcript)))
 
-def codex_exec(code: str, t: float) -> dict:
-    return {"type": "response_item", "timestamp": iso(t), "payload": {"type": "custom_tool_call", "name": "exec", "input": code}}
+    def test_skill_root_retarget_is_an_identity_change_not_a_load(self):
+        self.assertEqual(self.hook(), "")
+        replacement = self.root / "replacement"
+        replacement.mkdir()
+        locator = self.home / ".agents/skills"
+        locator.unlink()
+        locator.symlink_to(replacement)
+        message = self.hook()
+        self.assertIn("candidate skill-root identity", message)
+        self.assertNotIn(str(replacement), message)
+        self.assertIn("neither activation nor additional authority", message)
 
+    def test_committed_reference_change_but_not_unrelated_commit(self):
+        self.assertEqual(self.hook(), "")
+        (self.repo / "unrelated").write_text("new")
+        self.commit()
+        self.assertEqual(self.hook(), "")
+        (self.skill.parent / "reference.md").write_text("new policy")
+        self.commit()
+        self.assertIn("committed skill sources differ", self.hook())
+        self.assertEqual(self.hook(), "")
 
-class ClaudeTests(Harness):
-    def test_changed_skill_is_reported_once(self):
-        path = self.skill("metanoetic", T0 + 100)
-        self.append({"type": "user", "timestamp": iso(T0), "message": {"content": "start"}}, claude_load(path, T0 + 10))
-        message = self.run_hook("claude", "UserPromptSubmit")
-        self.assertIn("metanoetic", message)
-        self.assertIn(str(path), message)
-        self.assertEqual(self.run_hook("claude", "UserPromptSubmit"), "")
+    def test_uncommitted_skill_changes_are_not_claimed(self):
+        self.assertEqual(self.hook(), "")
+        self.skill.write_text("uncommitted")
+        self.assertEqual(self.hook(), "")
+        self.commit()
+        self.assertIn("committed skill sources differ", self.hook())
 
-    def test_unchanged_skill_is_silent(self):
-        path = self.skill("universalist", T0 - 50)
-        self.append(claude_load(path, T0))
-        self.assertEqual(self.run_hook("claude", "UserPromptSubmit"), "")
+    def test_incomplete_cache_recovers(self):
+        self.assertEqual(self.hook(), "")
+        path, = self.state.glob("*.json")
+        path.write_text('{"offset": 100}')
+        self.assertIn("comparison incomplete", self.hook())
+        self.assertEqual(self.hook(), "")
+        (self.cwd / "AGENTS.md").write_text("new")
+        self.assertIn("instruction candidates differ", self.hook())
 
-    def test_own_edit_is_not_reported(self):
-        path = self.skill("glaze", T0 + 20.5)
-        self.append(claude_load(path, T0), claude_edit(path, T0 + 20))
-        self.assertEqual(self.run_hook("claude", "UserPromptSubmit"), "")
-        os.utime(path, (T0 + 500, T0 + 500))
-        self.assertIn("glaze", self.run_hook("claude", "UserPromptSubmit"))
+    def test_cache_is_private_and_does_not_store_transcript_or_paths(self):
+        self.assertEqual(self.hook(transcript_path="/secret/transcript.jsonl"), "")
+        path, = self.state.glob("*.json")
+        self.assertEqual(stat.S_IMODE(self.state.stat().st_mode), 0o700)
+        self.assertEqual(stat.S_IMODE(path.stat().st_mode), 0o600)
+        self.assertNotIn("/secret/", path.read_text())
+        self.assertNotIn(str(self.root), path.read_text())
+        self.assertNotIn("s/1", path.name)
+        self.assertEqual(list(self.state.iterdir()), [path])
 
-    def test_quoted_load_text_is_not_a_load(self):
-        path = self.skill("tune", T0 + 100)
-        quoted = {"type": "user", "timestamp": iso(T0),
-                  "message": {"content": [{"type": "text", "text": f"see: Base directory for this skill: {path.parent}"}]}}
-        self.append(quoted)
-        self.assertEqual(self.run_hook("claude", "UserPromptSubmit"), "")
+    def test_insecure_directory_is_not_used(self):
+        elsewhere = self.root / "elsewhere"
+        elsewhere.mkdir()
+        self.state.symlink_to(elsewhere, target_is_directory=True)
+        self.assertIn("comparison incomplete", self.hook())
+        self.assertEqual(list(elsewhere.iterdir()), [])
 
-    def test_instruction_change_after_start_is_reported_once(self):
-        claude_md = self.home / ".claude" / "CLAUDE.md"
-        claude_md.write_text("rules")
-        os.utime(claude_md, (T0 + 300, T0 + 300))
-        self.append({"type": "user", "timestamp": iso(T0), "message": {"content": "start"}})
-        message = self.run_hook("claude", "UserPromptSubmit")
-        self.assertIn(str(claude_md), message)
-        self.assertEqual(self.run_hook("claude", "UserPromptSubmit"), "")
+    def test_oversized_candidate_is_an_observation_gap(self):
+        path = self.cwd / "AGENTS.md"
+        path.write_text("old")
+        self.assertEqual(self.hook(), "")
+        path.write_bytes(b"x" * (256 * 1024 + 1))
+        self.assertIn("comparison incomplete", self.hook())
+        self.assertEqual(self.hook(), "")
+        path.write_text("new")
+        self.assertIn("comparison incomplete", self.hook())
 
-    def test_incremental_scan_sees_later_loads(self):
-        first = self.skill("seq", T0 - 10)
-        self.append(claude_load(first, T0))
-        self.assertEqual(self.run_hook("claude", "UserPromptSubmit"), "")
-        later = self.skill("zig", T0 + 900)
-        self.append(claude_load(later, T0 + 60))
-        self.assertIn("zig", self.run_hook("claude", "UserPromptSubmit"))
-
-    def test_partial_line_is_left_for_next_run(self):
-        path = self.skill("land", T0 + 100)
-        line = json.dumps(claude_load(path, T0))
-        with self.transcript.open("a") as stream:
-            stream.write(line[:40])
-        self.assertEqual(self.run_hook("claude", "UserPromptSubmit"), "")
-        with self.transcript.open("a") as stream:
-            stream.write(line[40:] + "\n")
-        self.assertIn("land", self.run_hook("claude", "UserPromptSubmit"))
-
-
-class CodexTests(Harness):
-    def test_compaction_lists_injected_and_read_skills(self):
-        actuating = self.skill("actuating", T0 - 5)
-        universalist = self.skill("universalist", T0 - 5)
-        self.append({"type": "session_meta", "timestamp": iso(T0), "payload": {"id": "s-1"}},
-                    codex_inject("actuating", actuating, T0 + 1),
-                    codex_exec(f'text(await tools.exec_command({{cmd:"cat {universalist}; ls"}}))', T0 + 2))
-        message = self.run_hook("codex", "SessionStart", source="compact")
-        self.assertIn("compacted", message)
-        self.assertLess(message.index("actuating"), message.index("universalist"))
-
-    def test_startup_source_is_silent(self):
-        path = self.skill("cas", T0 - 5)
-        self.append(codex_inject("cas", path, T0))
-        self.assertEqual(self.run_hook("codex", "SessionStart", source="startup"), "")
-
-    def test_changed_injected_skill_is_reported(self):
-        path = self.skill("land", T0 + 200)
-        self.append(codex_inject("land", path, T0))
-        self.assertIn("land", self.run_hook("codex", "UserPromptSubmit"))
-
-    def test_apply_patch_edit_is_own_edit(self):
-        path = self.skill("tune", T0 + 30.2)
-        patch = f"*** Begin Patch\n*** Update File: {path}\n@@\n-a\n+b\n*** End Patch"
-        self.append(codex_inject("tune", path, T0), codex_exec(patch, T0 + 30))
-        self.assertEqual(self.run_hook("codex", "UserPromptSubmit"), "")
-
-    def test_codex_agents_md_change_is_reported(self):
-        agents = self.home / ".codex" / "AGENTS.md"
-        agents.write_text("rules")
-        os.utime(agents, (T0 + 400, T0 + 400))
-        self.append({"type": "session_meta", "timestamp": iso(T0), "payload": {"id": "s-1"}})
-        self.assertIn(str(agents), self.run_hook("codex", "UserPromptSubmit"))
-
-
-class FailOpenTests(Harness):
-    def test_garbage_input_is_silent(self):
-        self.assertEqual(self.run_hook("claude", "UserPromptSubmit", raw="not json"), "")
-
-    def test_missing_transcript_is_silent(self):
-        self.transcript.unlink()
-        self.assertEqual(self.run_hook("codex", "UserPromptSubmit"), "")
-
-    def test_unknown_agent_is_silent(self):
-        self.assertEqual(self.run_hook("other", "UserPromptSubmit"), "")
+    def test_invalid_payload_is_fail_open(self):
+        self.assertEqual(self.hook(raw="bad json"), "")
+        self.assertEqual(self.hook(raw="[]"), "")
+        self.assertEqual(self.hook(agent="other"), "")
 
 
 if __name__ == "__main__":
