@@ -102,9 +102,13 @@ or envelope. For an integer-only tree numbers is empty and data_projected is
 true. A fractional field is represented by a null and a matching path entry.
 Original nulls and strings have no such entry. There is no duplicate result.data
 view; use result.data_exact.value. Preserve the side table when claiming full
-fidelity. Capture bytes remain authoritative for all original lexemes.
+fidelity. For a supported bare collection, the canonical value is a list;
+collection_encoding (array or null) distinguishes the source representation.
+A nil slice denotes an empty list only when the operation catalog permits it.
+Wrapped collections retain their object structure. Capture bytes remain
+authoritative for all original lexemes and representation distinctions.
 
-CAT Cafe defines the versioned cat-cafe.observation/v2 interpretation. For
+CAT Cafe defines the versioned cat-cafe.observation/v3 interpretation. For
 every observation it checks that a status CAT Cafe derives from a response
 (ok or partial coverage, pending job progress, measurement_failed,
 unverified_measurement, inconclusive) is the status that response
@@ -238,4 +242,4 @@ For paired empirical comparisons use CAT Cafe's native local `compare.paired` op
 
 ### Realization identity and recovery
 
-Native dispatch uses CAT Cafe's acquire ability. The retained envelope may have status acquired and contain only the bounded raw capture, not decoded data or a positive domain disposition. The canonical observation/v2 interpreter derives the actual status from that evidence after custody. It checks capture success/completeness, trace/node/job identity where applicable and response shape; generic ok is not proof of exhaustive coverage. The semantic journal stores the interpretation decision, not a duplicate captured response. Historical replay uses that decision and the retained bytes without loading CAT Cafe. The observation contract version decides which implementation may interpret a receipt; the native claim's interpreter source digest and the interpreting implementation's digest are recorded as provenance, not compared as a gate. A managed source's scope includes store_id. Use the full scope from the returned result or server manager for follow-up work and grants. The client verifies its managed storage/process witness when it is constructed, once per dispatch; a replaced store has another store_id, so the next dispatch refuses it (verification fails with the old store_id, and the scope differs from the request and grant with the new one). This is a cooperative local guarantee, not server authentication or rollback protection.
+Native dispatch uses CAT Cafe's acquire ability. The retained envelope may have status acquired and contain only the bounded raw capture, not decoded data or a positive domain disposition. The canonical observation/v3 interpreter derives the actual status from that evidence after custody. It checks capture success/completeness, trace/node/job identity where applicable and response shape; generic ok is not proof of exhaustive coverage. The semantic journal stores the interpretation decision, not a duplicate captured response. Historical replay uses that decision and the retained bytes without loading CAT Cafe. The observation contract version decides which implementation may interpret a receipt; the native claim's interpreter source digest and the interpreting implementation's digest are recorded as provenance, not compared as a gate. A managed source's scope includes store_id. Use the full scope from the returned result or server manager for follow-up work and grants. The client checks its managed storage/process witness at construction and again under a shared realization lease before sending. The lease covers the HTTP acquisition, not subsequent interpretation or replay. Other requests can hold shared leases concurrently; cooperating lifecycle mutations require exclusive access. A failed pre-send identity check establishes non-execution. This is a cooperative local guarantee, not server authentication, rollback protection, or protection from endpoint replacement following spontaneous process death.

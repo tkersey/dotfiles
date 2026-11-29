@@ -141,11 +141,11 @@ requires external reconciliation. Never derive authorization
 from emitted requests or results. Use the host's permissions and approved
 scope in addition to this interface. Do not bypass a denied load. CAT Cafe
 observations are interpreted by the CAT Cafe skill under the versioned
-observation contract. The contract version decides compatibility: any
-implementation of that contract may interpret a pending receipt. Native
-claims record the loaded interpreter source digest, and every interpretation
-records the digest of the implementation that produced it, as provenance
-rather than a gate. See the model.
+observation contract. An implementation satisfying the same contract may
+interpret a pending receipt. Native claims record the loaded interpreter
+source digest, and every interpretation records the digest of the
+implementation that produced it, as provenance rather than a gate. Maintain
+independent conformance expectations across compatible revisions. See the model.
 
 A CAT Cafe response is an observation, not a verdict that the investigation
 succeeded. Preserve pending jobs, coverage, unverified scores, failures, and
@@ -202,6 +202,6 @@ established; otherwise preserve the run and construct a successor.
 Read [receipt admission and adjudication](references/model.md).
 Raw `receipts` and `show --receipt` work with Python alone even when replay fails.
 
-Use `result.data_exact.value` and its numeric path table for generic CAT Cafe data; the same representation handles integer-only and fractional observations. Use the canonical `measurement_projection` for numeric evaluator values, and retain explicit withholding and coverage. Receipt custody precedes measurement interpretation; a pending receipt is resumed with the matching CAT Cafe interpreter, not another external effect.
+Use `result.data_exact.value` and its numeric path table for generic CAT Cafe data; the same representation handles integer-only and fractional observations. Supported bare collection responses expose a list even when the native encoding was null, with `collection_encoding` retaining that distinction. Use the canonical `measurement_projection` for numeric evaluator values, and retain explicit withholding and coverage. Receipt custody precedes measurement interpretation; a pending receipt is resumed with the matching CAT Cafe interpreter, not another external effect.
 
-For managed CAT Cafe sources, preserve `store_id` with origin, workspace and project when composing follow-up requests or granting an effect. A restart of the same store need not invalidate the run; a different store at the same address must not silently inherit its scope.
+For managed CAT Cafe sources, preserve `store_id` with origin, workspace and project when composing follow-up requests or granting an effect. A restart of the same store need not invalidate the run; a different store at the same address must not silently inherit its scope. Managed requests recheck identity under a shared realization lease held through acquisition. Competing domain requests can overlap, while cooperating lifecycle mutations wait.

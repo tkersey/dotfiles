@@ -46,9 +46,11 @@ environment is necessary for stronger isolation.
 
 Installation reuses verified bytes from the private cache under
 $XDG_CACHE_HOME (default ~/.cache)/cat-cafe-skill/v0.11.0/<platform>-verified.
-The manager serializes lifecycle decisions for a data directory, checks
-health and process-generation evidence, and refuses to signal or overwrite
-an uncertain ownership record. Stop only the instance owned for this
+The manager serializes lifecycle mutations for a data directory and allows
+concurrent requests through shared realization leases. It checks source and
+process identity before realization, checks health for startup/status, and
+refuses to signal or overwrite an uncertain ownership record. Failure to
+inspect a process is not evidence that it has exited. Stop only the instance owned for this
 investigation, not an unrelated or previously shared server. Linux uses
 pidfds when available; macOS uses a generation check before signalling, not
 an atomic process capability. After interruption, preserve uncertain records

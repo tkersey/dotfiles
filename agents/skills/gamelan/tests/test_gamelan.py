@@ -1432,6 +1432,39 @@ class ContractTests(unittest.TestCase):
                 self.assertEqual(base64.b64decode(envelope["capture"]["body"]), raw)
                 self.assertEqual(view, cli.stored(path))
 
+    def test_managed_source_lost_after_claim_is_rejected_without_sending(self):
+        args = {"body":{"name":"candidate"}}
+        scope = {**SCOPE, "store_id":"a"*32}
+        checks = []
+
+        class Manager:
+            class ServerError(Exception):
+                pass
+
+            @staticmethod
+            @contextlib.contextmanager
+            def managed_access(*_):
+                checks.append(True)
+                if len(checks) > 1:
+                    raise Manager.ServerError("managed source changed")
+                yield
+
+        env = {**ENV, "CAT_CAFE_MANAGED_DATA":"/local/a", "CAT_CAFE_STORE_ID":"a"*32}
+        with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, env, clear=True), \
+                patch.object(cli, "load_cat_cafe", return_value=self.cat), \
+                patch.object(self.cat, "local_manager", return_value=Manager), \
+                patch.object(self.cat.Client, "_request") as network:
+            path = Path(tmp) / "run.sqlite"
+            run = cli.initialize(path, self.cat_program("evaluators.publish", args))["run"]
+            self.store(path, START, 0)
+            view = cli.dispatch_cat_cafe(path, 1, "1.0", CAT_DIR,
+                                        {**grant(run, "1.0", "evaluators.publish", args), "scope":scope})
+            network.assert_not_called()
+            self.assertEqual(len(checks), 2)
+            self.assertEqual(view["claimed"], [])
+            self.assertEqual(view["completed"][0]["result"]["status"], "rejected")
+            self.assertEqual(view, cli.stored(path))
+
     def test_parser(self):
         for text in ('{"a":1,"a":2}', '{"a":1.0}', '{"a":9223372036854775808}'):
             with self.assertRaises(ValueError):
