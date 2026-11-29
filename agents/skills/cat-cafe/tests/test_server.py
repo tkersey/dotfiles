@@ -45,6 +45,19 @@ def serve(endpoint):
 
 with open(os.path.join(os.environ["DATA_DIR"], "env.json"), "w") as f:
     json.dump({k: v for k, v in os.environ.items() if k.startswith(("CAT_", "DATA_DIR", "TRACE_", "DB_", "OPENAI_", "ANTHROPIC_"))}, f)
+# Markers in the data directory (the cwd) make a plugin child that ignores
+# SIGTERM, a leader that ignores it, or a crash right after the plugin.
+if os.path.exists("spawn-plugin"):
+    import signal, subprocess, sys
+    plugin = subprocess.Popen([sys.executable, "-c", "import signal, time; "
+                               "signal.signal(signal.SIGTERM, signal.SIG_IGN); time.sleep(300)"])
+    with open("plugin.pid.tmp", "w") as f:
+        f.write(str(plugin.pid))
+    os.replace("plugin.pid.tmp", "plugin.pid")
+    if os.path.exists("crash-after-plugin"):
+        os._exit(3)
+    if os.path.exists("ignore-term"):
+        signal.signal(signal.SIGTERM, signal.SIG_IGN)
 threading.Thread(target=serve, args=(os.environ["CAT_HEALTH_ENDPOINT"],), daemon=True).start()
 serve(os.environ["CAT_HTTP_ENDPOINT"])
 """
@@ -587,6 +600,56 @@ class ServerTests(unittest.TestCase):
                 server.start(self.data, ports, self.archive)
         self.assertIsNone(server.read_state(self.data))
         self.assertFalse(server.endpoints_reserved(state))
+
+    def written_pid(self, path, timeout=10):
+        deadline = time.monotonic() + timeout
+        while not path.exists():
+            self.assertLess(time.monotonic(), deadline, f"{path.name} not written")
+            time.sleep(0.02)
+        pid = int(path.read_text())
+
+        def kill_stray():
+            # Only the stand-in plugin itself (it ignores SIGTERM), never a
+            # process that later reused its PID.
+            done = server.ps(pid, "command")
+            if done.returncode == 0 and "time.sleep(300)" in done.stdout:
+                with contextlib.suppress(ProcessLookupError):
+                    os.kill(pid, signal.SIGKILL)
+        self.addCleanup(kill_stray)
+        return pid
+
+    def gone(self, pid, timeout=10):
+        # A killed orphan may linger as a zombie until its new parent reaps it.
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            if server.process_liveness(pid) == "stopped":
+                return True
+            time.sleep(0.05)
+        return False
+
+    def test_stop_ends_the_servers_plugins_too(self):
+        # A plugin ignoring SIGTERM, under a leader that exits on it or holds
+        # out until SIGKILL: stop ends the whole group the launch owns.
+        self.data.mkdir(mode=0o700)
+        (self.data / "spawn-plugin").touch()
+        for leader_ignores_term in (False, True):
+            with self.subTest(leader_ignores_term=leader_ignores_term):
+                if leader_ignores_term:
+                    (self.data / "ignore-term").touch()
+                (self.data / "plugin.pid").unlink(missing_ok=True)
+                server.start(self.data, free_ports(), self.archive)
+                plugin = self.written_pid(self.data / "plugin.pid")
+                self.assertEqual(server.stop(self.data, timeout=1)["status"], "stopped")
+                self.assertTrue(self.gone(plugin), "plugin outlived its stopped server")
+
+    def test_failed_start_ends_a_crashed_servers_plugin(self):
+        self.data.mkdir(mode=0o700)
+        (self.data / "spawn-plugin").touch()
+        (self.data / "crash-after-plugin").touch()
+        with self.assertRaisesRegex(server.ServerError, "exited with status 3"):
+            server.start(self.data, free_ports(), self.archive)
+        self.assertTrue(self.gone(self.written_pid(self.data / "plugin.pid")),
+                        "plugin outlived its crashed server")
 
     def test_exited_launch_is_never_alive_again(self):
         # Reaped earlier by its own handle, the child is gone: a process that

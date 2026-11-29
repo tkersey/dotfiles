@@ -1118,7 +1118,10 @@ def assimilate_db(db, retain_reason=None, receipt_id=None, *, cat_module=None, t
                 # Discard the mutated candidate. Record a non-assimilated
                 # disposition against the last admitted projection.
                 machine = reconstruct(db)
-                successor = digest(machine.apply(operation, rejection, interpretation))
+                try:
+                    successor = digest(machine.apply(operation, rejection, interpretation))
+                except Exception as exc:
+                    raise ValueError(f"receipt {entry['id']} remains pending: {exc}") from exc
             db.execute("""INSERT INTO journal(revision, successor, receipt_id, rejection, interpretation)
                           VALUES (?, ?, ?, ?, ?)""",
                        (machine.revision, successor, entry["id"], rejection,

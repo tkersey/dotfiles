@@ -61,8 +61,10 @@ not grant another managed launch its port. Failure to inspect a process is
 not evidence that it has exited. Stop only the instance owned for this
 investigation, not an unrelated or previously shared server. Linux uses
 pidfds when the kernel allows them (otherwise, like macOS, a fresh ownership
-check immediately before the signal) and reads Linux process generation from procfs without
-ps or access to a replacement process's executable/cwd. Compare generations
+check immediately before the signal); after the server's witnessed exit, stop
+kills what remains of its own process group, so plugins end with it. The
+manager reads Linux process generation from procfs without ps or access to a
+replacement process's executable/cwd. Compare generations
 only within the recorded boot/PID/network observation domain. A mismatch in
 domain (including a different boot) requires explicit reconciliation; a
 different generation in the same domain establishes exit only after both

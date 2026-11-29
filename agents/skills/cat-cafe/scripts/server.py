@@ -990,12 +990,15 @@ def start_locked(data, ports, archive, timeout, providers):
                 if process.poll() is None:
                     # Its own session's group, so a plugin it spawned is not
                     # orphaned: safe while the unreaped leader holds the pgid.
-                    os.killpg(process.pid, signal.SIGTERM)
+                    signal_group(process.pid, signal.SIGTERM)
                     try:
                         process.wait(timeout=10)
                     except subprocess.TimeoutExpired:
-                        os.killpg(process.pid, signal.SIGKILL)
+                        signal_group(process.pid, signal.SIGKILL)
                         process.wait(timeout=10)
+                # Whatever survives the leader (it may have crashed after
+                # spawning a plugin) belongs to the group it owned.
+                signal_group(process.pid, signal.SIGKILL)
                 # Reaped by its own Popen. Unreaped (cleanup failed), the
                 # handle stays, so a later stop here still reaps the child.
                 LAUNCHED.pop(process.pid, None)
@@ -1016,11 +1019,24 @@ def signal_owned(state, sig):
         return
     # macOS lacks pidfds, and an older kernel or a seccomp profile may refuse
     # them at runtime: use the generation witness immediately before
-    # signalling the one process, not a process group. This is not an atomic
-    # OS capability against adversarial PID reuse.
+    # signalling the leader. This is not an atomic OS capability against
+    # adversarial PID reuse.
     if not ours(state):
         raise ServerError("process ownership changed; refusing signal")
     os.kill(pid, sig)
+
+
+def signal_group(pgid, sig):
+    """Signal the server's own process group, so its plugins end with it.
+
+    The launch made the server a session leader (start_new_session), so its
+    group id is its PID. POSIX keeps a process group's id from reuse while
+    the group exists, so right after the leader's witnessed exit this reaches
+    only the server's surviving group, or nothing (residual race: the group
+    already ended and its id was reused by a new group leader).
+    """
+    with contextlib.suppress(ProcessLookupError, PermissionError):
+        os.killpg(pgid, sig)
 
 
 def pidfd_signal(state, pid, sig):
@@ -1095,6 +1111,9 @@ def stop(data, timeout=15, *, admission_timeout=ADMISSION_TIMEOUT):
                 signal_if_owned(state, signal.SIGKILL)
                 if not await_shutdown(state, 5):
                     raise ServerError("server shutdown not established; retain record")
+            # A plugin may outlive a leader that exited on SIGTERM: kill what
+            # remains of the group it owned, right after the witnessed exit.
+            signal_group(state["pid"], signal.SIGKILL)
         reap_launched(state.get("pid"))
         release_endpoints(state)
         (data / "server.json").unlink(missing_ok=True)

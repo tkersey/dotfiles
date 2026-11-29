@@ -1798,6 +1798,19 @@ class ContractTests(unittest.TestCase):
                              ["first exceeds budget", "second exceeds budget"])
             self.assertEqual(view, cli.stored(path))
 
+    def test_unadmissible_interpretation_names_its_receipt(self):
+        # Both the candidate and its rejected disposition fail on the recorded
+        # interpretation: the receipt stays pending and is named.
+        raw = b'{"trace_id":"t","all_nodes":[]}'
+        decision = {"contract": self.cat.INTERPRETATION_CONTRACT, "observed_status": "bogus"}
+        with self.remote(return_value=self.cat.Capture(raw, True, 200)) as (path, remote), \
+                patch.object(self.cat, "admit_observation", return_value=decision):
+            cli.initialize(path, self.cat_program("traces.get", {"trace_id": "t"}))
+            self.store(path, START, 0)
+            view = cli.dispatch_cat_cafe(path, 1, "1.0", CAT_DIR)
+        self.assertEqual(view["status"], "observation_retained")
+        self.assertIn(f"receipt {view['receipt_id']} remains pending", view["message"])
+
     def test_simulation_reports_why_a_receipt_was_not_assimilated(self):
         class Older:
             INTERPRETATION_CONTRACT = "cat-cafe.observation/v2"
