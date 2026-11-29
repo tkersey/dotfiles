@@ -854,16 +854,16 @@ def start_locked(data, ports, archive, timeout, providers):
         # Retain the successful spawn before attempting its interpretation.
         # A bare PID is deliberately not an ownership or exit witness.
         atomic_json(data / "server.json", state)
-        if sys.platform == "linux" and same_domain(state) and process.poll() is None:
-            key = linux_generation(process.pid)
-            if key is not None and key[0] == domain["boot"] and process.poll() is None:
-                state["process"] = {"boot": key[0], "start_ticks": key[1]}
-                atomic_json(data / "server.json", state)
         # Linux may not have published argv when Popen returns. Retry the
         # stronger witness without discarding the already retained evidence.
         while True:
             if not same_domain(state):
                 raise ServerError("launch observation domain changed")
+            if sys.platform == "linux" and recorded_generation(state) is None and process.poll() is None:
+                key = linux_generation(process.pid)
+                if key is not None and key[0] == domain["boot"] and process.poll() is None:
+                    state["process"] = {"boot": key[0], "start_ticks": key[1]}
+                    atomic_json(data / "server.json", state)
             candidate = process_identity(process.pid)
             if process.poll() is not None:
                 raise ServerError(f"CAT Cafe exited with status {process.returncode}:\n" + tail(log_path))

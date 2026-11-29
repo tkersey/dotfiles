@@ -62,7 +62,11 @@ pidfds when available and reads Linux process generation from procfs without
 ps or access to a replacement process's executable/cwd. Compare generations
 only within the recorded boot/PID/network observation domain. A mismatch in
 domain (including a different boot) requires explicit reconciliation; a
-different generation in the same domain establishes exit. macOS uses a generation check before
+different generation in the same domain establishes exit only after both
+generation keys are admitted. Invalid or missing generation data cannot
+establish either equality or inequality. Spawn evidence is retained before
+the complete ownership witness; a bare PID authorizes neither signalling
+nor automatic retirement. macOS uses a generation check before
 signalling, not an atomic process capability. After interruption, preserve uncertain records
 and reconcile them with `reconcile --expected-record ... --reason ...`,
 which refuses an owned server or a still-observable Linux generation,

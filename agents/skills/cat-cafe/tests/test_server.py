@@ -726,7 +726,7 @@ class ServerTests(unittest.TestCase):
                 self.assertEqual(retained["phase"], "starting")
                 self.assertFalse(server.complete_process_witness(retained, retained.get("process")))
                 self.assertFalse(server.ours(retained))
-                if sys.platform == "linux":
+                if sys.platform == "linux" and "process" in retained:
                     self.assertEqual(server.generation_relation(retained), "same")
                 self.assertTrue(server.endpoints_reserved(retained))
                 return None
