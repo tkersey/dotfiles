@@ -99,8 +99,9 @@ function check(src) {
     assert.equal(hash(section(review, heading)), digest, heading);
   // Pin the authorized construction-return routing and screen-hold basis; the epoch,
   // supersession, and convergence sections stay hash-protected in test-composition-contract.sh.
-  assert.equal(blob(src['review-closeout.md']), '70cbd17719fa6bd7d10451d6f57c05f7e6c48d67');
-  assert.equal(blob(src['references/review-contract.json']), '919c8710140dd784fb841ae1df6819b699555aca');
+  // Re-pinned for the owner-decided screen cap: at most five screens, only before the first epoch.
+  assert.equal(blob(src['review-closeout.md']), '682011d580680760a90d7b705df82b384ccac730');
+  assert.equal(blob(src['references/review-contract.json']), '0b78521123dd8d4141dea03fe86a22ba88bce642');
   for (const route of ['(construction.md#construction-rules)',
     '(construction.md#simulation-first-correctness)',
     '(counterexamples.md#re-inject-confirmed-defects)',

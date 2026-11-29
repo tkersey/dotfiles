@@ -223,14 +223,20 @@ function check(src) {
   const closeout=src['review-closeout.md'];
   const epoch=normalized(section(closeout,'Review-epoch immutability and evidence acquisition'));
   assert(epoch.includes('A review epoch opens on the first initial-inventory request'),'epoch opening not bound to the initial inventory');
-  assert(epoch.includes('the [pre-epoch screen](#pre-epoch-screen) precedes it and opens none'));
+  assert(epoch.includes("the [pre-epoch screen](#pre-epoch-screen) precedes only a closeout's first epoch and opens none"));
   assert.equal(policy.review_epoch.opens_on_first_initial_inventory_dispatch,true);
   assert(!('opens_on_first_review_dispatch' in policy.review_epoch),'contradictory epoch opening');
   const screen=normalized(section(closeout,'Pre-epoch screen'));
-  for(const rule of ['Before the first initial-inventory request on a reviewable head',
+  for(const rule of ["Before a closeout's first review epoch opens",
     'record `screen_disposition: pass | hold` with its basis, never `credit_disposition`',
     'The screen must observe the complete base-to-head patch',
     'that holds the screen and every epoch standard alike','The screen binds its exact head',
+    'while no epoch has opened and fewer than five screens have returned, a successor, or any other change, needs a new screen, and a held screen blocks the epoch until recovered',
+    'A closeout runs at most five screens; observation recovery belongs to the screen it recovers',
+    'Screening continues until a screen passes or the fifth returns',
+    "After the fifth, the epoch opens without another screen whatever that screen's disposition, observation-only holds included",
+    "Review Fold adjudicates its unresolved findings together with the epoch's findings rather than letting them block the epoch",
+    'Once a closeout has opened a review epoch, it runs no more screens: a successor goes straight to the next epoch',
     'with no epoch open, it triggers no initial evidence barrier',
     'Retain screen findings, holds, and their corrections in the existing [attempt history](recurrence.md#progress-before-another-iteration)',
     'Candidate-invalidating screen returns count toward its construction progress backstop',
@@ -243,21 +249,24 @@ function check(src) {
     assert(screen.includes(rule),`lost screen rule: ${rule}`);
   const screenPolicy=policy.pre_epoch_screen;
   assert.equal(screenPolicy.guidance_ref,'agents/skills/actuating/review-closeout.md#pre-epoch-screen');
-  assert.equal(screenPolicy.applies_to,'every-review-epoch');
+  assert.equal(screenPolicy.applies_to,'first-review-epoch-of-closeout');
+  assert.equal(screenPolicy.maximum_screens_per_closeout,5);
   assert.equal(screenPolicy.disposition_field,'screen_disposition');
   for(const key of ['records_credit_disposition','awards_review_credit','opens_review_epoch',
+    'runs_after_any_review_epoch','held_screen_blocks_epoch_at_maximum',
     'replaces_initial_inventory_request','finding_triggers_initial_evidence_barrier'])
     assert.equal(screenPolicy[key],false,key);
   for(const key of ['complete_patch_observation_required','summary_only_patch_observation_holds_every_changeset_standard',
-    'binds_exact_reviewable_head','held_screen_blocks_epoch'])
+    'binds_exact_reviewable_head','held_screen_blocks_epoch_before_maximum',
+    'final_screen_unresolved_findings_fold_with_epoch'])
     assert.equal(screenPolicy[key],true,key);
-  assert.equal(policy.contract_id,'actuating-review-contract-v33');
+  assert.equal(policy.contract_id,'actuating-review-contract-v34');
   assert.equal(policy.construction_selection.reasoning_sequence_required,false);
   assert.equal(policy.construction_selection.metanoetic_before_universalist_when_triggered,false);
   assert.equal(policy.universalist_compilation.nomination_result_required,false);
   assert.equal(policy.universalist_compilation.nomination_is_executed_proof,false);
   assert.equal(policy.efficacy.policy_unit_tests_prove_model_efficacy,false);
-  assert.equal(contract.skill.source_fingerprint,'actuating-construction-core-v56');
+  assert.equal(contract.skill.source_fingerprint,'actuating-construction-core-v57');
   const clauses=Object.fromEntries(contract.clauses.map(c=>[c.clause_id,c]));
   assert(clauses['ACT-IMPLEMENT-ENTRY-001'].success_signals.some(s=>s.includes('without a fixed reasoning sequence')));
   const initial=clauses['ACT-IMPLEMENT-ENTRY-001'];
@@ -285,6 +294,9 @@ function check(src) {
   assert(sim.success_signals.some(s=>s.includes('every re-injected defect pins a seed and trace')),'pinning limited to misses');
   assert(sim.required_artifacts.some(s=>s.includes('a pinned seed and trace that fail on the defective version and pass with the fix')));
   assert(sim.failure_signals.some(s=>s.includes('screen results are recorded as credit_disposition')));
+  assert(sim.required_artifacts.some(s=>s.startsWith('before the first review epoch of a closeout, up to 5 screens')),'screen scope or cap lost from artifact');
+  assert(sim.success_signals.some(s=>s.startsWith('screening stops when a screen passes or the fifth screen returns')),'screen cap success signal lost');
+  assert(sim.failure_signals.includes('a screen runs after a review epoch has opened, a closeout runs more than five screens, or a held fifth screen blocks the epoch'),'screen cap failure signal lost');
   assert(sim.success_signals.includes('an observation-only hold requires evidence recovery rather than successor mutation; findings independently supported by partial inquiry still undergo admission on their own evidence'));
   assert(sim.success_signals.some(s=>s.includes('each hold basis states whether an admitted finding invalidated the candidate')),'screen hold cause unrecorded');
   assert(sim.required_artifacts.some(s=>s.startsWith('two-way law coverage')),'lost law coverage artifact');
@@ -461,6 +473,15 @@ const mutations=[
   ['screen opens epoch',jsonMutation('references/review-contract.json',p=>p.pre_epoch_screen.opens_review_epoch=true)],
   ['screen scoped to stateful subjects',jsonMutation('references/review-contract.json',p=>p.pre_epoch_screen.applies_to='stateful-or-concurrent-subject')],
   ['screen credit disposition',jsonMutation('references/review-contract.json',p=>p.pre_epoch_screen.records_credit_disposition=true)],
+  ['screen before every epoch',jsonMutation('references/review-contract.json',p=>p.pre_epoch_screen.applies_to='every-review-epoch')],
+  ['screen cap raised',jsonMutation('references/review-contract.json',p=>p.pre_epoch_screen.maximum_screens_per_closeout=18)],
+  ['screen after an epoch',jsonMutation('references/review-contract.json',p=>p.pre_epoch_screen.runs_after_any_review_epoch=true)],
+  ['held fifth screen blocks epoch',jsonMutation('references/review-contract.json',p=>p.pre_epoch_screen.held_screen_blocks_epoch_at_maximum=true)],
+  ['fifth screen findings dropped',jsonMutation('references/review-contract.json',p=>p.pre_epoch_screen.final_screen_unresolved_findings_fold_with_epoch=false)],
+  ['screen cap removed from prose',swap('review-closeout.md','A closeout runs at most five screens','A closeout runs as many screens as needed')],
+  ['screen between epochs',swap('review-closeout.md','it runs no more screens: a successor goes straight to the next epoch','each successor needs a new screen')],
+  ['fifth screen blocks epoch',swap('review-closeout.md','the epoch opens without another screen whatever that screen\'s disposition','the epoch opens only after a passing screen')],
+  ['screen cap signal dropped',decisionMutation(c=>{c.failure_signals=c.failure_signals.filter(s=>!s.startsWith('a screen runs after a review epoch has opened'));})],
   ['simulation clause removed',jsonMutation('references/decision-contract.json',p=>{p.skill_decision_contract.clauses=p.skill_decision_contract.clauses.filter(c=>c.clause_id!=='ACT-SIMULATION-001');})],
   ['pinning only after a miss',decisionMutation(c=>{c.success_signals=c.success_signals.map(s=>s.replace('every re-injected defect pins','a missed defect pins'));})],
   ['analyze route allowed to build',decisionMutation(c=>{c.failure_signals=c.failure_signals.filter(s=>!s.startsWith('analyze builds'));})],
