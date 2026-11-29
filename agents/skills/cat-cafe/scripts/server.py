@@ -151,13 +151,37 @@ def read_json_record(path):
         fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
     except FileNotFoundError:
         return None
-    with os.fdopen(fd, "r", encoding="utf-8") as source:
-        if not stat.S_ISREG(os.fstat(source.fileno()).st_mode):
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
             raise ServerError("not a regular record: " + str(path))
-        value = json.load(source)
+        # Duplicate members and nonfinite constants are not valid record
+        # representations. The digest identifies one unambiguous object.
+        def unique(pairs):
+            result = {}
+            for key, value in pairs:
+                if key in result:
+                    raise ServerError("duplicate record member: " + key)
+                result[key] = value
+            return result
+        def reject_constant(value):
+            raise ServerError("nonfinite record member: " + value)
+        with os.fdopen(os.dup(fd), "r", encoding="utf-8") as source:
+            value = json.load(source, object_pairs_hook=unique, parse_constant=reject_constant)
+    finally:
+        os.close(fd)
     if not isinstance(value, dict):
         raise ServerError("invalid object record: " + str(path))
     return value
+
+
+def existing_directory(path):
+    try:
+        mode = path.stat().st_mode
+    except FileNotFoundError:
+        return False
+    if not stat.S_ISDIR(mode):
+        raise ServerError("not a directory: " + str(path))
+    return True
 
 
 def record_digest(record):
@@ -300,7 +324,7 @@ def release_endpoints(state):
     if "endpoint_directory" not in state:
         return
     directory = reservation_directory(state)
-    if not directory.is_dir():
+    if not existing_directory(directory):
         return
     owner = reservation_owner(state)
     try:
@@ -585,8 +609,12 @@ def ownership(state):
 
 def read_state(data):
     state = read_json_record(data / "server.json")
-    if state is not None and state.get("data_dir") != str(data):
-        raise ServerError("lifecycle record does not identify this data directory")
+    if state is not None:
+        if state.get("data_dir") != str(data):
+            raise ServerError("lifecycle record does not identify this data directory")
+        if "generation" in state and (not isinstance(state["generation"], str) or
+                                      not state["generation"].strip()):
+            raise ServerError("invalid lifecycle generation")
     return state
 
 
@@ -828,7 +856,7 @@ def await_shutdown(state, timeout):
 
 def stop(data, timeout=15, *, admission_timeout=ADMISSION_TIMEOUT):
     data = Path(data).expanduser().resolve()
-    if not data.is_dir():
+    if not existing_directory(data):
         return {"status": "unrecorded", "data_dir": str(data)}
     with lifecycle_lock(data, timeout=admission_timeout):
         state = read_state(data)
@@ -865,7 +893,7 @@ def reconcile_orphan_locked(data, expected, reason):
     if read_state(data) is not None:
         raise ServerError("launch record exists; reconcile its record instead")
     directory = endpoint_directory(observation_domain())
-    if not directory.is_dir():
+    if not existing_directory(directory):
         raise ServerError("reservation root unavailable; inspect the original state root")
     with locked(directory / ".lock", deadline=admission_deadline(ADMISSION_TIMEOUT)):
         records = endpoint_records(directory)
@@ -896,7 +924,7 @@ def reconcile(data, reason, *, expected_record=None, expected_reservation=None,
         # Restore the lock directory if it was removed. No launch record is
         # created; the actual retirement is checked under both locks.
         data.mkdir(parents=True, exist_ok=True, mode=0o700)
-    elif not data.is_dir():
+    elif not existing_directory(data):
         raise ServerError("launch record unavailable; inspect reservations for an orphan")
     with lifecycle_lock(data, timeout=admission_timeout):
         if expected_reservation is not None:
@@ -922,7 +950,7 @@ def reconcile(data, reason, *, expected_record=None, expected_reservation=None,
 
 def status(data, *, admission_timeout=ADMISSION_TIMEOUT):
     data = Path(data).expanduser().resolve()
-    if not data.is_dir():
+    if not existing_directory(data):
         return {"status": "unrecorded", "data_dir": str(data)}
     with lifecycle_lock(data, shared=True, timeout=admission_timeout):
         state = read_state(data)

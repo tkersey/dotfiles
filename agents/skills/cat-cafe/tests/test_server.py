@@ -121,7 +121,7 @@ class ServerTests(unittest.TestCase):
         self.assertEqual(server.stop(self.data)["status"], "stopped")
         self.assertFalse(server.endpoints_reserved(state))
         self.assertFalse(server.alive(started["pid"]))
-        self.assertEqual(server.status(self.data)["status"], "stopped")
+        self.assertEqual(server.status(self.data)["status"], "unrecorded")
         self.assertTrue(server.port_free(ports["http"]))
         with contextlib.redirect_stdout(io.StringIO()):
             self.assertEqual(server.main(["env", "--data-dir", str(self.data)]), 1)
@@ -499,16 +499,18 @@ class ServerTests(unittest.TestCase):
         # running: the same generation is exiting, not an ownership change.
         state = {"pid": 4242, "process": {"boot": "b1", "start_ticks": "33"}}
         with patch.object(server.sys, "platform", "linux"), \
+                patch.object(server, "same_domain", return_value=True), \
                 patch.object(server, "ownership", side_effect=["owned", "unknown", "unknown", "stopped"]), \
                 patch.object(server, "linux_generation", return_value=("b1", "33")):
             self.assertTrue(server.await_shutdown(state, 5))
         with patch.object(server.sys, "platform", "linux"), \
+                patch.object(server, "same_domain", return_value=True), \
                 patch.object(server, "ownership", return_value="unknown"), \
                 patch.object(server, "linux_generation", return_value=None):
             with self.assertRaisesRegex(server.ServerError, "unknown during shutdown"):
                 server.await_shutdown(state, 5)
 
-    def test_reservation_lapses_with_its_launch_record(self):
+    def test_orphan_reservation_requires_exact_retirement_decision(self):
         ports = free_ports()
         started = server.start(self.data, ports, self.archive)
         os.kill(started["pid"], signal.SIGKILL)
@@ -516,16 +518,103 @@ class ServerTests(unittest.TestCase):
         while server.alive(started["pid"]):
             self.assertLess(time.monotonic(), deadline, "server did not exit")
             time.sleep(0.05)
-        # A crashed launch whose directory is then removed leaves no record
-        # that a client could verify, so its reservation must not wedge ports.
+        # A missing directory is not proof of retirement. The operator
+        # knows this particular launch exited, and must name its reservation.
+        group, = server.reservations()["reservations"]
         shutil.rmtree(self.data)
+        self.assertEqual(server.status(self.data)["status"], "unrecorded")
+        with self.assertRaisesRegex(server.ServerError, "reserved by"):
+            server.start(self.data, ports, self.archive)
+        self.assertEqual(server.reservations()["reservations"], [group])
+        self.assertIsNone(server.read_state(self.data))
+        with patch.object(server, "signal_owned") as signal_:
+            with self.assertRaisesRegex(server.ServerError, "reservation changed"):
+                server.reconcile(self.data, "old process exited", expected_reservation="0"*64)
+            result = server.reconcile(self.data, "verified original process exited",
+                                      expected_reservation=group["reservation_sha256"])
+            signal_.assert_not_called()
+        archived = json.loads(Path(result["record"]).read_text())
+        self.assertEqual(archived["owner"], group["owner"])
+        self.assertEqual(archived["ports"], group["ports"])
+        self.assertEqual(archived["reconciled"]["reservation_sha256"], group["reservation_sha256"])
+        self.assertEqual(server.reservations()["reservations"], [])
         self.assertEqual(server.start(self.data, ports, self.archive)["status"], "running")
-        # A live launch still holds its reservation against another directory.
-        with patch.object(server, "port_free", return_value=True), \
-                patch.object(server.subprocess, "Popen") as spawn:
-            with self.assertRaisesRegex(server.ServerError, "reserved by"):
-                server.start(self.data.parent / "other", ports, self.archive)
-            spawn.assert_not_called()
+        # A stale decision may not retire the replacement or its reservation.
+        with self.assertRaisesRegex(server.ServerError, "launch record exists"):
+            server.reconcile(self.data, "old process exited",
+                             expected_reservation=group["reservation_sha256"])
+        self.assertEqual(server.status(self.data)["status"], "running")
+
+    def test_invalid_record_representation_never_releases_reservation(self):
+        domain = server.observation_domain()
+        self.data.mkdir()
+        record = {"pid": None, "phase": "starting", "domain": domain, "data_dir": str(self.data),
+                  "ports": free_ports(), "generation": "g", "store_id": "s",
+                  "endpoint_directory": str(server.endpoint_directory(domain))}
+        server.atomic_json(self.data / "server.json", record)
+        server.reserve_endpoints(record)
+        path = self.data / "server.json"
+        group, = server.reservations()["reservations"]
+        other = self.data.parent / "other"
+        try:
+            for case in ("symlink", "directory", "invalid-json", "missing-generation"):
+                path.unlink(missing_ok=True)
+                if case == "symlink":
+                    path.symlink_to(self.data / "absent")
+                elif case == "directory":
+                    path.mkdir()
+                elif case == "invalid-json":
+                    path.write_text('{"data_dir":')
+                else:
+                    server.atomic_json(path, {k:v for k,v in record.items() if k != "generation"})
+                try:
+                    with self.assertRaises((OSError, ValueError, server.ServerError)):
+                        server.reconcile(self.data, "not an absence",
+                                         expected_reservation=group["reservation_sha256"])
+                    with self.assertRaisesRegex(server.ServerError, "reserved by"):
+                        server.start(other, record["ports"], self.archive)
+                    self.assertEqual(server.reservations()["reservations"], [group])
+                finally:
+                    if case == "directory":
+                        path.rmdir()
+                    else:
+                        path.unlink()
+        finally:
+            server.atomic_json(path, record)
+            server.reconcile(self.data, "synthetic launch never spawned",
+                             expected_record=server.record_digest(record))
+
+    def test_invalid_reservation_registry_is_not_an_empty_registry(self):
+        directory = server.endpoint_directory(server.observation_domain())
+        directory.mkdir(parents=True)
+        path = directory / "owners.json"
+        for case in ("symlink", "directory", "null", "malformed-owner"):
+            if case == "symlink":
+                path.symlink_to(directory / "missing")
+            elif case == "directory":
+                path.mkdir()
+            elif case == "null":
+                path.write_text("null")
+            else:
+                server.atomic_json(path, {"8000":{"data_dir":str(self.data)}})
+            try:
+                with self.assertRaises((OSError, ValueError, server.ServerError)):
+                    server.reservations()
+            finally:
+                if case == "directory":
+                    path.rmdir()
+                else:
+                    path.unlink()
+
+    def test_shutdown_generation_check_never_inspects_foreign_pid(self):
+        state = {"pid":4242, "process":{"boot":"b1","start_ticks":"33"}}
+        with patch.object(server.sys, "platform", "linux"), \
+                patch.object(server, "same_domain", return_value=False), \
+                patch.object(server, "ownership", return_value="unknown"), \
+                patch.object(server, "linux_generation") as generation:
+            with self.assertRaisesRegex(server.ServerError, "unknown during shutdown"):
+                server.await_shutdown(state, 5)
+            generation.assert_not_called()
 
     def test_launch_is_recognized_from_another_state_root(self):
         started = server.start(self.data, free_ports(), self.archive)
@@ -544,7 +633,8 @@ class ServerTests(unittest.TestCase):
         ports = free_ports()
         server.start(self.data, ports, self.archive)
         with self.assertRaisesRegex(server.ServerError, "owned and running"):
-            server.reconcile(self.data, "should refuse")
+            server.reconcile(self.data, "should refuse",
+                             expected_record=server.status(self.data)["record_sha256"])
         self.assertEqual(server.status(self.data)["status"], "running")
         server.stop(self.data)
         # An interrupted launch (like an earlier boot's record) stays
@@ -560,9 +650,11 @@ class ServerTests(unittest.TestCase):
             server.start(self.data, ports, self.archive)
         with self.assertRaisesRegex(server.ServerError, "requires a reason"):
             server.reconcile(self.data, "  ")
+        expected = server.status(self.data)["record_sha256"]
         with patch.object(server, "signal_owned") as signal_, \
                 contextlib.redirect_stdout(io.StringIO()) as out:
             self.assertEqual(server.main(["reconcile", "--data-dir", str(self.data),
+                                          "--expected-record", expected,
                                           "--reason", "host rebooted"]), 0)
             signal_.assert_not_called()
         result = json.loads(out.getvalue())
@@ -571,8 +663,32 @@ class ServerTests(unittest.TestCase):
         self.assertEqual((archived["generation"], archived["reconciled"]["reason"]),
                          ("g", "host rebooted"))
         self.assertIsNone(server.read_state(self.data))
-        # The retired launch's reservation lapsed with its record.
+        self.assertEqual(archived["reconciled"]["record_sha256"], expected)
+        self.assertEqual(server.reservations()["reservations"], [])
         self.assertEqual(server.start(self.data, ports, self.archive)["status"], "running")
+
+    def test_reconcile_rejects_stale_record_and_known_generation(self):
+        self.data.mkdir()
+        domain = server.observation_domain()
+        a = {"pid":None,"phase":"starting","data_dir":str(self.data),
+             "domain":domain,"generation":"a","store_id":"s"}
+        server.atomic_json(self.data / "server.json", a)
+        expected = server.status(self.data)["record_sha256"]
+        b = {**a, "generation":"b","pid":4242,
+             "process":{"boot":"b1","start_ticks":"33"}}
+        server.atomic_json(self.data / "server.json", b)
+        with patch.object(server, "ownership", return_value="unknown"), \
+                patch.object(server.sys, "platform", "linux"), \
+                patch.object(server, "same_domain", return_value=True), \
+                patch.object(server, "linux_generation", return_value=("b1","33")), \
+                patch.object(server, "signal_owned") as signal_:
+            with self.assertRaisesRegex(server.ServerError, "record changed"):
+                server.reconcile(self.data, "A exited", expected_record=expected)
+            with self.assertRaisesRegex(server.ServerError, "generation still observable"):
+                server.reconcile(self.data, "B exited", expected_record=server.record_digest(b))
+            signal_.assert_not_called()
+        self.assertEqual(server.read_state(self.data), b)
+        self.assertEqual(list(self.data.glob("server.json.reconciled-*")), [])
 
     def test_stale_client_cannot_send_to_replacement_store(self):
         ports = free_ports()
