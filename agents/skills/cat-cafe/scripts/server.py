@@ -5,7 +5,8 @@ start   install the pinned release if needed, run it, wait until it is healthy
 status  report whether the server for a data directory is running
 env     print shell exports for the running server (CAT_CAFE_URL, ...)
 stop    stop the server this script started for a data directory
-reconcile  retire an uncertain launch record (--reason required); never signals
+reservations  inspect endpoint reservations in the selected local state root
+reconcile  retire an exact launch record or orphan reservation; never signals
 """
 import argparse
 import contextlib
@@ -19,6 +20,7 @@ import shlex
 import secrets
 import shutil
 import signal
+import stat
 import socket
 import subprocess
 import sys
@@ -143,6 +145,36 @@ def atomic_json(path, value):
         Path(tmp).unlink(missing_ok=True)
 
 
+def read_json_record(path):
+    """None means absent; malformed or inaccessible records fail closed."""
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    except FileNotFoundError:
+        return None
+    with os.fdopen(fd, "r", encoding="utf-8") as source:
+        if not stat.S_ISREG(os.fstat(source.fileno()).st_mode):
+            raise ServerError("not a regular record: " + str(path))
+        value = json.load(source)
+    if not isinstance(value, dict):
+        raise ServerError("invalid object record: " + str(path))
+    return value
+
+
+def record_digest(record):
+    return hashlib.sha256(json.dumps(record, sort_keys=True, separators=(",", ":"),
+                                     ensure_ascii=True, allow_nan=False).encode()).hexdigest()
+
+
+def record_ref(state):
+    return {"record_sha256": record_digest(state),
+            **({"generation": state["generation"]} if "generation" in state else {})}
+
+
+def valid_digest(value):
+    return (isinstance(value, str) and len(value) == 64 and
+            all(c in "0123456789abcdef" for c in value))
+
+
 def observation_domain():
     """Identify the local process/network observation domain, or fail closed."""
     if sys.platform == "linux":
@@ -177,14 +209,22 @@ def endpoint_directory(domain):
     return state_home() / "endpoint-reservations" / key
 
 
+def valid_reservation_owner(owner):
+    return (isinstance(owner, dict) and set(owner) == {"data_dir", "generation", "store_id"} and
+            all(isinstance(v, str) and v.strip() for v in owner.values()) and
+            Path(owner["data_dir"]).is_absolute())
+
+
 def reservation_owner(state):
-    return {k: state[k] for k in ("data_dir", "generation", "store_id")}
+    owner = {k: state[k] for k in ("data_dir", "generation", "store_id")}
+    if not valid_reservation_owner(owner):
+        raise ServerError("invalid reservation owner")
+    return owner
 
 
 def reservation_directory(state):
-    # The launch record names its reservation root, so a later command with
-    # another XDG_STATE_HOME still finds it. Its shape must match the
-    # recorded domain's key; a consistent root matters only for new launches.
+    # Existing launches name their original root; the ambient root is
+    # only a default for new launches and orphan reservation inspection.
     expected = endpoint_directory(state["domain"])
     recorded = Path(state.get("endpoint_directory", ""))
     if not recorded.is_absolute() or recorded.parts[-3:] != expected.parts[-3:]:
@@ -193,26 +233,39 @@ def reservation_directory(state):
 
 
 def endpoint_records(directory):
-    path = directory / "owners.json"
-    if path.is_symlink():
-        raise ServerError("refusing symlinked endpoint reservation record")
-    if not path.exists():
+    records = read_json_record(directory / "owners.json")
+    if records is None:
         return {}
-    records = json.loads(path.read_text())
-    if not isinstance(records, dict) or any(not isinstance(owner, dict) for owner in records.values()):
-        raise ServerError("invalid endpoint reservation record")
+    for port, owner in records.items():
+        if (not port.isascii() or not port.isdecimal() or len(port) > 5 or
+                str(int(port)) != port or not 1 <= int(port) <= 65535 or
+                not valid_reservation_owner(owner)):
+            raise ServerError("invalid endpoint reservation record")
     return records
 
 
-def reservation_live(owner):
-    """A reservation lasts while its launch record does. Without the record no
-    client can verify that launch, and port preflight still sees a listener;
-    an unreadable owner directory keeps the reservation."""
-    try:
-        record = read_state(Path(owner["data_dir"]))
-    except (OSError, ValueError, KeyError, TypeError, ServerError):
-        return True
-    return record is not None and record.get("generation") == owner.get("generation")
+def reservation_groups(directory, records):
+    """Identify a launch's exact set of reserved ports, not just a directory."""
+    groups = {}
+    for port, owner in records.items():
+        key = record_digest(owner)
+        if key not in groups:
+            groups[key] = {"owner": owner, "ports": [],
+                           "endpoint_directory": str(directory)}
+        groups[key]["ports"].append(int(port))
+    result = []
+    for group in groups.values():
+        group["ports"].sort()
+        result.append({**group, "reservation_sha256": record_digest(group)})
+    return sorted(result, key=lambda group: (group["owner"]["data_dir"], group["ports"]))
+
+
+def reservations():
+    directory = endpoint_directory(observation_domain())
+    # Atomic publication makes inspection a consistent snapshot. Retirement
+    # rechecks the exact group under the registry lock.
+    return {"status": "reservations", "endpoint_directory": str(directory),
+            "reservations": reservation_groups(directory, endpoint_records(directory))}
 
 
 def reserve_endpoints(state):
@@ -223,9 +276,10 @@ def reserve_endpoints(state):
         records = endpoint_records(directory)
         for port in state["ports"].values():
             previous = records.get(str(port))
-            if previous is not None and previous != owner and reservation_live(previous):
-                raise ServerError(f"endpoint 127.0.0.1:{port} reserved by {previous.get('data_dir')}; "
-                                  "reconcile its launch before reuse")
+            if previous is not None and previous != owner:
+                # A missing or unreadable launch record is not a retirement.
+                raise ServerError(f"endpoint 127.0.0.1:{port} reserved by {previous['data_dir']}; "
+                                  "inspect its launch or reservations and reconcile before reuse")
         for port in state["ports"].values():
             records[str(port)] = owner
         atomic_json(directory / "owners.json", records)
@@ -356,7 +410,7 @@ def describe(state, status="running"):
            "OTEL_EXPORTER_OTLP_LOGS_HEADERS": "", "OTEL_METRICS_EXPORTER": "none"}
     for key in ("NO_PROXY", "no_proxy"):
         env[key] = ",".join(filter(None, [os.getenv(key), "127.0.0.1", "localhost", "::1"]))
-    return {"status": status, "version": state["version"], "pid": state["pid"],
+    return {"status": status, **record_ref(state), "version": state["version"], "pid": state["pid"],
             **where, "workspace": WORKSPACE, "project": PROJECT,
             "store_id": state["store_id"], "provider_enabled": state["provider_enabled"],
             "data_dir": state["data_dir"], "log": state["log"], "env": env}
@@ -530,13 +584,8 @@ def ownership(state):
 
 
 def read_state(data):
-    path = data / "server.json"
-    if not path.is_file():
-        return None
-    if path.is_symlink():
-        raise ServerError("refusing symlinked lifecycle record")
-    state = json.loads(path.read_text())
-    if not isinstance(state, dict) or state.get("data_dir") != str(data):
+    state = read_json_record(data / "server.json")
+    if state is not None and state.get("data_dir") != str(data):
         raise ServerError("lifecycle record does not identify this data directory")
     return state
 
@@ -755,14 +804,13 @@ def signal_if_owned(state, sig):
             raise
 
 
-def exiting(state):
-    """The same Linux generation with its ownership witness momentarily
-    unreadable: a signalled process releases its exe and cmdline while procfs
-    still reports it running, before it becomes a zombie. This justifies
-    waiting, never a signal."""
+def same_linux_generation(state):
+    """Enough evidence for continued observation, never authority to signal."""
     witness = state.get("process")
-    return (sys.platform == "linux" and isinstance(witness, dict) and
-            linux_generation(state.get("pid")) == (witness.get("boot"), witness.get("start_ticks")))
+    if (sys.platform != "linux" or not same_domain(state) or not isinstance(witness, dict) or
+            not all(isinstance(witness.get(k), str) and witness[k] for k in ("boot", "start_ticks"))):
+        return False
+    return linux_generation(state.get("pid")) == (witness["boot"], witness["start_ticks"])
 
 
 def await_shutdown(state, timeout):
@@ -771,7 +819,7 @@ def await_shutdown(state, timeout):
         observed = ownership(state)
         if observed == "stopped":
             return True
-        if observed != "owned" and not exiting(state):
+        if observed != "owned" and not same_linux_generation(state):
             raise ServerError("server ownership changed or is unknown during shutdown; retain record")
         if time.monotonic() >= deadline:
             return False
@@ -781,11 +829,11 @@ def await_shutdown(state, timeout):
 def stop(data, timeout=15, *, admission_timeout=ADMISSION_TIMEOUT):
     data = Path(data).expanduser().resolve()
     if not data.is_dir():
-        return {"status": "stopped", "data_dir": str(data)}
+        return {"status": "unrecorded", "data_dir": str(data)}
     with lifecycle_lock(data, timeout=admission_timeout):
         state = read_state(data)
         if state is None:
-            return {"status": "stopped", "data_dir": str(data)}
+            return {"status": "unrecorded", "data_dir": str(data)}
         observed = ownership(state)
         if observed == "unknown":
             raise ServerError("server ownership is unknown; refusing to signal or erase record")
@@ -802,47 +850,90 @@ def stop(data, timeout=15, *, admission_timeout=ADMISSION_TIMEOUT):
         return {"status": "stopped", "data_dir": str(data)}
 
 
-def reconcile(data, reason, *, admission_timeout=ADMISSION_TIMEOUT):
-    """Retire an uncertain launch record on the operator's attestation.
+def retirement_archive(directory, prefix, record, reason, target):
+    stamp = time.strftime("%Y%m%dT%H%M%SZ", time.gmtime())
+    archived = directory / f"{prefix}.reconciled-{stamp}-{secrets.token_hex(4)}"
+    atomic_json(archived, {**record, "reconciled": {
+        "reason": reason, "at": stamp, **target}})
+    return archived
 
-    Ownership that cannot be established automatically (an earlier boot, a
-    foreign namespace, an interrupted launch, a record from an older
-    revision) needs an explicit decision. This never signals: it refuses an
-    owned server and sets the record aside with the reason. Without the
-    record its endpoint reservations lapse; port preflight still sees any
-    listener.
-    """
+
+def reconcile_orphan_locked(data, expected, reason):
+    # The directory lease excludes a new launch at this path. No inference
+    # of process exit is made from the missing record; the operator attests
+    # retirement of the exact reservation group in this observation domain.
+    if read_state(data) is not None:
+        raise ServerError("launch record exists; reconcile its record instead")
+    directory = endpoint_directory(observation_domain())
+    if not directory.is_dir():
+        raise ServerError("reservation root unavailable; inspect the original state root")
+    with locked(directory / ".lock", deadline=admission_deadline(ADMISSION_TIMEOUT)):
+        records = endpoint_records(directory)
+        group = next((g for g in reservation_groups(directory, records)
+                      if g["reservation_sha256"] == expected and
+                      g["owner"]["data_dir"] == str(data)), None)
+        if group is None:
+            raise ServerError("reservation changed or unavailable; inspect reservations again")
+        archived = retirement_archive(directory, "reservation", group, reason,
+                                      {"reservation_sha256": expected})
+        remaining = {port: owner for port, owner in records.items()
+                     if owner != group["owner"]}
+        atomic_json(directory / "owners.json", remaining)
+    return {"status": "reconciled", "data_dir": str(data),
+            "reservation_sha256": expected, "record": str(archived)}
+
+
+def reconcile(data, reason, *, expected_record=None, expected_reservation=None,
+              admission_timeout=ADMISSION_TIMEOUT):
+    """Retire an exact predecessor on an explicit operator attestation."""
     if not isinstance(reason, str) or not reason.strip():
         raise ServerError("reconcile requires a reason")
+    if ((expected_record is None) == (expected_reservation is None) or
+            not valid_digest(expected_record if expected_record is not None else expected_reservation)):
+        raise ServerError("reconcile requires exactly one valid expected record or reservation digest")
     data = Path(data).expanduser().resolve()
-    if not data.is_dir():
-        return {"status": "stopped", "data_dir": str(data)}
+    if expected_reservation is not None:
+        # Restore the lock directory if it was removed. No launch record is
+        # created; the actual retirement is checked under both locks.
+        data.mkdir(parents=True, exist_ok=True, mode=0o700)
+    elif not data.is_dir():
+        raise ServerError("launch record unavailable; inspect reservations for an orphan")
     with lifecycle_lock(data, timeout=admission_timeout):
+        if expected_reservation is not None:
+            return reconcile_orphan_locked(data, expected_reservation, reason.strip())
         state = read_state(data)
-        if state is None:
-            return {"status": "stopped", "data_dir": str(data)}
-        if ownership(state) == "owned":
+        if state is None or record_digest(state) != expected_record:
+            raise ServerError("launch record changed or unavailable; inspect status again")
+        observed = ownership(state)
+        if observed == "owned":
             raise ServerError("server is owned and running; stop it instead of reconciling")
-        stamp = time.strftime("%Y%m%dT%H%M%SZ", time.gmtime())
-        archived = data / f"server.json.reconciled-{stamp}-{secrets.token_hex(4)}"
-        atomic_json(archived, {**state, "reconciled": {"reason": reason.strip(), "at": stamp}})
+        if observed != "stopped" and same_linux_generation(state):
+            raise ServerError("recorded process generation still observable; retirement not established")
+        archived = retirement_archive(data, "server.json", state, reason.strip(),
+                                      {"record_sha256": expected_record})
+        # Persist the attestation before releasing the matching reservations.
+        # If cleanup fails, retain the active record; a retry must still name
+        # that predecessor. Never signal on this path.
+        release_endpoints(state)
         (data / "server.json").unlink()
-        return {"status": "reconciled", "data_dir": str(data), "record": str(archived)}
+        return {"status": "reconciled", "data_dir": str(data),
+                "record_sha256": expected_record, "record": str(archived)}
 
 
 def status(data, *, admission_timeout=ADMISSION_TIMEOUT):
     data = Path(data).expanduser().resolve()
     if not data.is_dir():
-        return {"status": "stopped", "data_dir": str(data)}
+        return {"status": "unrecorded", "data_dir": str(data)}
     with lifecycle_lock(data, shared=True, timeout=admission_timeout):
         state = read_state(data)
         if state is None:
-            return {"status": "stopped", "data_dir": str(data)}
+            return {"status": "unrecorded", "data_dir": str(data)}
         observed = ownership(state)
         if observed == "unknown":
-            return {"status": "ownership_unknown", "data_dir": str(data), "pid": state.get("pid")}
+            return {"status": "ownership_unknown", "data_dir": str(data), "pid": state.get("pid"),
+                    **record_ref(state)}
         if observed == "stopped":
-            return {"status": "stopped", "data_dir": str(data)}
+            return {"status": "stopped", "data_dir": str(data), **record_ref(state)}
         return describe(state, "running" if state.get("phase") == "running" and healthy(state) and
                         store_identity(data) == state["store_id"] else "unhealthy")
 
@@ -850,7 +941,7 @@ def status(data, *, admission_timeout=ADMISSION_TIMEOUT):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("command", choices=["start", "status", "env", "stop", "reconcile"])
+    parser.add_argument("command", choices=["start", "status", "env", "stop", "reservations", "reconcile"])
     parser.add_argument("--data-dir", default=str(default_data_dir()),
                         help="server state, logs and data (default: %(default)s)")
     parser.add_argument("--archive", help=f"a downloaded release archive for this platform ({VERSION})")
@@ -859,7 +950,10 @@ def main(argv=None):
                         help="seconds to wait for gate and lifecycle lease (0: nonblocking)")
     parser.add_argument("--enable-providers", action="store_true",
                         help="explicitly enable provider credentials and possible online evaluations")
-    parser.add_argument("--reason", help="reconcile: why the recorded launch no longer runs")
+    parser.add_argument("--reason", help="reconcile: why the exact recorded launch no longer runs")
+    target = parser.add_mutually_exclusive_group()
+    target.add_argument("--expected-record", help="record_sha256 from status")
+    target.add_argument("--expected-reservation", help="reservation_sha256 from reservations")
     for label, port in PORTS.items():
         parser.add_argument("--" + label.replace("_", "-") + "-port", type=int, default=port)
     args = parser.parse_args(argv)
@@ -871,8 +965,12 @@ def main(argv=None):
                            admission_timeout=args.admission_timeout)
         elif args.command == "stop":
             result = stop(data, admission_timeout=args.admission_timeout)
+        elif args.command == "reservations":
+            result = reservations()
         elif args.command == "reconcile":
-            result = reconcile(data, args.reason, admission_timeout=args.admission_timeout)
+            result = reconcile(data, args.reason, expected_record=args.expected_record,
+                               expected_reservation=args.expected_reservation,
+                               admission_timeout=args.admission_timeout)
         else:
             result = status(data, admission_timeout=args.admission_timeout)
             if args.command == "env":
