@@ -1,11 +1,14 @@
 """Offline tests of the local server script, using a fake release archive."""
 import contextlib
+import fcntl
 from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import io
 import json
 import os
 import socket
+import subprocess
+import threading
 import sys
 import tarfile
 import tempfile
@@ -15,6 +18,7 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 import server
+import cat_cafe
 
 # Answers the two health probes on the endpoints the script assigns, and
 # records the environment it was given.
@@ -211,6 +215,94 @@ class ServerTests(unittest.TestCase):
                 server.start(self.data, ports, self.archive, timeout=0.1)
         self.assertIsNone(server.read_state(self.data))
         self.assertTrue(server.port_free(ports["http"]))
+
+    def test_concurrent_requests_hold_shared_realization_leases(self):
+        started = server.start(self.data, free_ports(), self.archive)
+        client = cat_cafe.Client(started["url"], "default", "default",
+                                 managed_data=str(self.data), store_id=started["store_id"])
+        entered = threading.Barrier(3)
+        release = threading.Event()
+        stopping = threading.Event()
+
+        def hold(*args):
+            entered.wait(timeout=10)
+            if not release.wait(10):
+                raise AssertionError("test failed to release request")
+            return cat_cafe.Capture(b"{}", True, 200)
+
+        def stop():
+            stopping.set()
+            return server.stop(self.data)
+
+        # Use the actual manager/lock and block only at the HTTP boundary.
+        # A lock held exclusively by either request fails the barrier.
+        with patch.object(cat_cafe, "local_manager", return_value=server), \
+                patch.object(cat_cafe.Client, "_request", side_effect=hold), \
+                ThreadPoolExecutor(max_workers=3) as pool:
+            requests = [pool.submit(client.request, "POST", "/test", {}, {}) for _ in range(2)]
+            try:
+                entered.wait(timeout=10)
+                with open(self.data / ".lifecycle.lock", "rb") as lock:
+                    with self.assertRaises(BlockingIOError):
+                        fcntl.flock(lock.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+                shutdown = pool.submit(stop)
+                self.assertTrue(stopping.wait(5))
+                self.assertFalse(shutdown.done())
+            finally:
+                release.set()
+            for request in requests:
+                self.assertTrue(request.result(timeout=10).complete)
+            self.assertEqual(shutdown.result(timeout=20)["status"], "stopped")
+
+    def test_stale_client_cannot_send_to_replacement_store(self):
+        ports = free_ports()
+        old = server.start(self.data, ports, self.archive)
+        client = cat_cafe.Client(old["url"], "default", "default",
+                                 managed_data=str(self.data), store_id=old["store_id"])
+        prepared = cat_cafe.authorized(cat_cafe.plan("evaluators.publish", {"body":{}}, client),
+                                       lambda *_: True)
+        server.stop(self.data)
+        other = self.data.parent / "other"
+        replacement = server.start(other, ports, self.archive)
+        try:
+            self.assertNotEqual(old["store_id"], replacement["store_id"])
+            with patch.object(cat_cafe.Client, "_request") as send:
+                result = cat_cafe.acquire(prepared, client)
+                self.assertEqual(result["status"], "rejected")
+                send.assert_not_called()
+        finally:
+            server.stop(other)
+
+    def test_unknown_process_observation_cannot_erase_record(self):
+        self.data.mkdir()
+        record = {"pid": os.getpid(), "data_dir": str(self.data)}
+        server.atomic_json(self.data / "server.json", record)
+        with patch.object(server, "alive", return_value=True), \
+                patch.object(server.subprocess, "run",
+                             return_value=subprocess.CompletedProcess([], 1, "", "unavailable")), \
+                patch.object(server, "signal_owned") as signal_:
+            self.assertEqual(server.process_liveness(record["pid"]), "unknown")
+            self.assertEqual(server.status(self.data)["status"], "ownership_unknown")
+            with self.assertRaisesRegex(server.ServerError, "ownership is unknown"):
+                server.stop(self.data)
+            signal_.assert_not_called()
+        self.assertEqual(server.read_state(self.data), record)
+
+    def test_zombie_and_exit_during_identity_are_stopped_not_unknown(self):
+        self.data.mkdir()
+        record = {"pid": os.getpid(), "data_dir": str(self.data)}
+        server.atomic_json(self.data / "server.json", record)
+        with patch.object(server, "alive", return_value=True), \
+                patch.object(server.subprocess, "run",
+                             return_value=subprocess.CompletedProcess([], 0, "Z", "")), \
+                patch.object(server, "signal_owned") as signal_:
+            self.assertEqual(server.status(self.data)["status"], "stopped")
+            self.assertEqual(server.stop(self.data)["status"], "stopped")
+            signal_.assert_not_called()
+        self.assertIsNone(server.read_state(self.data))
+        with patch.object(server, "process_liveness", side_effect=["running", "stopped"]), \
+                patch.object(server, "ours", return_value=False):
+            self.assertEqual(server.ownership(record), "stopped")
 
     def test_unsupported_platform_is_reported(self):
         with patch.object(server.sys, "platform", "win32"):

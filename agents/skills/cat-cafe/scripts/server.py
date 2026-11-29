@@ -77,11 +77,11 @@ def sha256(path):
 
 
 @contextlib.contextmanager
-def locked(path):
-    """Serialize cooperating callers; never unlink a lock inode."""
+def locked(path, *, shared=False):
+    """Protect environment identity, not the domain's read/write semantics."""
     fd = os.open(path, os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
     try:
-        fcntl.flock(fd, fcntl.LOCK_EX)
+        fcntl.flock(fd, fcntl.LOCK_SH if shared else fcntl.LOCK_EX)
         yield
     finally:
         os.close(fd)
@@ -242,13 +242,26 @@ def alive(pid):
         return True
 
 
-def running(pid):
-    """Alive and not a zombie: an exited process awaiting its reaper has stopped."""
-    if not alive(pid):
-        return False
-    done = subprocess.run(["ps", "-o", "stat=", "-p", str(pid)], capture_output=True, text=True)
-    state = done.stdout.strip()
-    return done.returncode == 0 and bool(state) and not state.startswith("Z")
+def process_liveness(pid):
+    """A failed inspection is not evidence of exit."""
+    if type(pid) is not int or pid <= 1:
+        return "unknown"
+    try:
+        if not alive(pid):
+            return "stopped"
+        done = subprocess.run(["ps", "-o", "stat=", "-p", str(pid)],
+                              capture_output=True, text=True)
+        state = done.stdout.strip()
+        if done.returncode == 0 and state:
+            if state.startswith("Z"):
+                return "stopped"
+            if state[0] in "RSDTtIUWLXP":
+                return "running"
+        # ps may have raced a genuine exit. Establish that independently;
+        # otherwise preserve uncertainty rather than discard ownership.
+        return "unknown" if alive(pid) else "stopped"
+    except OSError:
+        return "unknown"
 
 
 def process_identity(pid):
@@ -284,6 +297,21 @@ def ours(state):
             (sys.platform != "linux" or current["cwd"] == state["data_dir"]))
 
 
+def ownership(state):
+    """Classify the recorded generation; never infer exit from failed identity."""
+    pid = state.get("pid")
+    observed = process_liveness(pid)
+    if observed != "running":
+        return observed
+    try:
+        if ours(state):
+            return "owned"
+    except (OSError, ValueError, KeyError):
+        pass
+    # The process may have exited between liveness and identity checks.
+    return "stopped" if process_liveness(pid) == "stopped" else "unknown"
+
+
 def read_state(data):
     path = data / "server.json"
     if not path.is_file():
@@ -316,7 +344,7 @@ def store_identity(data, create=False):
     return identity
 
 
-def managed_source(data, url, expected=None):
+def managed_source(data, url, expected=None, *, check_health=True):
     """Verify the cooperating manager's storage and process witness."""
     data = Path(data).expanduser().resolve()
     if not data.is_dir():
@@ -324,7 +352,7 @@ def managed_source(data, url, expected=None):
     state = read_state(data)
     if (not state or state.get("phase") != "running" or not ours(state) or
             endpoints(state)["url"] != url.rstrip("/") or
-            state.get("store_id") != store_identity(data) or not healthy(state)):
+            state.get("store_id") != store_identity(data) or (check_health and not healthy(state))):
         raise ServerError("managed CAT Cafe source is not established")
     if expected is not None and state["store_id"] != expected:
         raise ServerError("managed CAT Cafe storage identity changed")
@@ -333,12 +361,15 @@ def managed_source(data, url, expected=None):
 
 @contextlib.contextmanager
 def managed_access(data, url, expected):
-    """Keep cooperative lifecycle changes out of an individual HTTP call."""
+    """Share the realization lifetime with other requests, exclude mutation."""
+
     data = Path(data).expanduser().resolve()
     if not data.is_dir():
         raise ServerError("managed CAT Cafe data directory is unavailable")
-    with locked(data / ".lifecycle.lock"):
-        managed_source(data, url, expected)
+    with locked(data / ".lifecycle.lock", shared=True):
+        # The intended operation establishes responsiveness; health probes
+        # are for status/start, not a premise of every domain request.
+        managed_source(data, url, expected, check_health=False)
         yield
 
 
@@ -405,14 +436,15 @@ def start(data, ports, archive=None, timeout=60, providers=False):
 def start_locked(data, ports, archive, timeout, providers):
     state = read_state(data)
     if state:
-        if ours(state):
+        observed = ownership(state)
+        if observed == "owned":
             if state["ports"] != ports or state.get("provider_enabled") != providers:
                 raise ServerError("server already runs with different configuration; stop it first")
             if (state.get("phase") != "running" or state.get("store_id") != store_identity(data)
                     or not healthy(state)):
                 raise ServerError("owned server is unhealthy or storage changed; inspect before restart")
             return {**describe(state), "already_running": True}
-        if state.get("pid") is None or alive(state["pid"]):
+        if observed != "stopped":
             raise ServerError("server ownership is unknown; do not overwrite the launch record")
     busy = [f"{label}={port}" for label, port in ports.items() if not port_free(port)]
     if busy:
@@ -488,6 +520,27 @@ def signal_owned(state, sig):
         os.kill(pid, sig)
 
 
+def signal_if_owned(state, sig):
+    try:
+        signal_owned(state, sig)
+    except (ServerError, OSError):
+        if ownership(state) != "stopped":
+            raise
+
+
+def await_shutdown(state, timeout):
+    deadline = time.monotonic() + timeout
+    while True:
+        observed = ownership(state)
+        if observed == "stopped":
+            return True
+        if observed != "owned":
+            raise ServerError("server ownership changed or is unknown during shutdown; retain record")
+        if time.monotonic() >= deadline:
+            return False
+        time.sleep(0.1)
+
+
 def stop(data, timeout=15):
     data = Path(data).expanduser().resolve()
     if not data.is_dir():
@@ -496,30 +549,17 @@ def stop(data, timeout=15):
         state = read_state(data)
         if state is None:
             return {"status": "stopped", "data_dir": str(data)}
-        pid = state.get("pid")
-        if pid is None or (alive(pid) and not ours(state)):
+        observed = ownership(state)
+        if observed == "unknown":
             raise ServerError("server ownership is unknown; refusing to signal or erase record")
-        if ours(state):
+        if observed == "owned":
             state["phase"] = "stopping"
             atomic_json(data / "server.json", state)
-            signal_owned(state, signal.SIGTERM)
-            deadline = time.monotonic() + timeout
-            while running(pid) and time.monotonic() < deadline:
-                # A process that exits between the two checks, or lingers as a
-                # zombie, has stopped; only a running process that is no
-                # longer ours is an ownership change.
-                if not ours(state) and running(pid):
-                    raise ServerError("server ownership changed during shutdown; retain record")
-                time.sleep(0.1)
-            if running(pid):
-                signal_owned(state, signal.SIGKILL)
-                deadline = time.monotonic() + 5
-                while running(pid) and time.monotonic() < deadline:
-                    if not ours(state) and running(pid):
-                        raise ServerError("server ownership changed during shutdown; retain record")
-                    time.sleep(0.1)
-            if running(pid):
-                raise ServerError("server shutdown not established; retain record")
+            signal_if_owned(state, signal.SIGTERM)
+            if not await_shutdown(state, timeout):
+                signal_if_owned(state, signal.SIGKILL)
+                if not await_shutdown(state, 5):
+                    raise ServerError("server shutdown not established; retain record")
         (data / "server.json").unlink(missing_ok=True)
         return {"status": "stopped", "data_dir": str(data)}
 
@@ -528,14 +568,14 @@ def status(data):
     data = Path(data).expanduser().resolve()
     if not data.is_dir():
         return {"status": "stopped", "data_dir": str(data)}
-    with locked(data / ".lifecycle.lock"):
+    with locked(data / ".lifecycle.lock", shared=True):
         state = read_state(data)
         if state is None:
             return {"status": "stopped", "data_dir": str(data)}
-        pid = state.get("pid")
-        if pid is None or (alive(pid) and not ours(state)):
-            return {"status": "ownership_unknown", "data_dir": str(data), "pid": pid}
-        if not alive(pid):
+        observed = ownership(state)
+        if observed == "unknown":
+            return {"status": "ownership_unknown", "data_dir": str(data), "pid": state.get("pid")}
+        if observed == "stopped":
             return {"status": "stopped", "data_dir": str(data)}
         return describe(state, "running" if state.get("phase") == "running" and healthy(state) and
                         store_identity(data) == state["store_id"] else "unhealthy")

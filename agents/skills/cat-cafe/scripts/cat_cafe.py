@@ -2,6 +2,7 @@
 """Bounded CAT Cafe domain operations, shared by CLI and Gamelan."""
 import argparse
 import base64
+import contextlib
 import importlib.util
 from fractions import Fraction
 import hashlib
@@ -333,12 +334,8 @@ class Client:
         if bool(self.managed_data) != bool(self.store_id):
             raise ContractError("managed data directory and store identity must be bound together")
         if self.managed_data:
-            # Verify the managed source once, when the client is made (Gamelan
-            # makes one per dispatch). A replaced store fails this check with
-            # the old store_id, or changes the scope with the new one, so the
-            # next dispatch refuses it. Holding the lifecycle lock
-            # across every request would serialize all calls to exclude only
-            # a replacement within one call's window.
+            # Preliminary identity check, before a claim is admitted.
+            # Realization rechecks under its own shared lifetime lease.
             manager = local_manager()
             try:
                 with manager.managed_access(self.managed_data, self.url, self.store_id):
@@ -357,6 +354,19 @@ class Client:
             raise ContractError("explicit CAT_CAFE_URL, CAT_CAFE_WORKSPACE and CAT_CAFE_PROJECT required") from exc
 
     def request(self, method, path, query, body):
+        if not self.managed_data:
+            return self._request(method, path, query, body)
+        manager = local_manager()
+        with contextlib.ExitStack() as stack:
+            try:
+                stack.enter_context(manager.managed_access(self.managed_data, self.url, self.store_id))
+            except (manager.ServerError, OSError, ValueError) as exc:
+                raise NotSent("managed source not established: " + str(exc)) from exc
+            # Shared locks permit overlapping domain requests, including
+            # mutations. Only cooperating lifecycle changes must wait.
+            return self._request(method, path, query, body)
+
+    def _request(self, method, path, query, body):
         headers = {"Accept": "application/json", "x-cat-cafe-workspace": self.workspace,
                    "x-cat-cafe-project": self.project}
         if self.token:
