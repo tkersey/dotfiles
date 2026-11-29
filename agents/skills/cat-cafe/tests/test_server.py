@@ -119,6 +119,9 @@ class ServerTests(unittest.TestCase):
         with contextlib.redirect_stdout(io.StringIO()) as out:
             self.assertEqual(server.main(["env", "--data-dir", str(self.data)]), 0)
         self.assertIn(f"export CAT_CAFE_URL=http://127.0.0.1:{ports['http']}", out.getvalue())
+        # Repeated `eval "$(server.py env)"` does not grow NO_PROXY.
+        with patch.dict(os.environ, {"NO_PROXY": started["env"]["NO_PROXY"]}):
+            self.assertEqual(server.status(self.data)["env"]["NO_PROXY"], started["env"]["NO_PROXY"])
         state = server.read_state(self.data)
         self.assertEqual(server.stop(self.data)["status"], "stopped")
         self.assertFalse(server.endpoints_reserved(state))
@@ -552,6 +555,51 @@ class ServerTests(unittest.TestCase):
         with patch.object(server, "healthy", return_value=False), self.assertRaises(server.ServerError):
             server.start(self.data, ports, self.archive, timeout=0.5)
         self.assertEqual(server.LAUNCHED, {})
+
+    def test_stop_falls_back_when_the_kernel_refuses_pidfds(self):
+        # Python exposes pidfd calls by build headers; an older kernel (ENOSYS)
+        # or a seccomp profile (EPERM) refuses them at runtime.
+        for code in (errno.ENOSYS, errno.EPERM):
+            with self.subTest(errno=errno.errorcode[code]):
+                server.start(self.data, free_ports(), self.archive)
+                refused = OSError(code, os.strerror(code))
+                with patch.object(os, "pidfd_open", side_effect=refused, create=True), \
+                        patch.object(signal, "pidfd_send_signal", side_effect=refused, create=True):
+                    self.assertEqual(server.stop(self.data)["status"], "stopped")
+                self.assertEqual(server.LAUNCHED, {})
+
+    def test_interrupted_spawn_keeps_the_uncertain_launch(self):
+        # Interrupted inside Popen, a child may run with no recorded PID: the
+        # starting intent and reservation stay for explicit reconciliation.
+        ports = free_ports()
+        with patch.object(server.subprocess, "Popen", side_effect=KeyboardInterrupt):
+            with self.assertRaisesRegex(server.ServerError, "interrupted while spawning"):
+                server.start(self.data, ports, self.archive)
+        state = server.read_state(self.data)
+        self.assertEqual((state["phase"], state["pid"]), ("starting", None))
+        self.assertTrue(server.endpoints_reserved(state))
+        record = server.status(self.data)["record_sha256"]
+        server.reconcile(self.data, "established: the interrupted spawn left no process", expected_record=record)
+        self.assertFalse(server.endpoints_reserved(state))
+        # A failed fork or exec establishes non-launch: nothing is retained.
+        with patch.object(server.subprocess, "Popen", side_effect=OSError(errno.ENOENT, "no binary")):
+            with self.assertRaises(OSError):
+                server.start(self.data, ports, self.archive)
+        self.assertIsNone(server.read_state(self.data))
+        self.assertFalse(server.endpoints_reserved(state))
+
+    def test_malformed_endpoint_directory_is_not_this_domain(self):
+        state = {"domain": server.observation_domain(), "endpoint_directory": 7}
+        self.assertFalse(server.same_domain(state))
+
+    def test_results_survive_an_absent_stdout(self):
+        # stdout is None when fd 1 was closed at interpreter start.
+        for emit, args in ((server.emit, ("{}", 0)), (cat_cafe.emit, ("{}", 0, 1, "ran"))):
+            err = io.StringIO()
+            with patch.object(sys, "stdout", None), patch.object(sys, "stderr", err):
+                code = emit(*args)
+            self.assertEqual(code, args[1] if emit is server.emit else 1)
+            self.assertEqual(err.getvalue().splitlines()[-1], "{}")
 
     def test_unreapable_child_still_reports_the_launch_failure(self):
         # The child ignores SIGKILL past the wait (e.g. uninterruptible I/O):

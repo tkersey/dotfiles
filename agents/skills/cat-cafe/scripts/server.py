@@ -231,7 +231,8 @@ def same_domain(state):
         if "endpoint_directory" in state:
             reservation_directory(state)
         return True
-    except (OSError, ValueError, KeyError, ServerError):
+    except (OSError, ValueError, KeyError, TypeError, ServerError):
+        # A malformed record is not this domain's; it stays reconcilable.
         return False
 
 
@@ -454,7 +455,9 @@ def describe(state, status="running"):
            "OTEL_EXPORTER_OTLP_HEADERS": "", "OTEL_EXPORTER_OTLP_TRACES_HEADERS": "",
            "OTEL_EXPORTER_OTLP_LOGS_HEADERS": "", "OTEL_METRICS_EXPORTER": "none"}
     for key in ("NO_PROXY", "no_proxy"):
-        env[key] = ",".join(filter(None, [os.getenv(key), "127.0.0.1", "localhost", "::1"]))
+        # Deduplicated, so repeated `eval "$(server.py env)"` is idempotent.
+        hosts = [h for h in (os.getenv(key) or "").split(",") if h] + ["127.0.0.1", "localhost", "::1"]
+        env[key] = ",".join(dict.fromkeys(hosts))
     return {"status": status, **record_ref(state), "version": state["version"], "pid": state["pid"],
             **where, "workspace": WORKSPACE, "project": PROJECT,
             "store_id": state["store_id"], "provider_enabled": state["provider_enabled"],
@@ -914,6 +917,7 @@ def start_locked(data, ports, archive, timeout, providers):
     atomic_json(data / "server.json", state)
     process = None
     refused = False
+    spawn_uncertain = False
     try:
         try:
             reserve_endpoints(state)
@@ -927,8 +931,14 @@ def start_locked(data, ports, archive, timeout, providers):
         atomic_json(data / "server.json", state)
         fd = os.open(log_path, os.O_CREAT | os.O_WRONLY | os.O_APPEND | os.O_NOFOLLOW, 0o600)
         with os.fdopen(fd, "ab") as log:
-            process = subprocess.Popen([str(binary)], cwd=data, env=env, stdin=subprocess.DEVNULL,
-                                       stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
+            try:
+                process = subprocess.Popen([str(binary)], cwd=data, env=env, stdin=subprocess.DEVNULL,
+                                           stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
+            except OSError:
+                raise  # fork or exec failed: no server runs (Popen reaps a failed exec)
+            except BaseException:
+                spawn_uncertain = True  # interrupted, perhaps after the fork
+                raise
         state["pid"] = process.pid
         LAUNCHED[process.pid] = process
         deadline = time.monotonic() + timeout
@@ -971,6 +981,11 @@ def start_locked(data, ports, archive, timeout, providers):
         # Clean up the child we actually own, not another invocation's PID.
         # If cleanup fails the launch record remains for reconciliation, and
         # the error reports both the cleanup failure and the original one.
+        if spawn_uncertain:
+            # A child may run without a recorded PID: the starting intent is
+            # uncertain, so keep it and the reservation for reconciliation.
+            raise ServerError("launch interrupted while spawning; a server may be running: launch "
+                              f"record and reservation retained ({type(failure).__name__})") from failure
         try:
             if process is not None:
                 if process.poll() is None:
@@ -996,21 +1011,42 @@ def signal_owned(state, sig):
     if not ours(state):
         raise ServerError("process ownership changed; refusing signal")
     pid = state["pid"]
-    if hasattr(os, "pidfd_open") and hasattr(signal, "pidfd_send_signal"):
+    if pidfd_signal(state, pid, sig):
+        return
+    # macOS lacks pidfds, and an older kernel or a seccomp profile may refuse
+    # them at runtime: use the generation witness immediately before
+    # signalling the one process, not a process group. This is not an atomic
+    # OS capability against adversarial PID reuse.
+    if not ours(state):
+        raise ServerError("process ownership changed; refusing signal")
+    os.kill(pid, sig)
+
+
+def pidfd_signal(state, pid, sig):
+    """Signal through a pidfd; False when pidfds are unavailable here.
+
+    Python exposes the calls by build headers, not by what the running kernel
+    (pidfd_open needs Linux 5.3) or a seccomp profile allows.
+    """
+    if not (hasattr(os, "pidfd_open") and hasattr(signal, "pidfd_send_signal")):
+        return False
+    try:
         fd = os.pidfd_open(pid)
-        try:
-            if not ours(state):
-                raise ServerError("process ownership changed; refusing signal")
-            signal.pidfd_send_signal(fd, sig)
-        finally:
-            os.close(fd)
-    else:
-        # macOS lacks pidfds: use the generation witness immediately before
-        # signalling the one process, not a process group. This is not an
-        # atomic OS capability against adversarial PID reuse.
+    except OSError as exc:
+        if exc.errno in (errno.ENOSYS, errno.EPERM):
+            return False
+        raise
+    try:
         if not ours(state):
             raise ServerError("process ownership changed; refusing signal")
-        os.kill(pid, sig)
+        signal.pidfd_send_signal(fd, sig)
+    except OSError as exc:
+        if exc.errno in (errno.ENOSYS, errno.EPERM):
+            return False
+        raise
+    finally:
+        os.close(fd)
+    return True
 
 
 def signal_if_owned(state, sig):
@@ -1181,7 +1217,8 @@ def main(argv=None):
     parser.add_argument("--admission-timeout", type=float, default=ADMISSION_TIMEOUT,
                         help="seconds to wait for gate and lifecycle lease (0: nonblocking)")
     parser.add_argument("--enable-providers", action="store_true",
-                        help="explicitly enable provider credentials and possible online evaluations")
+                        help="explicitly enable provider credentials (queued jobs may then realize "
+                             "paid work; online rule evaluations stay disabled)")
     parser.add_argument("--reason", help="reconcile: why the exact recorded launch no longer runs")
     target = parser.add_mutually_exclusive_group()
     target.add_argument("--expected-record", help="record_sha256 from status")
@@ -1237,12 +1274,12 @@ def emit(text, code, lost=None):
     try:
         print(text)
         sys.stdout.flush()
-    except (OSError, ValueError):
-        with contextlib.suppress(OSError, ValueError):
+    except (OSError, ValueError, AttributeError):  # closed, or no stdout at all
+        with contextlib.suppress(OSError, ValueError, AttributeError):
             print("result could not be written to stdout; it follows:", file=sys.stderr)
             print(text, file=sys.stderr)
             sys.stderr.flush()
-        with contextlib.suppress(OSError, ValueError):
+        with contextlib.suppress(OSError, ValueError, AttributeError):
             devnull = os.open(os.devnull, os.O_WRONLY)
             os.dup2(devnull, sys.stdout.fileno())
             os.close(devnull)

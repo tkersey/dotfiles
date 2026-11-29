@@ -49,8 +49,8 @@ def canonical(value):
 
 def decode(value):
     if isinstance(value, (bytes, bytearray)):
-        # JSON is UTF-8: never sniff UTF-16/32 or skip a BOM, so CAT Cafe and
-        # Gamelan admit exactly the same captured bytes.
+        # JSON is UTF-8: never sniff UTF-16/32 or skip a BOM (Gamelan's rule
+        # too; Gamelan additionally bounds nesting and integer length).
         value = bytes(value).decode("utf-8")
     def reject_constant(name):
         raise ContractError("nonfinite JSON number")
@@ -1011,13 +1011,13 @@ def emit(text, code, lost, context):
     try:
         print(text)
         sys.stdout.flush()
-    except (OSError, ValueError) as exc:
-        with contextlib.suppress(OSError, ValueError):
+    except (OSError, ValueError, AttributeError) as exc:  # closed, or no stdout at all
+        with contextlib.suppress(OSError, ValueError, AttributeError):
             # The result may be the only record of an effect (a job ID): keep it.
             print(f"{context}: {exc}; it follows:", file=sys.stderr)
             print(text, file=sys.stderr)
             sys.stderr.flush()
-        with contextlib.suppress(OSError, ValueError):
+        with contextlib.suppress(OSError, ValueError, AttributeError):
             # The exit-time flush must not fail again and replace the status.
             devnull = os.open(os.devnull, os.O_WRONLY)
             os.dup2(devnull, sys.stdout.fileno())

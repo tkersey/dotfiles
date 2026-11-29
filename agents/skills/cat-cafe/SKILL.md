@@ -44,8 +44,8 @@ The local profile fixes SQLite, Badger, plugin and WASM-cache paths under
 the selected storage/cache, and the four loopback endpoints. Provider
 credentials and ambient database/plugin configuration are excluded by default.
 Use --enable-providers only with explicit authority for the capability:
-the server's existing jobs and rules may realize paid work autonomously when
-keys are configured. CAT Cafe is unauthenticated, even on loopback; it is not
+the server's existing jobs may realize paid work autonomously when keys are
+configured (online rule evaluations stay disabled). CAT Cafe is unauthenticated, even on loopback; it is not
 a security boundary against other local processes. A dedicated private
 environment is necessary for stronger isolation.
 
@@ -60,7 +60,8 @@ draining. Source identity includes the reservation; a missing listener does
 not grant another managed launch its port. Failure to inspect a process is
 not evidence that it has exited. Stop only the instance owned for this
 investigation, not an unrelated or previously shared server. Linux uses
-pidfds when available and reads Linux process generation from procfs without
+pidfds when the kernel allows them (otherwise, like macOS, a fresh ownership
+check immediately before the signal) and reads Linux process generation from procfs without
 ps or access to a replacement process's executable/cwd. Compare generations
 only within the recorded boot/PID/network observation domain. A mismatch in
 domain (including a different boot) requires explicit reconciliation; a

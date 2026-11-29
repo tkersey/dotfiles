@@ -23,9 +23,10 @@ continuations, or fail-open check machinery.
 
 All output is JSON. Nonzero exit means the requested operation was not
 established. If an established operation's result cannot be written (for
-example a closed pipe), the exit status still reflects the operation and the
-result is written to stderr instead (for observation_not_committed it is the
-only copy of the evidence). A mutation uses a compare-and-commit revision in an SQLite
+example a closed pipe), the exit status still reflects the operation.
+observation_not_committed, the only copy of its evidence, is then written to
+stderr in full; any other result is recovered by inspecting the run, as stderr
+says. A mutation uses a compare-and-commit revision in an SQLite
 transaction. An event or claim admits one journal transition. A receipt is committed
 independently before its candidate successor is evaluated; the journal then
 refers to that receipt and records its admitted or rejected disposition.
@@ -204,8 +205,9 @@ uv run --script scripts/gamelan_cli.py assimilate run.sqlite --receipt-id ID --r
 
 The first command resumes queued receipts without sending effects. A command
 that stages a receipt (or retains one) assimilates the queue only through that
-receipt, so a later receipt staged concurrently by another caller, and its
-failure, remain that caller's. The second
+receipt, reported in the transaction that journals it, so a later receipt
+staged concurrently by another caller, and its failure, remain that caller's.
+An earlier receipt that cannot be interpreted is named in the error. The second
 records the named first pending terminal disposition without evaluating its candidate
 and faults the run if it would otherwise fold. When the receipt would not fold
 (late evidence or an ambiguous observation), its record carries the reason as
@@ -246,4 +248,4 @@ CAT Cafe operations are explicitly dispatched with their native authorization
 contract. The consuming agent and CAT Cafe must enforce their own permissions
 and constraints.
 
-For native CAT Cafe dispatch, the claim includes the loaded interpreter source digest and the receipt contains acquired transport evidence. The interpretation decision records the interpreting implementation's source digest (and the dispatching one's, when they differ) and the envelope digest before successor admission. The versioned observation contract decides compatibility: an implementation satisfying the same contract can interpret a pending receipt. The digests are provenance, not a gate; a different contract version leaves the receipt pending. The independent CAT Cafe conformance corpus specifies required observable semantics; a declaration of compatibility is an implementation obligation, not a proof. Version 3 introduces a canonical bare collection projection with retained source encoding, a change to the program-facing semantic contract. The initial view also binds the observation contract; earlier experimental format-1 semantic journals with a different initial view cannot be silently replayed by this implementation. Raw receipt recovery remains format-1 compatible.
+For native CAT Cafe dispatch, the claim includes the loaded interpreter source digest and the receipt contains acquired transport evidence. The interpretation decision records the interpreting implementation's source digest (and the dispatching one's, whenever the claim pinned it) and the envelope digest before successor admission. The versioned observation contract decides compatibility: an implementation satisfying the same contract can interpret a pending receipt. The digests are provenance, not a gate; a different contract version leaves the receipt pending. The independent CAT Cafe conformance corpus specifies required observable semantics; a declaration of compatibility is an implementation obligation, not a proof. Version 3 introduces a canonical bare collection projection with retained source encoding, a change to the program-facing semantic contract. The initial view also binds the observation contract; earlier experimental format-1 semantic journals with a different initial view cannot be silently replayed by this implementation. Raw receipt recovery remains format-1 compatible.

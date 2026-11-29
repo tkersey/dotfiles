@@ -1555,12 +1555,29 @@ class ContractTests(unittest.TestCase):
             finally:
                 os.close(write_end)
             self.assertEqual(done.returncode, 0, done.stderr)
-            self.assertIn("result could not be written", done.stderr)
-            # The result itself survives on stderr: for observation_not_committed
-            # it is the only copy of the evidence.
-            self.assertEqual(json.loads(done.stderr.splitlines()[-1])["revision"], 0)
+            # The run holds this result: stderr points there instead of
+            # copying it (a `show` result may be large or confidential).
+            self.assertIn("result could not be written to stdout; inspect the run", done.stderr)
+            self.assertNotIn('"revision"', done.stderr)
             self.assertNotIn("Exception ignored", done.stderr)
             self.assertEqual(cli.stored(run)["revision"], 0)
+
+    def test_lost_uncommitted_observation_survives_on_stderr(self):
+        # An uncommitted observation exists nowhere else, so it alone is
+        # written to stderr whole when stdout is closed (or absent).
+        class Closed(io.StringIO):
+            def write(self, _):
+                raise BrokenPipeError(32, "Broken pipe")
+        uncommitted = {"status": "observation_not_committed", "message": "database is locked",
+                       "observation": {"op": "cat-observe", "receipt": "cat-cafe-response:x"}}
+        argv = ["cat-cafe", "run.sqlite", "--revision", "1", "--id", "1.0", "--cat-cafe-dir", str(CAT_DIR)]
+        for stdout in (Closed(), None):
+            err = io.StringIO()
+            with self.subTest(stdout=type(stdout).__name__), \
+                    patch.object(cli, "dispatch_cat_cafe", return_value=uncommitted), \
+                    patch.object(sys, "stdout", stdout), patch.object(sys, "stderr", err):
+                self.assertEqual(cli.main(argv), 1)
+            self.assertEqual(json.loads(err.getvalue().splitlines()[-1]), uncommitted)
 
     def test_unterminated_string_scan_is_linear(self):
         # The pre-parse scan must not be slower than the parser: retrying the
@@ -1688,6 +1705,92 @@ class ContractTests(unittest.TestCase):
                 self.assertEqual(view["completed"][0]["receipt"], "ours")
                 self.assertEqual(view["status"], "observation_pending")
                 self.assertEqual([r["id"] for r in view["unassimilated"]], [theirs])
+
+    def test_claim_effect_class_is_the_operations(self):
+        # A caller cannot relabel an effect as a read (then close it as
+        # failed): the effect class is the operation's, checked on replay too.
+        with self.assertRaisesRegex(ValueError, "effect class differs"):
+            cli.simulate(self.cat_program("jobs.submit", {"body": {}}), [START, {
+                "op": "claim", "id": "1.0", "binding": {"effect": "read", "scope": SCOPE,
+                                                        "authorization": None}}])
+        # Gamelan's table is CAT Cafe's catalog under this contract.
+        self.assertEqual(cli.CAT_EFFECTS, {name: self.cat.describe(name)["effect"]
+                                           for name in (*self.cat.OPERATIONS, *self.cat.LOCAL)})
+
+    def test_a_read_cannot_be_rejected(self):
+        # rejected establishes that an effect was never sent; a read's
+        # failure (sent or not) is failed, as CAT Cafe's dispatch reports it.
+        claim = {"op": "claim", "id": "1.0", "binding": {"effect": "read", "scope": SCOPE,
+                                                         "authorization": None}}
+        rejected = {"op": "cat-observe", "run": None, "id": "1.0", "receipt": "manual",
+                    "envelope_json": cli.encode({"operation": "traces.get", "status": "rejected",
+                                                 "scope": {"workspace": "w", "project": "p"},
+                                                 "capture": {"http_status": 403}})}
+        with self.assertRaisesRegex(ValueError, "does not report rejected for a read"):
+            cli.simulate(self.cat_program("traces.get", {"trace_id": "t"}), [START, claim, rejected])
+
+    def test_receipt_is_reported_in_the_transaction_that_journals_it(self):
+        # Our receipt committed, a contended confirmation pass must not turn
+        # it into observation_retained; and a stuck earlier receipt is named.
+        class Contended:
+            def __init__(self, db):
+                self.db, self.begins = db, 0
+            def __enter__(self):
+                return self.db.__enter__()
+            def __exit__(self, *exc):
+                return self.db.__exit__(*exc)
+            def execute(self, sql, *args):
+                if sql == "BEGIN IMMEDIATE":
+                    self.begins += 1
+                    if self.begins > 1:
+                        raise sqlite3.OperationalError("database is locked")
+                return self.db.execute(sql, *args)
+            def __getattr__(self, name):
+                return getattr(self.db, name)
+        class Older:
+            INTERPRETATION_CONTRACT = "cat-cafe.observation/v2"
+        raw = b'{"trace_id":"t","all_nodes":[]}'
+        scope = {"workspace": "w", "project": "p"}
+        stuck = {"operation": "traces.get", "scope": scope, "status": "acquired", "capture": {
+            "encoding": "base64", "body": base64.b64encode(raw).decode(), "bytes": len(raw),
+            "sha256": hashlib.sha256(raw).hexdigest(), "complete": True, "http_status": 200}}
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "run.sqlite"
+            run = cli.initialize(path, self.cat_program("traces.get", {"trace_id": "t"}))["run"]
+            self.store(path, START, 0)
+            self.store(path, {"op": "claim", "id": "1.0", "binding": {
+                "effect": "read", "scope": SCOPE, "authorization": None}}, 1)
+            failed = {"op": "cat-observe", "run": run, "id": "1.0", "receipt": "ours",
+                      "envelope_json": cli.encode({"operation": "traces.get", "scope": scope,
+                                                   "status": "failed", "error": "HTTP 503"})}
+            with contextlib.closing(cli.open_run(path)) as db:
+                mine = cli.stage(db, failed, None, correlated=True)
+                view = cli.assimilate_db(Contended(db), through=mine)
+            self.assertEqual(view["completed"][0]["receipt"], "ours")
+            late = {"op": "cat-observe", "run": run, "id": "1.0", "receipt": "stuck",
+                    "envelope_json": cli.encode(stuck)}
+            with contextlib.closing(cli.open_run(path)) as db:
+                blocking = cli.stage(db, late, None, correlated=True)
+                ours = cli.stage(db, {**failed, "receipt": "ours again"}, None, correlated=True)
+                with self.assertRaisesRegex(ValueError, f"receipt {blocking} remains pending"):
+                    cli.assimilate_db(db, cat_module=Older(), through=ours)
+
+    def test_retained_receipt_keeps_its_reason_in_a_faulted_run(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "run.sqlite"
+            run = cli.initialize(path, self.program)["run"]
+            for rev, op in enumerate(self.trace[:3]):
+                self.store(path, op, rev)
+            for reason, operation in (("first exceeds budget", self.trace[3]),
+                                      ("second exceeds budget", self.trace[4])):
+                revision = cli.stored(path)["revision"]
+                with contextlib.closing(cli.open_run(path)) as db:
+                    receipt_id = cli.stage(db, {**operation, "run": run}, revision)
+                view = cli.assimilate(path, reason, receipt_id)
+            self.assertEqual(view["fault"]["error"], "first exceeds budget")
+            self.assertEqual([entry["retained"] for entry in view["completed"]],
+                             ["first exceeds budget", "second exceeds budget"])
+            self.assertEqual(view, cli.stored(path))
 
     def test_simulation_reports_why_a_receipt_was_not_assimilated(self):
         class Older:

@@ -29,9 +29,27 @@ INTERPRETATION_CONTRACT = "cat-cafe.observation/v3"
 # Statuses CAT Cafe derives from a response; its interpreter checks each.
 INTERPRETED = ("ok", "partial", "pending", "unverified_measurement", "inconclusive",
                "measurement_failed")
-# Failure statuses CAT Cafe reports only for one effect class.
-EFFECT_ONLY = ("effect_unknown",)
+# Failure statuses CAT Cafe reports only for one effect class: an unknown or
+# refused (nothing sent) effect, versus a failed read or local computation.
+EFFECT_ONLY = ("effect_unknown", "rejected")
 NON_EFFECT_ONLY = ("failed",)
+# Each operation's effect class under this observation contract (CAT Cafe's
+# describe(); a test keeps them equal). Replay checks claims without CAT Cafe.
+CAT_EFFECTS = {
+    "server.info": "read", "projects.list": "read", "traces.search": "read",
+    "traces.get": "read", "traces.node": "read", "scores.list": "read",
+    "scores.record": "write", "evaluators.kinds": "read", "evaluators.list": "read",
+    "evaluators.get": "read", "evaluators.test": "paid_or_compute",
+    "evaluators.publish": "write", "evaluators.revise": "write",
+    "jobs.submit": "paid_or_compute", "jobs.get": "read", "jobs.list": "read",
+    "jobs.replay": "paid_or_compute", "datasets.list": "read", "datasets.get": "read",
+    "datasets.examples": "read", "datasets.import": "write", "datasets.add": "write",
+    "experiments.list": "read", "experiments.get": "read", "experiments.runs": "read",
+    "experiments.evaluations": "read", "experiments.compare": "read",
+    "rules.list": "read", "rules.get": "read", "rules.create": "ongoing",
+    "rules.update": "ongoing", "rules.preview": "read", "rules.backfill": "paid_or_compute",
+    "compare.paired": "local", "datasets.fingerprint": "local", "calibrate.binary": "local",
+}
 
 
 def require(condition, message):
@@ -799,6 +817,10 @@ class Machine:
                 shape(operation, {"op", "id", "binding"})
                 binding = operation["binding"]
                 validate_binding(binding)
+                # The effect class is the operation's, never the caller's
+                # choice: the status partition and authorization depend on it.
+                require(binding["effect"] == CAT_EFFECTS.get(item["request"]["operation"]),
+                        "claim effect class differs from the CAT Cafe operation's")
                 scope = binding["scope"]
                 intended = item["request"].get("scope")
                 if intended is not None:
@@ -868,17 +890,22 @@ class Machine:
                 if rejection is not None and self.fault is None:
                     self.fault = {"revision": self.revision, "id": operation["id"],
                                   "error": rejection}
-                self.finish(operation["id"], outcome, result, operation["receipt"], summary)
+                # Retained without evaluation, it never folds (even in an
+                # already-faulted run): keep its own reason on its record.
+                self.finish(operation["id"], outcome, result, operation["receipt"], summary,
+                            retained=rejection)
         else:
             raise ValueError("unknown operation")
         return self.view()
 
-    def finish(self, oid, outcome, result, receipt, summary=None):
+    def finish(self, oid, outcome, result, receipt, summary=None, retained=None):
         item = self.work.pop(oid)
         entry = {**item, "state": "resolved", "outcome": outcome, "receipt": receipt,
                  "result": result, "folded": self.fault is None}
         if summary is not None:
             entry["summary"] = summary
+        if retained is not None:
+            entry["retained"] = retained
         self.completed.append(entry)
         if self.fault is None:
             self.fold(item["result_tag"], {"outcome": outcome, "result": result,
@@ -1045,9 +1072,11 @@ def stage(db, operation, revision, correlated=False):
 def assimilate_db(db, retain_reason=None, receipt_id=None, *, cat_module=None, through=None):
     """Admit a complete successor or retain evidence against its predecessor.
 
-    With `through` (or a retention), stop once that receipt is journaled:
-    a later receipt, perhaps staged concurrently by another caller, is that
-    caller's to assimilate, and its failure must not be reported as ours.
+    With `through` (or a retention), return in the transaction that
+    journals that receipt: a later receipt, perhaps staged concurrently by
+    another caller, is that caller's to assimilate, and nothing after our
+    commit can report our receipt as unassimilated. A receipt that cannot be
+    interpreted is named in the error: it may be blocking a later one.
     """
     require((retain_reason is None) == (receipt_id is None),
             "retention requires both a reason and the observed pending receipt id")
@@ -1060,8 +1089,7 @@ def assimilate_db(db, retain_reason=None, receipt_id=None, *, cat_module=None, t
             db.execute("BEGIN IMMEDIATE")
             machine = reconstruct(db)
             queue = pending_receipts(db)
-            if not queue or (through is not None and retain_reason is None and
-                             all(entry["id"] != through for entry in queue)):
+            if not queue:
                 require(retain_reason is None, "no pending receipt to retain")
                 return inspect_db(db, machine)
             entry = queue[0]
@@ -1075,7 +1103,10 @@ def assimilate_db(db, retain_reason=None, receipt_id=None, *, cat_module=None, t
             # without evaluation is explicit. Reuse the same interpretation
             # for the rejected-candidate path.
             item = machine.show(operation["id"]) if operation["op"] == "cat-observe" else None
-            interpretation = derive_interpretation(operation, item, cat_module, rejection)
+            try:
+                interpretation = derive_interpretation(operation, item, cat_module, rejection)
+            except Exception as exc:
+                raise ValueError(f"receipt {entry['id']} remains pending: {exc}") from exc
             if rejection is None:
                 try:
                     successor = digest(machine.apply(operation, interpretation=interpretation))
@@ -1090,6 +1121,8 @@ def assimilate_db(db, retain_reason=None, receipt_id=None, *, cat_module=None, t
                           VALUES (?, ?, ?, ?, ?)""",
                        (machine.revision, successor, entry["id"], rejection,
                         encode(interpretation) if interpretation is not None else None))
+            if entry["id"] == through:
+                return inspect_db(db, machine)
 
 
 def execute_db(db, operation=None, revision=None, *, correlated=False, expected_run=None, cat_module=None):
@@ -1344,24 +1377,28 @@ def main(argv=None):
         code = 1 if result.get("status") in ("observation_not_committed", "observation_retained") else 0
     except Exception as exc:
         result, code = {"status": "error", "message": str(exc)}, 1
-    return emit(encode(result), code)
+    # Only an uncommitted observation exists nowhere else: a lost result of
+    # any other command is recovered by inspecting the run.
+    return emit(encode(result), code, keep=result.get("status") == "observation_not_committed")
 
 
-def emit(text, code):
+def emit(text, code, keep=False):
     """Write the result; the exit status reflects the operation, not delivery."""
     try:
         print(text)
         sys.stdout.flush()
-    except (OSError, ValueError):
-        # A closed pipe: the operation's outcome stands. The result may be the
-        # only copy of evidence (observation_not_committed), so it goes to
-        # stderr whole. Point stdout at /dev/null so the exit-time flush
-        # cannot fail again and replace this status.
-        with contextlib.suppress(OSError, ValueError):
-            print("result could not be written to stdout; it follows:", file=sys.stderr)
-            print(text, file=sys.stderr)
+    except (OSError, ValueError, AttributeError):
+        # A closed pipe (or no stdout at all): the operation's outcome stands.
+        # Point stdout at /dev/null so the exit-time flush cannot fail again
+        # and replace this status.
+        with contextlib.suppress(OSError, ValueError, AttributeError):
+            if keep:
+                print("result could not be written to stdout; it follows:", file=sys.stderr)
+                print(text, file=sys.stderr)
+            else:
+                print("result could not be written to stdout; inspect the run", file=sys.stderr)
             sys.stderr.flush()
-        with contextlib.suppress(OSError, ValueError):
+        with contextlib.suppress(OSError, ValueError, AttributeError):
             devnull = os.open(os.devnull, os.O_WRONLY)
             os.dup2(devnull, sys.stdout.fileno())
             os.close(devnull)
