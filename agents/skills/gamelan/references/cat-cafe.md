@@ -87,59 +87,60 @@ on replay or inspection.
 A successful native invocation can report ok, partial, pending,
 unverified_measurement, inconclusive, measurement_failed, measurement_mismatch,
 failed or rejected.
-These are terminal **observations of this invocation**, not evidence that the
-underlying job or investigation succeeded. The kernel receives the declared
-result event with outcome "observed" and a result object containing status,
-envelope_json, data_projected, and, when representable, data. String data.id
-and data.next_cursor are also exposed at the result top level. If any part of
-data cannot fit the VM's integer-only JSON domain, data_projected is false:
-the entire serialized envelope remains available. Do not substitute a
-rounded score, empty object or fabricated judgment.
+These are terminal **observations of this invocation**, not proof that the
+underlying investigation succeeded. The result contains status, scope and the
+retained envelope_json. String data.id, data.next_cursor and revision_id from
+an admissible response are also exposed directly.
 
-CAT Cafe supplies an operation-specific measurement_projection for
-completed evaluator responses (jobs and unsaved evaluator tests). It has a
-source (capture or normalized), metrics keyed by metric name, issues, and
-available job/trace/template/revision identities. A numeric metric is a
-record with status "numeric", score_type, and value {"kind":"decimal",
-"text":"0.850"}; integral scores use exactly the same form ("1"). The
-projection preserves JSON numeric kind, so string or Boolean scores are
-invalid, not numbers. Missing, invalid and categorical metrics do not carry
-a numeric value. Duplicate metric names are invalid. Numeric validity is
-only a representational check, not adjudication of the property measured.
-For compare.paired, use the numeric value's text only after establishing
-measurement identity and coverage. A normalized source cannot claim the
-original response's decimal lexemes.
+Every admitted data value uses one structural representation, data_exact:
+value contains the VM-representable tree; numbers maps each unrepresentable
+number's path (keys/indices) to its original literal text; source is capture
+or envelope. For an integer-only tree numbers is empty and data_projected is
+true. A fractional field is represented by a null and a matching path entry.
+Original nulls and strings have no such entry. There is no duplicate result.data
+view; use result.data_exact.value. Preserve the side table when claiming full
+fidelity. Capture bytes remain authoritative for all original lexemes.
 
-Generic data that the VM cannot hold (any fraction, such as a span's
-temperature attribute in a trace tree) is also delivered as `data_exact`,
-so one fractional field does not hide the structure: `value` is the data with
-each such number replaced by null, and `numbers` lists each one's `path`
-(keys and indices) and exact `text`. Strings stay strings and original nulls
-are not listed, so no type is erased: a null is a number exactly when its
-path is listed. `source` is `capture` (the server's own digits, from a
-verified complete capture) or `envelope`.
+CAT Cafe defines the versioned cat-cafe.measurement/v1 interpretation for
+completed evaluator responses, including available job/trace/template/revision
+identities and all distinct metric identities with coverage and issues.
+Numeric, categorical, missing, invalid and explicitly withheld are distinct
+variants. Numeric values contain kind:decimal and the exact number text;
+a string or Boolean score is not a number. A categorical record has no numeric
+value. Capture sources bind a verified capture digest; normalized sources
+cannot claim original digits. Measurement validity is representational, not
+adjudication of property adequacy.
 
-Capture integrity (base64, length, digest, completeness metadata and
-agreement with normalized data when supplied) is checked before admitting a
-positive observation. A mismatch retains the envelope but withholds data
-and typed measurements; reads fail and effects remain unknown. A
-measurement projection is admitted only when every value it supplies is
-witnessed by the evidence it names (the verified capture, or the data for a
-normalized source): its identifiers, and for each numeric or categorical
-metric a single row with that metric name, the same score type, and the same
-JSON number text (within the bounded decimal grammar, 0 or 1 for binary) or
-label. CAT Cafe still decides which rows are invalid or missing, so a
-projection can withhold a value but never supply one the evidence lacks. A
-projection that is not admitted is recorded as `projection_rejected` with the
-reason, never silently dropped. Manual observations remain caller-attested
-rather than authenticated.
+An optional measurement_projection in an envelope is a proposed assertion,
+not executable truth. CAT Cafe derives the canonical interpretation from
+eligible operation, status and response evidence, then checks the whole
+proposed object, including classifications, identifiers, coverage and fields.
+Omitting a proposal allows canonical derivation. Selective withholding requires
+a separate measurement_withhold object mapping observed metric names to
+nonblank reasons, and produces explicit withheld records with original
+disposition, identity and counts. It cannot fabricate missingness or suppress
+coverage. A rejected proposal is recorded as projection_rejected. An
+inconsistent positive measurement status is not admitted as positive.
 
-The program receives that full result. The view shows a summary instead:
-status, data_projected, capture_verified (when present), measurement_projection
-source/digest or projection_rejected, data_exact source and count, id, next_cursor, `envelope` (sha256 and bytes of
-envelope_json), `data_sha256`, error and capture metadata (bytes, sha256,
-complete, http_status). Use `show --id OCCURRENCE` for the full result,
-with `--out` for confidential or large evidence.
+Attributable receipts are committed before interpretation. The semantic journal
+retains the actual canonical decision, its contract, and the envelope digest;
+replay checks its identity without loading CAT Cafe. If the interpreter is
+unavailable, the receipt remains pending. Use assimilate with the appropriate
+CAT Cafe directory (or the installed sibling) rather than repeat the effect.
+Manual envelopes remain caller-attested; this is consistency, not authenticity.
+
+Capture integrity (base64, length, digest, completeness and normalized-data
+correspondence) is checked before admitting positive data. A mismatch preserves
+the original receipt but reads fail and effects remain unknown. The native
+HTTP decoder still bounds ordinary data to finite binary64 values for
+fractional numbers. A valid JSON number outside that decoding contract can
+be retained as raw bytes with a failed/unknown disposition; no exact projection
+or measurement success is claimed for it.
+
+The view summarizes the envelope, interpretation and data_exact digests,
+number count, status, identifiers, capture metadata and projection disposition.
+Use show --id OCCURRENCE for the semantic record, show --receipt ID for the
+raw evidence, and --out for private materialization.
 
 Branch on the native status and coverage. For a pending job, emit a subsequent
 jobs.get request using the recorded job ID when polling is authorized and

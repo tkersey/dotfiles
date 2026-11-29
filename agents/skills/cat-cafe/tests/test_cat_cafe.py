@@ -163,7 +163,11 @@ class Tests(unittest.TestCase):
                        {"url": "https://example.invalid:bad"},
                        {"url": "https://example.invalid:99999"},
                        {"url": "https://" + "a" * 64 + ".invalid"},
-                       {"url": "http://éxample.invalid"}):
+                       {"url": "http://éxample.invalid"},
+                       {"url": "http://exa\nmple.invalid"}, {"url": "http://exa\tmple.invalid"},
+                       {"url": "http://example .invalid"}, {"url": "http://example%20.invalid"},
+                       {"url": "http://example.invalid?"}, {"url": "http://example.invalid#"},
+                       {"url": "http://example.invalid:"}):
             values = {"url": "https://example.invalid", "workspace": "w", "project": "p",
                       **kwargs}
             with self.assertRaises(ContractError):
@@ -294,6 +298,42 @@ class Tests(unittest.TestCase):
         normalized = execute("jobs.get", {"job_id":"j"}, FakeClient(cat_cafe.decode(raw)))
         self.assertEqual(normalized["measurement_projection"]["source"], "normalized")
         self.assertEqual(normalized["measurement_projection"]["metrics"]["decimal"]["value"]["text"], "0.85")
+
+    def test_canonical_interpretation_distinguishes_withholding_from_missingness(self):
+        import cat_cafe
+        value = {"id":"j","status":"completed","scores":[
+            {"metric_name":"m","score_type":"continuous","score_id":"s1","score":1},
+            {"metric_name":"n","score_type":"continuous"}]}
+        envelope = {"operation":"jobs.get","status":"unverified_measurement","data":value}
+        full = cat_cafe.admit_measurement(envelope)["measurement_projection"]
+        self.assertEqual(full["coverage"]["counts"]["numeric"], 1)
+        self.assertEqual(full["coverage"]["counts"]["missing"], 1)
+        selected = cat_cafe.admit_measurement({**envelope, "measurement_withhold":{"m":"not suitable for claim"}})
+        record = selected["measurement_projection"]["metrics"]["m"]
+        self.assertEqual(record, {"score_type":"continuous","score_id":"s1","status":"withheld",
+                                  "original_status":"numeric","reason":"not suitable for claim"})
+        self.assertEqual(selected["measurement_projection"]["coverage"]["counts"]["withheld"], 1)
+        self.assertEqual(selected["measurement_projection"]["coverage"]["counts"]["missing"], 1)
+        for bad in ({"unknown":"reason"}, {"m":""}, {"n":"reason"}):
+            self.assertIn("projection_rejected",
+                          cat_cafe.admit_measurement({**envelope,"measurement_withhold":bad}))
+        self.assertIn("projection_rejected", cat_cafe.admit_measurement({
+            **envelope, "measurement_projection":{**full, "metrics":{}}}))
+        args = {"measurement_id":"v1","direction":"higher","cases":[{
+            "id":"a","baseline":{"status":"observed","measurement_id":"v1","score":"1"},
+            "candidate":{"status":"withheld"}}]}
+        paired = execute("compare.paired",args)["data"]
+        self.assertEqual(paired["counts"]["unavailable"],1)
+        self.assertEqual(paired["rows"][0]["candidate_status"],"withheld")
+        self.assertIsNone(paired["mean_delta"])
+
+    def test_finite_number_outside_native_decoder_is_retained_not_success(self):
+        import cat_cafe
+        raw = b'{"id":"j","status":"completed","scores":[{"score":1e400}]}'
+        result = execute("jobs.get", {"job_id":"j"}, FakeClient(cat_cafe.Capture(raw, True, 200)))
+        self.assertEqual(result["status"], "failed")
+        self.assertNotIn("measurement_projection", result)
+        self.assertEqual(base64.b64decode(result["capture"]["body"]), raw)
 
     def test_revision_expectation_is_postcondition_not_server_selector(self):
         response = {"id": "j", "status": "pending", "revision_id": "v2"}

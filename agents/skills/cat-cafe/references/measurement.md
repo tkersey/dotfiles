@@ -67,11 +67,14 @@ from evaluator responses. Only a record with status numeric supplies a
 a Boolean, invalid binary score, duplicate metric or missing value cannot
 supply that record. Both integer and fractional JSON scores have the same
 typed form. The source is capture (with its digest) or normalized; the latter
-cannot recover original digits. Gamelan admits a projection only when each
-value it supplies matches the evidence it names, and records the reason
-otherwise (`projection_rejected`). Adjudicate measurement identity before
-passing the text here. Missing,
-failed and inconclusive sides carry no score. The operation reports each
+cannot recover original digits. The canonical cat-cafe.measurement/v1
+interpreter determines the complete record and coverage for eligible evaluator
+responses. A supplied projection must equal that interpretation, including all
+identities, variants and coverage. Explicit measurement_withhold maps observed
+metric names to reasons and preserves withheld identity and original status;
+withholding is not missingness. Rejected proposals remain in evidence with
+projection_rejected. Adjudicate measurement identity before passing the text
+here. Missing, failed, inconclusive and withheld sides carry no score. The operation reports each
 pair's disposition and exact candidate-minus-baseline delta only where both
 observed scores share the requested measurement identity. Arithmetic uses
 exact rational strings (for example "1/5"); mean_delta is null with no

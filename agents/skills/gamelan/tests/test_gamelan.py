@@ -294,7 +294,7 @@ class ContractTests(unittest.TestCase):
             self.store(path, self.trace[0], 0)
             result = cli.dispatch_cat_cafe(path, 1, "1.0", CAT_DIR)
             self.assertEqual(result["completed"][0]["outcome"], "observed")
-            data = cli.show(path, "1.0")["result"]["data"]
+            data = cli.show(path, "1.0")["result"]["data_exact"]["value"]
             self.assertEqual(data["counts"]["false_fail"], 1)
             self.assertEqual(result, cli.stored(path))
             with self.assertRaises(ValueError):
@@ -637,7 +637,9 @@ class ContractTests(unittest.TestCase):
             shown = cli.show(path, "1.0")
             envelope = cli.external_json(shown["result"]["envelope_json"])
             self.assertEqual(base64.b64decode(envelope["capture"]["body"]), payload)
-            self.assertEqual(shown["result"]["data"], cli.decode(payload))
+            self.assertEqual(shown["result"]["data_exact"]["value"], cli.decode(payload))
+            self.assertNotIn("data", shown["result"])
+            self.assertEqual(shown["result"]["data_exact"]["numbers"], [])
             self.assertEqual(cli.evidence_ref(shown["result"]["envelope_json"]), summary["envelope"])
             out = Path(tmp) / "evidence.json"
             with contextlib.redirect_stdout(io.StringIO()) as printed:
@@ -1029,7 +1031,7 @@ class ContractTests(unittest.TestCase):
                                      expected)
                     view = cli.dispatch_cat_cafe(path, view["revision"], request["id"], CAT_DIR)
                     self.assertEqual(view["status"], "complete")
-                    compared = cli.show(path, request["id"])["result"]["data"]
+                    compared = cli.show(path, request["id"])["result"]["data_exact"]["value"]
                     self.assertEqual(compared["counts"]["better"], 1)
                 self.assertEqual(view, cli.stored(path))
 
@@ -1106,8 +1108,9 @@ class ContractTests(unittest.TestCase):
             view = cli.dispatch_cat_cafe(path, view["revision"], "1.0", CAT_DIR)
             summary = view["completed"][0]["result"]
             self.assertFalse(summary["data_projected"])
-            self.assertEqual(summary["data_exact"], {"source": "capture", "numbers": 1})
             exact = view["ready"][0]["request"]["input"]  # what the program received
+            self.assertEqual(summary["data_exact"],
+                             {"source":"capture","numbers":1,"sha256":cli.digest(exact)})
             node = exact["value"]["all_nodes"][0]
             self.assertEqual((node["id"], node["children"]), ("n1", ["n2"]))
             self.assertIsNone(node["raw_attributes"]["gen_ai.request.temperature"])
@@ -1117,6 +1120,22 @@ class ContractTests(unittest.TestCase):
             self.assertEqual(exact["numbers"], [{
                 "path": ["all_nodes", 0, "raw_attributes", "gen_ai.request.temperature"],
                 "text": "0.70"}])
+        # The identical VM program also sees the identical shape when all
+        # numbers are native integers.
+        integer_raw = raw.replace(b'0.70', b'0')
+        with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, ENV, clear=True), \
+                patch.object(cli, "load_cat_cafe", return_value=self.cat), \
+                patch("urllib.request.OpenerDirector.open",
+                      side_effect=lambda *a, **k: io.BytesIO(integer_raw)):
+            path = Path(tmp) / "run.sqlite"
+            cli.initialize(path, program)
+            self.store(path, START, 0)
+            view = cli.dispatch_cat_cafe(path, 1, "1.0", CAT_DIR)
+            self.assertTrue(view["completed"][0]["result"]["data_projected"])
+            exact = view["ready"][0]["request"]["input"]
+            self.assertEqual(exact["numbers"], [])
+            self.assertEqual(exact["value"]["all_nodes"][0]["raw_attributes"]
+                             ["gen_ai.request.temperature"], 0)
         with self.remote(return_value={"trace_id": "t", "cost": 0.25}) as (path, remote):
             cli.initialize(path, self.cat_program("traces.get", {"trace_id": "t"}))
             self.store(path, START, 0)
@@ -1126,74 +1145,127 @@ class ContractTests(unittest.TestCase):
                              ("envelope", {"trace_id": "t", "cost": None},
                               [{"path": ["cost"], "text": "0.25"}]))
 
-    def measured(self, projection, raw=None, status="unverified_measurement", data=None):
-        """Simulate a caller-supplied jobs.get observation."""
-        claim = {"op": "claim", "id": "1.0", "binding": {
-            "effect": "read", "scope": SCOPE, "authorization": None}}
-        envelope = {"operation": "jobs.get", "scope": {"workspace": "w", "project": "p"},
-                    "status": status, "data": data if data is not None else cli.external_json(raw),
-                    "measurement_projection": projection}
+    def measured(self, projection, raw=None, status="unverified_measurement", data=None,
+                 operation="jobs.get", withheld=None):
+        claim = {"op":"claim", "id":"1.0", "binding":{
+            "effect":"read", "scope":SCOPE, "authorization":None}}
+        envelope = {"operation":operation,"scope":{"workspace":"w","project":"p"},
+                    "status":status,"data":data if data is not None else cli.external_json(raw)}
+        if projection is not None:
+            envelope["measurement_projection"] = projection
+        if withheld is not None:
+            envelope["measurement_withhold"] = withheld
         if raw is not None:
             envelope["capture"] = self.cat.Capture(raw, True, 200).evidence()
-        view = cli.simulate(self.cat_program("jobs.get", {"job_id": "j"}), [START, claim, {
-            "op": "cat-observe", "run": None, "id": "1.0", "receipt": "manual",
-            "envelope_json": cli.encode(envelope)}])
+        arguments = {"job_id":"j"} if operation == "jobs.get" else {"trace_id":"t"}
+        view = cli.simulate(self.cat_program(operation, arguments), [START, claim, {
+            "op":"cat-observe","run":None,"id":"1.0","receipt":"manual",
+            "envelope_json":cli.encode(envelope)}])
         return view["completed"][0]["result"]
 
-    def test_projection_values_must_be_witnessed_by_the_evidence(self):
+    def test_projection_must_equal_canonical_interpretation(self):
         raw = (b'{"id":"j","status":"completed","revision_id":"r1","scores":['
-               b'{"metric_name":"m","score_type":"continuous","score":0.10},'
+               b'{"metric_name":"m","score_type":"continuous","score_id":"s1","score":0.10},'
                b'{"metric_name":"b","score_type":"binary","score":1},'
                b'{"metric_name":"s","score_type":"continuous","score":"0.99"},'
                b'{"metric_name":"two","score_type":"binary","score":2},'
                b'{"metric_name":"c","score_type":"categorical","label":"ok"},'
                b'{"metric_name":"d","score_type":"continuous","score":0},'
-               b'{"metric_name":"d","score_type":"continuous","score":1}]}')
-        honest = self.cat.measurement_projection(
-            "jobs.get", self.cat.decode(raw), self.cat.Capture(raw, True, 200))
-        self.assertIn("measurement_projection", self.measured(honest, raw))
+               b'{"metric_name":"d","score_type":"continuous","score":1},'
+               b'{"metric_name":"u","score_type":"unknown","score":1},'
+               b'{"metric_name":"bool","score_type":"categorical","label":true},'
+               b'{"metric_name":"absent","score_type":"categorical"}]}')
+        honest = self.cat.measurement_projection("jobs.get",self.cat.decode(raw),
+                                                 self.cat.Capture(raw,True,200))
+        self.assertIn("measurement_projection",self.measured(honest,raw))
+        self.assertIn("measurement_projection",self.measured(None,raw))
 
         def forged(**metrics):
             p = copy.deepcopy(honest)
             p["metrics"].update(metrics)
             return p
         numeric = lambda text, kind="continuous": {
-            "status": "numeric", "score_type": kind, "value": {"kind": "decimal", "text": text}}
-        for projection, reason in (
-                (forged(m=numeric("0.99")), "value is not the evidence's number"),
-                (forged(s=numeric("0.99")), "value is not the evidence's number"),
-                (forged(d=numeric("0")), "not uniquely witnessed"),
-                (forged(two=numeric("2", "binary")), "binary score is not zero or one"),
-                (forged(c={"status": "categorical", "score_type": "categorical",
-                           "label": "bad"}), "label is not the evidence's"),
-                (forged(m={"status": "missing", "value": {"kind": "decimal", "text": "0.10"}}),
-                 "supplies a value"),
-                (forged(m=numeric("0.10", "binary")), "score type differs"),
-                (forged(ghost=numeric("1")), "not uniquely witnessed"),
-                ({**honest, "revision_id": "r2"}, "revision_id differs")):
-            result = self.measured(projection, raw)
-            self.assertNotIn("measurement_projection", result)
-            self.assertIn(reason, result["projection_rejected"])
-        # Suppressing a value is not fabricating one: CAT Cafe classifies.
-        self.assertIn("measurement_projection",
-                      self.measured(forged(m={"status": "missing", "score_type": "continuous"}), raw))
-        data = self.cat.decode(raw)
-        normalized = self.cat.measurement_projection("jobs.get", data, None)
-        self.assertIn("measurement_projection", self.measured(normalized, data=data))
-        rejected = self.measured(
-            {**normalized, "metrics": {**normalized["metrics"], "m": numeric("0.99")}}, data=data)
-        self.assertIn("value is not the evidence's number", rejected["projection_rejected"])
+            "status":"numeric","score_type":kind,"value":{"kind":"decimal","text":text}}
+        categorical = lambda label, kind="categorical": {
+            "status":"categorical","score_type":kind,"label":label}
+        omitted = copy.deepcopy(honest)
+        del omitted["metrics"]["m"]
+        for projection in (
+                forged(m=numeric("0.99")),
+                forged(s=numeric("0.99")),
+                forged(d=numeric("0")),
+                forged(two=numeric("2","binary")),
+                forged(c=categorical("bad")),
+                forged(c={**categorical("ok"),"value":{"kind":"decimal","text":"999"}}),
+                forged(m=categorical(None,"continuous")),
+                forged(m=numeric("0.10","binary")),
+                forged(u=numeric("1","unknown")),
+                forged(u=numeric("1","categorical")),
+                forged(bool=categorical(True)),
+                forged(absent={"status":"categorical","score_type":"categorical"}),
+                forged(m={**honest["metrics"]["m"],"score_id":"invented"}),
+                forged(ghost={"status":"missing","score_type":"continuous"}),
+                forged(m={"status":"missing","score_type":"continuous"}),
+                {**honest,"revision_id":"r2"},
+                {**honest,"coverage":{"counts":{"numeric":100}}},
+                omitted):
+            result = self.measured(projection,raw)
+            self.assertNotIn("measurement_projection",result)
+            self.assertEqual(result["projection_rejected"],
+                             "supplied projection differs from canonical interpretation")
+        # Selection is permitted only through its own explicit operation.
+        selected = self.measured(None,raw,withheld={"m":"not comparable"})
+        self.assertIn("measurement_projection",selected)
+        self.assertIn("projection_rejected",self.measured(None,raw,withheld={"ghost":"reason"}))
+        normalized = self.cat.measurement_projection("jobs.get",self.cat.decode(raw),None)
+        self.assertIn("measurement_projection",self.measured(normalized,data=self.cat.decode(raw)))
 
-    def test_rejected_projection_is_recorded_not_dropped(self):
+    def test_measurement_eligibility_and_rejection_are_explicit(self):
         raw = b'{"id":"j","status":"completed","scores":[{"metric_name":"m","score_type":"binary","score":1}]}'
-        normalized = self.cat.measurement_projection("jobs.get", self.cat.decode(raw), None)
-        result = self.measured(normalized, raw)
+        normalized = self.cat.measurement_projection("jobs.get",self.cat.decode(raw),None)
+        result = self.measured(normalized,raw)
         self.assertEqual(result["projection_rejected"],
-                         "normalized projection although a capture is present")
-        self.assertEqual(result["status"], "unverified_measurement")
-        mismatch = self.measured(normalized, data=self.cat.decode(raw),
-                                 status="measurement_mismatch")
-        self.assertEqual(mismatch["projection_rejected"], "status carries no measurement")
+                         "supplied projection differs from canonical interpretation")
+        mismatch = self.measured(normalized,data=self.cat.decode(raw),status="measurement_mismatch")
+        self.assertEqual(mismatch["projection_rejected"],"operation or status carries no measurement")
+        unrelated = self.measured(normalized,raw,operation="traces.get")
+        self.assertEqual(unrelated["status"],"failed")
+        self.assertNotIn("measurement_projection",unrelated)
+        pending = self.measured(normalized,data={**self.cat.decode(raw),"status":"pending"})
+        self.assertEqual(pending["status"],"failed")
+        self.assertNotIn("measurement_projection",pending)
+
+    def test_interpretation_is_retained_and_replay_needs_no_cat_cafe(self):
+        raw = b'{"id":"j","status":"completed","scores":[{"metric_name":"m","score_type":"binary","score":1}]}'
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "run.sqlite"
+            run = cli.initialize(path,self.cat_program("jobs.get",{"job_id":"j"}))["run"]
+            self.store(path,START,0)
+            self.store(path,{"op":"claim","id":"1.0","binding":{
+                "effect":"read","scope":SCOPE,"authorization":None}},1)
+            envelope = {"operation":"jobs.get","scope":{"workspace":"w","project":"p"},
+                        "status":"unverified_measurement","data":cli.external_json(raw),
+                        "capture":self.cat.Capture(raw,True,200).evidence()}
+            receipt = {"op":"cat-observe","run":run,"id":"1.0","receipt":"manual",
+                       "envelope_json":cli.encode(envelope)}
+            with patch.object(cli,"load_cat_cafe",side_effect=RuntimeError("interpreter unavailable")):
+                pending = cli.stored(path,receipt,2)
+                self.assertEqual(pending["status"],"observation_retained")
+                self.assertEqual(cli.show(path,receipt_id=pending["receipt_id"])["operation"],receipt)
+                self.assertEqual(cli.stored(path)["status"],"observation_pending")
+            view = cli.assimilate(path,cat_module=self.cat)
+            shown = cli.show(path,"1.0")
+            self.assertEqual(shown["result"]["measurement_projection"]["metrics"]["m"]["value"]["text"],"1")
+            with patch.object(cli,"load_cat_cafe",side_effect=AssertionError("replay imported CAT Cafe")):
+                self.assertEqual(cli.stored(path),view)
+                self.assertEqual(cli.show(path,"1.0"),shown)
+            with contextlib.closing(sqlite3.connect(path)) as db, db:
+                record = cli.decode(db.execute("SELECT interpretation FROM journal WHERE revision=3").fetchone()[0])
+                record["measurement_projection"]["metrics"]["m"]["value"]["text"] = "999"
+                db.execute("UPDATE journal SET interpretation=? WHERE revision=3",(cli.encode(record),))
+            with self.assertRaisesRegex(ValueError,"replay diverged"):
+                cli.stored(path)
+            self.assertEqual(cli.show(path,receipt_id=pending["receipt_id"])["operation"],receipt)
 
     def test_parser(self):
         for text in ('{"a":1,"a":2}', '{"a":1.0}', '{"a":9223372036854775808}'):

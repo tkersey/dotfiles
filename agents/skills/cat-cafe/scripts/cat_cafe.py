@@ -156,7 +156,7 @@ OPERATIONS = {
 MEASUREMENT = {
     "type": "object",
     "properties": {
-        "status": {"enum": ["observed", "missing", "inconclusive", "failed"]},
+        "status": {"enum": ["observed", "missing", "inconclusive", "failed", "withheld"]},
         "measurement_id": {"type": "string", "minLength": 1},
         "score": {"type": "string", "minLength": 1},
     },
@@ -266,6 +266,8 @@ class Client:
             # Unicode host fails before connecting. Require the IDNA form
             # rather than rewriting the origin that grants must name.
             raise ContractError("CAT_CAFE_URL host must use its ASCII (IDNA) form: " + ascii_host)
+        if self.url not in (u.scheme + "://" + u.netloc, u.scheme + "://" + u.netloc + "/"):
+            raise ContractError("CAT_CAFE_URL must be an unambiguous origin without query or fragment")
         host = u.hostname
         # Accept DNS names and literal IP addresses, not percent escapes,
         # backslashes, or other characters with conflicting URL semantics.
@@ -459,7 +461,8 @@ def measurement_projection(name, value, capture):
             except ContractError as exc:
                 record["reason"] = str(exc)
         projection["metrics"][metric] = record
-    projection["coverage"] = {"rows": len(rows), "unidentified_rows": unidentified}
+    projection["coverage"] = {"rows": len(rows), "unidentified_rows": unidentified,
+                              "duplicate_rows": len(rows) - unidentified - len(projection["metrics"])}
     return measurement_coverage(projection)
 
 

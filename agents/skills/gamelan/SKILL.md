@@ -180,3 +180,5 @@ continuation remains justified. Record `affirm` only if that relationship is
 established; otherwise preserve the run and construct a successor.
 Read [receipt admission and adjudication](references/model.md).
 Raw `receipts` and `show --receipt` work with Python alone even when replay fails.
+
+Use `result.data_exact.value` and its numeric path table for generic CAT Cafe data; the same representation handles integer-only and fractional observations. Use the canonical `measurement_projection` for numeric evaluator values, and retain explicit withholding and coverage. Receipt custody precedes measurement interpretation; a pending receipt is resumed with the matching CAT Cafe interpreter, not another external effect.
