@@ -32,7 +32,16 @@ It uses Python 3.11+ and the Gamelan 0.0.11 Python binding, without providers.
 The examples use uv. First use can require downloading the dependency; obtain
 permission where installation/network access requires it. For an already
 provisioned environment use Python directly, or uv with --offline.
-The script never installs anything itself.
+The script never installs anything itself. Nothing else is assumed installed:
+the CLI declares its pinned dependency for uv, and CAT Cafe operations, their
+interpretation and a local CAT Cafe server all come from the cat-cafe skill.
+The tests run from this directory; the live run (opt-in) starts a real local
+server through the cat-cafe skill and drives a program end to end:
+
+```sh
+uv run --with gamelan==0.0.11 python -m unittest discover -s tests
+CAT_CAFE_LIVE=1 uv run --with gamelan==0.0.11 python -m unittest discover -s tests -p test_live.py
+```
 
 ```sh
 uv run --script "$skill_dir/scripts/gamelan_cli.py" --help
@@ -99,7 +108,11 @@ For empirical work, load the installed $cat-cafe skill through the host
 mechanism and resolve its actual directory. Use its atomic operations rather
 than writing HTTP calls or a second investigation engine. Discover the native
 operation with its list/describe commands; bind CAT_CAFE_URL, CAT_CAFE_WORKSPACE,
-and CAT_CAFE_PROJECT explicitly for remote calls. Do not invoke CAT Cafe's
+and CAT_CAFE_PROJECT explicitly for remote calls. When no authorized server is
+given, run a local one with the cat-cafe skill's own script and bind its
+environment (`uv run --no-project "$cat_cafe_dir/scripts/server.py" start`, then
+`eval "$(uv run --no-project "$cat_cafe_dir/scripts/server.py" env)"`); stop it
+when the run ends. Do not invoke CAT Cafe's
 Gamelan composition procedure recursively: this is already the coordinator.
 Read [CAT Cafe integration](references/cat-cafe.md), including the runnable
 local calibration construction.

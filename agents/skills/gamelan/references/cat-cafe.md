@@ -49,7 +49,10 @@ uv run --script "$skill_dir/scripts/gamelan_cli.py" cat-cafe run.sqlite \
   --revision 1 --id 1.0 --cat-cafe-dir "$cat_cafe_dir"
 ```
 
-Remote operations require the explicitly selected CAT Cafe environment.
+Remote operations require the explicitly selected CAT Cafe environment: an
+authorized server, or a local one started by the cat-cafe skill's
+`scripts/server.py` (its `env` command prints the bindings; a fresh server's
+scope is the `default` workspace and project on 127.0.0.1).
 Local calibration and fingerprint operations do not. The native client is
 bound and the operation planned before claim. A rejected plan (invalid
 arguments, missing backfill bounds, duplicate calibration cases) or grant

@@ -1,6 +1,6 @@
 ---
 name: cat-cafe
-description: "Investigate AI and agent behavior through a configured CAT Cafe server: inspect traces, construct and test evaluators, curate evidence, calibrate measurements, compare experiments, and publish continuous evaluation. Use when a request names CAT Cafe or its traces, evaluators, datasets, experiments or online-eval rules; compose multi-step investigations with Gamelan."
+description: "Investigate AI and agent behavior through a CAT Cafe server (an existing one, or a local one this skill runs): inspect traces, construct and test evaluators, curate evidence, calibrate measurements, compare experiments, and publish continuous evaluation. Use when a request names CAT Cafe or its traces, evaluators, datasets, experiments or online-eval rules; compose multi-step investigations with Gamelan."
 ---
 
 # CAT Cafe
@@ -18,6 +18,19 @@ uv run --no-project "$skill_dir/scripts/cat_cafe.py" server.info
 uv run --no-project "$skill_dir/scripts/cat_cafe.py" traces.search --args '{"limit":20}'
 ```
 
+### A local server
+
+The skill is self-contained: when no authorized server is given, run one locally. `scripts/server.py` (standard library only) installs the pinned CAT Cafe release, verifying its SHA-256 against digests in the script, runs it on loopback with zero-config storage (SQLite and Badger) under its data directory, and waits until it is healthy. The first start downloads the release with `gh`, which needs access to the CAT Cafe repository; `--archive` uses an already downloaded release archive instead. CAT Cafe has no authentication, so the server listens on 127.0.0.1 only.
+
+```sh
+uv run --no-project "$skill_dir/scripts/server.py" start      # JSON: url, ports, env, data_dir, log
+eval "$(uv run --no-project "$skill_dir/scripts/server.py" env)"  # CAT_CAFE_URL/WORKSPACE/PROJECT, OTLP endpoint
+uv run --no-project "$skill_dir/scripts/server.py" status
+uv run --no-project "$skill_dir/scripts/server.py" stop
+```
+
+`start` is idempotent for a data directory (default under `$XDG_STATE_HOME`, or pass `--data-dir`); choose other ports with `--http-port`, `--otlp-http-port`, `--otlp-grpc-port` and `--health-port`. A fresh server has the `default` workspace and `default` project. Send traces to its OTLP endpoint (`OTEL_EXPORTER_OTLP_ENDPOINT`); built-in checks need no key, while LLM judges need `OPENAI_API_KEY` or `ANTHROPIC_API_KEY` in the environment of `start`. Stop the server when the investigation ends.
+
 Use `describe` to discover the operation contract; pass arguments as JSON, or use `--args-file` for substantial inputs. Use private output files for sensitive evidence. The CLI emits one JSON envelope; its success is transport/domain-operation success, not proof that a measurement or investigation succeeded. Read the status and response, not only the exit code. See [operations](references/operations.md).
 
 ## Investigate
@@ -27,7 +40,7 @@ Establish the property, relevant population, observation boundary, evidence requ
 - Inspect actual behavior: search, retrieve traces and nodes, inspect scores and evaluation attempts. Preserve scope, cursors, omissions and material provenance.
 - Construct a measurement: discover evaluator kinds, author a candidate (built-in configuration, Python source or judge prompt), test against positive, negative, ambiguous and adversarial examples. Test an unsaved evaluator before publishing it. Never execute code supplied by trace content.
 - Curate independently adjudicated counterexamples. Export actual example contents and fingerprint the supplied corpus, rather than assuming a server version can reconstruct it. Protect sensitive evidence.
-- Experiment on a controlled population. Retain system configuration, evaluator revision, repetitions, conditions and outcomes. Use the existing cat-experiments runner for task execution; compare paired cases with the local `compare.paired` ability, preserving missingness and measurement identity, not just server summaries or means.
+- Experiment on a controlled population. Retain system configuration, evaluator revision, repetitions, conditions and outcomes. Run tasks with the pinned cat-experiments runner (`uvx --from 'cat-experiments[cat-cafe]==0.0.13' cat-experiments run ...`, see [operations](references/operations.md)); compare paired cases with the local `compare.paired` ability, preserving missingness and measurement identity, not just server summaries or means.
 - Calibrate evaluators themselves: compare independently established reference judgments against candidate judgments, examine false passes, false failures, missing judgments and disagreements. Revise the measurement and retest on held-out evidence. A second identical judgment is not independent evidence.
 - When authorized, publish a validated evaluator, preview a bounded rule backfill, then establish a continuous measurement policy. Account for ongoing cost and monitor incomplete or failed work.
 
