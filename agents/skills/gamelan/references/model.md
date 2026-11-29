@@ -23,8 +23,9 @@ continuations, or fail-open check machinery.
 
 All output is JSON. Nonzero exit means the requested operation was not
 established. If an established operation's result cannot be written (for
-example a closed pipe), the exit status still reflects the operation and stderr
-says so; inspect the run. A mutation uses a compare-and-commit revision in an SQLite
+example a closed pipe), the exit status still reflects the operation and the
+result is written to stderr instead (for observation_not_committed it is the
+only copy of the evidence). A mutation uses a compare-and-commit revision in an SQLite
 transaction. An event or claim admits one journal transition. A receipt is committed
 independently before its candidate successor is evaluated; the journal then
 refers to that receipt and records its admitted or rejected disposition.

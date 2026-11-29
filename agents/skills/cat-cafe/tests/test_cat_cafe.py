@@ -117,6 +117,8 @@ class Tests(unittest.TestCase):
         self.assertEqual(result["counts"]["inconclusive"], 1)
         with self.assertRaises(ContractError):
             execute("calibrate.binary", {"cases": cases * 2})
+        with self.assertRaises(ContractError):  # blank, as compare.paired refuses
+            execute("calibrate.binary", {"cases": [{"id": " ", "reference": "pass", "candidate": "fail"}]})
         a = execute("datasets.fingerprint", {"examples": [{"b": 2, "a": 1}]})["data"]
         b = execute("datasets.fingerprint", {"examples": [{"a": 1, "b": 2}]})["data"]
         self.assertEqual(a, b)
@@ -124,8 +126,12 @@ class Tests(unittest.TestCase):
 
     def test_capture_precedes_json_interpretation(self):
         client = Client("https://example.invalid", "w", "p")
+        # JSON is UTF-8 only: a BOM or UTF-16 body is not interpreted here,
+        # exactly as Gamelan's admission refuses the same bytes.
         for raw in (b'{"id":"j","status":"pending","status":"completed"}',
-                    b'{"id":"j","status":[]}', b'{"score":1e400}', b'\xff'):
+                    b'{"id":"j","status":[]}', b'{"score":1e400}', b'\xff',
+                    b'\xef\xbb\xbf{"id":"j","status":"pending"}',
+                    '{"id":"j","status":"pending"}'.encode("utf-16")):
             with patch("urllib.request.OpenerDirector.open", return_value=io.BytesIO(raw)):
                 observed = execute("jobs.get", {"job_id": "j"}, client)
             self.assertEqual(observed["status"], "failed")
@@ -524,6 +530,7 @@ class Tests(unittest.TestCase):
             os.close(write_end)
         self.assertEqual(done.returncode, 1, done.stderr)
         self.assertIn("ran, but its result could not be written", done.stderr)
+        self.assertEqual(json.loads(done.stderr.splitlines()[-1])["data"]["counts"]["false_fail"], 1)
         self.assertNotIn("Exception ignored", done.stderr)
 
     def test_deeply_nested_arguments_are_a_local_rejection(self):

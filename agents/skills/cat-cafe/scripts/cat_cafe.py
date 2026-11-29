@@ -48,6 +48,10 @@ def canonical(value):
 
 
 def decode(value):
+    if isinstance(value, (bytes, bytearray)):
+        # JSON is UTF-8: never sniff UTF-16/32 or skip a BOM, so CAT Cafe and
+        # Gamelan admit exactly the same captured bytes.
+        value = bytes(value).decode("utf-8")
     def reject_constant(name):
         raise ContractError("nonfinite JSON number")
     def finite(text):
@@ -480,7 +484,8 @@ def measurement_projection(name, value, capture):
                 raise ContractError("duplicate JSON member: " + key)
             obj[key] = item
         return obj
-    exact = json.loads(raw, parse_int=NumericLexeme, parse_float=NumericLexeme,
+    text = raw.decode("utf-8") if isinstance(raw, bytes) else raw  # UTF-8 only, as decode()
+    exact = json.loads(text, parse_int=NumericLexeme, parse_float=NumericLexeme,
                        parse_constant=unsupported, object_pairs_hook=unique)
     projection = {"contract": INTERPRETATION_CONTRACT, "source": source,
                   "metrics": {}, "issues": []}
@@ -708,7 +713,7 @@ def local(name, args):
     disagreements = []
     for case in args["cases"]:
         identity = case["id"]
-        if not identity or identity in seen:
+        if not identity.strip() or identity in seen:
             raise ContractError("case identities must be nonempty and unique")
         seen.add(identity)
         ref, result = case["reference"], case["candidate"]
@@ -998,7 +1003,11 @@ def main(argv=None):
         # at /dev/null so the exit-time flush cannot fail again and replace
         # this status.
         with contextlib.suppress(OSError, ValueError):
-            print(f"{ns.operation} ran, but its result could not be written: {exc}", file=sys.stderr)
+            # The result may be the only record of an effect (a job ID): keep it.
+            print(f"{ns.operation} ran, but its result could not be written: {exc}; it follows:",
+                  file=sys.stderr)
+            print(canonical(result), file=sys.stderr)
+            sys.stderr.flush()
         with contextlib.suppress(OSError, ValueError):
             devnull = os.open(os.devnull, os.O_WRONLY)
             os.dup2(devnull, sys.stdout.fileno())

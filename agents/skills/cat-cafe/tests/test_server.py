@@ -515,6 +515,36 @@ class ServerTests(unittest.TestCase):
         self.assertIn("ports in use", str(caught.exception))
         self.assertIsNotNone(server.read_state(self.data))  # retained for reconciliation
 
+    def test_lost_result_keeps_the_commands_exit_status(self):
+        read_end, write_end = os.pipe()
+        os.close(read_end)
+        try:
+            done = subprocess.run([sys.executable, str(Path(server.__file__)), "status",
+                                   "--data-dir", str(self.data)],
+                                  stdout=write_end, stderr=subprocess.PIPE, text=True, timeout=60)
+        finally:
+            os.close(write_end)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual(json.loads(done.stderr.split("it follows:\n", 1)[1])["status"], "unrecorded")
+        self.assertNotIn("Exception ignored", done.stderr)
+
+    def test_unreapable_child_still_reports_the_launch_failure(self):
+        # The child ignores SIGKILL past the wait (e.g. uninterruptible I/O):
+        # cleanup fails, the record stays, and the original cause is kept.
+        waits = patch.object(subprocess.Popen, "wait", side_effect=subprocess.TimeoutExpired("server", 10))
+        def unhealthy(state):
+            waits.start()  # only the cleanup's waits time out
+            raise RuntimeError("health probe failed")
+        try:
+            with patch.object(server, "healthy", side_effect=unhealthy):
+                with self.assertRaises(server.ServerError) as caught:
+                    server.start(self.data, free_ports(), self.archive)
+        finally:
+            waits.stop()
+        self.assertIn("launch cleanup failed", str(caught.exception))
+        self.assertIn("health probe failed", str(caught.exception))
+        self.assertIsNotNone(server.read_state(self.data))
+
     def test_existing_shared_data_directory_is_refused_unchanged(self):
         self.data.mkdir(mode=0o700)
         os.chmod(self.data, 0o755)
@@ -826,6 +856,7 @@ class ServerTests(unittest.TestCase):
         # alive() reaps our own exited child (its Popen then sees ECHILD and
         # reports 0); the real code must survive for the launcher to report.
         child = subprocess.Popen(["sh", "-c", "exit 3"])
+        server.LAUNCHED.add(child.pid)  # as start_locked registers its spawn
         deadline = time.monotonic() + 10
         while server.alive(child.pid):
             self.assertLess(time.monotonic(), deadline, "child did not exit")
@@ -833,6 +864,18 @@ class ServerTests(unittest.TestCase):
         self.assertEqual(server.process_liveness(child.pid), "stopped")
         self.assertIsNotNone(child.poll())
         self.assertEqual(server.exit_status(child), 3)
+
+    def test_alive_never_reaps_a_host_processes_own_child(self):
+        # server.py runs inside host processes (CAT Cafe clients, Gamelan); a
+        # stale record PID equal to a host child must not consume its status.
+        read_end, write_end = os.pipe()
+        child = subprocess.Popen(["sh", "-c", "exit 3"], stdout=write_end)
+        os.close(write_end)
+        os.read(read_end, 1)  # EOF: the child has exited (a zombie until reaped)
+        os.close(read_end)
+        time.sleep(0.1)
+        server.alive(child.pid)
+        self.assertEqual(child.wait(timeout=10), 3)
 
     def test_port_probe_uses_the_conclusive_evidence_per_platform(self):
         outcomes = []
@@ -958,9 +1001,15 @@ class ServerTests(unittest.TestCase):
             self.assertEqual(server.main(["env", "--data-dir", str(self.data)]), 1)
         self.assertEqual(out.getvalue(), "false\n")
         self.assertIn("AttributeError: boom", json.loads(err.getvalue())["message"])
-        with patch.object(server, "status", side_effect=AttributeError("boom")):
-            with self.assertRaises(AttributeError):
-                server.main(["status", "--data-dir", str(self.data)])
+        # Every other command reports it as JSON on stdout, never a traceback.
+        for command, target in (("status", "status"), ("stop", "stop"), ("start", "start"),
+                                ("reconcile", "reconcile"), ("reservations", "reservations")):
+            out = io.StringIO()
+            with patch.object(server, target, side_effect=AttributeError("boom")), \
+                    contextlib.redirect_stdout(out):
+                self.assertEqual(server.main([command, "--data-dir", str(self.data)]), 1, command)
+            self.assertEqual(json.loads(out.getvalue()),
+                             {"status": "error", "message": "unexpected AttributeError: boom"}, command)
 
     def test_reconcile_retires_records_with_malformed_domain_once(self):
         self.data.mkdir(mode=0o700)

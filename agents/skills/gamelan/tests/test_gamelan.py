@@ -1556,6 +1556,9 @@ class ContractTests(unittest.TestCase):
                 os.close(write_end)
             self.assertEqual(done.returncode, 0, done.stderr)
             self.assertIn("result could not be written", done.stderr)
+            # The result itself survives on stderr: for observation_not_committed
+            # it is the only copy of the evidence.
+            self.assertEqual(json.loads(done.stderr.splitlines()[-1])["revision"], 0)
             self.assertNotIn("Exception ignored", done.stderr)
             self.assertEqual(cli.stored(run)["revision"], 0)
 
@@ -1599,6 +1602,34 @@ class ContractTests(unittest.TestCase):
             self.assertEqual(observation["retained"], "interpreter unavailable")
             self.assertEqual(view["completed"], [])
             self.assertEqual(view, cli.stored(path))
+
+    def test_cat_cafe_failure_statuses_follow_the_effect_class(self):
+        # CAT Cafe never reports failed for an effect (effect_unknown, or
+        # rejected when nothing was sent), nor effect_unknown for a read. A
+        # manual "failed" would close a possibly realized paid effect.
+        claim = {"op": "claim", "id": "1.0", "binding": {
+            "effect": "paid_or_compute", "scope": SCOPE, "authorization": "0" * 64}}
+        failed = {"op": "cat-observe", "run": None, "id": "1.0", "receipt": "manual",
+                  "envelope_json": cli.encode({"operation": "jobs.submit",
+                      "scope": {"workspace": "w", "project": "p"}, "status": "failed", "error": "timeout"})}
+        with self.assertRaisesRegex(ValueError, "does not report failed for an effectful"):
+            cli.simulate(self.cat_program("jobs.submit", {"body": {}}), [START, claim, failed])
+        # CAT Cafe's own dispatch conforms for both classes: attribution never
+        # has to replace its envelope.
+        cases = (("traces.get", {"trace_id": "t"}, None, {"NotSent": "failed", "RemoteError": "failed"}),
+                 ("jobs.submit", {"body": {"trace_id": "t"}}, "paid",
+                  {"NotSent": "rejected", "RemoteError": "effect_unknown"}))
+        for operation, args, paid, expected in cases:
+            for error in (self.cat.NotSent("refused"), self.cat.RemoteError("reset")):
+                with self.subTest(operation=operation, error=type(error).__name__), \
+                        self.remote(side_effect=error) as (path, remote):
+                    run = cli.initialize(path, self.cat_program(operation, args))["run"]
+                    self.store(path, START, 0)
+                    cli.dispatch_cat_cafe(path, 1, "1.0", CAT_DIR,
+                                          grant(run, "1.0", operation, args) if paid else None)
+                    envelope = cli.external_json(cli.show(path, receipt_id=1)["operation"]["envelope_json"])
+                    self.assertEqual(envelope["status"], expected[type(error).__name__])
+                    self.assertNotIn("uninterpretable_envelope_json", envelope)
 
     def test_simulation_reports_why_a_receipt_was_not_assimilated(self):
         class Older:

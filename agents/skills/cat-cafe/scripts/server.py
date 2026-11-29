@@ -505,6 +505,7 @@ def ps(pid, *columns):
 # Exit codes of our own children that alive() reaped. A reaped child's Popen
 # sees ECHILD and reports 0, so the launcher reads the real code from here.
 REAPED = {}
+LAUNCHED = set()
 
 
 def exit_status(process):
@@ -517,12 +518,16 @@ def alive(pid):
     try:
         # Reap our own exited child so it does not linger, keeping its exit
         # code (portable: os.waitid is absent on macOS before Python 3.13).
-        reaped, status = os.waitpid(pid, os.WNOHANG)
-        if reaped == pid:
-            REAPED[pid] = os.waitstatus_to_exitcode(status)
-            return False
+        # Only a child this module launched: server.py is also loaded into
+        # host processes, whose own children must never be reaped here.
+        if pid in LAUNCHED:
+            reaped, status = os.waitpid(pid, os.WNOHANG)
+            if reaped == pid:
+                LAUNCHED.discard(pid)
+                REAPED[pid] = os.waitstatus_to_exitcode(status)
+                return False
     except ChildProcessError:
-        pass
+        LAUNCHED.discard(pid)  # already reaped (by its Popen): no longer ours
     try:
         os.kill(pid, 0)
         return True
@@ -919,6 +924,7 @@ def start_locked(data, ports, archive, timeout, providers):
                                        stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
         state["pid"] = process.pid
         REAPED.pop(process.pid, None)  # an earlier child's code is not this one's
+        LAUNCHED.add(process.pid)
         deadline = time.monotonic() + timeout
         # Retain the successful spawn before attempting its interpretation.
         # A bare PID is deliberately not an ownership or exit witness.
@@ -963,18 +969,19 @@ def start_locked(data, ports, archive, timeout, providers):
         # Clean up the child we actually own, not another invocation's PID.
         # If cleanup fails the launch record remains for reconciliation, and
         # the error reports both the cleanup failure and the original one.
-        if process is not None and process.poll() is None:
-            process.terminate()
-            try:
-                process.wait(timeout=10)
-            except subprocess.TimeoutExpired:
-                process.kill()
-                process.wait(timeout=10)
-        if not refused:
-            try:
+        try:
+            if process is not None and process.poll() is None:
+                process.terminate()
+                try:
+                    process.wait(timeout=10)
+                except subprocess.TimeoutExpired:
+                    process.kill()
+                    process.wait(timeout=10)
+            if not refused:
                 release_endpoints(state)
-            except Exception as cleanup:
-                raise ServerError(f"{cleanup}; launch failed first: {failure}") from failure
+        except Exception as cleanup:
+            raise ServerError(f"launch cleanup failed ({cleanup}); launch record retained; "
+                              f"launch failed first: {failure}") from failure
         (data / "server.json").unlink(missing_ok=True)
         raise
 
@@ -1196,25 +1203,42 @@ def main(argv=None):
                     raise ServerError(f"no running CAT Cafe server for {data}; run start first")
                 print("\n".join(f"export {k}={shlex.quote(v)}" for k, v in result["env"].items()))
                 return 0
-        print(json.dumps(result, indent=2, sort_keys=True))
-        return 0
+        return emit(json.dumps(result, indent=2, sort_keys=True), 0)
     except Busy as exc:
         failure = {"status": "busy", "message": str(exc)}
     except (ServerError, OSError, ValueError, KeyError, tarfile.TarError) as exc:
         failure = {"status": "error", "message": str(exc)}
     except Exception as exc:
-        if args.command != "env":
-            raise
-        # env's stdout contract holds for every failure, expected or not.
-        failure = {"status": "error", "message": f"{type(exc).__name__}: {exc}"}
+        # Every command reports every failure, expected or not, as JSON.
+        failure = {"status": "error", "message": f"unexpected {type(exc).__name__}: {exc}"}
     if args.command == "env":
         # env's stdout is shell code for `eval`: report the failure on stderr
         # and make the eval itself fail, never execute the message.
         print(json.dumps(failure), file=sys.stderr)
         print("false")
-    else:
-        print(json.dumps(failure))
-    return 1
+        return 1
+    return emit(json.dumps(failure), 1)
+
+
+def emit(text, code):
+    """Write a JSON result; the exit status reflects the command, not delivery.
+
+    stdout to a pipe is block-buffered: flush here so a closed reader cannot
+    fail at interpreter exit and replace the status (a started server, say).
+    """
+    try:
+        print(text)
+        sys.stdout.flush()
+    except (OSError, ValueError):
+        with contextlib.suppress(OSError, ValueError):
+            print("result could not be written to stdout; it follows:", file=sys.stderr)
+            print(text, file=sys.stderr)
+            sys.stderr.flush()
+        with contextlib.suppress(OSError, ValueError):
+            devnull = os.open(os.devnull, os.O_WRONLY)
+            os.dup2(devnull, sys.stdout.fileno())
+            os.close(devnull)
+    return code
 
 
 if __name__ == "__main__":

@@ -182,7 +182,8 @@ so effectful HTTP failures retain effect_unknown. Malformed credentials and
 header values are rejected while planning, before the claim. A received response is retained in the envelope's data
 even when its status cannot be interpreted, so a returned job `id` remains
 available for reconciliation. A read or local failure is a terminal `failed`
-observation. effect_unknown leaves the occurrence claimed and retains the
+observation. Admission enforces this partition for every envelope, dispatched
+or manual: effect_unknown only for an effectful binding, failed never for one. effect_unknown leaves the occurrence claimed and retains the
 envelope in its observations. The command never reissues claimed work.
 Reconcile against CAT Cafe's durable records before any authorized new
 attempt. If reconciliation cannot establish what happened, `abandon` the

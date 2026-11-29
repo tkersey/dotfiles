@@ -29,6 +29,9 @@ INTERPRETATION_CONTRACT = "cat-cafe.observation/v3"
 # Statuses CAT Cafe derives from a response; its interpreter checks each.
 INTERPRETED = ("ok", "partial", "pending", "unverified_measurement", "inconclusive",
                "measurement_failed")
+# Failure statuses CAT Cafe reports only for one effect class.
+EFFECT_ONLY = ("effect_unknown",)
+NON_EFFECT_ONLY = ("failed",)
 
 
 def require(condition, message):
@@ -238,8 +241,14 @@ def cat_attribution(item, envelope_json):
     require(status in ("ok", "partial", "pending", "unverified_measurement",
                        "inconclusive", "measurement_failed", "measurement_mismatch", "failed", "rejected",
                        "effect_unknown", "acquired"), "unrecognized CAT Cafe result status")
-    require(status != "effect_unknown" or binding["effect"] in EFFECTS,
-            "only a potentially effectful invocation can be effect_unknown")
+    # CAT Cafe's dispatch contract partitions failure statuses by effect
+    # class: an effect it cannot establish is effect_unknown (rejected when
+    # nothing was sent), never failed, which is terminal only where nothing
+    # can have happened.
+    effectful = binding["effect"] in EFFECTS
+    require(status not in (NON_EFFECT_ONLY if effectful else EFFECT_ONLY),
+            f"CAT Cafe does not report {status} for "
+            f"{'an effectful' if effectful else 'a read or local'} invocation")
     return envelope
 
 
@@ -1330,11 +1339,14 @@ def emit(text, code):
         print(text)
         sys.stdout.flush()
     except (OSError, ValueError):
-        # A closed pipe: the operation's outcome stands, and a lost response is
-        # reconciled by inspecting the run. Point stdout at /dev/null so the
-        # exit-time flush cannot fail again and replace this status.
+        # A closed pipe: the operation's outcome stands. The result may be the
+        # only copy of evidence (observation_not_committed), so it goes to
+        # stderr whole. Point stdout at /dev/null so the exit-time flush
+        # cannot fail again and replace this status.
         with contextlib.suppress(OSError, ValueError):
-            print("result could not be written; inspect the run", file=sys.stderr)
+            print("result could not be written to stdout; it follows:", file=sys.stderr)
+            print(text, file=sys.stderr)
+            sys.stderr.flush()
         with contextlib.suppress(OSError, ValueError):
             devnull = os.open(os.devnull, os.O_WRONLY)
             os.dup2(devnull, sys.stdout.fileno())
