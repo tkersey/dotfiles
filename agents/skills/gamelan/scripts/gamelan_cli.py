@@ -5,6 +5,7 @@
 """A durable Gamelan session with explicit CAT Cafe operation dispatch."""
 import argparse
 import base64
+import contextlib
 from dataclasses import dataclass
 import hashlib
 import importlib.metadata
@@ -61,7 +62,24 @@ def unique(pairs):
 # under every int_max_str_digits setting Python permits.
 MAX_NESTING = 128
 MAX_INTEGER_DIGITS = 640
-JSON_TOKENS = re.compile(r'"(?:[^"\\]|\\.)*"|[\[\]{}]', re.DOTALL)
+# Unrolled string pattern: linear and constant-memory on multi-megabyte strings
+# (an alternation inside the repeat keeps backtracking state per character).
+JSON_TOKENS = re.compile(r'"[^"\\]*(?:\\.[^"\\]*)*"|[\[\]{}]', re.DOTALL)
+SURROGATES = re.compile('\\\\u[dD][89a-fA-F]|[\ud800-\udfff]')
+
+
+def require_text(value):
+    """Admitted strings are Unicode text: a lone surrogate cannot be encoded."""
+    stack = [value]
+    while stack:
+        node = stack.pop()
+        if isinstance(node, str):
+            node.encode("utf-8")
+        elif isinstance(node, dict):
+            stack.extend(node)
+            stack.extend(node.values())
+        elif isinstance(node, list):
+            stack.extend(node)
 
 
 def check_nesting(text):
@@ -80,8 +98,11 @@ def admit_json(source, *, parse_int, parse_float):
     if isinstance(source, (bytes, bytearray)):
         source = bytes(source).decode("utf-8")  # strict; never sniff UTF-16/32
     check_nesting(source)
-    return json.loads(source, object_pairs_hook=unique, parse_int=parse_int,
-                      parse_float=parse_float, parse_constant=unsupported)
+    value = json.loads(source, object_pairs_hook=unique, parse_int=parse_int,
+                       parse_float=parse_float, parse_constant=unsupported)
+    if SURROGATES.search(source):
+        require_text(value)  # escapes may pair validly; only then encodable
+    return value
 
 
 def bounded_int(text):
@@ -405,7 +426,9 @@ def exact_projection(envelope, envelope_json, verified):
                 return [walk(v, path + [i]) for i, v in enumerate(node)]
             return node
 
-        return decode(encode({"source": source, "value": walk(value, []), "numbers": numbers}))
+        # Internal normalization of already admitted data: the wrapper adds a
+        # level, so re-applying the admission bound would reject 128-level data.
+        return json.loads(encode({"source": source, "value": walk(value, []), "numbers": numbers}))
     except (ValueError, KeyError, TypeError):
         # Includes data beyond MAX_NESTING; within it recursion cannot fail.
         return None
@@ -1283,11 +1306,28 @@ def main(argv=None):
             operation = read(args.operation)
             require(isinstance(operation, dict), "operation must be an object")
             result = stored(args.run, operation, args.revision, cat_module=args.cat_cafe_dir)
-        print(encode(result))
-        return 1 if result.get("status") in ("observation_not_committed", "observation_retained") else 0
+        code = 1 if result.get("status") in ("observation_not_committed", "observation_retained") else 0
     except Exception as exc:
-        print(encode({"status": "error", "message": str(exc)}))
-        return 1
+        result, code = {"status": "error", "message": str(exc)}, 1
+    return emit(encode(result), code)
+
+
+def emit(text, code):
+    """Write the result; the exit status reflects the operation, not delivery."""
+    try:
+        print(text)
+        sys.stdout.flush()
+    except (OSError, ValueError):
+        # A closed pipe: the operation's outcome stands, and a lost response is
+        # reconciled by inspecting the run. Point stdout at /dev/null so the
+        # exit-time flush cannot fail again and replace this status.
+        with contextlib.suppress(OSError, ValueError):
+            print("result could not be written; inspect the run", file=sys.stderr)
+        with contextlib.suppress(OSError, ValueError):
+            devnull = os.open(os.devnull, os.O_WRONLY)
+            os.dup2(devnull, sys.stdout.fileno())
+            os.close(devnull)
+    return code
 
 
 if __name__ == "__main__":

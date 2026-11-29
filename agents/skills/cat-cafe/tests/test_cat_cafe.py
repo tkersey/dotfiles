@@ -510,6 +510,22 @@ class Tests(unittest.TestCase):
         self.assertNotIn(b"rejected", ascii_out.buffer.getvalue())
         self.assertIn("ran, but its result could not be written", err.getvalue())
 
+    def test_closed_pipe_after_execution_exits_1_and_says_so(self):
+        # stdout to a pipe is block-buffered: a closed reader surfaces at
+        # flush, which must happen before main returns, not at exit.
+        script = Path(__file__).resolve().parents[1] / "scripts" / "cat_cafe.py"
+        args = json.dumps({"cases": [{"id": "a", "reference": "pass", "candidate": "fail"}]})
+        read_end, write_end = os.pipe()
+        os.close(read_end)
+        try:
+            done = __import__("subprocess").run([sys.executable, str(script), "calibrate.binary", "--args", args],
+                                                stdout=write_end, stderr=-1, text=True, timeout=60)
+        finally:
+            os.close(write_end)
+        self.assertEqual(done.returncode, 1, done.stderr)
+        self.assertIn("ran, but its result could not be written", done.stderr)
+        self.assertNotIn("Exception ignored", done.stderr)
+
     def test_deeply_nested_arguments_are_a_local_rejection(self):
         out = io.StringIO()
         with redirect_stdout(out):

@@ -992,10 +992,17 @@ def main(argv=None):
         result = send(prepared, client)
     try:
         print(canonical(result))
+        sys.stdout.flush()  # a closed pipe fails here, not at interpreter exit
     except (OSError, ValueError) as exc:
-        # The operation already ran: never report it as rejected.
+        # The operation already ran: never report it as rejected. Point stdout
+        # at /dev/null so the exit-time flush cannot fail again and replace
+        # this status.
         with contextlib.suppress(OSError, ValueError):
             print(f"{ns.operation} ran, but its result could not be written: {exc}", file=sys.stderr)
+        with contextlib.suppress(OSError, ValueError):
+            devnull = os.open(os.devnull, os.O_WRONLY)
+            os.dup2(devnull, sys.stdout.fileno())
+            os.close(devnull)
         return 1
     return 1 if isinstance(result, dict) and result.get("status") in {"failed", "rejected", "effect_unknown", "measurement_failed", "measurement_mismatch"} else 0
 

@@ -22,7 +22,9 @@ continuations, or fail-open check machinery.
 ## Commands
 
 All output is JSON. Nonzero exit means the requested operation was not
-established. A mutation uses a compare-and-commit revision in an SQLite
+established. If an established operation's result cannot be written (for
+example a closed pipe), the exit status still reflects the operation and stderr
+says so; inspect the run. A mutation uses a compare-and-commit revision in an SQLite
 transaction. An event or claim admits one journal transition. A receipt is committed
 independently before its candidate successor is evaluated; the journal then
 refers to that receipt and records its admitted or rejected disposition.
@@ -32,7 +34,7 @@ authoritative projection. Program and SDK version are fixed for a run.
 Retain the database and its rollback journal if one is present; use SQLite's
 backup facilities rather than copying a live file. Do not edit journal rows.
 The database is not tamper-proof or a security sandbox.
-Every admitted JSON document must be UTF-8, nested at most 128 levels, with
+Every admitted JSON document must be UTF-8 Unicode text (no lone surrogates), nested at most 128 levels, with
 integer literals of at most 640 digits, so replay never depends on the
 interpreter, its settings or the stack (see [CAT Cafe integration](cat-cafe.md)).
 

@@ -108,8 +108,9 @@ A nil slice denotes an empty list only when the operation catalog permits it.
 Wrapped collections retain their object structure. Capture bytes remain
 authoritative for all original lexemes and representation distinctions.
 Every JSON document Gamelan admits (programs, operations, receipts, envelopes,
-captures, request arguments, authorization files) must be UTF-8, nested at most
-128 levels and carry integer literals of at most 640 digits. The rule is checked
+captures, request arguments, authorization files) must be UTF-8 Unicode text (no
+lone surrogates), nested at most 128 levels and carry integer literals of at most
+640 digits. The rule is checked
 without recursion and independently of Python's int_max_str_digits setting, so
 admission and replay agree on every interpreter, setting and stack depth. A
 native capture outside it becomes a failed observation (effect_unknown for an

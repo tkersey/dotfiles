@@ -5,6 +5,7 @@ import copy
 import hashlib
 import importlib.util
 import io
+import json
 from pathlib import Path
 import sqlite3
 import os
@@ -1500,6 +1501,63 @@ class ContractTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     cli.external_json(hidden.encode(encoding))
         self.assertEqual(cli.external_json('["\\"", 1]'.encode()), ['"', 1])
+
+    def test_admitted_strings_are_unicode_text(self):
+        # A lone surrogate decodes but can never be encoded: a receipt holding
+        # one could neither be assimilated nor retained.
+        for text in ('{"x":"\\ud800"}', '{"x":"\\udfff"}', '{"x":"\\ud83d"}', '{"\\ud800":1}',
+                     '{"x":"\ud800"}'):
+            with self.subTest(text=text):
+                for parse in (cli.decode, cli.external_json):
+                    with self.assertRaises(ValueError):
+                        parse(text)
+        self.assertEqual(cli.decode('{"x":"\\ud83d\\ude00"}'), {"x": "\U0001F600"})
+        self.assertEqual(cli.decode('{"x":"\\\\ud800"}'), {"x": "\\ud800"})  # escaped backslash
+        with tempfile.TemporaryDirectory() as tmp:
+            operation = Path(tmp) / "op.json"
+            operation.write_text('{"op":"event","tag":"Start","data":{"x":"\\ud800"}}')
+            with self.assertRaises(ValueError):
+                cli.read(operation)
+
+    def test_nesting_scan_is_constant_memory_on_large_strings(self):
+        # Replay scans every receipt; a backtracking string pattern took GiBs
+        # of memory on a 20 MiB capture.
+        probe = ("import importlib.util, resource, sys\n"
+                 f"spec = importlib.util.spec_from_file_location('g', {str(ROOT / 'scripts/gamelan_cli.py')!r})\n"
+                 "g = importlib.util.module_from_spec(spec); spec.loader.exec_module(g)\n"
+                 "text = '{\"body\":\"' + 'QUJD' * (5 * 1024 * 1024) + '\"}'\n"
+                 "before = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss\n"
+                 "g.check_nesting(text)\n"
+                 "grown = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss - before\n"
+                 "print(grown // (1024 * 1024 if sys.platform == 'darwin' else 1024))\n")
+        done = subprocess.run([sys.executable, "-c", probe], capture_output=True, text=True, timeout=120)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertLess(int(done.stdout.strip()), 200, "MiB of peak memory growth")
+
+    def test_capture_at_the_nesting_bound_is_projected(self):
+        raw = ('{"c":' * cli.MAX_NESTING + "1" + "}" * cli.MAX_NESTING).encode()  # exactly the bound
+        envelope = {"operation":"evaluators.get", "status":"ok", "capture":{
+            "encoding":"base64", "body":base64.b64encode(raw).decode(), "bytes":len(raw),
+            "sha256":hashlib.sha256(raw).hexdigest(), "complete":True, "http_status":200}}
+        self.assertIsNotNone(cli.exact_projection(envelope, json.dumps(envelope), True))
+
+    def test_lost_result_keeps_the_operations_exit_status(self):
+        # Nonzero exit means the operation was not established; a closed pipe
+        # after an established init must not turn it into a failure.
+        with tempfile.TemporaryDirectory() as tmp:
+            run = Path(tmp) / "run.sqlite"
+            read_end, write_end = os.pipe()
+            os.close(read_end)
+            try:
+                done = subprocess.run([sys.executable, str(ROOT / "scripts/gamelan_cli.py"), "init", str(run),
+                                       str(ROOT / "assets/two-researchers.json")],
+                                      stdout=write_end, stderr=subprocess.PIPE, text=True, timeout=120)
+            finally:
+                os.close(write_end)
+            self.assertEqual(done.returncode, 0, done.stderr)
+            self.assertIn("result could not be written", done.stderr)
+            self.assertNotIn("Exception ignored", done.stderr)
+            self.assertEqual(cli.stored(run)["revision"], 0)
 
     def test_managed_source_lost_after_claim_is_rejected_without_sending(self):
         args = {"body":{"name":"candidate"}}
