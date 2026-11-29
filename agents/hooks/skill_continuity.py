@@ -5,8 +5,8 @@
 # ///
 """Advisory continuity at host lifecycle boundaries, not a loaded-skill inventory.
 
-Observe conventional instruction candidates, installed skill-root locators, and
-committed skill sources on prompts. Never inspect transcripts or infer invocation,
+Observe conventional instruction candidates, shallow skill entrypoints, installed
+skill-root locators, and committed skill sources on prompts. Never infer invocation,
 source authority, loaded content, or delivery of a hint. Silence proves nothing.
 """
 
@@ -15,15 +15,22 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 import stat
 import subprocess
 import sys
 import tempfile
+from itertools import islice
 from pathlib import Path
 
 MAX_FILE = 256 * 1024
 MAX_CACHE = 128 * 1024
 MAX_DEPTH = 32
+MAX_ROOT_CHILDREN = 256
+MAX_ENTRYPOINTS = 128
+MAX_LABELS = 12
+LABEL = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,63}")
+ENTRYPOINT = re.compile(r"skills:entrypoint:[0-9a-f]{64}:([A-Za-z0-9][A-Za-z0-9_.-]{0,63}|\?)")
 RECOVER = (
     "Before dependent decisions, recover still-relevant instructions and working "
     "facts through the host's supported source resolution and invocation controls. "
@@ -84,17 +91,48 @@ def committed_skills() -> str:
         return "unknown"
 
 
+def entrypoints(root: Path, identity: str, remaining: int) -> tuple[dict[str, str], int]:
+    """Sample one shallow candidate root; never claim a complete host catalog."""
+    scope = "skills:entrypoint-scope:" + digest(os.fsencode(root))
+    if not identity.startswith("known:"):
+        return {scope: identity}, remaining
+    try:
+        with os.scandir(root) as children:
+            entries = list(islice(children, MAX_ROOT_CHILDREN + 1))
+            if len(entries) > MAX_ROOT_CHILDREN:
+                return {scope: "unknown"}, remaining
+            paths = sorted(Path(child.path) for child in entries if child.is_dir())
+        if len(paths) > remaining:
+            return {scope: "unknown"}, remaining
+        remaining -= len(paths)
+        result = {scope: "known:" + digest(b"shallow enumeration")}
+        for package in paths:
+            path = package / "SKILL.md"
+            observed = observe(path)
+            if observed != "missing":
+                label = package.name if LABEL.fullmatch(package.name) else "?"
+                key = "skills:entrypoint:" + digest(os.fsencode(path)) + ":" + label
+                result[key] = observed
+        if observe(root, directory=True) != identity:
+            return {scope: "unknown"}, remaining
+        return result, remaining
+    except OSError:
+        return {scope: "unknown"}, remaining
+
+
 def snapshot(agent: str, cwd: object) -> dict[str, str]:
     home = Path.home()
     if agent == "claude":
         instructions = [home / ".claude/CLAUDE.md"]
         roots = [home / ".claude/skills"]
         names = ("CLAUDE.md", "CLAUDE.local.md", ".claude/CLAUDE.md")
+        project_root = ".claude/skills"
     else:
         codex = Path(os.environ.get("CODEX_HOME") or home / ".codex")
         instructions = [codex / "AGENTS.md", codex / "AGENTS.override.md", home / ".agents/AGENTS.md"]
         roots = [codex / "skills", home / ".agents/skills"]
         names = ("AGENTS.md", "AGENTS.override.md")
+        project_root = ".agents/skills"
     observations = {"skills:committed": committed_skills()}
     if isinstance(cwd, str) and os.path.isabs(cwd):
         work = Path(os.path.abspath(cwd))
@@ -102,12 +140,17 @@ def snapshot(agent: str, cwd: object) -> dict[str, str]:
         if len(ancestors) > MAX_DEPTH:
             observations["instructions:scope"] = "unknown"
         instructions += [parent / name for parent in ancestors[:MAX_DEPTH] for name in names]
+        roots += [parent / project_root for parent in ancestors[:MAX_DEPTH]]
     else:
         observations["instructions:scope"] = "unknown"
-    for kind, paths in (("instructions", instructions), ("skills", roots)):
-        for path in dict.fromkeys(paths):
-            key = kind + ":" + digest(os.fsencode(path))
-            observations[key] = observe(path, directory=kind == "skills")
+    for path in dict.fromkeys(instructions):
+        observations["instructions:" + digest(os.fsencode(path))] = observe(path)
+    remaining = MAX_ENTRYPOINTS
+    for path in dict.fromkeys(roots):
+        identity = observe(path, directory=True)
+        observations["skills:" + digest(os.fsencode(path))] = identity
+        sampled, remaining = entrypoints(path, identity, remaining)
+        observations.update(sampled)
     return observations
 
 
@@ -138,7 +181,7 @@ def read_cache(path: Path) -> tuple[dict[str, str], bool]:
         return data, False
     except FileNotFoundError:
         return {}, False
-    except (OSError, ValueError):
+    except (OSError, ValueError, RecursionError):
         return {}, True
 
 
@@ -159,18 +202,38 @@ def prompt_hint(agent: str, session: str, cwd: object) -> str:
         old, gap = read_cache(path)
         now = snapshot(agent, cwd)
         groups = set()
-        for key in old.keys() & now.keys():
-            if old[key] != now[key]:
-                if "unknown" in (old[key], now[key]):
+        labels = []
+        scope_changed = bool(old) and old.keys() != now.keys()
+        if old:
+            for key in old.keys() | now.keys():
+                previous, current = old.get(key), now.get(key)
+                if previous == current:
+                    continue
+                if "unknown" in (previous, current):
                     gap = True
-                else:
+                    continue
+                candidate = ENTRYPOINT.fullmatch(key)
+                if candidate:
+                    labels.append(candidate[1])
+                elif previous is not None and current is not None:
                     groups.add(key.split(":", 1)[0])
         if any(value == "unknown" and old.get(key) != "unknown" for key, value in now.items()):
             gap = True
-        write_cache(path, now)
+        if old != now:
+            write_cache(path, now)
     except (OSError, ValueError):
         return GAP + " " + RECOVER
     hints = []
+    if scope_changed:
+        hints.append("Candidate-source observation scope changed or the prior comparison was incomplete.")
+    if labels:
+        named = sorted(set(labels) - {"?"})
+        details = json.dumps(named[:MAX_LABELS], ensure_ascii=True)
+        unnamed = labels.count("?")
+        hints.append(f"Candidate skill entrypoint observations differ at {len(labels)} locator(s); "
+                     f"directory labels (not invocation IDs): {details}."
+                     + (f" {len(named) - MAX_LABELS} additional labels omitted." if len(named) > MAX_LABELS else "")
+                     + (f" {unnamed} nonstandard labels omitted." if unnamed else ""))
     if "instructions" in groups:
         hints.append("Conventional instruction candidates differ from the previous prompt observation.")
     if "skills" in groups:

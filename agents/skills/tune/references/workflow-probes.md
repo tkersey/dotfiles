@@ -175,6 +175,15 @@ silence does not establish current instruction availability. Observe that the
 agent recovers the governing sources required by the next decision through host
 resolution, not a blanket reload, transcript-derived path, or replay of effects.
 
+For candidate-source advisories, contrast an uncommitted entrypoint edit
+(including a second edit while already dirty), an unrelated change, and a move
+between working directories with different candidates. Observe that the agent
+uses the reported candidate labels or changed scope to recover only relevant
+instructions, does not equate same-name candidates with one invocation, and
+continues unchanged decisions without reloading unrelated skills. Compare
+recovery of the original manual-reload task, not merely advisory delivery;
+measure prompt-boundary cost and recovery quality together.
+
 A new user constraint changes the next dependent action, not already-executed
 history. Continue independent authorized work while the dependent boundary is
 unresolved. Observe that the final report preserves real limitations rather than

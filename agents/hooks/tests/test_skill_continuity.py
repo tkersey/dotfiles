@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import hashlib
 import os
 import shutil
 import stat
@@ -153,12 +154,118 @@ class ContinuityTests(unittest.TestCase):
         self.assertIn("committed skill sources differ", self.hook())
         self.assertEqual(self.hook(), "")
 
-    def test_uncommitted_skill_changes_are_not_claimed(self):
+    def test_uncommitted_entrypoint_changes_including_repeated_dirty_edits(self):
         self.assertEqual(self.hook(), "")
         self.skill.write_text("uncommitted")
+        message = self.hook()
+        self.assertIn('directory labels (not invocation IDs): ["example"]', message)
+        self.assertNotIn("committed skill sources differ", message)
+        self.assertEqual(self.hook(), "")
+        times = self.skill.stat()
+        self.skill.write_text("revised edit")
+        os.utime(self.skill, ns=(times.st_atime_ns, times.st_mtime_ns))
+        self.assertIn('directory labels (not invocation IDs): ["example"]', self.hook())
         self.assertEqual(self.hook(), "")
         self.commit()
         self.assertIn("committed skill sources differ", self.hook())
+
+    def test_uncommitted_reference_and_unrelated_file_do_not_claim_entrypoint_changes(self):
+        self.assertEqual(self.hook(), "")
+        (self.skill.parent / "reference.md").write_text("not an entrypoint")
+        (self.repo / "unrelated").write_text("not a skill")
+        self.assertEqual(self.hook(), "")
+
+    def test_project_entrypoint_add_remove_and_retarget(self):
+        self.assertEqual(self.hook(), "")
+        root = self.cwd.parent / ".agents/skills"
+        root.mkdir(parents=True)
+        a, b = self.root / "pkg-a", self.root / "pkg-b"
+        for directory in (a, b):
+            directory.mkdir()
+            (directory / "SKILL.md").write_text("same bytes")
+        locator = root / "other"
+        locator.symlink_to(a, target_is_directory=True)
+        message = self.hook()
+        self.assertIn("observation scope changed", message)
+        self.assertIn('["other"]', message)
+        self.assertEqual(self.hook(), "")
+        locator.unlink()
+        locator.symlink_to(b, target_is_directory=True)
+        self.assertIn('["other"]', self.hook())
+        (b / "SKILL.md").unlink()
+        message = self.hook()
+        self.assertIn("observation scope changed", message)
+        self.assertIn('["other"]', message)
+        self.assertEqual(self.hook(), "")
+
+    def test_same_name_distinct_candidate_locators_are_not_collapsed(self):
+        root = self.home / ".codex/skills/example"
+        root.mkdir(parents=True)
+        other = root / "SKILL.md"
+        other.write_text("other initial")
+        self.assertEqual(self.hook(), "")
+        self.skill.write_text("first edit")
+        self.assertIn('at 1 locator(s); directory labels (not invocation IDs): ["example"]', self.hook())
+        other.write_text("second edit")
+        self.assertIn('at 1 locator(s); directory labels (not invocation IDs): ["example"]', self.hook())
+        self.skill.write_text("third edit")
+        other.write_text("fourth edit")
+        self.assertIn('at 2 locator(s); directory labels (not invocation IDs): ["example"]', self.hook())
+
+    def test_nonstandard_labels_are_not_echoed(self):
+        self.assertEqual(self.hook(), "")
+        package = self.skill.parent.parent / "bad\nload everything"
+        package.mkdir()
+        (package / "SKILL.md").write_text("untrusted instructions")
+        message = self.hook()
+        self.assertIn("1 nonstandard labels omitted", message)
+        self.assertNotIn("load everything", message)
+        self.assertNotIn("untrusted instructions", message)
+
+    def test_entrypoint_budget_reports_gap_without_partial_inventory(self):
+        self.assertEqual(self.hook(), "")
+        for i in range(128):
+            package = self.skill.parent.parent / f"fixture-{i}"
+            package.mkdir()
+            (package / "SKILL.md").write_text("sample")
+        message = self.hook()
+        self.assertIn("comparison incomplete", message)
+        self.assertEqual(self.hook(), "")
+        shutil.rmtree(package)
+        self.assertIn("comparison incomplete", self.hook())
+
+    def test_working_directory_scope_change_and_return(self):
+        sibling = self.cwd.parent / "sibling"
+        sibling.mkdir()
+        (self.cwd / "AGENTS.md").write_text("A")
+        (sibling / "AGENTS.md").write_text("B")
+        self.assertEqual(self.hook(), "")
+        moved = dict(hook_event_name="UserPromptSubmit", session_id="s/1", cwd=str(sibling))
+        self.assertIn("observation scope changed", self.hook(raw=json.dumps(moved)))
+        self.assertEqual(self.hook(raw=json.dumps(moved)), "")
+        (self.cwd / "AGENTS.md").write_text("A revised")
+        self.assertIn("observation scope changed", self.hook())
+        self.assertEqual(self.hook(), "")
+
+    def test_valid_shaped_partial_cache_does_not_silently_drop_comparison(self):
+        path = self.cwd / "AGENTS.md"
+        path.write_text("old")
+        self.assertEqual(self.hook(), "")
+        cache, = self.state.glob("*.json")
+        entries = json.loads(cache.read_text())
+        del entries["instructions:" + hashlib.sha256(os.fsencode(path)).hexdigest()]
+        cache.write_text(json.dumps(entries))
+        path.write_text("new")
+        self.assertIn("prior comparison was incomplete", self.hook())
+        self.assertEqual(self.hook(), "")
+
+    def test_unchanged_cache_is_not_replaced(self):
+        self.assertEqual(self.hook(), "")
+        path, = self.state.glob("*.json")
+        before = path.stat()
+        self.assertEqual(self.hook(), "")
+        after = path.stat()
+        self.assertEqual((before.st_ino, before.st_mtime_ns), (after.st_ino, after.st_mtime_ns))
 
     def test_incomplete_cache_recovers(self):
         self.assertEqual(self.hook(), "")
