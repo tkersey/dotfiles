@@ -10,6 +10,7 @@ import hashlib
 import importlib.metadata
 import importlib.util
 import json
+import re
 import os
 from pathlib import Path
 import secrets
@@ -93,7 +94,30 @@ def expanded(value):
             expanded(v)
 
 
+# External JSON has an explicit nesting bound. Whether recursive parsing and
+# projection of deeper values succeed depends on the interpreter and the current
+# stack depth, and replay must reach exactly the result admission recorded.
+MAX_NESTING = 128
+JSON_TOKENS = re.compile(r'"(?:[^"\\]|\\.)*"|[\[\]{}]')
+
+
+def check_nesting(text):
+    """Reject a JSON document nested deeper than MAX_NESTING, without recursion."""
+    if isinstance(text, (bytes, bytearray)):
+        text = bytes(text).decode("utf-8", errors="replace")
+    depth = 0
+    for match in JSON_TOKENS.finditer(text):
+        token = match.group()
+        if token == "[" or token == "{":
+            depth += 1
+            if depth > MAX_NESTING:
+                raise ValueError(f"JSON nested deeper than {MAX_NESTING} levels")
+        elif token == "]" or token == "}":
+            depth -= 1
+
+
 def external_json(text):
+    check_nesting(text)
     value = json.loads(text, object_pairs_hook=unique, parse_constant=unsupported)
     encode(value)
     return value
@@ -268,8 +292,12 @@ def cat_observation(item, envelope_json, interpretation):
         if interpretation.get("data_from_capture") is True:
             require(result.get("capture_verified") is True and envelope["capture"]["complete"] is True,
                     "recorded data lacks a verified capture")
-            envelope = {**envelope, "data": external_json(base64.b64decode(
-                envelope["capture"]["body"], validate=True))}
+            try:
+                data = external_json(base64.b64decode(envelope["capture"]["body"], validate=True))
+            except ValueError as exc:
+                # Deterministic for admission and replay; the capture is retained.
+                return failed_observation(f"CAT Cafe data is not admissible: {exc}")
+            envelope = {**envelope, "data": data}
     if interpretation.get("status_inconsistent") is True:
         return failed_observation(interpretation.get("status_reason") or
                                   interpretation.get("projection_rejected") or
@@ -329,6 +357,7 @@ def lexical_json(source):
         if len(text) <= 20 and -(2**63) <= int(text) < 2**63:
             return int(text)
         return Lexeme(text)
+    check_nesting(source)
     return json.loads(source, object_pairs_hook=unique, parse_int=whole,
                       parse_float=Lexeme, parse_constant=unsupported)
 
@@ -365,7 +394,8 @@ def exact_projection(envelope, envelope_json, verified):
             return node
 
         return decode(encode({"source": source, "value": walk(value, []), "numbers": numbers}))
-    except (ValueError, RecursionError, KeyError, TypeError):
+    except (ValueError, KeyError, TypeError):
+        # Includes data beyond MAX_NESTING; within it recursion cannot fail.
         return None
 
 
@@ -390,7 +420,7 @@ def capture_integrity(envelope):
             if not capture["complete"] or encode(external_json(raw)) != encode(envelope["data"]):
                 return False
         return True
-    except (ValueError, RecursionError, TypeError, UnicodeError):
+    except (ValueError, TypeError, UnicodeError):
         return False
 
 

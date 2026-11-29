@@ -1432,6 +1432,42 @@ class ContractTests(unittest.TestCase):
                 self.assertEqual(base64.b64decode(envelope["capture"]["body"]), raw)
                 self.assertEqual(view, cli.stored(path))
 
+    def test_deeply_nested_cat_data_replays_identically_from_any_stack(self):
+        # Recursive parsing succeeds or fails by interpreter and current stack
+        # depth; the recorded projection, and so replay, must not depend on it.
+        depth = 800
+        raw = ('{"c":' * depth + "1" + "}" * depth).encode()
+        with self.remote(return_value=self.cat.Capture(raw, True, 200)) as (path, remote):
+            cli.initialize(path, self.cat_program("evaluators.get", {"template_id":"t"}))
+            self.store(path, START, 0)
+            view = cli.dispatch_cat_cafe(path, 1, "1.0", CAT_DIR)
+
+            def replay_deeper(frames):
+                return cli.stored(path) if frames == 0 else replay_deeper(frames - 1)
+
+            self.assertEqual(replay_deeper(300), view)
+            result = cli.show(path, "1.0")["result"]
+            self.assertEqual(result["status"], "failed")
+            self.assertNotIn("data_exact", result)
+        # The bound is the only decider: a document at MAX_NESTING projects even
+        # from a deep stack, and one level more never does.
+        levels = cli.MAX_NESTING - 1  # the envelope adds one level
+        envelope = {"operation":"evaluators.get", "status":"ok"}
+
+        def text(data_levels):
+            data = '{"c":' * data_levels + "1" + "}" * data_levels
+            return '{"operation":"evaluators.get","status":"ok","data":' + data + "}"
+
+        def project_deeper(frames, document):
+            if frames == 0:
+                return cli.exact_projection(envelope, document, False)
+            return project_deeper(frames - 1, document)
+
+        self.assertIsNotNone(project_deeper(400, text(levels)))
+        self.assertIsNone(cli.exact_projection(envelope, text(levels + 1), False))
+        with self.assertRaisesRegex(ValueError, "nested deeper"):
+            cli.external_json(text(levels + 1))
+
     def test_managed_source_lost_after_claim_is_rejected_without_sending(self):
         args = {"body":{"name":"candidate"}}
         scope = {**SCOPE, "store_id":"a"*32}

@@ -107,6 +107,11 @@ collection_encoding (array or null) distinguishes the source representation.
 A nil slice denotes an empty list only when the operation catalog permits it.
 Wrapped collections retain their object structure. Capture bytes remain
 authoritative for all original lexemes and representation distinctions.
+External JSON (envelopes, captures, request arguments, authorization files) is
+admitted only up to 128 levels of nesting, checked without recursion, so
+admission and replay agree on every interpreter and stack depth. A native
+capture nested deeper becomes a failed observation (effect_unknown for an
+effect) with the capture retained for inspection.
 
 CAT Cafe defines the versioned cat-cafe.observation/v3 interpretation. For
 every observation it checks that a status CAT Cafe derives from a response
