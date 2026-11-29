@@ -102,6 +102,7 @@ class Operation:
     body: bool = False
     global_route: bool = False
     required: str = ""  # required query parameters
+    collection: str = ""  # array, nullable_array, or a named array field
 
     def schema(self):
         properties = {}
@@ -123,33 +124,33 @@ class Operation:
 
 OPERATIONS = {
     "server.info": Operation("/api/info", global_route=True),
-    "projects.list": Operation("/api/projects", global_route=True),
+    "projects.list": Operation("/api/projects", global_route=True, collection="array"),
     "traces.search": Operation("/traces", query="start end limit cursor service_name service_namespace"),
     "traces.get": Operation("/traces/{trace_id}/tree", "trace_id"),
     "traces.node": Operation("/traces/{trace_id}/nodes/{node_id}", "trace_id node_id"),
-    "scores.list": Operation("/traces/{trace_id}/scores", "trace_id", "limit"),
+    "scores.list": Operation("/traces/{trace_id}/scores", "trace_id", "limit", collection="array"),
     "scores.record": Operation("/scores", method="POST", effect="write", body=True),
     "evaluators.kinds": Operation("/api/evaluator-kinds", global_route=True),
-    "evaluators.list": Operation("/evaluator-templates"),
+    "evaluators.list": Operation("/evaluator-templates", collection="nullable_array"),
     "evaluators.get": Operation("/evaluator-templates/{template_id}", "template_id"),
     "evaluators.test": Operation("/evaluator-templates/test", method="POST", effect="paid_or_compute", body=True),
     "evaluators.publish": Operation("/evaluator-templates", method="POST", effect="write", body=True),
     "evaluators.revise": Operation("/evaluator-templates/{template_id}", "template_id", method="PUT", effect="write", body=True),
     "jobs.submit": Operation("/eval-jobs", method="POST", effect="paid_or_compute", body=True),
     "jobs.get": Operation("/eval-jobs/{job_id}", "job_id"),
-    "jobs.list": Operation("/traces/{trace_id}/eval-jobs", "trace_id", "limit"),
+    "jobs.list": Operation("/traces/{trace_id}/eval-jobs", "trace_id", "limit", collection="array"),
     "jobs.replay": Operation("/eval-jobs/{job_id}/replay", "job_id", method="POST", effect="paid_or_compute"),
-    "datasets.list": Operation("/datasets"),
+    "datasets.list": Operation("/datasets", collection="array"),
     "datasets.get": Operation("/datasets/{dataset_id}", "dataset_id"),
-    "datasets.examples": Operation("/datasets/{dataset_id}/examples", "dataset_id", "limit offset"),
+    "datasets.examples": Operation("/datasets/{dataset_id}/examples", "dataset_id", "limit offset", collection="array"),
     "datasets.import": Operation("/datasets/import", method="POST", effect="write", body=True),
     "datasets.add": Operation("/datasets/{dataset_id}/examples", "dataset_id", method="POST", effect="write", body=True),
-    "experiments.list": Operation("/experiments"),
+    "experiments.list": Operation("/experiments", collection="experiments"),
     "experiments.get": Operation("/experiments/{experiment_id}", "experiment_id"),
-    "experiments.runs": Operation("/experiments/{experiment_id}/runs", "experiment_id"),
-    "experiments.evaluations": Operation("/experiments/{experiment_id}/runs/{run_id}/evaluations", "experiment_id run_id"),
+    "experiments.runs": Operation("/experiments/{experiment_id}/runs", "experiment_id", collection="runs"),
+    "experiments.evaluations": Operation("/experiments/{experiment_id}/runs/{run_id}/evaluations", "experiment_id run_id", collection="nullable_array"),
     "experiments.compare": Operation("/experiments/compare", query="experiment_a experiment_b", required="experiment_a experiment_b"),
-    "rules.list": Operation("/online-eval-rules"),
+    "rules.list": Operation("/online-eval-rules", collection="nullable_array"),
     "rules.get": Operation("/online-eval-rules/{rule_id}", "rule_id"),
     "rules.create": Operation("/online-eval-rules", method="POST", effect="ongoing", body=True),
     "rules.update": Operation("/online-eval-rules/{rule_id}", "rule_id", method="PATCH", effect="ongoing", body=True),
@@ -436,7 +437,7 @@ def decimal_score(text):
     return Fraction(text)
 
 
-INTERPRETATION_CONTRACT = "cat-cafe.observation/v2"
+INTERPRETATION_CONTRACT = "cat-cafe.observation/v3"
 MEASUREMENT_OPERATIONS = frozenset({"jobs.get", "jobs.submit", "jobs.replay", "evaluators.test"})
 # Statuses interpret() derives from a response: coverage, job progress and
 # measurement. Each is a claim about that response and is checked against it.
@@ -600,6 +601,11 @@ def admit_measurement(envelope, arguments=None, *, already_interpreted=False):
                     "status_reason": "evaluator revision mismatch is not established",
                     **({"projection_rejected": "operation or status carries no measurement"}
                        if proposed or withholding else {})}
+    if status == "ok" and name in OPERATIONS and OPERATIONS[name].collection in (
+            "array", "nullable_array"):
+        # The original data remains untouched. The interpretation establishes
+        # the canonical collection value and its source encoding.
+        result["collection_encoding"] = "null" if envelope["data"] is None else "array"
     eligible = status in ("unverified_measurement", "inconclusive") and name in MEASUREMENT_OPERATIONS
     if not eligible:
         if proposed or withholding:
@@ -717,11 +723,16 @@ def local(name, args):
 def interpret(name, value, arguments=None):
     if name not in OPERATIONS and name not in LOCAL:
         raise RemoteError("unknown operation")
-    if value is None:
-        # CAT Cafe encodes an empty collection as null (a nil Go slice): an
-        # empty evaluators.list on a fresh server is a valid answer.
-        if name.endswith(".list"):
+    collection = OPERATIONS[name].collection if name in OPERATIONS else ""
+    if collection in ("array", "nullable_array"):
+        if isinstance(value, list) or (collection == "nullable_array" and value is None):
             return "ok"
+        raise RemoteError("unrecognized collection response")
+    if collection:
+        if isinstance(value, dict) and isinstance(value.get(collection), list):
+            return "ok"
+        raise RemoteError("unrecognized wrapped collection response")
+    if value is None:
         raise RemoteError("response has no data")
     arguments = arguments or {}
     if name == "traces.get":
@@ -862,7 +873,7 @@ def interpret_acquired(envelope, arguments, effect):
     result = dict(envelope)
     unknown = "effect_unknown" if effect in ("paid_or_compute", "write", "ongoing") else "failed"
     capture = envelope.get("capture")
-    if capture is not None:
+    if "capture" in envelope:
         try:
             if not isinstance(capture, dict) or capture.get("encoding") != "base64":
                 raise ContractError("invalid capture encoding")
@@ -880,7 +891,9 @@ def interpret_acquired(envelope, arguments, effect):
         except (ValueError, UnicodeError, RecursionError, TypeError, KeyError):
             return {**result, "status": unknown, "error": "response is not admissible JSON/capture"}
     else:
-        value = envelope.get("data")
+        if "data" not in envelope:
+            return {**result, "status": unknown, "error": "acquired response has no data"}
+        value = envelope["data"]
     try:
         status = interpret(envelope["operation"], value, arguments)
         expected = arguments.get("expected_revision_id")
@@ -923,7 +936,7 @@ def send(admitted, client):
     result = interpret_acquired(acquired, prepared.get("effective", {}), prepared["effect"])
     decision = admit_measurement(result, prepared.get("effective", {}),
                                  already_interpreted=acquired["status"] == "acquired")
-    for key in ("measurement_projection", "projection_rejected"):
+    for key in ("measurement_projection", "projection_rejected", "collection_encoding"):
         if key in decision:
             result[key] = decision[key]
     if decision.get("status_inconsistent"):

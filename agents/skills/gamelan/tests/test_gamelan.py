@@ -1403,6 +1403,35 @@ class ContractTests(unittest.TestCase):
                         cli.dispatch_cat_cafe(path, view["revision"], "1.1", CAT_DIR)
             remote.assert_called_once()
 
+    def test_native_collection_composition_preserves_source_encoding(self):
+        # The same transducer consumes both native empty-list encodings.
+        # Its input is the canonical list, not the original representation.
+        program = {
+            "version":1, "stimuli":["Start"], "complete":"done",
+            "routes":{"Read":"Read_", "Review":"Reviewed"},
+            "transducers":[{"name":"collection", "slots":[
+                {"name":"done","initial":{"type":"Bool","value":False}}], "rules":[
+                {"on":"Start","guard":lit(True),"updates":[],"emits":[
+                    rec(type=lit("Read"),key=lit("Read:evaluators"),operation=lit("evaluators.list"),
+                        arguments=rec())]},
+                {"on":"Read_","guard":lit(True),"updates":[],"emits":[
+                    rec(type=lit("Review"),key=lit("Review:list"),objective=lit("review"),
+                        input={"op":"MGet","map":{**field("data_exact"),"type_ann":"TMap"},
+                               "key":lit("value"),"type_ann":"TList"})]}]}]}
+        for raw, encoding in ((b"null", "null"), (b"[]", "array")):
+            with self.remote(return_value=self.cat.Capture(raw, True, 200)) as (path, remote):
+                cli.initialize(path, program)
+                self.store(path, START, 0)
+                view = cli.dispatch_cat_cafe(path, 1, "1.0", CAT_DIR)
+                self.assertEqual(view["ready"][0]["request"]["input"], [])
+                shown = cli.show(path, "1.0")["result"]
+                self.assertEqual(shown["data_exact"], {
+                    "source":"capture","value":[],"numbers":[],"collection_encoding":encoding})
+                self.assertEqual(view["completed"][0]["result"]["data_exact"]["collection_encoding"], encoding)
+                envelope = cli.external_json(shown["envelope_json"])
+                self.assertEqual(base64.b64decode(envelope["capture"]["body"]), raw)
+                self.assertEqual(view, cli.stored(path))
+
     def test_parser(self):
         for text in ('{"a":1,"a":2}', '{"a":1.0}', '{"a":9223372036854775808}'):
             with self.assertRaises(ValueError):

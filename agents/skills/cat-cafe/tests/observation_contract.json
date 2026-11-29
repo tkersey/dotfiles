@@ -1,0 +1,244 @@
+{
+  "contract": "cat-cafe.observation/v3",
+  "cases": [
+    {
+      "name": "nil evaluator collection",
+      "operation": "evaluators.list",
+      "arguments": {},
+      "body": "null",
+      "decision": {
+        "observed_status": "ok",
+        "collection_encoding": "null",
+        "data_from_capture": true
+      }
+    },
+    {
+      "name": "allocated evaluator collection",
+      "operation": "evaluators.list",
+      "arguments": {},
+      "body": "[]",
+      "decision": {
+        "observed_status": "ok",
+        "collection_encoding": "array",
+        "data_from_capture": true
+      }
+    },
+    {
+      "name": "nil rule collection",
+      "operation": "rules.list",
+      "arguments": {},
+      "body": "null",
+      "decision": {
+        "observed_status": "ok",
+        "collection_encoding": "null"
+      }
+    },
+    {
+      "name": "nil run evaluations",
+      "operation": "experiments.evaluations",
+      "arguments": {
+        "experiment_id": "e",
+        "run_id": "r"
+      },
+      "body": "null",
+      "decision": {
+        "observed_status": "ok",
+        "collection_encoding": "null"
+      }
+    },
+    {
+      "name": "nil allocated array invalid",
+      "operation": "datasets.examples",
+      "arguments": {
+        "dataset_id": "d"
+      },
+      "body": "null",
+      "decision": {
+        "observed_status": "failed"
+      },
+      "absent": [
+        "collection_encoding"
+      ]
+    },
+    {
+      "name": "allocated example collection",
+      "operation": "datasets.examples",
+      "arguments": {
+        "dataset_id": "d"
+      },
+      "body": "[]",
+      "decision": {
+        "observed_status": "ok",
+        "collection_encoding": "array"
+      }
+    },
+    {
+      "name": "nil wrapped collection invalid",
+      "operation": "experiments.list",
+      "arguments": {},
+      "body": "null",
+      "decision": {
+        "observed_status": "failed"
+      },
+      "absent": [
+        "collection_encoding"
+      ]
+    },
+    {
+      "name": "wrapped collection",
+      "operation": "experiments.list",
+      "arguments": {},
+      "body": "{\"experiments\":[]}",
+      "decision": {
+        "observed_status": "ok"
+      },
+      "absent": [
+        "collection_encoding"
+      ]
+    },
+    {
+      "name": "wrong wrapper",
+      "operation": "experiments.list",
+      "arguments": {},
+      "body": "{\"runs\":[]}",
+      "decision": {
+        "observed_status": "failed"
+      }
+    },
+    {
+      "name": "object instead of bare array",
+      "operation": "evaluators.list",
+      "arguments": {},
+      "body": "{}",
+      "decision": {
+        "observed_status": "failed"
+      },
+      "absent": [
+        "collection_encoding"
+      ]
+    },
+    {
+      "name": "HTTP refusal is not empty",
+      "operation": "evaluators.list",
+      "arguments": {},
+      "body": "null",
+      "http_status": 503,
+      "decision": {
+        "observed_status": "failed"
+      },
+      "absent": [
+        "collection_encoding"
+      ]
+    },
+    {
+      "name": "incomplete response is not empty",
+      "operation": "evaluators.list",
+      "arguments": {},
+      "body": "null",
+      "complete": false,
+      "decision": {
+        "observed_status": "failed"
+      },
+      "absent": [
+        "collection_encoding"
+      ]
+    },
+    {
+      "name": "partial trace coverage",
+      "operation": "traces.search",
+      "arguments": {
+        "limit": 1
+      },
+      "body": "{\"traces\":[],\"has_more\":true,\"next_cursor\":\"c\"}",
+      "decision": {
+        "observed_status": "partial"
+      }
+    },
+    {
+      "name": "wrong trace identity",
+      "operation": "traces.get",
+      "arguments": {
+        "trace_id": "t"
+      },
+      "body": "{\"trace_id\":\"other\"}",
+      "decision": {
+        "observed_status": "failed"
+      }
+    },
+    {
+      "name": "job progress",
+      "operation": "jobs.get",
+      "arguments": {
+        "job_id": "j"
+      },
+      "body": "{\"id\":\"j\",\"status\":\"pending\"}",
+      "decision": {
+        "observed_status": "pending"
+      },
+      "absent": [
+        "measurement_projection"
+      ]
+    },
+    {
+      "name": "revision postcondition",
+      "operation": "jobs.get",
+      "arguments": {
+        "job_id": "j",
+        "expected_revision_id": "r1"
+      },
+      "body": "{\"id\":\"j\",\"status\":\"pending\",\"revision_id\":\"r2\"}",
+      "decision": {
+        "observed_status": "measurement_mismatch"
+      },
+      "absent": [
+        "measurement_projection"
+      ]
+    },
+    {
+      "name": "numeric type and exact lexeme",
+      "operation": "jobs.get",
+      "arguments": {
+        "job_id": "j"
+      },
+      "body": "{\"id\":\"j\",\"status\":\"completed\",\"scores\":[{\"metric_name\":\"m\",\"score_type\":\"continuous\",\"score\":0.850},{\"metric_name\":\"s\",\"score_type\":\"continuous\",\"score\":\"0.850\"}]}",
+      "decision": {
+        "observed_status": "unverified_measurement",
+        "measurement_projection": {
+          "source": "capture",
+          "metrics": {
+            "m": {
+              "status": "numeric",
+              "value": {
+                "kind": "decimal",
+                "text": "0.850"
+              }
+            },
+            "s": {
+              "status": "invalid"
+            }
+          },
+          "coverage": {
+            "counts": {
+              "numeric": 1,
+              "invalid": 1
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "effect HTTP ambiguity",
+      "operation": "jobs.submit",
+      "arguments": {
+        "body": {
+          "trace_id": "t"
+        }
+      },
+      "body": "{\"id\":\"j\",\"status\":\"pending\"}",
+      "http_status": 503,
+      "decision": {
+        "observed_status": "effect_unknown"
+      }
+    }
+  ]
+}

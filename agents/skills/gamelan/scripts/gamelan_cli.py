@@ -23,7 +23,7 @@ CAT_FORMS = ({"type", "key", "operation", "arguments"},
 EFFECTS = ("paid_or_compute", "write", "ongoing")
 RECEIPTS = {"resolve", "cat-observe", "abandon", "decline"}
 STORE_VERSION = 1
-INTERPRETATION_CONTRACT = "cat-cafe.observation/v2"
+INTERPRETATION_CONTRACT = "cat-cafe.observation/v3"
 # Statuses CAT Cafe derives from a response; its interpreter checks each.
 INTERPRETED = ("ok", "partial", "pending", "unverified_measurement", "inconclusive",
                "measurement_failed")
@@ -292,6 +292,16 @@ def cat_observation(item, envelope_json, interpretation):
         # integer-only tree under both data and data_exact.
         exact = exact_projection(envelope, envelope_json, result.get("capture_verified"))
         if exact is not None:
+            encoding = interpretation.get("collection_encoding")
+            if encoding is not None:
+                # The recorded interpretation, not a guess from the
+                # operation name, establishes this domain equivalence.
+                require((encoding == "null" and exact["value"] is None and not exact["numbers"]) or
+                        (encoding == "array" and isinstance(exact["value"], list)),
+                        "collection interpretation differs from retained data")
+                exact["collection_encoding"] = encoding
+                if encoding == "null":
+                    exact["value"] = []
             result["data_exact"] = exact
             result["data_projected"] = not exact["numbers"]
         else:
@@ -411,6 +421,8 @@ def cat_summary(result, envelope):
         summary["data_exact"] = {"source": result["data_exact"]["source"],
                                  "numbers": len(result["data_exact"]["numbers"]),
                                  "sha256": digest(result["data_exact"])}
+        if "collection_encoding" in result["data_exact"]:
+            summary["data_exact"]["collection_encoding"] = result["data_exact"]["collection_encoding"]
     if "data_projection_rejected" in result:
         summary["data_projection_rejected"] = result["data_projection_rejected"]
     summary["interpretation"] = result["interpretation"]

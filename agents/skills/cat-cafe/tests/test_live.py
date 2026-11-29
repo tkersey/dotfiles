@@ -78,6 +78,7 @@ class LiveTests(unittest.TestCase):
     def test_fresh_server_lists_no_evaluators(self):
         self.assertEqual(self.fresh_evaluators["status"], "ok")
         self.assertIsNone(self.fresh_evaluators["data"])
+        self.assertEqual(self.fresh_evaluators["collection_encoding"], "null")
 
     def test_trace_round_trip(self):
         tree = execute("traces.get", {"trace_id": self.trace_id}, self.client)
