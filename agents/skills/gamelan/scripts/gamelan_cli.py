@@ -25,7 +25,7 @@ CAT_FORMS = ({"type", "key", "operation", "arguments"},
 EFFECTS = ("paid_or_compute", "write", "ongoing")
 RECEIPTS = {"resolve", "cat-observe", "abandon", "decline"}
 STORE_VERSION = 1
-INTERPRETATION_CONTRACT = "cat-cafe.observation/v4"
+INTERPRETATION_CONTRACT = "cat-cafe.observation/v5"
 # Statuses CAT Cafe derives from a response; its interpreter checks each.
 INTERPRETED = ("ok", "partial", "pending", "unverified_measurement", "inconclusive",
                "measurement_failed")
@@ -290,7 +290,7 @@ def derive_interpretation(operation, item, cat_module=None, retain_reason=None):
     if pinned is not None:
         decision["expected_interpreter_sha256"] = pinned
     if (envelope["status"] in (*INTERPRETED, "acquired", "measurement_mismatch") or measurement or
-            (envelope["status"] == "rejected" and "capture" in envelope)):
+            (envelope["status"] == "rejected" and ("capture" in envelope or "data" in envelope))):
         if retain_reason is not None:
             decision["retained"] = "interpretation retained without evaluation: " + retain_reason
             if measurement:

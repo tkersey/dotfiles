@@ -804,6 +804,41 @@ class ServerTests(unittest.TestCase):
             self.assertEqual(server.main(["stop", "--data-dir", ""]), 1)
         self.assertIn("--data-dir is empty", json.loads(out.getvalue())["message"])
 
+    def test_shutdown_waits_through_an_unreadable_exit_window(self):
+        # Mid-exit, the process may be visible but its identity unreadable;
+        # the same generation (Linux) or start time (macOS) keeps stop waiting.
+        # The server ignores SIGTERM, and its identity is unreadable for a
+        # moment after the signal; stop then escalates to SIGKILL.
+        self.data.mkdir(mode=0o700)
+        (self.data / "spawn-plugin").touch()
+        (self.data / "ignore-term").touch()
+        server.start(self.data, free_ports(), self.archive)
+        self.written_pid(self.data / "plugin.pid")
+        signalled_at = []
+        real_identity, real_signal = server.process_identity, server.signal_owned
+        def signal_owned(state, sig):
+            real_signal(state, sig)
+            signalled_at.append(time.monotonic())
+        def process_identity(pid):
+            unreadable = signalled_at and time.monotonic() - signalled_at[0] < 0.5
+            return None if unreadable else real_identity(pid)
+        with patch.object(server, "signal_owned", side_effect=signal_owned), \
+                patch.object(server, "process_identity", side_effect=process_identity):
+            self.assertEqual(server.stop(self.data, timeout=1.5)["status"], "stopped")
+
+    def test_env_usage_errors_are_found_by_argparse_itself(self):
+        for argv in (["--bogus", "env"], ["env", "--bogus"], ["--data-d", str(self.data), "env", "x"]):
+            out = io.StringIO()
+            with self.subTest(argv=argv), contextlib.redirect_stdout(out), \
+                    contextlib.redirect_stderr(io.StringIO()):
+                self.assertEqual(server.main(argv), 2)
+            self.assertEqual(out.getvalue(), "false\n")
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(io.StringIO()):
+            with self.assertRaises(SystemExit):
+                server.main(["status", "--bogus"])
+        self.assertEqual(out.getvalue(), "")
+
     def test_command_word_skips_option_values(self):
         self.assertEqual(server.command_word(["--data-dir", "env", "start", "--http-port", "abc"]), "start")
         self.assertEqual(server.command_word(["--enable-providers", "env"]), "env")

@@ -558,6 +558,27 @@ class Tests(unittest.TestCase):
         self.assertEqual(json.loads(done.stderr.splitlines()[-1])["status"], "rejected")
         self.assertNotIn("Exception ignored", done.stderr)
 
+    def test_every_accepted_loopback_spelling_bypasses_proxies(self):
+        # Spellings the proxy bypass would not recognize as loopback are
+        # refused: a trailing dot, or a numeric host that is not a canonical
+        # dotted quad (127.1, 2130706433, 0x7f.1).
+        for url in ("http://localhost.:8080", "http://127.1:8080", "http://2130706433:8080",
+                    "http://0x7f.0.0.1:8080", "http://example.com.:8080"):
+            with self.subTest(url=url), self.assertRaises(ContractError):
+                Client(url, "w", "p")
+        for url in ("http://127.0.0.1:8080", "http://localhost:8080", "http://1e100.net"):
+            Client(url, "w", "p")
+
+    def test_failed_transport_records_a_proposed_projection_as_rejected(self):
+        import cat_cafe
+        envelope = {"operation": "jobs.get", "status": "unverified_measurement",
+                    "data": {"id": "j", "status": "completed", "scores": []},
+                    "capture": {"complete": False, "http_status": 200},
+                    "measurement_projection": {"metrics": {}}}
+        decision = cat_cafe.admit_measurement(envelope, {"job_id": "j"})
+        self.assertTrue(decision["status_inconsistent"])
+        self.assertEqual(decision["projection_rejected"], decision["status_reason"])
+
     def test_local_manager_is_loaded_once(self):
         # Every managed client and request uses it: compile server.py once.
         import cat_cafe
@@ -576,7 +597,7 @@ class Tests(unittest.TestCase):
             with self.subTest(status=status, data=data):
                 decision = cat_cafe.admit_observation(
                     {"operation": "jobs.get", "status": status, "data": data}, args, "read")
-                self.assertEqual(decision["contract"], "cat-cafe.observation/v4")
+                self.assertEqual(decision["contract"], "cat-cafe.observation/v5")
                 self.assertEqual(decision.get("status_inconsistent", False), not consistent)
 
     def test_deeply_nested_arguments_are_a_local_rejection(self):

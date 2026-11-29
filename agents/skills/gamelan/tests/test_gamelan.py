@@ -1839,6 +1839,20 @@ class ContractTests(unittest.TestCase):
                 else:
                     self.assertEqual(view["completed"][0]["result"]["status"], expected)
 
+    def test_rejected_effect_with_response_data_stays_open(self):
+        # rejected says nothing was sent; response data says something came
+        # back. A paid claim must not close as never executed on that.
+        claim = {"op": "claim", "id": "1.0", "binding": {
+            "effect": "paid_or_compute", "scope": SCOPE, "authorization": "0" * 64}}
+        observe = {"op": "cat-observe", "run": None, "id": "1.0", "receipt": "manual",
+                   "envelope_json": cli.encode({"operation": "jobs.submit", "status": "rejected",
+                                                "scope": {"workspace": "w", "project": "p"},
+                                                "data": {"id": "job-1", "status": "pending"}})}
+        view = cli.simulate(self.cat_program("jobs.submit", {"body": {}}), [START, claim, observe])
+        result = view["claimed"][0]["observations"][0]["result"]
+        self.assertEqual(result["status"], "effect_unknown")
+        self.assertIn("response data does not establish effect non-execution", result["error"])
+
     def test_simulation_reports_why_a_receipt_was_not_assimilated(self):
         class Older:
             INTERPRETATION_CONTRACT = "cat-cafe.observation/v2"

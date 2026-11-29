@@ -633,8 +633,8 @@ def process_identity(pid):
             return None
     done = ps(pid, "pgid", "lstart", "command")
     parts = done.stdout.strip().split(maxsplit=6)
-    if done.returncode or len(parts) != 7:
-        return None
+    if done.returncode or len(parts) != 7 or not parts[0].isdigit():
+        return None  # an unreadable observation is not evidence
     return {"pgid": int(parts[0]), "started": " ".join(parts[1:6]), "command": parts[6]}
 
 
@@ -1228,11 +1228,23 @@ def await_shutdown(state, timeout):
         observed = ownership(state)
         if observed == "stopped":
             return True
-        if observed != "owned" and not same_linux_generation(state):
+        if observed != "owned" and not same_linux_generation(state) and not same_darwin_start(state):
             raise ServerError("server ownership changed or is unknown during shutdown; retain record")
         if time.monotonic() >= deadline:
             return False
         time.sleep(0.1)
+
+
+def same_darwin_start(state):
+    """On macOS, the recorded process still runs (exiting) when its PID shows
+    the recorded start time, even while its command is unreadable mid-exit.
+    Enough for continued observation, never authority to signal."""
+    witness = state.get("process")
+    if (sys.platform != "darwin" or not isinstance(witness, dict) or
+            not isinstance(witness.get("started"), str) or not valid_pid(state.get("pid"))):
+        return False
+    done = ps(state["pid"], "lstart")
+    return done.returncode == 0 and " ".join(done.stdout.split()) == witness["started"]
 
 
 def stop(data, timeout=15, *, admission_timeout=ADMISSION_TIMEOUT):
@@ -1396,13 +1408,20 @@ def main(argv=None):
         parser.add_argument("--" + label.replace("_", "-") + "-port", type=int, default=port)
     raw = sys.argv[1:] if argv is None else list(argv)
     try:
-        args = parser.parse_args(raw)
+        # argparse itself identifies the command (abbreviations, "--",
+        # option values); unknown arguments come back as extras.
+        args, extras = parser.parse_known_args(raw)
     except SystemExit as exc:
         if exc.code not in (0, None) and command_word(raw) == "env":
             # argparse reported the usage error on stderr; keep env's
             # contract that a failure makes `eval "$(server.py env)"` fail.
             return emit("false", exc.code)
         raise
+    if extras:
+        if args.command == "env":
+            print(f"{parser.prog}: error: unrecognized arguments: {' '.join(extras)}", file=sys.stderr)
+            return emit("false", 2)
+        parser.error("unrecognized arguments: " + " ".join(extras))
     try:
         if args.data_dir is not None and not args.data_dir.strip():
             # An unset variable must not silently select the default server.

@@ -319,7 +319,13 @@ class Client:
                     raise ValueError("ambiguous IPv6 literal")
                 ipaddress.IPv6Address(host)
             else:
-                labels = host.rstrip(".").split(".")
+                # One spelling per origin, and every accepted loopback host
+                # recognized as loopback (proxy bypass): a trailing dot leaves
+                # an empty label, which fails the label check below, and a
+                # numeric host must be a canonical dotted-quad literal.
+                labels = host.split(".")
+                if all(re.fullmatch(r"[0-9]+|0[xX][0-9a-fA-F]*", label) for label in labels):
+                    ipaddress.IPv4Address(host)
                 # Underscores are valid in DNS names and common in container
                 # service names (cat_cafe); urllib and resolvers accept them.
                 if any(not re.fullmatch(r"[A-Za-z0-9_](?:[A-Za-z0-9_-]{0,61}[A-Za-z0-9_])?", label)
@@ -456,7 +462,7 @@ def decimal_score(text):
     return Fraction(text)
 
 
-INTERPRETATION_CONTRACT = "cat-cafe.observation/v4"
+INTERPRETATION_CONTRACT = "cat-cafe.observation/v5"
 MEASUREMENT_OPERATIONS = frozenset({"jobs.get", "jobs.submit", "jobs.replay", "evaluators.test"})
 # Statuses interpret() derives from a response: coverage, job progress and
 # measurement. Each is a claim about that response and is checked against it.
@@ -597,8 +603,9 @@ def admit_measurement(envelope, arguments=None, *, already_interpreted=False):
             code = capture.get("http_status") if isinstance(capture, dict) else None
             if (not isinstance(capture, dict) or capture.get("complete") is not True or
                     (code is not None and (type(code) is not int or not 200 <= code < 300))):
-                return {**result, "status_inconsistent": True,
-                        "status_reason": "positive status lacks a complete successful capture"}
+                reason = "positive status lacks a complete successful capture"
+                return {**result, "status_inconsistent": True, "status_reason": reason,
+                        **({"projection_rejected": reason} if proposed or withholding else {})}
         if not already_interpreted:
             # A caller-attested status must be the one CAT Cafe derives from
             # the response, by the same derivation acquired responses get.
@@ -953,10 +960,13 @@ def admit_observation(envelope, arguments, effect):
     acquired = envelope.get("status") == "acquired"
     observed = interpret_acquired(envelope, arguments, effect) if acquired else envelope
     decision = admit_measurement(observed, arguments, already_interpreted=acquired)
-    if observed.get("status") == "rejected" and "capture" in observed and effect in (
-            "paid_or_compute", "write", "ongoing"):
+    if observed.get("status") == "rejected" and effect in ("paid_or_compute", "write", "ongoing") and (
+            "capture" in observed or "data" in observed):
+        # rejected establishes that nothing was sent; any response evidence
+        # (a capture or response data) contradicts it.
+        evidence = "HTTP capture" if "capture" in observed else "response data"
         decision.update(status_inconsistent=True,
-                        status_reason="HTTP capture does not establish effect non-execution")
+                        status_reason=f"{evidence} does not establish effect non-execution")
     if acquired:
         decision["observed_status"] = observed["status"]
         if "error" in observed:
