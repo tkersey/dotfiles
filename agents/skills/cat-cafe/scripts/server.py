@@ -31,7 +31,6 @@ import sys
 import tarfile
 import tempfile
 import time
-import warnings
 from pathlib import Path
 from urllib.error import HTTPError, URLError
 from urllib.request import HTTPRedirectHandler, ProxyHandler, build_opener
@@ -502,32 +501,40 @@ def ps(pid, *columns):
     return subprocess.run(args + ["-p", str(pid)], capture_output=True, text=True, env=env)
 
 
-# Exit codes of our own children that alive() reaped. A reaped child's Popen
-# sees ECHILD and reports 0, so the launcher reads the real code from here.
-REAPED = {}
-LAUNCHED = set()
+# Each child this process launched, by PID, until its own Popen reaps it.
+# Only these are reaped, and only through that Popen (which keeps the real
+# exit code): server.py is also loaded into host processes, whose children
+# must never be reaped here. Holding the Popen keeps it from subprocess's own
+# background reaping, so no entry outlives its child and a reused PID is
+# never mistaken for it.
+LAUNCHED = {}
 
 
-def exit_status(process):
-    return REAPED.pop(process.pid, process.returncode)
+def reap_launched(pid):
+    """Once exit is established, reap our child (if it is one) and forget it.
+
+    Its last threads may still be exiting (Linux shows a zombie leader before
+    the process can be reaped), so wait briefly. Unreaped, the handle stays
+    for a later observation to reap.
+    """
+    launched = LAUNCHED.get(pid) if valid_pid(pid) else None
+    if launched is not None:
+        with contextlib.suppress(subprocess.TimeoutExpired):
+            launched.wait(timeout=5)
+        if launched.returncode is not None:
+            del LAUNCHED[pid]
 
 
 def alive(pid):
     if not valid_pid(pid):
         return False
-    try:
-        # Reap our own exited child so it does not linger, keeping its exit
-        # code (portable: os.waitid is absent on macOS before Python 3.13).
-        # Only a child this module launched: server.py is also loaded into
-        # host processes, whose own children must never be reaped here.
-        if pid in LAUNCHED:
-            reaped, status = os.waitpid(pid, os.WNOHANG)
-            if reaped == pid:
-                LAUNCHED.discard(pid)
-                REAPED[pid] = os.waitstatus_to_exitcode(status)
-                return False
-    except ChildProcessError:
-        LAUNCHED.discard(pid)  # already reaped (by its Popen): no longer ours
+    launched = LAUNCHED.get(pid)
+    if launched is not None:
+        reaped_before = launched.returncode is not None
+        if launched.poll() is not None:
+            del LAUNCHED[pid]
+            if not reaped_before:
+                return False  # our child, reaped just now
     try:
         os.kill(pid, 0)
         return True
@@ -923,8 +930,7 @@ def start_locked(data, ports, archive, timeout, providers):
             process = subprocess.Popen([str(binary)], cwd=data, env=env, stdin=subprocess.DEVNULL,
                                        stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
         state["pid"] = process.pid
-        REAPED.pop(process.pid, None)  # an earlier child's code is not this one's
-        LAUNCHED.add(process.pid)
+        LAUNCHED[process.pid] = process
         deadline = time.monotonic() + timeout
         # Retain the successful spawn before attempting its interpretation.
         # A bare PID is deliberately not an ownership or exit witness.
@@ -941,7 +947,7 @@ def start_locked(data, ports, archive, timeout, providers):
                     atomic_json(data / "server.json", state)
             candidate = process_identity(process.pid)
             if process.poll() is not None:
-                raise ServerError(f"CAT Cafe exited with status {exit_status(process)}:\n" + tail(log_path))
+                raise ServerError(f"CAT Cafe exited with status {process.returncode}:\n" + tail(log_path))
             if complete_process_witness(state, candidate):
                 prior = recorded_generation(state)
                 if prior is not None and recorded_generation(state, candidate) != prior:
@@ -954,15 +960,11 @@ def start_locked(data, ports, archive, timeout, providers):
             time.sleep(0.05)
         while time.monotonic() < deadline:
             if process.poll() is not None:
-                raise ServerError(f"CAT Cafe exited with status {exit_status(process)}:\n" + tail(log_path))
+                raise ServerError(f"CAT Cafe exited with status {process.returncode}:\n" + tail(log_path))
             if healthy(state) and ours(state):
                 state["phase"] = "running"
                 atomic_json(data / "server.json", state)
-                result = describe(state)
-                with warnings.catch_warnings():
-                    warnings.simplefilter("ignore", ResourceWarning)
-                    del process
-                return result
+                return describe(state)
             time.sleep(0.25)
         raise ServerError(f"CAT Cafe did not become healthy within {timeout}s:\n" + tail(log_path))
     except BaseException as failure:
@@ -970,13 +972,17 @@ def start_locked(data, ports, archive, timeout, providers):
         # If cleanup fails the launch record remains for reconciliation, and
         # the error reports both the cleanup failure and the original one.
         try:
-            if process is not None and process.poll() is None:
-                process.terminate()
-                try:
-                    process.wait(timeout=10)
-                except subprocess.TimeoutExpired:
-                    process.kill()
-                    process.wait(timeout=10)
+            if process is not None:
+                if process.poll() is None:
+                    process.terminate()
+                    try:
+                        process.wait(timeout=10)
+                    except subprocess.TimeoutExpired:
+                        process.kill()
+                        process.wait(timeout=10)
+                # Reaped by its own Popen. Unreaped (cleanup failed), the
+                # handle stays, so a later stop here still reaps the child.
+                LAUNCHED.pop(process.pid, None)
             if not refused:
                 release_endpoints(state)
         except Exception as cleanup:
@@ -1052,6 +1058,7 @@ def stop(data, timeout=15, *, admission_timeout=ADMISSION_TIMEOUT):
                 signal_if_owned(state, signal.SIGKILL)
                 if not await_shutdown(state, 5):
                     raise ServerError("server shutdown not established; retain record")
+        reap_launched(state.get("pid"))
         release_endpoints(state)
         (data / "server.json").unlink(missing_ok=True)
         return {"status": "stopped", "data_dir": str(data)}
@@ -1201,8 +1208,9 @@ def main(argv=None):
             if args.command == "env":
                 if result["status"] != "running":
                     raise ServerError(f"no running CAT Cafe server for {data}; run start first")
-                print("\n".join(f"export {k}={shlex.quote(v)}" for k, v in result["env"].items()))
-                return 0
+                # env's output is its product: losing it is a failure.
+                return emit("\n".join(f"export {k}={shlex.quote(v)}" for k, v in result["env"].items()),
+                            0, lost=1)
         return emit(json.dumps(result, indent=2, sort_keys=True), 0)
     except Busy as exc:
         failure = {"status": "busy", "message": str(exc)}
@@ -1215,13 +1223,13 @@ def main(argv=None):
         # env's stdout is shell code for `eval`: report the failure on stderr
         # and make the eval itself fail, never execute the message.
         print(json.dumps(failure), file=sys.stderr)
-        print("false")
-        return 1
+        return emit("false", 1)
     return emit(json.dumps(failure), 1)
 
 
-def emit(text, code):
-    """Write a JSON result; the exit status reflects the command, not delivery.
+def emit(text, code, lost=None):
+    """Write a result; the exit status reflects the command, not delivery
+    (unless the output is the product: then `lost` is the status).
 
     stdout to a pipe is block-buffered: flush here so a closed reader cannot
     fail at interpreter exit and replace the status (a started server, say).
@@ -1238,6 +1246,7 @@ def emit(text, code):
             devnull = os.open(os.devnull, os.O_WRONLY)
             os.dup2(devnull, sys.stdout.fileno())
             os.close(devnull)
+        return code if lost is None else lost
     return code
 
 

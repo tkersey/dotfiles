@@ -533,6 +533,20 @@ class Tests(unittest.TestCase):
         self.assertEqual(json.loads(done.stderr.splitlines()[-1])["data"]["counts"]["false_fail"], 1)
         self.assertNotIn("Exception ignored", done.stderr)
 
+    def test_closed_pipe_keeps_a_rejection_exit_2(self):
+        # Nothing ran: the status must stay 2, not become the interpreter's 120.
+        script = Path(__file__).resolve().parents[1] / "scripts" / "cat_cafe.py"
+        read_end, write_end = os.pipe()
+        os.close(read_end)
+        try:
+            done = __import__("subprocess").run([sys.executable, str(script), "calibrate.binary", "--args", "{"],
+                                                stdout=write_end, stderr=-1, text=True, timeout=60)
+        finally:
+            os.close(write_end)
+        self.assertEqual(done.returncode, 2, done.stderr)
+        self.assertEqual(json.loads(done.stderr.splitlines()[-1])["status"], "rejected")
+        self.assertNotIn("Exception ignored", done.stderr)
+
     def test_deeply_nested_arguments_are_a_local_rejection(self):
         out = io.StringIO()
         with redirect_stdout(out):

@@ -183,7 +183,10 @@ header values are rejected while planning, before the claim. A received response
 even when its status cannot be interpreted, so a returned job `id` remains
 available for reconciliation. A read or local failure is a terminal `failed`
 observation. Admission enforces this partition for every envelope, dispatched
-or manual: effect_unknown only for an effectful binding, failed never for one. effect_unknown leaves the occurrence claimed and retains the
+or manual, and for the status any interpreter records for an acquired
+response: effect_unknown only for an effectful binding, failed never for one,
+and never rejected once the request was sent. A violating status is recorded
+as a failed observation. effect_unknown leaves the occurrence claimed and retains the
 envelope in its observations. The command never reissues claimed work.
 Reconcile against CAT Cafe's durable records before any authorized new
 attempt. If reconciliation cannot establish what happened, `abandon` the

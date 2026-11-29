@@ -528,6 +528,31 @@ class ServerTests(unittest.TestCase):
         self.assertEqual(json.loads(done.stderr.split("it follows:\n", 1)[1])["status"], "unrecorded")
         self.assertNotIn("Exception ignored", done.stderr)
 
+    def test_launch_handles_never_outlive_their_child(self):
+        # A reaped launch's PID may later belong to a host's own child: the
+        # handle is held while the child lives (so subprocess's background
+        # reaping cannot take it unseen) and dropped once it reaps the child.
+        ports = free_ports()
+        started = server.start(self.data, ports, self.archive)
+        self.assertEqual(list(server.LAUNCHED), [started["pid"]])
+        # env's output is its product: losing it is a failure (exports on stderr).
+        read_end, write_end = os.pipe()
+        os.close(read_end)
+        try:
+            done = subprocess.run([sys.executable, str(Path(server.__file__)), "env",
+                                   "--data-dir", str(self.data)],
+                                  stdout=write_end, stderr=subprocess.PIPE, text=True, timeout=60)
+        finally:
+            os.close(write_end)
+        self.assertEqual(done.returncode, 1, done.stderr)
+        self.assertIn("export CAT_CAFE_URL=", done.stderr)
+        self.assertNotIn("Exception ignored", done.stderr)
+        server.stop(self.data)
+        self.assertEqual(server.LAUNCHED, {})
+        with patch.object(server, "healthy", return_value=False), self.assertRaises(server.ServerError):
+            server.start(self.data, ports, self.archive, timeout=0.5)
+        self.assertEqual(server.LAUNCHED, {})
+
     def test_unreapable_child_still_reports_the_launch_failure(self):
         # The child ignores SIGKILL past the wait (e.g. uninterruptible I/O):
         # cleanup fails, the record stays, and the original cause is kept.
@@ -543,7 +568,12 @@ class ServerTests(unittest.TestCase):
             waits.stop()
         self.assertIn("launch cleanup failed", str(caught.exception))
         self.assertIn("health probe failed", str(caught.exception))
-        self.assertIsNotNone(server.read_state(self.data))
+        record = server.read_state(self.data)
+        self.assertIsNotNone(record)
+        # The unreaped child keeps its handle, so stop here still reaps it.
+        self.assertIn(record["pid"], server.LAUNCHED)
+        self.assertEqual(server.stop(self.data)["status"], "stopped")
+        self.assertEqual(server.LAUNCHED, {})
 
     def test_existing_shared_data_directory_is_refused_unchanged(self):
         self.data.mkdir(mode=0o700)
@@ -856,14 +886,15 @@ class ServerTests(unittest.TestCase):
         # alive() reaps our own exited child (its Popen then sees ECHILD and
         # reports 0); the real code must survive for the launcher to report.
         child = subprocess.Popen(["sh", "-c", "exit 3"])
-        server.LAUNCHED.add(child.pid)  # as start_locked registers its spawn
+        server.LAUNCHED[child.pid] = child  # as start_locked registers its spawn
+        self.addCleanup(server.LAUNCHED.pop, child.pid, None)
         deadline = time.monotonic() + 10
         while server.alive(child.pid):
             self.assertLess(time.monotonic(), deadline, "child did not exit")
             time.sleep(0.01)
         self.assertEqual(server.process_liveness(child.pid), "stopped")
         self.assertIsNotNone(child.poll())
-        self.assertEqual(server.exit_status(child), 3)
+        self.assertEqual(child.returncode, 3)
 
     def test_alive_never_reaps_a_host_processes_own_child(self):
         # server.py runs inside host processes (CAT Cafe clients, Gamelan); a

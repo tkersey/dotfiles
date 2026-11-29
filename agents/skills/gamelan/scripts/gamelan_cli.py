@@ -341,6 +341,13 @@ def cat_observation(item, envelope_json, interpretation):
             return failed_observation("acquired evidence not interpreted")
         require(status in (*INTERPRETED, "measurement_mismatch", "failed", "rejected", "effect_unknown"),
                 "invalid recorded observation status")
+        effectful = binding["effect"] in EFFECTS
+        if status == "rejected" or status in (NON_EFFECT_ONLY if effectful else EFFECT_ONLY):
+            # The same partition as for envelopes, whichever interpreter
+            # recorded the status; and a sent request never establishes
+            # non-execution.
+            return failed_observation(f"interpreter reported {status} for an acquired "
+                                      f"{'effectful' if effectful else 'read or local'} response")
         result["status"] = status
         if "observed_error" in interpretation:
             result["error"] = interpretation["observed_error"]
@@ -1035,19 +1042,26 @@ def stage(db, operation, revision, correlated=False):
     return receipt_id
 
 
-def assimilate_db(db, retain_reason=None, receipt_id=None, *, cat_module=None):
-    """Admit a complete successor or retain evidence against its predecessor."""
+def assimilate_db(db, retain_reason=None, receipt_id=None, *, cat_module=None, through=None):
+    """Admit a complete successor or retain evidence against its predecessor.
+
+    With `through` (or a retention), stop once that receipt is journaled:
+    a later receipt, perhaps staged concurrently by another caller, is that
+    caller's to assimilate, and its failure must not be reported as ours.
+    """
     require((retain_reason is None) == (receipt_id is None),
             "retention requires both a reason and the observed pending receipt id")
     if retain_reason is not None:
         require(name(retain_reason) and type(receipt_id) is int and receipt_id > 0,
                 "invalid retention reason or receipt id")
+        through = receipt_id
     while True:
         with db:
             db.execute("BEGIN IMMEDIATE")
             machine = reconstruct(db)
             queue = pending_receipts(db)
-            if not queue:
+            if not queue or (through is not None and retain_reason is None and
+                             all(entry["id"] != through for entry in queue)):
                 require(retain_reason is None, "no pending receipt to retain")
                 return inspect_db(db, machine)
             entry = queue[0]
@@ -1084,7 +1098,7 @@ def execute_db(db, operation=None, revision=None, *, correlated=False, expected_
     if operation is not None and operation.get("op") in RECEIPTS:
         receipt_id = stage(db, operation, revision, correlated)
         try:
-            return assimilate_db(db, cat_module=cat_module)
+            return assimilate_db(db, cat_module=cat_module, through=receipt_id)
         except Exception as exc:
             return {"status": "observation_retained", "receipt_id": receipt_id,
                     "message": str(exc)}

@@ -202,7 +202,10 @@ uv run --script scripts/gamelan_cli.py assimilate run.sqlite
 uv run --script scripts/gamelan_cli.py assimilate run.sqlite --receipt-id ID --retain-reason "established resource failure"
 ```
 
-The first command resumes queued receipts without sending effects. The second
+The first command resumes queued receipts without sending effects. A command
+that stages a receipt (or retains one) assimilates the queue only through that
+receipt, so a later receipt staged concurrently by another caller, and its
+failure, remain that caller's. The second
 records the named first pending terminal disposition without evaluating its candidate
 and faults the run if it would otherwise fold. When the receipt would not fold
 (late evidence or an ambiguous observation), its record carries the reason as

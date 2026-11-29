@@ -1631,6 +1631,64 @@ class ContractTests(unittest.TestCase):
                     self.assertEqual(envelope["status"], expected[type(error).__name__])
                     self.assertNotIn("uninterpretable_envelope_json", envelope)
 
+    def test_interpreted_status_follows_the_effect_class(self):
+        # Whichever contract-compatible interpreter records the status, the
+        # partition holds, and a sent request never establishes non-execution.
+        raw = b'{"id":"job-1","status":"pending"}'
+        paid_args, read_args = {"body": {"trace_id": "t"}}, {"trace_id": "t"}
+        for operation, args, paid, observed, expected in (
+                ("jobs.submit", paid_args, True, "failed", "effect_unknown"),
+                ("jobs.submit", paid_args, True, "rejected", "effect_unknown"),
+                ("traces.get", read_args, False, "effect_unknown", "failed"),
+                ("traces.get", read_args, False, "rejected", "failed")):
+            decision = {"contract": self.cat.INTERPRETATION_CONTRACT, "observed_status": observed}
+            with self.subTest(operation=operation, observed=observed), \
+                    self.remote(return_value=self.cat.Capture(raw, True, 200)) as (path, remote), \
+                    patch.object(self.cat, "admit_observation", return_value=decision):
+                run = cli.initialize(path, self.cat_program(operation, args))["run"]
+                self.store(path, START, 0)
+                view = cli.dispatch_cat_cafe(path, 1, "1.0", CAT_DIR,
+                                             grant(run, "1.0", operation, args) if paid else None)
+                result = (view["claimed"][0]["observations"][0] if paid else view["completed"][0])["result"]
+                self.assertEqual(result["status"], expected)
+                self.assertIn(f"interpreter reported {observed}", result["error"])
+                self.assertEqual(view, cli.stored(path))
+
+    def test_a_call_reports_its_own_receipt_not_a_later_one(self):
+        # A later receipt (staged concurrently by another caller) whose
+        # interpreter is unavailable is not this call's failure.
+        class Older:
+            INTERPRETATION_CONTRACT = "cat-cafe.observation/v2"
+        raw = b'{"trace_id":"t","all_nodes":[]}'
+        scope = {"workspace": "w", "project": "p"}
+        acquired = {"operation": "traces.get", "scope": scope, "status": "acquired", "capture": {
+            "encoding": "base64", "body": base64.b64encode(raw).decode(), "bytes": len(raw),
+            "sha256": hashlib.sha256(raw).hexdigest(), "complete": True, "http_status": 200}}
+        claim = {"op": "claim", "id": "1.0", "binding": {"effect": "read", "scope": SCOPE,
+                                                         "authorization": None}}
+        for retain in (False, True):
+            with self.subTest(retain=retain), tempfile.TemporaryDirectory() as tmp:
+                path = Path(tmp) / "run.sqlite"
+                run = cli.initialize(path, self.cat_program("traces.get", {"trace_id": "t"}))["run"]
+                self.store(path, START, 0)
+                self.store(path, claim, 1)
+                ours = {"op": "cat-observe", "run": run, "id": "1.0", "receipt": "ours",
+                        "envelope_json": cli.encode(acquired if retain else
+                                                    {**{k: acquired[k] for k in ("operation", "scope")},
+                                                     "status": "failed", "error": "HTTP 503"})}
+                later = {"op": "cat-observe", "run": run, "id": "1.0", "receipt": "later",
+                         "envelope_json": cli.encode({**acquired, "note": "later"})}
+                with contextlib.closing(cli.open_run(path)) as db:
+                    mine = cli.stage(db, ours, None, correlated=True)
+                    theirs = cli.stage(db, later, None, correlated=True)
+                    if retain:
+                        view = cli.assimilate_db(db, "interpreter unavailable", mine, cat_module=Older())
+                    else:
+                        view = cli.assimilate_db(db, cat_module=Older(), through=mine)
+                self.assertEqual(view["completed"][0]["receipt"], "ours")
+                self.assertEqual(view["status"], "observation_pending")
+                self.assertEqual([r["id"] for r in view["unassimilated"]], [theirs])
+
     def test_simulation_reports_why_a_receipt_was_not_assimilated(self):
         class Older:
             INTERPRETATION_CONTRACT = "cat-cafe.observation/v2"

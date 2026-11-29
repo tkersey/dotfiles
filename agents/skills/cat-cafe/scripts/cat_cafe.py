@@ -991,29 +991,39 @@ def main(argv=None):
             client = None if ns.operation in LOCAL else Client.from_env()
             prepared = authorized(plan(ns.operation, args, client), lambda *_: ns.allow_effect)
     except (ContractError, OSError, ValueError, RecursionError) as exc:
-        print(canonical({"operation": ns.operation, "status": "rejected", "error": str(exc)}))
-        return 2
+        # Nothing executed: exit 2 even if the rejection cannot be written.
+        return emit(canonical({"operation": ns.operation, "status": "rejected", "error": str(exc)}),
+                    2, 2, f"{ns.operation} was rejected before execution; the rejection could not be written")
     if prepared is not None:
         result = send(prepared, client)
+    code = 1 if isinstance(result, dict) and result.get("status") in {"failed", "rejected", "effect_unknown", "measurement_failed", "measurement_mismatch"} else 0
+    # The operation already ran: never report it as rejected. A lost result
+    # exits 1; treat a sent effect as ambiguous.
+    return emit(canonical(result), code, 1, f"{ns.operation} ran, but its result could not be written")
+
+
+def emit(text, code, lost, context):
+    """Write one JSON result, returning code, or lost if stdout fails.
+
+    stdout to a pipe is block-buffered: flush here, so a closed reader fails
+    now rather than at interpreter exit, where status 120 would replace code.
+    """
     try:
-        print(canonical(result))
-        sys.stdout.flush()  # a closed pipe fails here, not at interpreter exit
+        print(text)
+        sys.stdout.flush()
     except (OSError, ValueError) as exc:
-        # The operation already ran: never report it as rejected. Point stdout
-        # at /dev/null so the exit-time flush cannot fail again and replace
-        # this status.
         with contextlib.suppress(OSError, ValueError):
             # The result may be the only record of an effect (a job ID): keep it.
-            print(f"{ns.operation} ran, but its result could not be written: {exc}; it follows:",
-                  file=sys.stderr)
-            print(canonical(result), file=sys.stderr)
+            print(f"{context}: {exc}; it follows:", file=sys.stderr)
+            print(text, file=sys.stderr)
             sys.stderr.flush()
         with contextlib.suppress(OSError, ValueError):
+            # The exit-time flush must not fail again and replace the status.
             devnull = os.open(os.devnull, os.O_WRONLY)
             os.dup2(devnull, sys.stdout.fileno())
             os.close(devnull)
-        return 1
-    return 1 if isinstance(result, dict) and result.get("status") in {"failed", "rejected", "effect_unknown", "measurement_failed", "measurement_mismatch"} else 0
+        return lost
+    return code
 
 
 if __name__ == "__main__":
