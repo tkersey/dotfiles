@@ -525,14 +525,16 @@ def admit_measurement(envelope):
             if (not isinstance(captured, dict) or captured.get("complete") is not True or
                     captured.get("encoding") != "base64" or
                     not isinstance(captured.get("body"), str)):
-                raise ContractError("measurement needs a complete capture")
+                return {**result, "projection_rejected": "measurement needs a complete capture",
+                        "status_inconsistent": True}
             raw = base64.b64decode(captured["body"], validate=True)
             code = captured.get("http_status")
             if (type(captured.get("bytes")) is not int or len(raw) != captured["bytes"] or
                     hashlib.sha256(raw).hexdigest() != captured.get("sha256") or
                     (code is not None and (type(code) is not int or not 200 <= code < 300)) or
                     canonical(decode(raw)) != canonical(value)):
-                raise ContractError("measurement capture differs from evidence")
+                return {**result, "projection_rejected": "measurement capture differs from evidence",
+                        "status_inconsistent": True}
             capture = Capture(raw, True, code)
         projection = measurement_projection(name, value, capture)
         if projection is None:

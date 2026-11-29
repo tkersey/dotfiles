@@ -1249,7 +1249,7 @@ class ContractTests(unittest.TestCase):
             receipt = {"op":"cat-observe","run":run,"id":"1.0","receipt":"manual",
                        "envelope_json":cli.encode(envelope)}
             with patch.object(cli,"load_cat_cafe",side_effect=RuntimeError("interpreter unavailable")):
-                pending = cli.stored(path,receipt,2)
+                pending = cli.stored(path,receipt,2,cat_module=Path(tmp) / "missing")
                 self.assertEqual(pending["status"],"observation_retained")
                 self.assertEqual(cli.show(path,receipt_id=pending["receipt_id"])["operation"],receipt)
                 self.assertEqual(cli.stored(path)["status"],"observation_pending")

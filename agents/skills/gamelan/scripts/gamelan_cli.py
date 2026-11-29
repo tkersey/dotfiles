@@ -177,8 +177,14 @@ def derive_interpretation(operation, cat_module=None, retain_reason=None):
         elif "capture" in envelope and not capture_integrity(envelope):
             decision["projection_rejected"] = "capture integrity mismatch"
         else:
-            module = cat_module if cat_module is not None else load_cat_cafe(
-                Path(__file__).resolve().parents[2] / "cat-cafe")
+            # Resolve an explicitly supplied directory only after custody.
+            # The automatic dispatch path already holds the loaded module.
+            if cat_module is None:
+                module = load_cat_cafe(Path(__file__).resolve().parents[2] / "cat-cafe")
+            elif isinstance(cat_module, (str, Path)):
+                module = load_cat_cafe(cat_module)
+            else:
+                module = cat_module
             require(module.MEASUREMENT_CONTRACT == MEASUREMENT_CONTRACT,
                     "CAT Cafe measurement contract is incompatible; receipt remains retained")
             decision = decode(encode(module.admit_measurement(envelope)))
@@ -1140,8 +1146,8 @@ def main(argv=None):
         elif args.command == "receipts":
             result = receipts(args.run)
         elif args.command == "assimilate":
-            module = load_cat_cafe(args.cat_cafe_dir) if args.cat_cafe_dir else None
-            result = assimilate(args.run, args.retain_reason, args.receipt_id, cat_module=module)
+            result = assimilate(args.run, args.retain_reason, args.receipt_id,
+                                cat_module=args.cat_cafe_dir)
         elif args.command == "show":
             result = show(args.run, args.id, args.receipt)
             if args.out:
@@ -1155,8 +1161,7 @@ def main(argv=None):
             # Require an object even if JSON is null, so it cannot become inspect.
             operation = read(args.operation)
             require(isinstance(operation, dict), "operation must be an object")
-            module = load_cat_cafe(args.cat_cafe_dir) if args.cat_cafe_dir else None
-            result = stored(args.run, operation, args.revision, cat_module=module)
+            result = stored(args.run, operation, args.revision, cat_module=args.cat_cafe_dir)
         print(encode(result))
         return 1 if result.get("status") in ("observation_not_committed", "observation_retained") else 0
     except Exception as exc:
