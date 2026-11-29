@@ -144,6 +144,17 @@ def atomic_json(path, value):
             out.flush()
             os.fsync(out.fileno())
         os.replace(tmp, path)
+        # The rename is durable only once its directory is (macOS records are
+        # not boot-scoped, so an intent lost to a crash would strand a
+        # reservation published after it).
+        directory = os.open(path.parent, os.O_RDONLY)
+        try:
+            os.fsync(directory)
+        except OSError as exc:
+            if exc.errno not in (errno.EINVAL, errno.ENOTSUP):
+                raise
+        finally:
+            os.close(directory)
     finally:
         Path(tmp).unlink(missing_ok=True)
 
@@ -336,8 +347,8 @@ def endpoints_reserved(state):
         records = endpoint_records(reservation_directory(state))
         owner = reservation_owner(state)
         return all(records.get(str(port)) == owner for port in state["ports"].values())
-    except (OSError, ValueError, KeyError, ServerError):
-        return False
+    except (OSError, ValueError, KeyError, TypeError, AttributeError, ServerError):
+        return False  # a malformed record reserves nothing
 
 
 def release_endpoints(state):
@@ -610,6 +621,9 @@ def process_identity(pid):
             before = linux_stat(pid)
             boot = Path("/proc/sys/kernel/random/boot_id").read_text().strip()
             exe = os.readlink(proc / "exe")
+            # A deleted or replaced cached binary does not change the running
+            # image (the generation is the identity): keep stop possible.
+            exe = exe[:-len(" (deleted)")] if exe.endswith(" (deleted)") else exe
             cwd = os.readlink(proc / "cwd")
             command = [os.fsdecode(arg) for arg in (proc / "cmdline").read_bytes().split(b"\0")[:-1]]
             after = linux_stat(pid)
@@ -898,6 +912,8 @@ def start_locked(data, ports, archive, timeout, providers):
             return {**describe(state), "already_running": True}
         if observed != "stopped":
             raise ServerError("server ownership is unknown; do not overwrite the launch record")
+        end_launch_group(state)  # its plugins may outlive a leader that died on its own
+        reap_launched(state.get("pid"))
         release_endpoints(state)
         (data / "server.json").unlink(missing_ok=True)
     binary = install(archive).resolve()
@@ -931,7 +947,8 @@ def start_locked(data, ports, archive, timeout, providers):
         fd = os.open(log_path, os.O_CREAT | os.O_WRONLY | os.O_APPEND | os.O_NOFOLLOW, 0o600)
         with os.fdopen(fd, "ab") as log:
             try:
-                process = subprocess.Popen([str(binary)], cwd=data, env=env, stdin=subprocess.DEVNULL,
+                process = subprocess.Popen([str(binary)], cwd=data, stdin=subprocess.DEVNULL,
+                                           env={**env, LAUNCH_ENV: state["generation"]},
                                            stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
             except OSError:
                 raise  # fork or exec failed: no server runs (Popen reaps a failed exec)
@@ -997,8 +1014,8 @@ def start_locked(data, ports, archive, timeout, providers):
                         signal_group(process.pid, signal.SIGKILL)
                         process.wait(timeout=10)
                 # Whatever survives the leader (it may have crashed after
-                # spawning a plugin) belongs to the group it owned.
-                signal_group(process.pid, signal.SIGKILL)
+                # spawning a plugin), where the group is provably the launch's.
+                end_launch_group(state)
                 # Reaped by its own Popen. Unreaped (cleanup failed), the
                 # handle stays, so a later stop here still reaps the child.
                 LAUNCHED.pop(process.pid, None)
@@ -1027,16 +1044,66 @@ def signal_owned(state, sig):
 
 
 def signal_group(pgid, sig):
-    """Signal the server's own process group, so its plugins end with it.
-
-    The launch made the server a session leader (start_new_session), so its
-    group id is its PID. POSIX keeps a process group's id from reuse while
-    the group exists, so right after the leader's witnessed exit this reaches
-    only the server's surviving group, or nothing (residual race: the group
-    already ended and its id was reused by a new group leader).
-    """
+    """Signal a process group; callers establish that it is the launch's."""
     with contextlib.suppress(ProcessLookupError, PermissionError):
         os.killpg(pgid, sig)
+
+
+# Every launched process inherits this launch's generation in its environment.
+LAUNCH_ENV = "CAT_CAFE_SKILL_GENERATION"
+
+
+def group_members(pgid):
+    """PIDs of the visible processes whose process group is pgid."""
+    if sys.platform == "linux":
+        members = []
+        for entry in Path("/proc").iterdir():
+            if entry.name.isdigit():
+                try:
+                    if linux_stat(int(entry.name))["pgid"] == pgid:
+                        members.append(int(entry.name))
+                except (OSError, ValueError, IndexError):
+                    continue
+        return members
+    env = {"PATH": os.environ.get("PATH") or "/usr/bin:/bin", "LC_ALL": "C", "TZ": "UTC0"}
+    done = subprocess.run(["ps", "-A", "-o", "pid=,pgid="], capture_output=True, text=True, env=env)
+    members = []
+    for line in done.stdout.splitlines():
+        fields = line.split()
+        if len(fields) == 2 and fields[1] == str(pgid) and fields[0].isdigit():
+            members.append(int(fields[0]))
+    return members
+
+
+def carries_launch(pid, generation):
+    """Whether a process's environment carries this launch's generation."""
+    token = f"{LAUNCH_ENV}={generation}"
+    if sys.platform == "linux":
+        try:
+            return token.encode() in (Path("/proc") / str(pid) / "environ").read_bytes().split(b"\0")
+        except OSError:
+            return False
+    env = {"PATH": os.environ.get("PATH") or "/usr/bin:/bin", "LC_ALL": "C", "TZ": "UTC0"}
+    done = subprocess.run(["ps", "-wwE", "-o", "command=", "-p", str(pid)],
+                          capture_output=True, text=True, env=env)
+    return done.returncode == 0 and token in done.stdout.split()
+
+
+def end_launch_group(state):
+    """Kill what remains of a launch's process group, where provably the launch's.
+
+    The launch made the server a session leader, so its group id is its PID.
+    A member carrying the launch generation proves the group is the launch's
+    (a group id is not reused while the group exists); every member is then
+    the server's descendant, even one that dropped the variable. Without
+    that proof (none inherited it, the group ended, or another domain) the
+    group is left alone.
+    """
+    pgid, generation = state.get("pid"), state.get("generation")
+    if not valid_pid(pgid) or not isinstance(generation, str) or not same_domain(state):
+        return
+    if any(carries_launch(member, generation) for member in group_members(pgid)):
+        signal_group(pgid, signal.SIGKILL)
 
 
 def pidfd_signal(state, pid, sig):
@@ -1093,6 +1160,8 @@ def await_shutdown(state, timeout):
 
 
 def stop(data, timeout=15, *, admission_timeout=ADMISSION_TIMEOUT):
+    if not math.isfinite(timeout) or not 0 < timeout <= 600:
+        raise ServerError("stop timeout must be in (0, 600] seconds")
     data = Path(data).expanduser().resolve()
     if not existing_directory(data):
         return {"status": "unrecorded", "data_dir": str(data)}
@@ -1111,9 +1180,9 @@ def stop(data, timeout=15, *, admission_timeout=ADMISSION_TIMEOUT):
                 signal_if_owned(state, signal.SIGKILL)
                 if not await_shutdown(state, 5):
                     raise ServerError("server shutdown not established; retain record")
-            # A plugin may outlive a leader that exited on SIGTERM: kill what
-            # remains of the group it owned, right after the witnessed exit.
-            signal_group(state["pid"], signal.SIGKILL)
+        # A plugin may outlive its leader (exited on SIGTERM, killed, or dead
+        # on its own before this stop).
+        end_launch_group(state)
         reap_launched(state.get("pid"))
         release_endpoints(state)
         (data / "server.json").unlink(missing_ok=True)
@@ -1233,7 +1302,9 @@ def main(argv=None):
     parser.add_argument("--data-dir", default=str(default_data_dir()),
                         help="server state, logs and data (default: %(default)s)")
     parser.add_argument("--archive", help=f"a downloaded release archive for this platform ({VERSION})")
-    parser.add_argument("--timeout", type=float, default=60, help="seconds to wait for startup health")
+    parser.add_argument("--timeout", type=float,
+                        help="start: seconds to wait for health (default 60); "
+                             "stop: seconds of SIGTERM grace before SIGKILL (default 15)")
     parser.add_argument("--admission-timeout", type=float, default=ADMISSION_TIMEOUT,
                         help="seconds to wait for gate and lifecycle lease (0: nonblocking)")
     parser.add_argument("--enable-providers", action="store_true",
@@ -1250,10 +1321,11 @@ def main(argv=None):
     ports = {label: getattr(args, label + "_port") for label in PORTS}
     try:
         if args.command == "start":
-            result = start(data, ports, args.archive, args.timeout, args.enable_providers,
-                           admission_timeout=args.admission_timeout)
+            result = start(data, ports, args.archive, 60 if args.timeout is None else args.timeout,
+                           args.enable_providers, admission_timeout=args.admission_timeout)
         elif args.command == "stop":
-            result = stop(data, admission_timeout=args.admission_timeout)
+            result = stop(data, 15 if args.timeout is None else args.timeout,
+                          admission_timeout=args.admission_timeout)
         elif args.command == "reservations":
             result = reservations()
         elif args.command == "reconcile":

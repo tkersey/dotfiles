@@ -8,9 +8,11 @@ import io
 import json
 import os
 import re
+import secrets
 import shutil
 import signal
 import socket
+import stat
 import subprocess
 import threading
 import sys
@@ -650,6 +652,89 @@ class ServerTests(unittest.TestCase):
             server.start(self.data, free_ports(), self.archive)
         self.assertTrue(self.gone(self.written_pid(self.data / "plugin.pid")),
                         "plugin outlived its crashed server")
+
+    def test_a_crashed_servers_plugin_is_ended_by_stop_and_by_the_next_start(self):
+        # The leader dies on its own: stop, or the next start, still ends the
+        # plugin it left, proven the launch's by its inherited generation.
+        self.data.mkdir(mode=0o700)
+        (self.data / "spawn-plugin").touch()
+        for successor in ("stop", "start"):
+            with self.subTest(successor=successor):
+                (self.data / "plugin.pid").unlink(missing_ok=True)
+                started = server.start(self.data, free_ports(), self.archive)
+                plugin = self.written_pid(self.data / "plugin.pid")
+                os.kill(started["pid"], signal.SIGKILL)
+                if successor == "stop":
+                    self.assertEqual(server.stop(self.data)["status"], "stopped")
+                else:
+                    (self.data / "spawn-plugin").unlink()
+                    self.assertEqual(server.start(self.data, free_ports(), self.archive)["status"], "running")
+                    server.stop(self.data)
+                self.assertTrue(self.gone(plugin), f"plugin outlived its crashed server ({successor})")
+                self.assertEqual(server.LAUNCHED, {})  # the dead leader was reaped too
+
+    def test_a_group_without_the_launch_generation_is_left_alone(self):
+        # Without the proof (the group id may have been reused), never signal.
+        for carries in (False, True):
+            generation = secrets.token_hex(16)
+            env = {**os.environ, **({server.LAUNCH_ENV: generation} if carries else {})}
+            child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"],
+                                     env=env, start_new_session=True)
+            self.addCleanup(child.wait)
+            self.addCleanup(lambda child=child: child.poll() is None and child.kill())
+            time.sleep(0.2)
+            server.end_launch_group({"pid": child.pid, "generation": generation,
+                                     "domain": server.observation_domain()})
+            with self.subTest(carries=carries):
+                if carries:
+                    self.assertEqual(child.wait(timeout=10), -signal.SIGKILL)
+                else:
+                    with self.assertRaises(subprocess.TimeoutExpired):  # it stays alive
+                        child.wait(timeout=0.5)
+
+    @unittest.skipUnless(sys.platform == "linux", "only Linux reads the executable from procfs")
+    def test_stop_survives_a_deleted_cached_binary(self):
+        # The kernel shows a deleted or replaced executable as "<path>
+        # (deleted)" (the fake server is a script, so procfs is made to say so):
+        # the running image and its generation are unchanged, so it is ours.
+        started = server.start(self.data, free_ports(), self.archive)
+        real = os.readlink
+        def readlink(path, *args, **kwargs):
+            target = real(path, *args, **kwargs)
+            return target + " (deleted)" if str(path).endswith("/exe") else target
+        with patch.object(server.os, "readlink", side_effect=readlink):
+            self.assertEqual(server.status(self.data)["status"], "running")
+            self.assertEqual(server.stop(self.data)["status"], "stopped")
+        self.assertFalse(server.alive(started["pid"]))
+
+    def test_malformed_ports_reserve_nothing(self):
+        server.start(self.data, free_ports(), self.archive)
+        state = server.read_state(self.data)
+        self.assertTrue(server.endpoints_reserved(state))
+        for ports in (list(state["ports"].values()), "8000", None):
+            with self.subTest(ports=ports):
+                self.assertFalse(server.endpoints_reserved({**state, "ports": ports}))
+
+    def test_stop_timeout_is_the_sigterm_grace(self):
+        with patch.object(server, "stop", return_value={"status": "stopped"}) as stop, \
+                contextlib.redirect_stdout(io.StringIO()):
+            server.main(["stop", "--data-dir", str(self.data), "--timeout", "40"])
+            server.main(["stop", "--data-dir", str(self.data)])
+        self.assertEqual([c.args[1] for c in stop.call_args_list], [40, 15])
+        with self.assertRaisesRegex(server.ServerError, "stop timeout"):
+            server.stop(self.data, timeout=0)
+
+    def test_records_are_published_durably(self):
+        # A rename is durable only once its directory is fsynced.
+        synced = []
+        real = os.fsync
+        def fsync(fd):
+            synced.append(stat.S_ISDIR(os.fstat(fd).st_mode))
+            return real(fd)
+        self.data.mkdir(mode=0o700)
+        with patch.object(server.os, "fsync", side_effect=fsync):
+            server.atomic_json(self.data / "record.json", {"a": 1})
+        self.assertEqual(synced, [False, True])
 
     def test_exited_launch_is_never_alive_again(self):
         # Reaped earlier by its own handle, the child is gone: a process that
