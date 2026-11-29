@@ -2,6 +2,8 @@
 """Bounded CAT Cafe domain operations, shared by CLI and Gamelan."""
 import argparse
 import base64
+import contextlib
+import importlib.util
 from fractions import Fraction
 import hashlib
 import http.client
@@ -9,6 +11,7 @@ import ipaddress
 import json
 import math
 import os
+from pathlib import Path
 import re
 import socket
 import ssl
@@ -16,7 +19,7 @@ import sys
 from dataclasses import dataclass
 from urllib.error import HTTPError, URLError
 from urllib.parse import quote, urlencode, urlsplit
-from urllib.request import HTTPRedirectHandler, Request, build_opener
+from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
 
 MAX_BYTES = 16 * 1024 * 1024
 CHUNK = 64 * 1024
@@ -236,6 +239,22 @@ class NoRedirect(HTTPRedirectHandler):
         return None
 
 
+def scope_of(client):
+    scope = {"origin": client.url.rstrip("/"), "workspace": client.workspace,
+             "project": client.project}
+    if getattr(client, "store_id", ""):
+        scope["store_id"] = client.store_id
+    return scope
+
+
+def local_manager():
+    path = Path(__file__).resolve().with_name("server.py")
+    spec = importlib.util.spec_from_file_location("_cat_cafe_local_manager", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
 @dataclass(frozen=True)
 class Client:
     url: str
@@ -243,6 +262,8 @@ class Client:
     project: str
     token: str = ""
     timeout: float = 30
+    managed_data: str = ""
+    store_id: str = ""
 
     def __post_init__(self):
         # urlsplit normalizes away certain controls, while urllib sends
@@ -310,17 +331,39 @@ class Client:
             raise ContractError("CAT_CAFE_TOKEN must be visible ASCII without whitespace")
         if not 0 < self.timeout <= 120:
             raise ContractError("timeout must be in (0, 120] seconds")
+        if bool(self.managed_data) != bool(self.store_id):
+            raise ContractError("managed data directory and store identity must be bound together")
+        if self.managed_data:
+            manager = local_manager()
+            try:
+                with manager.managed_access(self.managed_data, self.url, self.store_id):
+                    pass
+            except (manager.ServerError, OSError, ValueError) as exc:
+                raise ContractError(str(exc)) from exc
 
     @classmethod
     def from_env(cls):
         try:
             return cls(os.environ["CAT_CAFE_URL"], os.environ["CAT_CAFE_WORKSPACE"],
                        os.environ["CAT_CAFE_PROJECT"], os.getenv("CAT_CAFE_TOKEN", ""),
-                       float(os.getenv("CAT_CAFE_HTTP_TIMEOUT", "30")))
+                       float(os.getenv("CAT_CAFE_HTTP_TIMEOUT", "30")),
+                       os.getenv("CAT_CAFE_MANAGED_DATA", ""), os.getenv("CAT_CAFE_STORE_ID", ""))
         except KeyError as exc:
             raise ContractError("explicit CAT_CAFE_URL, CAT_CAFE_WORKSPACE and CAT_CAFE_PROJECT required") from exc
 
     def request(self, method, path, query, body):
+        if self.managed_data:
+            manager = local_manager()
+            # A cooperative stop/replacement cannot race this request.
+            with contextlib.ExitStack() as stack:
+                try:
+                    stack.enter_context(manager.managed_access(self.managed_data, self.url, self.store_id))
+                except (manager.ServerError, OSError, ValueError) as exc:
+                    raise NotSent("managed source not established: " + str(exc)) from exc
+                return self._request(method, path, query, body)
+        return self._request(method, path, query, body)
+
+    def _request(self, method, path, query, body):
         headers = {"Accept": "application/json", "x-cat-cafe-workspace": self.workspace,
                    "x-cat-cafe-project": self.project}
         if self.token:
@@ -355,7 +398,15 @@ class Client:
             except (OSError, ValueError, http.client.HTTPException):
                 return Capture(b"".join(chunks)[:MAX_BYTES], False, status)
         try:
-            with build_opener(NoRedirect()).open(Request(url, data=data, headers=headers, method=method),
+            host = urlsplit(self.url).hostname
+            try:
+                loopback = ipaddress.ip_address(host).is_loopback
+            except ValueError:
+                loopback = host == "localhost"
+            handlers = [NoRedirect()]
+            if loopback:
+                handlers.append(ProxyHandler({}))
+            with build_opener(*handlers).open(Request(url, data=data, headers=headers, method=method),
                                                  timeout=self.timeout) as response:
                 return capture(response, getattr(response, "status", None))
         except HTTPError as exc:
@@ -502,7 +553,7 @@ def select_measurements(projection, withheld):
     return measurement_coverage(projection)
 
 
-def admit_measurement(envelope):
+def admit_measurement(envelope, arguments=None):
     """Canonical versioned interpretation of an attributable envelope.
 
     Capture custody and invocation correlation are checked by the caller.
@@ -515,10 +566,17 @@ def admit_measurement(envelope):
     proposed = "measurement_projection" in envelope
     withholding = "measurement_withhold" in envelope
     if status in INTERPRETED:
-        # "ok" claims complete coverage, "pending" claims job progress: the
-        # same response that interpret() reads must establish the status.
+        # Transport and operation interpretation must agree. HTTP success
+        # is not evidence of complete population coverage.
+        capture = envelope.get("capture")
+        if "capture" in envelope:
+            code = capture.get("http_status") if isinstance(capture, dict) else None
+            if (not isinstance(capture, dict) or capture.get("complete") is not True or
+                    (code is not None and (type(code) is not int or not 200 <= code < 300))):
+                return {**result, "status_inconsistent": True,
+                        "status_reason": "positive status lacks a complete successful capture"}
         try:
-            derived = interpret(name, envelope["data"])
+            derived = interpret(name, envelope["data"], arguments)
         except (KeyError, RemoteError, TypeError, AttributeError):
             derived = None
         if derived != status:
@@ -526,6 +584,18 @@ def admit_measurement(envelope):
                       if derived else f"status {status} is not established by the response")
             return {**result, "status_inconsistent": True, "status_reason": reason,
                     **({"projection_rejected": reason} if proposed or withholding else {})}
+    if status == "measurement_mismatch":
+        expected = (arguments or {}).get("expected_revision_id")
+        data = envelope.get("data")
+        if (name not in {"jobs.submit", "jobs.get"} or not expected or
+                not isinstance(data, dict) or data.get("revision_id") == expected):
+            # This is a special postcondition, not an independent positive
+            # measurement. Legacy direct checks without arguments cannot
+            # establish it either.
+            return {**result, "status_inconsistent": True,
+                    "status_reason": "evaluator revision mismatch is not established",
+                    **({"projection_rejected": "operation or status carries no measurement"}
+                       if proposed or withholding else {})}
     eligible = status in ("unverified_measurement", "inconclusive") and name in MEASUREMENT_OPERATIONS
     if not eligible:
         if proposed or withholding:
@@ -640,12 +710,28 @@ def local(name, args):
             "coverage": "supplied_cases_only"}
 
 
-def interpret(name, value):
+def interpret(name, value, arguments=None):
+    if name not in OPERATIONS and name not in LOCAL:
+        raise RemoteError("unknown operation")
+    if value is None:
+        raise RemoteError("response has no data")
+    arguments = arguments or {}
+    if name == "traces.get":
+        if not isinstance(value, dict) or not isinstance(value.get("trace_id"), str):
+            raise RemoteError("unrecognized trace response")
+        if "trace_id" in arguments and value["trace_id"] != arguments["trace_id"]:
+            raise RemoteError("trace response identity differs from request")
+    if name == "traces.node":
+        if not isinstance(value, dict) or not isinstance(value.get("trace_id"), str):
+            raise RemoteError("unrecognized trace node response")
+        if "trace_id" in arguments and value["trace_id"] != arguments["trace_id"]:
+            raise RemoteError("trace response identity differs from request")
     if name == "traces.search":
         if not isinstance(value, dict) or not isinstance(value.get("traces"), list) or type(value.get("has_more")) is not bool:
             raise RemoteError("unrecognized trace search response")
         more = value["has_more"]
-        if more != bool(value.get("next_cursor")):
+        cursor = value.get("next_cursor")
+        if (cursor is not None and not isinstance(cursor, str)) or more != bool(cursor):
             raise RemoteError("inconsistent trace continuation")
         if any(type(value.get(k, False)) is not bool for k in ("truncated", "incomplete")):
             raise RemoteError("unrecognized coverage flags")
@@ -659,20 +745,31 @@ def interpret(name, value):
             raise RemoteError("unrecognized evaluator response")
         if value.get("error"):
             return "measurement_failed"
-        return "unverified_measurement" if value.get("scores") else "inconclusive"
+        scores = value.get("scores")
+        if scores is not None and not isinstance(scores, list):
+            raise RemoteError("unrecognized evaluator scores")
+        return "unverified_measurement" if scores else "inconclusive"
     if name in {"jobs.submit", "jobs.get", "jobs.replay"}:
         if not isinstance(value, dict) or not isinstance(value.get("id"), str) or not value["id"]:
             raise RemoteError("unrecognized job response")
+        if name == "jobs.get" and "job_id" in arguments and value["id"] != arguments["job_id"]:
+            raise RemoteError("job response identity differs from request")
         status = value.get("status")
         if not isinstance(status, str):
             raise RemoteError("unrecognized job status")
         if status in {"pending", "running"}:
             return "pending"
         if status == "completed":
-            return "unverified_measurement" if value.get("scores") else "inconclusive"
+            scores = value.get("scores")
+            if scores is not None and not isinstance(scores, list):
+                raise RemoteError("unrecognized evaluator scores")
+            return "unverified_measurement" if scores else "inconclusive"
         if status in {"failed", "skipped"}:
             return "measurement_failed"
         raise RemoteError("unrecognized job status")
+    # Generic operations acknowledge a response, not population coverage.
+    if not isinstance(value, (dict, list)):
+        raise RemoteError("unrecognized response shape")
     return "ok"
 
 
@@ -704,7 +801,7 @@ def plan(name, args, client=None):
     urlencode(query)
     return {"operation": name, "effect": op.effect, "method": op.method, "path": path,
             "origin": client.url.rstrip("/"), "query": query, "body": body,
-            "scope": {"workspace": client.workspace, "project": client.project},
+            "scope": {k: v for k, v in scope_of(client).items() if k != "origin"},
             "effective": {**args, **({"body": body} if op.body else {})}}
 
 
@@ -721,21 +818,19 @@ def authorized(prepared, authorize):
     return Admitted(snapshot)
 
 
-def send(admitted, client):
-    """Perform only an admitted operation; preserve capture before interpretation."""
+def acquire(admitted, client):
+    """Realize the admitted operation; return bounded evidence before interpretation."""
     if not isinstance(admitted, Admitted):
-        raise ContractError("send requires an admitted operation")
+        raise ContractError("acquire requires an admitted operation")
     prepared = decode(admitted.snapshot)
     name = prepared["operation"]
     if prepared["effect"] == "local":
-        return {"operation": name, "status": "ok", "data": prepared["data"]}
+        return {"operation": name, "status": "acquired", "data": prepared["data"]}
     scope = prepared["scope"]
-    if client is None or client.url.rstrip("/") != prepared["origin"] or scope != {
-            "workspace": client.workspace, "project": client.project}:
+    if client is None or scope_of(client) != {"origin": prepared["origin"], **scope}:
         raise ContractError("client differs from admitted origin or scope")
     read = prepared["effect"] == "read"
     unknown = "failed" if read else "effect_unknown"
-    # Established non-execution is terminal for an effect, not ambiguous.
     refused = "failed" if read else "rejected"
     envelope = {"operation": name, "scope": scope}
     try:
@@ -746,39 +841,79 @@ def send(admitted, client):
     except RemoteError as exc:
         return {**envelope, "status": unknown, "error": str(exc)}
     if isinstance(received, Capture):
-        envelope["capture"] = received.evidence()
-        if received.http_status is not None and not 200 <= received.http_status < 300:
-            return {**envelope, "status": unknown, "error": f"HTTP {received.http_status}"}
-        if not received.complete:
-            return {**envelope, "status": unknown, "error": "incomplete response capture"}
+        return {**envelope, "status": "acquired", "capture": received.evidence()}
+    return {**envelope, "status": "acquired", "data": received}
+
+
+def interpret_acquired(envelope, arguments, effect):
+    """The standalone CLI and Gamelan use the same response interpretation."""
+    if envelope["status"] != "acquired":
+        return dict(envelope)
+    result = dict(envelope)
+    unknown = "effect_unknown" if effect in ("paid_or_compute", "write", "ongoing") else "failed"
+    capture = envelope.get("capture")
+    if capture is not None:
         try:
-            value = decode(received.raw)
+            if not isinstance(capture, dict) or capture.get("encoding") != "base64":
+                raise ContractError("invalid capture encoding")
+            raw = base64.b64decode(capture["body"], validate=True)
+            if (type(capture.get("bytes")) is not int or len(raw) != capture["bytes"] or
+                    hashlib.sha256(raw).hexdigest() != capture.get("sha256")):
+                raise ContractError("capture identity mismatch")
+            code = capture.get("http_status")
+            if code is not None and (type(code) is not int or not 200 <= code < 300):
+                return {**result, "status": unknown, "error": f"HTTP {code}"}
+            if capture.get("complete") is not True:
+                return {**result, "status": unknown, "error": "incomplete response capture"}
+            value = decode(raw)
             canonical(value).encode("utf-8")
-        except (ValueError, UnicodeError, RecursionError):
-            return {**envelope, "status": unknown, "error": "response is not admissible JSON"}
+        except (ValueError, UnicodeError, RecursionError, TypeError, KeyError):
+            return {**result, "status": unknown, "error": "response is not admissible JSON/capture"}
     else:
-        # Trusted in-process test/alternate clients may supply decoded data.
-        # Such a response has no claim to original-byte custody.
-        value = received
+        value = envelope.get("data")
     try:
-        if name == "jobs.get" and (not isinstance(value, dict) or
-                                   value.get("id") != prepared["effective"]["job_id"]):
-            raise RemoteError("job response identity differs from request")
-        status = interpret(name, value)
-        expected = prepared["effective"].get("expected_revision_id")
+        status = interpret(envelope["operation"], value, arguments)
+        expected = arguments.get("expected_revision_id")
         if expected is not None and value.get("revision_id") != expected:
-            return {**envelope, "status": "measurement_mismatch",
-                    "error": "expected evaluator revision not established",
-                    "data": value}
-    except RemoteError as exc:
-        return {**envelope, "status": unknown, "error": str(exc), "data": value}
-    result = {**envelope, "status": status, "data": value}
-    if status in ("unverified_measurement", "inconclusive"):
-        interpretation = admit_measurement(result)
-        # Preserve the captured response even if its interpretation fails.
-        for key in ("measurement_projection", "projection_rejected"):
-            if key in interpretation:
-                result[key] = interpretation[key]
+            return {**result, "status": "measurement_mismatch",
+                    "error": "expected evaluator revision not established", "data": value}
+    except (RemoteError, TypeError, AttributeError) as exc:
+        return {**result, "status": unknown, "error": str(exc), "data": value}
+    return {**result, "status": status, "data": value}
+
+
+def admit_observation(envelope, arguments, effect):
+    """Canonical decision for acquired evidence or a caller-attested assertion.
+
+    For acquired captures, retain only a decision to decode the captured
+    data, not a second copy of the body. Generic decoding is deterministic.
+    """
+    acquired = envelope.get("status") == "acquired"
+    observed = interpret_acquired(envelope, arguments, effect) if acquired else envelope
+    decision = admit_measurement(observed, arguments)
+    if acquired:
+        decision["observed_status"] = observed["status"]
+        if "error" in observed:
+            decision["observed_error"] = observed["error"]
+        if "data" in observed and "data" not in envelope:
+            decision["data_from_capture"] = True
+    return decision
+
+
+def send(admitted, client):
+    """Standalone composition: acquire, interpret, and present."""
+    prepared = decode(admitted.snapshot)
+    acquired = acquire(admitted, client)
+    result = interpret_acquired(acquired, prepared.get("effective", {}), prepared["effect"])
+    decision = admit_measurement(result, prepared.get("effective", {}))
+    for key in ("measurement_projection", "projection_rejected"):
+        if key in decision:
+            result[key] = decision[key]
+    if decision.get("status_inconsistent"):
+        result["status"] = ("effect_unknown" if prepared["effect"] in
+                            ("paid_or_compute", "write", "ongoing") else "failed")
+        result["error"] = decision.get("status_reason", decision.get("projection_rejected",
+                                                                     "inconsistent observation"))
     return result
 
 

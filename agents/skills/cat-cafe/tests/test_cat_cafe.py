@@ -399,6 +399,35 @@ class Tests(unittest.TestCase):
         self.assertFalse(observed["capture"]["complete"])
         self.assertEqual(base64.b64decode(observed["capture"]["body"]), b'{"id":"job-777",')
 
+    def test_acquisition_precedes_interpretation_and_rejects_wrong_response(self):
+        import cat_cafe
+        raw = b'{"trace_id":"wrong","all_nodes":[]}'
+        client = FakeClient(cat_cafe.Capture(raw, True, 200))
+        prepared = cat_cafe.authorized(plan("traces.get", {"trace_id":"t"}, client), None)
+        with patch.object(cat_cafe, "interpret", side_effect=AssertionError("interpretation before custody")):
+            evidence = cat_cafe.acquire(prepared, client)
+        self.assertEqual(evidence["status"], "acquired")
+        self.assertNotIn("data", evidence)
+        self.assertEqual(base64.b64decode(evidence["capture"]["body"]), raw)
+        decision = cat_cafe.admit_observation(evidence, {"trace_id":"t"}, "read")
+        self.assertEqual(decision["observed_status"], "failed")
+        self.assertIn("identity differs", decision["observed_error"])
+
+    def test_positive_status_requires_eligible_response_and_successful_transport(self):
+        import cat_cafe
+        for name, data in (("traces.get", None),
+                           ("traces.get", {"trace_id":"wrong"}),
+                           ("unknown.operation", {}),
+                           ("traces.search", {"traces":[],"has_more":True,"next_cursor":7}),
+                           ("jobs.get", {"id":"j","status":"completed","scores":True})):
+            with self.assertRaises(RemoteError):
+                cat_cafe.interpret(name, data, {"trace_id":"t","job_id":"j"})
+        value = {"id":"j","status":"pending"}
+        raw = cat_cafe.canonical(value).encode()
+        envelope = {"operation":"jobs.get","status":"pending","data":value,
+                    "capture":cat_cafe.Capture(raw,True,503).evidence()}
+        self.assertTrue(cat_cafe.admit_observation(envelope,{"job_id":"j"},"read")["status_inconsistent"])
+
     def test_client_refuses_insecure_credentials(self):
         with self.assertRaises(ContractError):
             Client("http://example.com", "w", "p", "token")

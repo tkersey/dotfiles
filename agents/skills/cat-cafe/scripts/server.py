@@ -290,8 +290,13 @@ def read_state(data):
 def store_identity(data, create=False):
     store = data / "store"
     path = store / "identity.json"
+    if store.is_symlink() or path.is_symlink():
+        raise ServerError("managed storage must not be a symlink")
     if create:
         store.mkdir(exist_ok=True, mode=0o700)
+        for name in ("cat_cafe.db", "cat_cafe.db-wal", "cat_cafe.db-shm", "traces", "messages", "wasm-cache"):
+            if (store / name).is_symlink():
+                raise ServerError("managed storage path must not be a symlink: " + name)
         if not path.exists():
             atomic_json(path, {"store_id": secrets.token_hex(16)})
     if store.is_symlink() or path.is_symlink() or not path.is_file():
@@ -379,6 +384,8 @@ def start(data, ports, archive=None, timeout=60, providers=False):
     if not math.isfinite(timeout) or not 0 < timeout <= 600:
         raise ServerError("startup timeout must be in (0, 600] seconds")
     data = Path(data).expanduser().resolve()
+    if any(ch in str(data) for ch in ("?", "#", "\n", "\r")):
+        raise ServerError("data directory has an ambiguous SQLite path")
     data.mkdir(parents=True, exist_ok=True, mode=0o700)
     os.chmod(data, 0o700)
     with locked(data / ".lifecycle.lock"):
@@ -428,10 +435,11 @@ def start_locked(data, ports, archive, timeout, providers):
             if healthy(state) and ours(state):
                 state["phase"] = "running"
                 atomic_json(data / "server.json", state)
+                result = describe(state)
                 with warnings.catch_warnings():
                     warnings.simplefilter("ignore", ResourceWarning)
                     del process
-                return describe(state)
+                return result
             time.sleep(0.25)
         raise ServerError(f"CAT Cafe did not become healthy within {timeout}s:\n" + tail(log_path))
     except BaseException:
