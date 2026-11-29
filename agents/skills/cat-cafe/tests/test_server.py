@@ -588,6 +588,32 @@ class ServerTests(unittest.TestCase):
         self.assertIsNone(server.read_state(self.data))
         self.assertFalse(server.endpoints_reserved(state))
 
+    def test_exited_launch_is_never_alive_again(self):
+        # Reaped earlier by its own handle, the child is gone: a process that
+        # later holds its PID is not the launch.
+        child = subprocess.Popen(["sh", "-c", "exit 0"])
+        child.wait()
+        server.LAUNCHED[child.pid] = child
+        self.addCleanup(server.LAUNCHED.pop, child.pid, None)
+        with patch.object(server.os, "kill"):  # the PID now belongs to someone else
+            self.assertFalse(server.alive(child.pid))
+        self.assertNotIn(child.pid, server.LAUNCHED)
+
+    def test_failed_start_signals_the_servers_process_group(self):
+        # The server runs in its own session: cleanup signals the group, so a
+        # plugin it spawned is not orphaned (the unreaped leader holds the pgid).
+        signalled = []
+        real = os.killpg
+        def killpg(pgid, sig):
+            signalled.append((pgid, sig))
+            return real(pgid, sig)
+        with patch.object(server, "healthy", return_value=False), \
+                patch.object(server.os, "killpg", side_effect=killpg):
+            with self.assertRaises(server.ServerError):
+                server.start(self.data, free_ports(), self.archive, timeout=0.5)
+        self.assertEqual(signalled[0][1], signal.SIGTERM)
+        self.assertEqual(server.LAUNCHED, {})
+
     def test_malformed_endpoint_directory_is_not_this_domain(self):
         state = {"domain": server.observation_domain(), "endpoint_directory": 7}
         self.assertFalse(server.same_domain(state))

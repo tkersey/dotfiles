@@ -1089,7 +1089,9 @@ def assimilate_db(db, retain_reason=None, receipt_id=None, *, cat_module=None, t
             db.execute("BEGIN IMMEDIATE")
             machine = reconstruct(db)
             queue = pending_receipts(db)
-            if not queue:
+            # Ours may already be journaled (by another caller's pass): then
+            # what remains belongs to other callers.
+            if not queue or (through is not None and all(e["id"] != through for e in queue)):
                 require(retain_reason is None, "no pending receipt to retain")
                 return inspect_db(db, machine)
             entry = queue[0]

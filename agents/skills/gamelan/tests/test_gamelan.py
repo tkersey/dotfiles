@@ -1705,6 +1705,12 @@ class ContractTests(unittest.TestCase):
                 self.assertEqual(view["completed"][0]["receipt"], "ours")
                 self.assertEqual(view["status"], "observation_pending")
                 self.assertEqual([r["id"] for r in view["unassimilated"]], [theirs])
+                if not retain:
+                    # Ours already journaled by another caller's pass: what
+                    # remains (and fails) is not ours either.
+                    with contextlib.closing(cli.open_run(path)) as db:
+                        view = cli.assimilate_db(db, cat_module=Older(), through=mine)
+                    self.assertEqual([r["id"] for r in view["unassimilated"]], [theirs])
 
     def test_claim_effect_class_is_the_operations(self):
         # A caller cannot relabel an effect as a read (then close it as

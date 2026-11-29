@@ -532,12 +532,11 @@ def alive(pid):
     if not valid_pid(pid):
         return False
     launched = LAUNCHED.get(pid)
-    if launched is not None:
-        reaped_before = launched.returncode is not None
-        if launched.poll() is not None:
-            del LAUNCHED[pid]
-            if not reaped_before:
-                return False  # our child, reaped just now
+    if launched is not None and launched.poll() is not None:
+        # Our child has exited (reaped now or earlier): whatever holds the
+        # PID later is not the launch.
+        del LAUNCHED[pid]
+        return False
     try:
         os.kill(pid, 0)
         return True
@@ -989,11 +988,13 @@ def start_locked(data, ports, archive, timeout, providers):
         try:
             if process is not None:
                 if process.poll() is None:
-                    process.terminate()
+                    # Its own session's group, so a plugin it spawned is not
+                    # orphaned: safe while the unreaped leader holds the pgid.
+                    os.killpg(process.pid, signal.SIGTERM)
                     try:
                         process.wait(timeout=10)
                     except subprocess.TimeoutExpired:
-                        process.kill()
+                        os.killpg(process.pid, signal.SIGKILL)
                         process.wait(timeout=10)
                 # Reaped by its own Popen. Unreaped (cleanup failed), the
                 # handle stays, so a later stop here still reaps the child.
