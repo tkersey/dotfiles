@@ -5,6 +5,7 @@ import base64
 from fractions import Fraction
 import hashlib
 import http.client
+import ipaddress
 import json
 import math
 import os
@@ -244,6 +245,10 @@ class Client:
     timeout: float = 30
 
     def __post_init__(self):
+        # urlsplit normalizes away certain controls, while urllib sends
+        # the original URL. Reject ambiguous spellings before parsing.
+        if not isinstance(self.url, str) or any(ord(ch) <= 0x20 or ord(ch) == 0x7f for ch in self.url):
+            raise ContractError("CAT_CAFE_URL must not contain whitespace or controls")
         u = urlsplit(self.url)
         if (u.scheme not in {"http", "https"} or not u.hostname or
                 u.username is not None or u.password is not None or
@@ -261,6 +266,26 @@ class Client:
             # Unicode host fails before connecting. Require the IDNA form
             # rather than rewriting the origin that grants must name.
             raise ContractError("CAT_CAFE_URL host must use its ASCII (IDNA) form: " + ascii_host)
+        host = u.hostname
+        # Accept DNS names and literal IP addresses, not percent escapes,
+        # backslashes, or other characters with conflicting URL semantics.
+        try:
+            if ":" in host:
+                if "%" in host or not u.netloc.startswith("["):
+                    raise ValueError("ambiguous IPv6 literal")
+                ipaddress.IPv6Address(host)
+            else:
+                labels = host.rstrip(".").split(".")
+                if any(not re.fullmatch(r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?", label)
+                       for label in labels) or len(host.rstrip(".")) > 253 or host.endswith(".."):
+                    raise ValueError("invalid hostname")
+            # Validate the original authority spelling; use it unchanged
+            # in the request and in every scope/authorization identity.
+            authority = r"\[[0-9A-Fa-f:.]+\]" if ":" in host else r"[A-Za-z0-9.-]+"
+            if not re.fullmatch(authority + r"(?::[0-9]+)?", u.netloc):
+                raise ValueError("invalid authority")
+        except ValueError as exc:
+            raise ContractError("CAT_CAFE_URL must have an unambiguous ASCII authority") from exc
         if self.token and u.scheme != "https":
             raise ContractError("bearer credentials require HTTPS")
         segment(self.workspace)
@@ -348,6 +373,10 @@ def decimal_score(text):
     return Fraction(text)
 
 
+MEASUREMENT_CONTRACT = "cat-cafe.measurement/v1"
+MEASUREMENT_OPERATIONS = frozenset({"jobs.get", "jobs.submit", "jobs.replay", "evaluators.test"})
+
+
 @dataclass(frozen=True)
 class NumericLexeme:
     text: str
@@ -359,7 +388,11 @@ def measurement_projection(name, value, capture):
     Retain original numeric kind and text. A string spelling a number is
     not a numeric measurement. No claim of property adequacy is made.
     """
-    if name not in {"jobs.get", "jobs.submit", "jobs.replay", "evaluators.test"}:
+    if name not in MEASUREMENT_OPERATIONS or not isinstance(value, dict):
+        return None
+    if name.startswith("jobs.") and value.get("status") != "completed":
+        return None
+    if name == "evaluators.test" and value.get("error"):
         return None
     source = "capture" if capture is not None else "normalized"
     raw = capture.raw if capture is not None else canonical(value)
@@ -367,9 +400,17 @@ def measurement_projection(name, value, capture):
         raise ContractError("nonfinite JSON number")
     # decode() has already rejected duplicate members and nonfinite numbers
     # on the native HTTP path. This separate parse keeps original lexemes.
+    def unique(pairs):
+        obj = {}
+        for key, item in pairs:
+            if key in obj:
+                raise ContractError("duplicate JSON member: " + key)
+            obj[key] = item
+        return obj
     exact = json.loads(raw, parse_int=NumericLexeme, parse_float=NumericLexeme,
-                       parse_constant=unsupported)
-    projection = {"source": source, "metrics": {}, "issues": []}
+                       parse_constant=unsupported, object_pairs_hook=unique)
+    projection = {"contract": MEASUREMENT_CONTRACT, "source": source,
+                  "metrics": {}, "issues": []}
     if capture is not None:
         projection["capture_sha256"] = hashlib.sha256(capture.raw).hexdigest()
     for key in ("id", "trace_id", "span_id", "evaluator_template_id", "revision_id"):
@@ -377,13 +418,15 @@ def measurement_projection(name, value, capture):
             projection[key] = exact[key]
     rows = exact.get("scores")
     if rows is None:
-        return projection
+        rows = []
     if not isinstance(rows, list):
         projection["issues"].append("scores is not an array")
-        return projection
+        rows = []
+    unidentified = 0
     for index, row in enumerate(rows):
         if not isinstance(row, dict) or not isinstance(row.get("metric_name"), str) or not row["metric_name"].strip():
             projection["issues"].append(f"score {index} lacks metric identity")
+            unidentified += 1
             continue
         metric = row["metric_name"]
         if metric in projection["metrics"]:
@@ -416,7 +459,88 @@ def measurement_projection(name, value, capture):
             except ContractError as exc:
                 record["reason"] = str(exc)
         projection["metrics"][metric] = record
+    projection["coverage"] = {"rows": len(rows), "unidentified_rows": unidentified}
+    return measurement_coverage(projection)
+
+
+def measurement_coverage(projection):
+    counts = {k: 0 for k in ("numeric", "categorical", "missing", "invalid", "withheld")}
+    for record in projection["metrics"].values():
+        counts[record["status"]] += 1
+    projection["coverage"] = {**projection["coverage"],
+                              "distinct_metrics": len(projection["metrics"]), "counts": counts}
     return projection
+
+
+def select_measurements(projection, withheld):
+    """Explicit selection over a complete canonical interpretation."""
+    if not isinstance(withheld, dict):
+        raise ContractError("measurement_withhold must map metric names to reasons")
+    for metric, reason in withheld.items():
+        record = projection["metrics"].get(metric)
+        if (record is None or record["status"] not in ("numeric", "categorical") or
+                not isinstance(reason, str) or not reason.strip()):
+            raise ContractError("withholding requires an observed value and nonblank reason")
+        projection["metrics"][metric] = {
+            **{k: record[k] for k in ("score_type", "score_id") if k in record},
+            "status": "withheld", "original_status": record["status"], "reason": reason,
+        }
+    return measurement_coverage(projection)
+
+
+def admit_measurement(envelope):
+    """Canonical versioned interpretation of an attributable envelope.
+
+    Capture custody and invocation correlation are checked by the caller.
+    A supplied projection is only an assertion of the canonical result;
+    never evaluate its arbitrary fields as measurements.
+    """
+    result = {"contract": MEASUREMENT_CONTRACT}
+    status = envelope.get("status")
+    name = envelope.get("operation")
+    proposed = "measurement_projection" in envelope
+    withholding = "measurement_withhold" in envelope
+    eligible = status in ("unverified_measurement", "inconclusive") and name in MEASUREMENT_OPERATIONS
+    if not eligible:
+        if proposed or withholding or status == "unverified_measurement":
+            result["projection_rejected"] = "operation or status carries no measurement"
+            if status == "unverified_measurement":
+                result["status_inconsistent"] = True
+        return result
+    value = envelope.get("data")
+    try:
+        if interpret(name, value) != status:
+            raise ContractError("measurement status differs from native response")
+        if name.startswith("jobs.") and value.get("status") != "completed":
+            raise ContractError("job is not completed")
+    except (RemoteError, ContractError, TypeError, AttributeError) as exc:
+        return {**result, "projection_rejected": str(exc), "status_inconsistent": True}
+    captured = envelope.get("capture")
+    try:
+        capture = None
+        if "capture" in envelope:
+            if (not isinstance(captured, dict) or captured.get("complete") is not True or
+                    captured.get("encoding") != "base64" or
+                    not isinstance(captured.get("body"), str)):
+                raise ContractError("measurement needs a complete capture")
+            raw = base64.b64decode(captured["body"], validate=True)
+            code = captured.get("http_status")
+            if (type(captured.get("bytes")) is not int or len(raw) != captured["bytes"] or
+                    hashlib.sha256(raw).hexdigest() != captured.get("sha256") or
+                    (code is not None and (type(code) is not int or not 200 <= code < 300)) or
+                    canonical(decode(raw)) != canonical(value)):
+                raise ContractError("measurement capture differs from evidence")
+            capture = Capture(raw, True, code)
+        projection = measurement_projection(name, value, capture)
+        if projection is None:
+            raise ContractError("response does not carry completed measurements")
+        if withholding:
+            projection = select_measurements(projection, envelope["measurement_withhold"])
+        if proposed and canonical(envelope["measurement_projection"]) != canonical(projection):
+            raise ContractError("supplied projection differs from canonical interpretation")
+        return {**result, "measurement_projection": projection}
+    except (ValueError, TypeError, RecursionError, UnicodeError) as exc:
+        return {**result, "projection_rejected": str(exc)[:256] or type(exc).__name__}
 
 
 def paired(args):
@@ -628,9 +752,11 @@ def send(admitted, client):
         return {**envelope, "status": unknown, "error": str(exc), "data": value}
     result = {**envelope, "status": status, "data": value}
     if status in ("unverified_measurement", "inconclusive"):
-        projection = measurement_projection(name, value, received if isinstance(received, Capture) else None)
-        if projection is not None:
-            result["measurement_projection"] = projection
+        interpretation = admit_measurement(result)
+        # Preserve the captured response even if its interpretation fails.
+        for key in ("measurement_projection", "projection_rejected"):
+            if key in interpretation:
+                result[key] = interpretation[key]
     return result
 
 
