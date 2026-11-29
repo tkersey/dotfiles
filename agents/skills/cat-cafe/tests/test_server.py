@@ -77,7 +77,8 @@ class ServerTests(unittest.TestCase):
         self.archive = root / "release.tar.gz"
         digest = fake_archive(self.archive, extra=[("../escape", b"no"), ("config/x.yaml", b"")])
         self.data = root / "data"
-        self.patches = [patch.dict(os.environ, {"XDG_CACHE_HOME": str(root / "cache")}),
+        self.patches = [patch.dict(os.environ, {"XDG_CACHE_HOME": str(root / "cache"),
+                                               "XDG_STATE_HOME": str(root / "state")}),
                         patch.dict(server.ARCHIVES, {server.target(): digest})]
         for p in self.patches:
             p.start()
@@ -93,6 +94,7 @@ class ServerTests(unittest.TestCase):
         ports = free_ports()
         started = server.start(self.data, ports, self.archive, timeout=20)
         self.assertEqual(started["status"], "running")
+        self.assertTrue(server.endpoints_reserved(server.read_state(self.data)))
         self.assertEqual(started["env"]["CAT_CAFE_URL"], f"http://127.0.0.1:{ports['http']}")
         self.assertEqual(started["env"]["CAT_CAFE_STORE_ID"], started["store_id"])
         self.assertEqual(started["env"]["CAT_CAFE_MANAGED_DATA"], str(self.data))
@@ -113,7 +115,9 @@ class ServerTests(unittest.TestCase):
         with contextlib.redirect_stdout(io.StringIO()) as out:
             self.assertEqual(server.main(["env", "--data-dir", str(self.data)]), 0)
         self.assertIn(f"export CAT_CAFE_URL=http://127.0.0.1:{ports['http']}", out.getvalue())
+        state = server.read_state(self.data)
         self.assertEqual(server.stop(self.data)["status"], "stopped")
+        self.assertFalse(server.endpoints_reserved(state))
         self.assertFalse(server.alive(started["pid"]))
         self.assertEqual(server.status(self.data)["status"], "stopped")
         self.assertTrue(server.port_free(ports["http"]))
@@ -262,7 +266,20 @@ class ServerTests(unittest.TestCase):
         client = cat_cafe.Client(started["url"], "default", "default",
                                  managed_data=str(self.data), store_id=started["store_id"])
         entered, release = threading.Event(), threading.Event()
+        later_at_gate = threading.Event()
+        original_locked = server.locked
         sent = []
+
+        @contextlib.contextmanager
+        def observe_gate(path, **kwargs):
+            if path.name == ".lifecycle.gate" and threading.current_thread().name.startswith("later"):
+                later_at_gate.set()
+            with original_locked(path, **kwargs):
+                yield
+
+        def later_request():
+            threading.current_thread().name = "later-request"
+            return client.request("GET", "/b", {}, None)
 
         def hold(*args):
             sent.append(args)
@@ -282,6 +299,7 @@ class ServerTests(unittest.TestCase):
 
         with patch.object(cat_cafe, "local_manager", return_value=server), \
                 patch.object(cat_cafe.Client, "_request", side_effect=hold), \
+                patch.object(server, "locked", side_effect=observe_gate), \
                 ThreadPoolExecutor(max_workers=3) as pool:
             first = pool.submit(client.request, "GET", "/a", {}, None)
             try:
@@ -291,8 +309,8 @@ class ServerTests(unittest.TestCase):
                 while not gate_held():
                     self.assertLess(time.monotonic(), deadline, "stop never reached the gate")
                     time.sleep(0.01)
-                later = pool.submit(client.request, "GET", "/b", {}, None)
-                time.sleep(0.3)
+                later = pool.submit(later_request)
+                self.assertTrue(later_at_gate.wait(5), "later request never attempted admission")
                 self.assertFalse(later.done())
             finally:
                 release.set()
@@ -305,48 +323,174 @@ class ServerTests(unittest.TestCase):
 
     def test_linux_identity_ignores_clock_derived_start_time(self):
         self.data.mkdir()
-        witness = {"pgid": 4242, "started": "Sun Nov 29 04:09:24 2026", "command": "catcafe",
+        domain = {"platform": "linux", "boot": "b1", "pid_ns": "p1", "net_ns": "n1"}
+        witness = {"pgid": 4242, "started": "Sun Nov 29 04:09:24 2026", "command": ["catcafe"],
                    "start_ticks": "33", "boot": "b1", "exe": "/x/catcafe", "cwd": str(self.data)}
-        record = {"pid": 4242, "data_dir": str(self.data), "process": witness}
-        # A clock step moves Linux ps lstart for the same process.
+        record = {"pid": 4242, "data_dir": str(self.data), "domain": domain, "process": witness}
         stepped = {**witness, "started": "Sun Nov 29 05:09:23 2026"}
         with patch.object(server.sys, "platform", "linux"), \
+                patch.object(server, "observation_domain", return_value=domain), \
+                patch.object(server, "linux_generation", return_value=("b1", "33")), \
                 patch.object(server, "process_liveness", return_value="running"), \
                 patch.object(server, "process_identity", return_value=stepped):
             self.assertEqual(server.ownership(record), "owned")
         with patch.object(server.sys, "platform", "darwin"), \
+                patch.object(server, "observation_domain", return_value={"platform": "darwin"}), \
                 patch.object(server, "process_liveness", return_value="running"), \
                 patch.object(server, "process_identity", return_value=stepped):
-            self.assertEqual(server.ownership(record), "unknown")
+            self.assertEqual(server.ownership({**record, "domain": {"platform": "darwin"}}), "unknown")
 
-    def test_linux_reused_pid_is_an_established_exit(self):
+    def test_linux_reused_pid_is_an_established_exit_without_ownership_evidence(self):
         self.data.mkdir()
-        witness = {"pgid": 4242, "started": "x", "command": "catcafe", "start_ticks": "33",
+        domain = {"platform": "linux", "boot": "b1", "pid_ns": "p1", "net_ns": "n1"}
+        witness = {"pgid": 4242, "command": ["catcafe"], "start_ticks": "33",
                    "boot": "b1", "exe": "/x/catcafe", "cwd": str(self.data)}
-        record = {"pid": 4242, "data_dir": str(self.data), "process": witness}
+        record = {"pid": 4242, "data_dir": str(self.data), "domain": domain, "process": witness}
         server.atomic_json(self.data / "server.json", record)
-        other_boot = {**witness, "boot": "b2", "command": "unrelated"}
-        other_start = {**witness, "start_ticks": "99", "command": "unrelated"}
-        same_generation = {**witness, "command": "unrelated"}
         with patch.object(server.sys, "platform", "linux"), \
+                patch.object(server, "observation_domain", return_value=domain), \
                 patch.object(server, "process_liveness", return_value="running"), \
+                patch.object(server, "process_identity", side_effect=PermissionError("exe/cwd inaccessible")) as identity, \
                 patch.object(server, "signal_owned") as signal_:
-            for current in (other_boot, other_start):
-                with patch.object(server, "process_identity", return_value=current):
-                    self.assertEqual(server.ownership(record), "stopped")
-            # The same generation running something else is not an exit.
-            with patch.object(server, "process_identity", return_value=same_generation):
-                self.assertEqual(server.ownership(record), "unknown")
-            with patch.object(server, "process_identity", return_value=other_start):
+            with patch.object(server, "linux_generation", return_value=("b1", "99")):
+                self.assertEqual(server.ownership(record), "stopped")
                 self.assertEqual(server.status(self.data)["status"], "stopped")
                 self.assertEqual(server.stop(self.data)["status"], "stopped")
+            identity.assert_not_called()
             signal_.assert_not_called()
+            with patch.object(server, "linux_generation", return_value=("b1", "33")):
+                self.assertEqual(server.ownership(record), "unknown")
         self.assertIsNone(server.read_state(self.data))
-        # Without a clock-independent generation key the mismatch stays unknown.
-        with patch.object(server.sys, "platform", "darwin"), \
-                patch.object(server, "process_liveness", return_value="running"), \
-                patch.object(server, "process_identity", return_value=other_start):
-            self.assertEqual(server.ownership(record), "unknown")
+
+    def test_linux_generation_observation_needs_neither_ps_nor_exe_cwd(self):
+        domain = {"platform": "linux", "boot": "b1", "pid_ns": "p1", "net_ns": "n1"}
+        with patch.object(server.sys, "platform", "linux"), \
+                patch.object(server.Path, "read_text", return_value="b1"), \
+                patch.object(server, "linux_stat",
+                             return_value={"state": "S", "pgid": 4242, "start_ticks": "99"}), \
+                patch.object(server, "alive", return_value=True), \
+                patch.object(server.os, "readlink", side_effect=PermissionError("not accessible")), \
+                patch.object(server.subprocess, "run", side_effect=AssertionError("unnecessary ps")):
+            self.assertEqual(server.linux_generation(4242), ("b1", "99"))
+            self.assertEqual(server.process_liveness(4242), "running")
+
+    def test_foreign_pid_domain_does_not_authorize_exit_or_signal(self):
+        self.data.mkdir()
+        domain = {"platform": "linux", "boot": "b1", "pid_ns": "p1", "net_ns": "n1"}
+        record = {"pid": 4242, "data_dir": str(self.data), "domain": domain,
+                  "process": {"boot": "b1", "start_ticks": "33"}}
+        server.atomic_json(self.data / "server.json", record)
+        with patch.object(server, "observation_domain", return_value={**domain, "pid_ns": "p2"}), \
+                patch.object(server, "process_liveness", side_effect=AssertionError("foreign PID")), \
+                patch.object(server, "signal_owned") as signal_:
+            self.assertEqual(server.status(self.data)["status"], "ownership_unknown")
+            with self.assertRaisesRegex(server.ServerError, "ownership is unknown"):
+                server.stop(self.data)
+            signal_.assert_not_called()
+        self.assertEqual(server.read_state(self.data), record)
+        self.assertEqual(server.endpoint_directory(domain),
+                         server.endpoint_directory({**domain, "pid_ns": "p2"}))
+
+    def test_two_directories_cannot_reserve_one_endpoint(self):
+        ports = free_ports()
+        other = self.data.parent / "other"
+        other_ports = free_ports()
+        # Only the API conflicts; distinct health listeners could otherwise
+        # make the losing launch appear healthy.
+        other_ports["http"] = ports["http"]
+        original_reserve = server.reserve_endpoints
+        together = threading.Barrier(2)
+
+        def reserve(state):
+            together.wait(timeout=10)
+            return original_reserve(state)
+
+        def start_candidate(data, endpoints):
+            try:
+                return server.start(data, endpoints, self.archive)
+            except server.ServerError as exc:
+                return exc
+
+        try:
+            with patch.object(server, "reserve_endpoints", side_effect=reserve), \
+                    ThreadPoolExecutor(max_workers=2) as pool:
+                a = pool.submit(start_candidate, self.data, ports)
+                b = pool.submit(start_candidate, other, other_ports)
+                results = [a.result(timeout=30), b.result(timeout=30)]
+            winners = [r for r in results if isinstance(r, dict)]
+            losers = [r for r in results if isinstance(r, server.ServerError)]
+            self.assertEqual(len(winners), 1, results)
+            self.assertEqual(len(losers), 1, results)
+            self.assertIn("reserved by", str(losers[0]))
+            winner = Path(winners[0]["data_dir"])
+            loser = other if winner == self.data else self.data
+            self.assertIsNone(server.read_state(loser))
+            state = server.read_state(winner)
+            self.assertTrue(server.endpoints_reserved(state))
+            self.assertTrue(server.healthy(state))
+            self.assertEqual(server.stop(winner)["status"], "stopped")
+            self.assertFalse(server.endpoints_reserved(state))
+            self.assertEqual(server.start(loser, ports, self.archive)["status"], "running")
+        finally:
+            server.stop(self.data)
+            server.stop(other)
+
+    def test_reservation_survives_listener_loss_and_failed_readiness(self):
+        started = server.start(self.data, free_ports(), self.archive)
+        state = server.read_state(self.data)
+        other = self.data.parent / "other"
+        # Even if a listener has disappeared, a live launch owns its
+        # reservation. A successful preflight must not supersede it.
+        with patch.object(server, "port_free", return_value=True), \
+                patch.object(server.subprocess, "Popen") as spawn:
+            with self.assertRaisesRegex(server.ServerError, "reserved by"):
+                server.start(other, state["ports"], self.archive)
+            spawn.assert_not_called()
+        self.assertTrue(server.endpoints_reserved(state))
+        impostor = {**state, "data_dir": str(other), "generation": "different"}
+        with patch.object(server, "build_opener") as opener:
+            self.assertFalse(server.healthy(impostor))
+            opener.assert_not_called()
+        server.release_endpoints(impostor)
+        self.assertTrue(server.endpoints_reserved(state))
+        self.assertEqual(server.status(self.data)["store_id"], started["store_id"])
+
+    def test_interrupted_reservation_is_recoverable_but_launch_intent_is_unknown(self):
+        self.data.mkdir()
+        domain = server.observation_domain()
+        state = {"pid": None, "phase": "reserving", "domain": domain,
+                 "data_dir": str(self.data), "ports": free_ports(), "generation": "g",
+                 "store_id": "s", "endpoint_directory": str(server.endpoint_directory(domain))}
+        server.atomic_json(self.data / "server.json", state)
+        server.reserve_endpoints(state)
+        self.assertEqual(server.status(self.data)["status"], "stopped")
+        server.atomic_json(self.data / "server.json", {**state, "phase": "starting"})
+        with self.assertRaisesRegex(server.ServerError, "ownership is unknown"):
+            server.stop(self.data)
+        self.assertTrue(server.endpoints_reserved(state))
+        # The preceding reserving state establishes non-launch.
+        server.atomic_json(self.data / "server.json", state)
+        self.assertEqual(server.stop(self.data)["status"], "stopped")
+        self.assertFalse(server.endpoints_reserved(state))
+
+    def test_busy_admission_does_not_signal_or_erase_and_gate_is_released(self):
+        started = server.start(self.data, free_ports(), self.archive)
+        record = server.read_state(self.data)
+        with server.lifecycle_lock(self.data, shared=True):
+            with patch.object(server, "signal_owned") as signal_, \
+                    contextlib.redirect_stdout(io.StringIO()) as output:
+                result = server.main(["stop", "--data-dir", str(self.data), "--admission-timeout", "0"])
+                self.assertEqual(result, 1)
+                self.assertEqual(json.loads(output.getvalue())["status"], "busy")
+                signal_.assert_not_called()
+            self.assertEqual(server.read_state(self.data), record)
+            self.assertTrue(server.endpoints_reserved(record))
+            # The timed-out mutation must release the gate, not impede
+            # another shared admission.
+            with server.lifecycle_lock(self.data, shared=True, timeout=0):
+                pass
+        self.assertEqual(server.stop(self.data)["status"], "stopped")
+        self.assertEqual(started["status"], "running")
 
     def test_stale_client_cannot_send_to_replacement_store(self):
         ports = free_ports()
@@ -369,9 +513,10 @@ class ServerTests(unittest.TestCase):
 
     def test_unknown_process_observation_cannot_erase_record(self):
         self.data.mkdir()
-        record = {"pid": os.getpid(), "data_dir": str(self.data)}
+        record = {"pid": os.getpid(), "data_dir": str(self.data), "domain": server.observation_domain()}
         server.atomic_json(self.data / "server.json", record)
         with patch.object(server, "alive", return_value=True), \
+                patch.object(server, "linux_stat", side_effect=PermissionError("unavailable")), \
                 patch.object(server.subprocess, "run",
                              return_value=subprocess.CompletedProcess([], 1, "", "unavailable")), \
                 patch.object(server, "signal_owned") as signal_:
@@ -384,9 +529,10 @@ class ServerTests(unittest.TestCase):
 
     def test_zombie_and_exit_during_identity_are_stopped_not_unknown(self):
         self.data.mkdir()
-        record = {"pid": os.getpid(), "data_dir": str(self.data)}
+        record = {"pid": os.getpid(), "data_dir": str(self.data), "domain": server.observation_domain()}
         server.atomic_json(self.data / "server.json", record)
         with patch.object(server, "alive", return_value=True), \
+                patch.object(server, "linux_stat", return_value={"state": "Z"}), \
                 patch.object(server.subprocess, "run",
                              return_value=subprocess.CompletedProcess([], 0, "Z", "")), \
                 patch.object(server, "signal_owned") as signal_:
