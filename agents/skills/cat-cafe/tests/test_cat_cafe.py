@@ -558,6 +558,22 @@ class Tests(unittest.TestCase):
         self.assertEqual(json.loads(done.stderr.splitlines()[-1])["status"], "rejected")
         self.assertNotIn("Exception ignored", done.stderr)
 
+    def test_attested_status_gets_the_acquired_derivation(self):
+        # Contract v4: an attested job status must be the one derived from
+        # its data, revision postcondition included, as for acquired data.
+        import cat_cafe
+        args = {"job_id": "j", "expected_revision_id": "v1"}
+        for status, data, consistent in (
+                ("pending", {"id": "j", "status": "pending", "revision_id": "v2"}, False),
+                ("measurement_mismatch", {"id": "j", "status": "pending", "revision_id": "v2"}, True),
+                ("measurement_mismatch", {"revision_id": "v2"}, False),
+                ("pending", {"id": "j", "status": "pending", "revision_id": "v1"}, True)):
+            with self.subTest(status=status, data=data):
+                decision = cat_cafe.admit_observation(
+                    {"operation": "jobs.get", "status": status, "data": data}, args, "read")
+                self.assertEqual(decision["contract"], "cat-cafe.observation/v4")
+                self.assertEqual(decision.get("status_inconsistent", False), not consistent)
+
     def test_deeply_nested_arguments_are_a_local_rejection(self):
         out = io.StringIO()
         with redirect_stdout(out):

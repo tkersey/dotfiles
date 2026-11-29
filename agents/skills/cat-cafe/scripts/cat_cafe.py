@@ -448,7 +448,7 @@ def decimal_score(text):
     return Fraction(text)
 
 
-INTERPRETATION_CONTRACT = "cat-cafe.observation/v3"
+INTERPRETATION_CONTRACT = "cat-cafe.observation/v4"
 MEASUREMENT_OPERATIONS = frozenset({"jobs.get", "jobs.submit", "jobs.replay", "evaluators.test"})
 # Statuses interpret() derives from a response: coverage, job progress and
 # measurement. Each is a claim about that response and is checked against it.

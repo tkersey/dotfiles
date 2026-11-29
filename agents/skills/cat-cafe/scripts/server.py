@@ -702,25 +702,62 @@ def ours(state):
             same_process(current, witness))
 
 
-def interrupted_launch_witness(state):
-    """Complete a Linux launch interrupted after only its generation was recorded.
+def launch_token_carriers(generation):
+    """PIDs of visible processes whose environment carries this launch's generation."""
+    token = f"{LAUNCH_ENV}={generation}"
+    if sys.platform == "linux":
+        found = []
+        for entry in Path("/proc").iterdir():
+            if entry.name.isdigit():
+                try:
+                    if token.encode() in (entry / "environ").read_bytes().split(b"\0"):
+                        found.append(int(entry.name))
+                except OSError:
+                    continue
+        return found
+    env = {"PATH": os.environ.get("PATH") or "/usr/bin:/bin", "LC_ALL": "C", "TZ": "UTC0"}
+    done = subprocess.run(["ps", "-A", "-wwE", "-o", "pid=,command="], capture_output=True, text=True, env=env)
+    found = []
+    for line in done.stdout.splitlines():
+        pid, _, rest = line.strip().partition(" ")
+        if pid.isdigit() and token in rest.split():
+            found.append(int(pid))
+    return found
 
-    The generation was read from the spawned child while it ran, so a live
-    process with that generation, this launch's working directory and its
-    exact command is the launch: the witness start would have recorded.
+
+def interrupted_launch_witness(state):
+    """Find and witness a launch that start left before recording its witness.
+
+    However early start was interrupted after spawning (with or without a
+    recorded PID or Linux generation), the launch is the session leader
+    whose environment carries this launch's generation, a 128-bit token
+    only its own processes inherit, running this launch's binary (argv's
+    last element: the launch passes no arguments), in this data directory
+    on Linux, and of any recorded generation. Returns (pid, witness):
+    exactly what start would have recorded. Absence proves nothing: a child
+    between fork and exec does not carry the token yet.
     """
-    if (sys.platform != "linux" or not same_domain(state) or
-            state.get("phase") != "starting" or recorded_generation(state) is None or
+    generation, binary = state.get("generation"), state.get("binary")
+    if (not same_domain(state) or state.get("phase") != "starting" or
+            not isinstance(generation, str) or not isinstance(binary, str) or
             complete_process_witness(state, state.get("process"))):
         return None
-    current = process_identity(state["pid"])
-    # The launch passes no arguments, so its binary is argv's last element
-    # (argv is [binary], or [interpreter, binary] for a script).
-    if (complete_process_witness(state, current) and
-            recorded_generation(state, current) == recorded_generation(state) and
-            current["command"][-1] == state.get("binary")):
-        return current
-    return None
+    pid = state.get("pid")
+    found = []
+    for candidate in ([pid] if valid_pid(pid) else launch_token_carriers(generation)):
+        trial = {**state, "pid": candidate}
+        current = process_identity(candidate)
+        if not complete_process_witness(trial, current):
+            continue  # also requires a session leader (pgid == pid)
+        command = current["command"]
+        if not (command[-1] == binary if isinstance(command, list) else command.endswith(binary)):
+            continue
+        recorded = recorded_generation(state)
+        if sys.platform == "linux" and recorded is not None and recorded_generation(trial, current) != recorded:
+            continue
+        if carries_launch(candidate, generation):
+            found.append((candidate, current))
+    return found[0] if len(found) == 1 else None
 
 
 def superseded(state):
@@ -756,6 +793,9 @@ def ownership(state):
         return "unknown"
     if phase not in ("starting", "running", "stopping"):
         return "unknown"
+    if phase == "starting" and (found := interrupted_launch_witness(state)) is not None:
+        state["pid"], state["process"] = found  # the caller acts on the completed witness
+        return "owned"
     if not valid_pid(pid):
         return "unknown"
     # A returned PID alone is spawn evidence, not the identity of the
@@ -772,9 +812,6 @@ def ownership(state):
         if superseded(state):
             return "stopped"
         if observed == "running" and ours(state):
-            return "owned"
-        if observed == "running" and (witness := interrupted_launch_witness(state)) is not None:
-            state["process"] = witness  # the caller acts on the completed witness
             return "owned"
     except (OSError, ValueError, KeyError):
         pass
@@ -1356,13 +1393,16 @@ def main(argv=None):
     try:
         args = parser.parse_args(raw)
     except SystemExit as exc:
-        if exc.code not in (0, None) and "env" in raw:
+        if exc.code not in (0, None) and command_word(raw) == "env":
             # argparse reported the usage error on stderr; keep env's
             # contract that a failure makes `eval "$(server.py env)"` fail.
             return emit("false", exc.code)
         raise
     try:
-        data = Path(args.data_dir).expanduser().absolute() if args.data_dir else default_data_dir()
+        if args.data_dir is not None and not args.data_dir.strip():
+            # An unset variable must not silently select the default server.
+            raise ServerError("--data-dir is empty")
+        data = default_data_dir() if args.data_dir is None else Path(args.data_dir).expanduser().absolute()
         ports = {label: getattr(args, label + "_port") for label in PORTS}
         if args.command == "start":
             result = start(data, ports, args.archive, 60 if args.timeout is None else args.timeout,
@@ -1399,6 +1439,20 @@ def main(argv=None):
         print(json.dumps(failure), file=sys.stderr)
         return emit("false", 1)
     return emit(json.dumps(failure), 1)
+
+
+def command_word(raw):
+    """The command among raw arguments (every option but these takes a value)."""
+    flags = {"--enable-providers", "-h", "--help"}
+    value_follows = False
+    for arg in raw:
+        if value_follows:
+            value_follows = False
+        elif arg.startswith("-"):
+            value_follows = arg not in flags and "=" not in arg
+        else:
+            return arg
+    return None
 
 
 def emit(text, code, lost=None):

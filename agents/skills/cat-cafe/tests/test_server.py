@@ -105,6 +105,14 @@ class ServerTests(unittest.TestCase):
     def tearDown(self):
         with contextlib.suppress(Exception):
             server.stop(self.data)
+        # A failed test must not leak its server, or its handle, into the next
+        # (the unreaped handle pins the group id, so the group signal is safe).
+        for process in list(server.LAUNCHED.values()):
+            with contextlib.suppress(OSError):
+                os.killpg(process.pid, signal.SIGKILL)
+            with contextlib.suppress(Exception):
+                process.wait(timeout=5)
+        server.LAUNCHED.clear()
         for p in reversed(self.patches):
             p.stop()
         self.tmp.cleanup()
@@ -722,6 +730,61 @@ class ServerTests(unittest.TestCase):
         self.assertEqual(server.stop(self.data)["status"], "stopped")
         self.assertFalse(server.alive(started["pid"]))
 
+    def test_every_record_start_writes_resolves_to_its_launch(self):
+        # Wherever start is interrupted after spawning, the record it left is
+        # resolvable: replay each server.json start wrote (after reserving,
+        # which precedes any spawn) against the running server.
+        written = []
+        real = server.atomic_json
+        def capture(path, value):
+            if path.name == "server.json":
+                written.append(json.loads(json.dumps(value)))
+            return real(path, value)
+        with patch.object(server, "atomic_json", side_effect=capture):
+            started = server.start(self.data, free_ports(), self.archive)
+        final = server.read_state(self.data)
+        self.assertEqual(written[0]["phase"], "reserving")
+        self.assertGreaterEqual(len(written), 4)  # starting (no PID), PID, witness, running
+        for record in written[1:]:
+            label = (record["phase"], record["pid"] is not None, tuple(sorted(record.get("process") or ())))
+            with self.subTest(record=label):
+                server.atomic_json(self.data / "server.json", record)
+                state = server.read_state(self.data)
+                self.assertEqual(server.ownership(state), "owned")
+                self.assertEqual(state["pid"], started["pid"])
+        server.atomic_json(self.data / "server.json", final)
+        self.assertEqual(server.stop(self.data)["status"], "stopped")
+
+    def test_a_launch_interrupted_before_its_pid_is_recorded_is_stoppable(self):
+        started = server.start(self.data, free_ports(), self.archive)
+        state = server.read_state(self.data)
+        server.atomic_json(self.data / "server.json", {
+            **{k: v for k, v in state.items() if k != "process"}, "phase": "starting", "pid": None})
+        self.assertEqual(server.stop(self.data)["status"], "stopped")
+        self.assertFalse(server.alive(started["pid"]))
+
+    def test_a_process_without_the_launch_token_is_not_the_launch(self):
+        # Same PID, binary and session, but another launch's generation: the
+        # token is the witness, so the record is not this process's.
+        started = server.start(self.data, free_ports(), self.archive)
+        state = server.read_state(self.data)
+        foreign = {**{k: v for k, v in state.items() if k != "process"}, "phase": "starting",
+                   "generation": secrets.token_hex(16)}
+        self.assertNotEqual(server.ownership(foreign), "owned")
+        self.assertEqual(server.stop(self.data)["status"], "stopped")
+        self.assertFalse(server.alive(started["pid"]))
+
+    def test_empty_data_dir_is_refused_not_defaulted(self):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            self.assertEqual(server.main(["stop", "--data-dir", ""]), 1)
+        self.assertIn("--data-dir is empty", json.loads(out.getvalue())["message"])
+
+    def test_command_word_skips_option_values(self):
+        self.assertEqual(server.command_word(["--data-dir", "env", "start", "--http-port", "abc"]), "start")
+        self.assertEqual(server.command_word(["--enable-providers", "env"]), "env")
+        self.assertEqual(server.command_word(["--data-dir=env", "status"]), "status")
+
     @unittest.skipUnless(sys.platform == "darwin", "macOS identifies the process by its start time")
     def test_another_start_time_for_the_recorded_pid_means_stopped(self):
         server.start(self.data, free_ports(), self.archive)
@@ -749,6 +812,12 @@ class ServerTests(unittest.TestCase):
             self.assertEqual(server.main(["env", "--data-dir", str(self.data), "--bogus"]), 2)
         self.assertEqual(out.getvalue(), "false\n")
         self.assertIn("unrecognized arguments", err.getvalue())
+        # An option value "env" is not the env command: argparse's own exit.
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(io.StringIO()):
+            with self.assertRaises(SystemExit):
+                server.main(["start", "--data-dir", "env", "--http-port", "abc"])
+        self.assertEqual(out.getvalue(), "")
 
     def test_log_tail_reads_only_the_end(self):
         log = self.data.parent / "big.log"
@@ -840,8 +909,10 @@ class ServerTests(unittest.TestCase):
         self.assertIn("health probe failed", str(caught.exception))
         record = server.read_state(self.data)
         self.assertIsNotNone(record)
-        # The unreaped child keeps its handle, so stop here still reaps it.
+        # The unreaped child keeps its handle, so stop here still reaps it,
+        # once its death (SIGKILL is asynchronous) can be established.
         self.assertIn(record["pid"], server.LAUNCHED)
+        self.assertTrue(self.gone(record["pid"]))
         self.assertEqual(server.stop(self.data)["status"], "stopped")
         self.assertEqual(server.LAUNCHED, {})
 
