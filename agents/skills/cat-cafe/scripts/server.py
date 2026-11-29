@@ -475,8 +475,12 @@ def healthy(state):
         return False
 
 
+def valid_pid(pid):
+    return type(pid) is int and 1 < pid <= 2**31 - 1
+
+
 def alive(pid):
-    if type(pid) is not int or pid <= 1:
+    if not valid_pid(pid):
         return False
     try:
         # Reap it if it is our own exited child, so it does not linger.
@@ -514,7 +518,7 @@ def generation_key(boot, ticks):
 
 def linux_generation(pid):
     """Generation is available without observing the process's exe or cwd."""
-    if type(pid) is not int or pid <= 1:
+    if not valid_pid(pid):
         return None
     try:
         return generation_key(Path("/proc/sys/kernel/random/boot_id").read_text().strip(),
@@ -525,7 +529,7 @@ def linux_generation(pid):
 
 def process_liveness(pid):
     """A failed inspection is not evidence of exit."""
-    if type(pid) is not int or pid <= 1:
+    if not valid_pid(pid):
         return "unknown"
     try:
         if not alive(pid):
@@ -550,7 +554,7 @@ def process_liveness(pid):
 
 def process_identity(pid):
     """Observe one generation and the additional ownership witness."""
-    if type(pid) is not int or pid <= 1 or not alive(pid):
+    if not valid_pid(pid) or not alive(pid):
         return None
     if sys.platform == "linux":
         try:
@@ -600,7 +604,9 @@ def generation_relation(state):
     recorded = recorded_generation(state)
     if recorded is None:
         return "unknown"
-    current = linux_generation(state.get("pid"))
+    if not valid_pid(state.get("pid")):
+        return "unknown"
+    current = linux_generation(state["pid"])
     if not isinstance(current, tuple) or len(current) != 2:
         return "unknown"
     observed = generation_key(*current)
@@ -611,7 +617,7 @@ def generation_relation(state):
 
 def complete_process_witness(state, witness):
     pid = state.get("pid")
-    if (type(pid) is not int or pid <= 1 or not isinstance(witness, dict) or
+    if (not valid_pid(pid) or not isinstance(witness, dict) or
             type(witness.get("pgid")) is not int or witness["pgid"] != pid):
         return False
     if sys.platform == "linux":
@@ -659,7 +665,7 @@ def ownership(state):
         return "unknown"
     if phase not in ("starting", "running", "stopping"):
         return "unknown"
-    if type(pid) is not int or pid <= 1:
+    if not valid_pid(pid):
         return "unknown"
     # A returned PID alone is spawn evidence, not the identity of the
     # original generation. Legacy or damaged witnesses remain reconcilable.
@@ -856,6 +862,8 @@ def start_locked(data, ports, archive, timeout, providers):
         # Linux may not have published argv when Popen returns. Retry the
         # stronger witness without discarding the already retained evidence.
         while True:
+            if not same_domain(state):
+                raise ServerError("launch observation domain changed")
             candidate = process_identity(process.pid)
             if process.poll() is not None:
                 raise ServerError(f"CAT Cafe exited with status {process.returncode}:\n" + tail(log_path))

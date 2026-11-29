@@ -498,7 +498,8 @@ class ServerTests(unittest.TestCase):
     def test_shutdown_waits_through_linux_exit_window(self):
         # A signalled Linux process drops exe/cmdline while procfs still says
         # running: the same generation is exiting, not an ownership change.
-        state = {"pid": 4242, "process": {"boot": "b1", "start_ticks": "33"}}
+        state = {"pid": 4242, "domain": {"platform":"linux","boot":"b1"},
+                 "process": {"boot": "b1", "start_ticks": "33"}}
         with patch.object(server.sys, "platform", "linux"), \
                 patch.object(server, "same_domain", return_value=True), \
                 patch.object(server, "ownership", side_effect=["owned", "unknown", "unknown", "stopped"]), \
@@ -676,6 +677,7 @@ class ServerTests(unittest.TestCase):
         server.atomic_json(self.data / "server.json", a)
         expected = server.status(self.data)["record_sha256"]
         b = {**a, "generation":"b","pid":4242,
+             "domain":{"platform":"linux","boot":"b1","pid_ns":"p1","net_ns":"n1"},
              "process":{"boot":"b1","start_ticks":"33"}}
         server.atomic_json(self.data / "server.json", b)
         with patch.object(server, "ownership", return_value="unknown"), \
@@ -718,7 +720,17 @@ class ServerTests(unittest.TestCase):
 
         def flaky(pid):
             calls.append(pid)
-            return None if len(calls) <= 2 else original(pid)
+            if len(calls) <= 2:
+                retained = server.read_state(self.data)
+                self.assertEqual(retained["pid"], pid)
+                self.assertEqual(retained["phase"], "starting")
+                self.assertFalse(server.complete_process_witness(retained, retained.get("process")))
+                self.assertFalse(server.ours(retained))
+                if sys.platform == "linux":
+                    self.assertEqual(server.generation_relation(retained), "same")
+                self.assertTrue(server.endpoints_reserved(retained))
+                return None
+            return original(pid)
 
         with patch.object(server, "process_identity", side_effect=flaky):
             started = server.start(self.data, free_ports(), self.archive)
@@ -747,11 +759,13 @@ class ServerTests(unittest.TestCase):
     def test_damaged_records_name_their_file(self):
         self.data.mkdir()
         record = self.data / "server.json"
-        record.write_text('{"data_dir":')
-        for operation in (lambda: server.status(self.data), lambda: server.stop(self.data),
-                          lambda: server.start(self.data, free_ports(), self.archive)):
-            with self.assertRaisesRegex(server.ServerError, re.escape(str(record))):
-                operation()
+        for invalid in ('{"data_dir":', '{"value":1e400}', '{"value":0.5}',
+                        '{"value":NaN}', '{"value":1,"value":2}'):
+            record.write_text(invalid)
+            for operation in (lambda: server.status(self.data), lambda: server.stop(self.data),
+                              lambda: server.start(self.data, free_ports(), self.archive)):
+                with self.assertRaisesRegex(server.ServerError, re.escape(str(record))):
+                    operation()
         record.unlink()
         registry = server.endpoint_directory(server.observation_domain()) / "owners.json"
         registry.parent.mkdir(parents=True)
@@ -797,7 +811,13 @@ class ServerTests(unittest.TestCase):
 
     def test_zombie_and_exit_during_identity_are_stopped_not_unknown(self):
         self.data.mkdir()
-        record = {"pid": os.getpid(), "data_dir": str(self.data), "domain": server.observation_domain()}
+        domain = server.observation_domain()
+        pid = os.getpid()
+        if sys.platform == "linux":
+            witness = {"boot":domain["boot"], "start_ticks":server.linux_generation(pid)[1]}
+        else:
+            witness = {"pgid":pid,"started":"recorded start","command":"catcafe"}
+        record = {"pid":pid,"data_dir":str(self.data),"domain":domain,"process":witness}
         server.atomic_json(self.data / "server.json", record)
         with patch.object(server, "alive", return_value=True), \
                 patch.object(server, "linux_stat", return_value={"state": "Z"}), \
@@ -811,6 +831,82 @@ class ServerTests(unittest.TestCase):
         with patch.object(server, "process_liveness", side_effect=["running", "stopped"]), \
                 patch.object(server, "ours", return_value=False):
             self.assertEqual(server.ownership(record), "stopped")
+
+    def test_generation_relation_rejects_inadmissible_witnesses_before_inference(self):
+        self.data.mkdir()
+        domain = {"platform":"linux","boot":"b1","pid_ns":"p1","net_ns":"n1"}
+        record = {"pid":4242, "phase":"starting", "data_dir":str(self.data),
+                  "domain":domain,"generation":"launch","store_id":"store",
+                  "ports":free_ports(),"endpoint_directory":str(server.endpoint_directory(domain))}
+        valid = {"boot":"b1","start_ticks":"33"}
+        server.atomic_json(self.data / "server.json", record)
+        server.reserve_endpoints(record)
+        try:
+            with patch.object(server.sys, "platform", "linux"), \
+                    patch.object(server, "observation_domain", return_value=domain), \
+                    patch.object(server, "linux_generation", return_value=("b1","33")) as observe, \
+                    patch.object(server, "process_liveness", return_value="running"), \
+                    patch.object(server, "signal_owned") as signal_:
+                for invalid in (None, {}, {"boot":None,"start_ticks":"33"},
+                                {"boot":"b1","start_ticks":None}, {"boot":"b1","start_ticks":33},
+                                {"boot":"b1","start_ticks":True}, {"boot":"b1","start_ticks":"-1"},
+                                {"boot":"b1","start_ticks":"033"}, {"boot":"b1","start_ticks":"1e2"},
+                                {"boot":"b1","start_ticks":"٣٣"}, {"boot":"b2","start_ticks":"33"},
+                                {"boot":"b1","start_ticks":str(2**64)}):
+                    bad = {**record,"process":invalid}
+                    server.atomic_json(self.data / "server.json", bad)
+                    self.assertEqual(server.generation_relation(bad), "unknown", invalid)
+                    self.assertFalse(server.superseded(bad))
+                    self.assertFalse(server.same_linux_generation(bad))
+                    self.assertEqual(server.status(self.data)["status"],"ownership_unknown")
+                    with self.assertRaisesRegex(server.ServerError,"ownership is unknown"):
+                        server.stop(self.data)
+                    self.assertEqual(server.read_state(self.data),bad)
+                    self.assertTrue(server.endpoints_reserved(record))
+                observe.assert_not_called()
+                signal_.assert_not_called()
+                good = {**record,"process":valid}
+                self.assertEqual(server.generation_relation(good),"same")
+                self.assertFalse(server.superseded(good))
+                self.assertTrue(server.same_linux_generation(good))
+                self.assertEqual(server.ownership(good),"unknown")  # no signalling witness
+                for invalid in (None, ("b1",33), ("b1","033"), ("b2","99")):
+                    observe.return_value = invalid
+                    self.assertEqual(server.generation_relation(good),"unknown")
+                observe.return_value = ("b1","99")
+                self.assertEqual(server.generation_relation(good),"different")
+                self.assertTrue(server.superseded(good))
+                self.assertFalse(server.same_linux_generation(good))
+                self.assertEqual(server.ownership(good),"stopped")
+        finally:
+            # These are synthetic records: no child has ever been spawned.
+            server.release_endpoints(record)
+            (self.data / "server.json").unlink(missing_ok=True)
+
+    def test_bare_spawn_pid_never_authorizes_exit_or_signal(self):
+        self.data.mkdir()
+        domain = server.observation_domain()
+        state = {"pid":4242, "phase":"starting", "data_dir":str(self.data),
+                 "domain":domain, "generation":"g","store_id":"s",
+                 "ports":free_ports(),"endpoint_directory":str(server.endpoint_directory(domain))}
+        server.atomic_json(self.data / "server.json", state)
+        server.reserve_endpoints(state)
+        try:
+            with patch.object(server, "process_liveness", return_value="stopped") as inspect, \
+                    patch.object(server, "signal_owned") as signal_:
+                self.assertEqual(server.status(self.data)["status"],"ownership_unknown")
+                self.assertFalse(server.ours(state))
+                with self.assertRaisesRegex(server.ServerError,"ownership is unknown"):
+                    server.stop(self.data)
+                with self.assertRaisesRegex(server.ServerError,"ownership is unknown"):
+                    server.start(self.data,state["ports"],self.archive)
+                inspect.assert_not_called()
+                signal_.assert_not_called()
+            self.assertTrue(server.endpoints_reserved(state))
+            self.assertEqual(server.read_state(self.data),state)
+        finally:
+            server.reconcile(self.data,"synthetic spawn record; no child exists",
+                             expected_record=server.record_digest(state))
 
     def test_unsupported_platform_is_reported(self):
         with patch.object(server.sys, "platform", "win32"):
