@@ -150,7 +150,7 @@ OPERATIONS = {
     "experiments.runs": Operation("/experiments/{experiment_id}/runs", "experiment_id", collection="runs"),
     "experiments.evaluations": Operation("/experiments/{experiment_id}/runs/{run_id}/evaluations", "experiment_id run_id", collection="nullable_array"),
     "experiments.compare": Operation("/experiments/compare", query="experiment_a experiment_b", required="experiment_a experiment_b"),
-    "rules.list": Operation("/online-eval-rules", collection="nullable_array"),
+    "rules.list": Operation("/online-eval-rules", collection="array"),
     "rules.get": Operation("/online-eval-rules/{rule_id}", "rule_id"),
     "rules.create": Operation("/online-eval-rules", method="POST", effect="ongoing", body=True),
     "rules.update": Operation("/online-eval-rules/{rule_id}", "rule_id", method="PATCH", effect="ongoing", body=True),
@@ -364,7 +364,8 @@ class Client:
             except (manager.ServerError, OSError, ValueError) as exc:
                 raise NotSent("managed source not established: " + str(exc)) from exc
             # Shared locks permit overlapping domain requests, including
-            # mutations. Only cooperating lifecycle changes must wait.
+            # mutations. Only cooperating lifecycle changes must wait, and a
+            # waiting change holds the gate, so later requests queue behind it.
             return self._request(method, path, query, body)
 
     def _request(self, method, path, query, body):

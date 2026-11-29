@@ -24,14 +24,16 @@
       }
     },
     {
-      "name": "nil rule collection",
+      "name": "nil rule collection invalid",
       "operation": "rules.list",
       "arguments": {},
       "body": "null",
       "decision": {
-        "observed_status": "ok",
-        "collection_encoding": "null"
-      }
+        "observed_status": "failed"
+      },
+      "absent": [
+        "collection_encoding"
+      ]
     },
     {
       "name": "nil run evaluations",

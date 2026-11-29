@@ -12,6 +12,7 @@ import threading
 import sys
 import tarfile
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -253,6 +254,99 @@ class ServerTests(unittest.TestCase):
             for request in requests:
                 self.assertTrue(request.result(timeout=10).complete)
             self.assertEqual(shutdown.result(timeout=20)["status"], "stopped")
+
+    def test_waiting_stop_is_not_starved_by_later_requests(self):
+        # flock grants new shared locks while an exclusive request waits; the
+        # gate makes a request that arrives after a waiting stop queue behind it.
+        started = server.start(self.data, free_ports(), self.archive)
+        client = cat_cafe.Client(started["url"], "default", "default",
+                                 managed_data=str(self.data), store_id=started["store_id"])
+        entered, release = threading.Event(), threading.Event()
+        sent = []
+
+        def hold(*args):
+            sent.append(args)
+            entered.set()
+            if not release.wait(10):
+                raise AssertionError("test failed to release request")
+            return cat_cafe.Capture(b"{}", True, 200)
+
+        def gate_held():
+            with open(self.data / ".lifecycle.gate", "rb") as gate:
+                try:
+                    fcntl.flock(gate.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+                except BlockingIOError:
+                    return True
+                fcntl.flock(gate.fileno(), fcntl.LOCK_UN)
+                return False
+
+        with patch.object(cat_cafe, "local_manager", return_value=server), \
+                patch.object(cat_cafe.Client, "_request", side_effect=hold), \
+                ThreadPoolExecutor(max_workers=3) as pool:
+            first = pool.submit(client.request, "GET", "/a", {}, None)
+            try:
+                self.assertTrue(entered.wait(10))
+                shutdown = pool.submit(server.stop, self.data)
+                deadline = time.monotonic() + 10
+                while not gate_held():
+                    self.assertLess(time.monotonic(), deadline, "stop never reached the gate")
+                    time.sleep(0.01)
+                later = pool.submit(client.request, "GET", "/b", {}, None)
+                time.sleep(0.3)
+                self.assertFalse(later.done())
+            finally:
+                release.set()
+            self.assertTrue(first.result(timeout=10).complete)
+            self.assertEqual(shutdown.result(timeout=20)["status"], "stopped")
+            # The later request ran only after the stop, so it was never sent.
+            with self.assertRaises(cat_cafe.NotSent):
+                later.result(timeout=10)
+        self.assertEqual(len(sent), 1)
+
+    def test_linux_identity_ignores_clock_derived_start_time(self):
+        self.data.mkdir()
+        witness = {"pgid": 4242, "started": "Sun Nov 29 04:09:24 2026", "command": "catcafe",
+                   "start_ticks": "33", "boot": "b1", "exe": "/x/catcafe", "cwd": str(self.data)}
+        record = {"pid": 4242, "data_dir": str(self.data), "process": witness}
+        # A clock step moves Linux ps lstart for the same process.
+        stepped = {**witness, "started": "Sun Nov 29 05:09:23 2026"}
+        with patch.object(server.sys, "platform", "linux"), \
+                patch.object(server, "process_liveness", return_value="running"), \
+                patch.object(server, "process_identity", return_value=stepped):
+            self.assertEqual(server.ownership(record), "owned")
+        with patch.object(server.sys, "platform", "darwin"), \
+                patch.object(server, "process_liveness", return_value="running"), \
+                patch.object(server, "process_identity", return_value=stepped):
+            self.assertEqual(server.ownership(record), "unknown")
+
+    def test_linux_reused_pid_is_an_established_exit(self):
+        self.data.mkdir()
+        witness = {"pgid": 4242, "started": "x", "command": "catcafe", "start_ticks": "33",
+                   "boot": "b1", "exe": "/x/catcafe", "cwd": str(self.data)}
+        record = {"pid": 4242, "data_dir": str(self.data), "process": witness}
+        server.atomic_json(self.data / "server.json", record)
+        other_boot = {**witness, "boot": "b2", "command": "unrelated"}
+        other_start = {**witness, "start_ticks": "99", "command": "unrelated"}
+        same_generation = {**witness, "command": "unrelated"}
+        with patch.object(server.sys, "platform", "linux"), \
+                patch.object(server, "process_liveness", return_value="running"), \
+                patch.object(server, "signal_owned") as signal_:
+            for current in (other_boot, other_start):
+                with patch.object(server, "process_identity", return_value=current):
+                    self.assertEqual(server.ownership(record), "stopped")
+            # The same generation running something else is not an exit.
+            with patch.object(server, "process_identity", return_value=same_generation):
+                self.assertEqual(server.ownership(record), "unknown")
+            with patch.object(server, "process_identity", return_value=other_start):
+                self.assertEqual(server.status(self.data)["status"], "stopped")
+                self.assertEqual(server.stop(self.data)["status"], "stopped")
+            signal_.assert_not_called()
+        self.assertIsNone(server.read_state(self.data))
+        # Without a clock-independent generation key the mismatch stays unknown.
+        with patch.object(server.sys, "platform", "darwin"), \
+                patch.object(server, "process_liveness", return_value="running"), \
+                patch.object(server, "process_identity", return_value=other_start):
+            self.assertEqual(server.ownership(record), "unknown")
 
     def test_stale_client_cannot_send_to_replacement_store(self):
         ports = free_ports()

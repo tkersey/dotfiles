@@ -87,6 +87,21 @@ def locked(path, *, shared=False):
         os.close(fd)
 
 
+@contextlib.contextmanager
+def lifecycle_lock(data, *, shared=False):
+    """Shared realization leases; exclusive lifecycle changes, never starved.
+
+    flock grants a new shared lock while an exclusive request waits, so
+    overlapping requests could hold off a stop indefinitely. Every caller
+    passes a gate to acquire the lifecycle lock; a waiting change holds the
+    gate, and later requests queue behind it.
+    """
+    with contextlib.ExitStack() as stack:
+        with locked(data / ".lifecycle.gate"):
+            stack.enter_context(locked(data / ".lifecycle.lock", shared=shared))
+        yield
+
+
 def atomic_json(path, value):
     fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=".state-")
     try:
@@ -287,14 +302,36 @@ def process_identity(pid):
     return identity
 
 
+def same_process(current, witness):
+    """On Linux boot id and start ticks identify the generation. ps lstart is
+    derived there from the wall clock when read, so a clock step moves it for
+    the same process; it is not compared."""
+    if sys.platform == "linux":
+        current = {k: v for k, v in current.items() if k != "started"}
+        witness = {k: v for k, v in witness.items() if k != "started"}
+    return current == witness
+
+
 def ours(state):
     pid = state.get("pid")
     witness = state.get("process")
     if not isinstance(witness, dict) or type(pid) is not int or pid <= 1:
         return False
     current = process_identity(pid)
-    return (current is not None and current == witness and current["pgid"] == pid and
+    return (current is not None and same_process(current, witness) and current["pgid"] == pid and
             (sys.platform != "linux" or current["cwd"] == state["data_dir"]))
+
+
+def superseded(state):
+    """Another generation at the recorded PID establishes that the recorded one
+    exited. Only Linux has a clock-independent generation key."""
+    witness = state.get("process")
+    if (sys.platform != "linux" or not isinstance(witness, dict) or
+            not {"boot", "start_ticks"} <= witness.keys()):
+        return False
+    current = process_identity(state.get("pid"))
+    return current is not None and (
+        (current["boot"], current["start_ticks"]) != (witness["boot"], witness["start_ticks"]))
 
 
 def ownership(state):
@@ -306,6 +343,8 @@ def ownership(state):
     try:
         if ours(state):
             return "owned"
+        if superseded(state):
+            return "stopped"
     except (OSError, ValueError, KeyError):
         pass
     # The process may have exited between liveness and identity checks.
@@ -366,7 +405,7 @@ def managed_access(data, url, expected):
     data = Path(data).expanduser().resolve()
     if not data.is_dir():
         raise ServerError("managed CAT Cafe data directory is unavailable")
-    with locked(data / ".lifecycle.lock", shared=True):
+    with lifecycle_lock(data, shared=True):
         # The intended operation establishes responsiveness; health probes
         # are for status/start, not a premise of every domain request.
         managed_source(data, url, expected, check_health=False)
@@ -429,7 +468,7 @@ def start(data, ports, archive=None, timeout=60, providers=False):
         raise ServerError("data directory has an ambiguous SQLite path")
     data.mkdir(parents=True, exist_ok=True, mode=0o700)
     os.chmod(data, 0o700)
-    with locked(data / ".lifecycle.lock"):
+    with lifecycle_lock(data):
         return start_locked(data, ports, archive, timeout, providers)
 
 
@@ -545,7 +584,7 @@ def stop(data, timeout=15):
     data = Path(data).expanduser().resolve()
     if not data.is_dir():
         return {"status": "stopped", "data_dir": str(data)}
-    with locked(data / ".lifecycle.lock"):
+    with lifecycle_lock(data):
         state = read_state(data)
         if state is None:
             return {"status": "stopped", "data_dir": str(data)}
@@ -568,7 +607,7 @@ def status(data):
     data = Path(data).expanduser().resolve()
     if not data.is_dir():
         return {"status": "stopped", "data_dir": str(data)}
-    with locked(data / ".lifecycle.lock", shared=True):
+    with lifecycle_lock(data, shared=True):
         state = read_state(data)
         if state is None:
             return {"status": "stopped", "data_dir": str(data)}
