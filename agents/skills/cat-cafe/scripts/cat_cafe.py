@@ -253,9 +253,14 @@ class Client:
             # urlsplit defers port parsing, and an unencodable host fails at
             # name lookup: both are local errors, never ambiguous effects.
             u.port
-            u.hostname.encode("idna")
+            ascii_host = u.hostname.encode("idna").decode("ascii")
         except ValueError as exc:
             raise ContractError("CAT_CAFE_URL must be an HTTP(S) origin") from exc
+        if not u.hostname.isascii():
+            # Through a proxy the whole URL is the ASCII request line, so a
+            # Unicode host fails before connecting. Require the IDNA form
+            # rather than rewriting the origin that grants must name.
+            raise ContractError("CAT_CAFE_URL host must use its ASCII (IDNA) form: " + ascii_host)
         if self.token and u.scheme != "https":
             raise ContractError("bearer credentials require HTTPS")
         segment(self.workspace)
