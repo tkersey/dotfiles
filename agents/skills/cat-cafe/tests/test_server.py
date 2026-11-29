@@ -672,6 +672,8 @@ class ServerTests(unittest.TestCase):
                 started = server.start(self.data, free_ports(), self.archive)
                 plugin = self.written_pid(self.data / "plugin.pid")
                 os.kill(started["pid"], signal.SIGKILL)
+                # SIGKILL is asynchronous; mid-exit, ownership rightly refuses.
+                self.assertTrue(self.gone(started["pid"]))
                 if successor == "stop":
                     self.assertEqual(server.stop(self.data)["status"], "stopped")
                 else:
@@ -762,6 +764,28 @@ class ServerTests(unittest.TestCase):
             **{k: v for k, v in state.items() if k != "process"}, "phase": "starting", "pid": None})
         self.assertEqual(server.stop(self.data)["status"], "stopped")
         self.assertFalse(server.alive(started["pid"]))
+
+    def test_status_digest_names_the_record_on_disk(self):
+        # status re-derives an interrupted launch's witness, but the digest it
+        # reports is the one reconcile must name: the record's on disk.
+        started = server.start(self.data, free_ports(), self.archive)
+        state = server.read_state(self.data)
+        server.atomic_json(self.data / "server.json", {
+            **{k: v for k, v in state.items() if k != "process"}, "phase": "starting", "pid": None})
+        observed = server.status(self.data)
+        self.assertEqual(observed["pid"], started["pid"])
+        self.assertEqual(observed["record_sha256"], server.record_digest(server.read_state(self.data)))
+        self.assertEqual(server.stop(self.data)["status"], "stopped")
+
+    def test_popen_rejection_before_forking_is_non_launch(self):
+        ports = free_ports()
+        for error in (ValueError("embedded null byte"), TypeError("bad argument"),
+                      subprocess.SubprocessError("rejected")):
+            with self.subTest(error=type(error).__name__):
+                with patch.object(server.subprocess, "Popen", side_effect=error):
+                    with self.assertRaises(type(error)):
+                        server.start(self.data, ports, self.archive)
+                self.assertIsNone(server.read_state(self.data))
 
     def test_a_process_without_the_launch_token_is_not_the_launch(self):
         # Same PID, binary and session, but another launch's generation: the
@@ -1349,6 +1373,13 @@ class ServerTests(unittest.TestCase):
             identity.write_text("[]")
             with self.assertRaisesRegex(server.ServerError, re.escape(str(identity))):
                 server.status(self.data)
+            identity.unlink()  # missing, not only malformed: the error names it too
+            with self.assertRaisesRegex(server.ServerError, re.escape(str(identity))):
+                server.status(self.data)
+            identity.write_text('{"store_id": "not-hex"}')
+            with self.assertRaisesRegex(server.ServerError, re.escape(str(identity))):
+                server.status(self.data)
+            identity.write_text("[]")
             with patch.object(cat_cafe, "local_manager", return_value=server):
                 with self.assertRaises(cat_cafe.ContractError):
                     cat_cafe.Client(started["url"], "default", "default",

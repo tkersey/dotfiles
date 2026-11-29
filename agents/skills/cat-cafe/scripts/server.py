@@ -846,10 +846,10 @@ def store_identity(data, create=False):
     # The strict record reader fails closed, naming the file, on any damage.
     record = read_json_record(path)
     if record is None:
-        raise ServerError("managed storage identity is unavailable")
+        raise ServerError(f"managed storage identity {path} is unavailable")
     identity = record.get("store_id")
     if not isinstance(identity, str) or len(identity) != 32 or any(c not in "0123456789abcdef" for c in identity):
-        raise ServerError("invalid managed storage identity")
+        raise ServerError(f"invalid managed storage identity in {path}")
     return identity
 
 
@@ -1023,8 +1023,10 @@ def start_locked(data, ports, archive, timeout, providers):
                 process = subprocess.Popen([str(binary)], cwd=data, stdin=subprocess.DEVNULL,
                                            env={**env, LAUNCH_ENV: state["generation"]},
                                            stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
-            except OSError:
-                raise  # fork or exec failed: no server runs (Popen reaps a failed exec)
+            except (OSError, ValueError, TypeError, subprocess.SubprocessError):
+                # Rejected before forking, or fork/exec failed (Popen reaps a
+                # failed exec): no server runs.
+                raise
             except BaseException:
                 spawn_uncertain = True  # interrupted, perhaps after the fork
                 raise
@@ -1359,14 +1361,17 @@ def status(data, *, admission_timeout=ADMISSION_TIMEOUT):
         state = read_state(data)
         if state is None:
             return {"status": "unrecorded", "data_dir": str(data)}
+        # The digest identifies the record on disk (reconcile names it), even
+        # where ownership re-derived an interrupted launch's PID and witness.
+        on_disk = record_ref(state)
         observed = ownership(state)
         if observed == "unknown":
             return {"status": "ownership_unknown", "data_dir": str(data), "pid": state.get("pid"),
-                    **record_ref(state)}
+                    **on_disk}
         if observed == "stopped":
-            return {"status": "stopped", "data_dir": str(data), **record_ref(state)}
-        return describe(state, "running" if state.get("phase") == "running" and healthy(state) and
-                        store_identity(data) == state["store_id"] else "unhealthy")
+            return {"status": "stopped", "data_dir": str(data), **on_disk}
+        return {**describe(state, "running" if state.get("phase") == "running" and healthy(state) and
+                        store_identity(data) == state["store_id"] else "unhealthy"), **on_disk}
 
 
 def main(argv=None):

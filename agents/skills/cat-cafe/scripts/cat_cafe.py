@@ -255,12 +255,20 @@ def scope_of(client):
     return scope
 
 
+_LOCAL_MANAGER = None
+
+
 def local_manager():
-    path = Path(__file__).resolve().with_name("server.py")
-    spec = importlib.util.spec_from_file_location("_cat_cafe_local_manager", path)
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
+    """The local server manager, loaded once per process (each client and
+    request uses it)."""
+    global _LOCAL_MANAGER
+    if _LOCAL_MANAGER is None:
+        path = Path(__file__).resolve().with_name("server.py")
+        spec = importlib.util.spec_from_file_location("_cat_cafe_local_manager", path)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        _LOCAL_MANAGER = module
+    return _LOCAL_MANAGER
 
 
 @dataclass(frozen=True)

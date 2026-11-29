@@ -558,6 +558,11 @@ class Tests(unittest.TestCase):
         self.assertEqual(json.loads(done.stderr.splitlines()[-1])["status"], "rejected")
         self.assertNotIn("Exception ignored", done.stderr)
 
+    def test_local_manager_is_loaded_once(self):
+        # Every managed client and request uses it: compile server.py once.
+        import cat_cafe
+        self.assertIs(cat_cafe.local_manager(), cat_cafe.local_manager())
+
     def test_attested_status_gets_the_acquired_derivation(self):
         # Contract v4: an attested job status must be the one derived from
         # its data, revision postcondition included, as for acquired data.
