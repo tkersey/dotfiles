@@ -1207,7 +1207,7 @@ def main(argv=None):
     p.add_argument("--id", required=True)
     p.add_argument("--cat-cafe-dir", required=True)
     p.add_argument("--authorization",
-                   help="authorization JSON for exactly this run, occurrence, scope and arguments")
+                   help="path to an authorization JSON file for exactly this run, occurrence, scope and arguments")
     args = parser.parse_args(argv)
     try:
         if args.command == "validate":

@@ -253,6 +253,17 @@ def reservation_owner(state):
     return owner
 
 
+def reservation_identified(state):
+    """The record names an admissible reservation root for its own domain."""
+    if not isinstance(state.get("domain"), dict):
+        return False
+    try:
+        reservation_directory(state)
+    except (ServerError, TypeError, ValueError):
+        return False
+    return True
+
+
 def reservation_directory(state):
     # Existing launches name their original root; the ambient root is
     # only a default for new launches and orphan reservation inspection.
@@ -717,9 +728,13 @@ def store_identity(data, create=False):
                 raise ServerError("managed storage path must not be a symlink: " + name)
         if not path.exists():
             atomic_json(path, {"store_id": secrets.token_hex(16)})
-    if store.is_symlink() or path.is_symlink() or not path.is_file():
+    if store.is_symlink() or path.is_symlink():
+        raise ServerError("managed storage must not be a symlink")
+    # The strict record reader fails closed, naming the file, on any damage.
+    record = read_json_record(path)
+    if record is None:
         raise ServerError("managed storage identity is unavailable")
-    identity = json.loads(path.read_text()).get("store_id")
+    identity = record.get("store_id")
     if not isinstance(identity, str) or len(identity) != 32 or any(c not in "0123456789abcdef" for c in identity):
         raise ServerError("invalid managed storage identity")
     return identity
@@ -1048,21 +1063,27 @@ def reconcile(data, reason, *, expected_record=None, expected_reservation=None,
             raise ServerError("server is owned and running; stop it instead of reconciling")
         if observed != "stopped" and same_linux_generation(state):
             raise ServerError("recorded process generation still observable; retirement not established")
+        # Decide before archiving whether the record identifies its reservation
+        # exactly. A legacy/incomplete/malformed record retires alone; any
+        # orphan reservation is separately adjudicated. Never signal here.
+        owner_known = valid_reservation_owner(
+            {k: state.get(k) for k in ("data_dir", "generation", "store_id")})
+        if "endpoint_directory" in state:
+            releasable = owner_known and reservation_identified(state)
+        else:
+            releasable = False  # the record predates endpoint reservations
+        retained = not releasable and ("endpoint_directory" in state or not owner_known)
         archived = retirement_archive(data, "server.json", state, reason.strip(),
                                       {"record_sha256": expected_record})
         # Persist the attestation before releasing the matching reservations.
         # If cleanup fails, retain the active record; a retry must still name
-        # that predecessor. Never signal on this path.
-        owner_known = valid_reservation_owner(
-            {k: state.get(k) for k in ("data_dir", "generation", "store_id")})
-        if owner_known:
+        # that predecessor.
+        if releasable:
             release_endpoints(state)
-        # A legacy/incomplete record cannot name a reservation owner. Retire
-        # only the exact record; any orphan must be separately adjudicated.
         (data / "server.json").unlink()
         return {"status": "reconciled", "data_dir": str(data),
                 "record_sha256": expected_record, "record": str(archived),
-                **({"reservations_retained": True} if not owner_known else {})}
+                **({"reservations_retained": True} if retained else {})}
 
 
 def status(data, *, admission_timeout=ADMISSION_TIMEOUT):
@@ -1129,6 +1150,11 @@ def main(argv=None):
         failure = {"status": "busy", "message": str(exc)}
     except (ServerError, OSError, ValueError, KeyError, tarfile.TarError) as exc:
         failure = {"status": "error", "message": str(exc)}
+    except Exception as exc:
+        if args.command != "env":
+            raise
+        # env's stdout contract holds for every failure, expected or not.
+        failure = {"status": "error", "message": f"{type(exc).__name__}: {exc}"}
     if args.command == "env":
         # env's stdout is shell code for `eval`: report the failure on stderr
         # and make the eval itself fail, never execute the message.

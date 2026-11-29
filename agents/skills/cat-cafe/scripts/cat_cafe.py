@@ -336,13 +336,13 @@ class Client:
             raise ContractError("managed data directory and store identity must be bound together")
         if self.managed_data:
             # Preliminary identity check, before a claim is admitted.
-            # Realization rechecks under its own shared lifetime lease.
-            manager = local_manager()
+            # Realization rechecks under its own shared lifetime lease. Any
+            # failure here is local: nothing has been sent.
             try:
-                with manager.managed_access(self.managed_data, self.url, self.store_id):
+                with local_manager().managed_access(self.managed_data, self.url, self.store_id):
                     pass
-            except (manager.ServerError, OSError, ValueError) as exc:
-                raise ContractError(str(exc)) from exc
+            except Exception as exc:
+                raise ContractError("managed source not established: " + str(exc)) from exc
 
     @classmethod
     def from_env(cls):
@@ -357,11 +357,12 @@ class Client:
     def request(self, method, path, query, body):
         if not self.managed_data:
             return self._request(method, path, query, body)
-        manager = local_manager()
         with contextlib.ExitStack() as stack:
             try:
-                stack.enter_context(manager.managed_access(self.managed_data, self.url, self.store_id))
-            except (manager.ServerError, OSError, ValueError) as exc:
+                stack.enter_context(local_manager().managed_access(self.managed_data, self.url, self.store_id))
+            except Exception as exc:
+                # Every failure here precedes the request, whatever its type:
+                # non-execution is established, never an ambiguous effect.
                 raise NotSent("managed source not established: " + str(exc)) from exc
             # Shared locks permit overlapping domain requests, including
             # mutations. Only cooperating lifecycle changes must wait, and a

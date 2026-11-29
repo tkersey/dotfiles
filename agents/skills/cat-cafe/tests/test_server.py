@@ -849,6 +849,68 @@ class ServerTests(unittest.TestCase):
         self.assertEqual(done.stdout.strip().splitlines()[-1], "rc=1")
         self.assertFalse((self.data.parent / "pwned").exists())
 
+    def test_damaged_store_identity_fails_closed_before_any_request(self):
+        started = server.start(self.data, free_ports(), self.archive)
+        client = cat_cafe.Client(started["url"], "default", "default",
+                                 managed_data=str(self.data), store_id=started["store_id"])
+        identity = self.data / "store" / "identity.json"
+        original = identity.read_bytes()
+        try:
+            identity.write_text("[]")
+            with self.assertRaisesRegex(server.ServerError, re.escape(str(identity))):
+                server.status(self.data)
+            with patch.object(cat_cafe, "local_manager", return_value=server):
+                with self.assertRaises(cat_cafe.ContractError):
+                    cat_cafe.Client(started["url"], "default", "default",
+                                    managed_data=str(self.data), store_id=started["store_id"])
+                prepared = cat_cafe.authorized(cat_cafe.plan("evaluators.publish", {"body": {}}, client),
+                                               lambda *_: True)
+                with patch.object(cat_cafe.Client, "_request") as send:
+                    self.assertEqual(cat_cafe.acquire(prepared, client)["status"], "rejected")
+                    send.assert_not_called()
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(io.StringIO()):
+                self.assertEqual(server.main(["env", "--data-dir", str(self.data)]), 1)
+            self.assertEqual(out.getvalue(), "false\n")
+        finally:
+            identity.write_bytes(original)
+        self.assertEqual(server.stop(self.data)["status"], "stopped")
+
+    def test_env_reports_unexpected_failures_as_false(self):
+        out, err = io.StringIO(), io.StringIO()
+        with patch.object(server, "status", side_effect=AttributeError("boom")), \
+                contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            self.assertEqual(server.main(["env", "--data-dir", str(self.data)]), 1)
+        self.assertEqual(out.getvalue(), "false\n")
+        self.assertIn("AttributeError: boom", json.loads(err.getvalue())["message"])
+        with patch.object(server, "status", side_effect=AttributeError("boom")):
+            with self.assertRaises(AttributeError):
+                server.main(["status", "--data-dir", str(self.data)])
+
+    def test_reconcile_retires_records_with_malformed_domain_once(self):
+        self.data.mkdir()
+        domain = server.observation_domain()
+        valid = {"pid": None, "phase": "starting", "domain": domain, "data_dir": str(self.data),
+                 "ports": free_ports(), "generation": "g", "store_id": "s",
+                 "endpoint_directory": str(server.endpoint_directory(domain))}
+        server.reserve_endpoints(valid)
+        for damaged in ({k: v for k, v in valid.items() if k != "domain"}, {**valid, "domain": "x"},
+                        {**valid, "domain": {"platform": "elsewhere"}}):
+            with self.subTest(domain=damaged.get("domain", "<missing>")):
+                server.atomic_json(self.data / "server.json", damaged)
+                before = set(self.data.glob("server.json.reconciled-*"))
+                result = server.reconcile(self.data, "verified launch ended, record damaged",
+                                          expected_record=server.record_digest(damaged))
+                self.assertEqual(result["status"], "reconciled")
+                self.assertTrue(result["reservations_retained"])
+                self.assertEqual(len(set(self.data.glob("server.json.reconciled-*")) - before), 1)
+                self.assertIsNone(server.read_state(self.data))
+                self.assertTrue(server.endpoints_reserved(valid))
+        group, = server.reservations()["reservations"]
+        server.reconcile(self.data, "verified original reservation retired",
+                         expected_reservation=group["reservation_sha256"])
+        self.assertFalse(server.endpoints_reserved(valid))
+
     def test_stale_client_cannot_send_to_replacement_store(self):
         ports = free_ports()
         old = server.start(self.data, ports, self.archive)
