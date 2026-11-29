@@ -7,11 +7,15 @@ env     print shell exports for the running server (CAT_CAFE_URL, ...)
 stop    stop the server this script started for a data directory
 """
 import argparse
+import contextlib
+import fcntl
 import hashlib
 import json
+import math
 import os
 import platform
 import shlex
+import secrets
 import shutil
 import signal
 import socket
@@ -23,7 +27,7 @@ import time
 import warnings
 from pathlib import Path
 from urllib.error import HTTPError, URLError
-from urllib.request import urlopen
+from urllib.request import HTTPRedirectHandler, ProxyHandler, build_opener
 
 VERSION = "v0.11.0"
 REPOSITORY = "thisisartium/cat-cafe"
@@ -72,48 +76,98 @@ def sha256(path):
     return digest.hexdigest()
 
 
+@contextlib.contextmanager
+def locked(path):
+    """Serialize cooperating callers; never unlink a lock inode."""
+    fd = os.open(path, os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        yield
+    finally:
+        os.close(fd)
+
+
+def atomic_json(path, value):
+    fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=".state-")
+    try:
+        with os.fdopen(fd, "w") as out:
+            json.dump(value, out, sort_keys=True)
+            out.write("\n")
+            out.flush()
+            os.fsync(out.fileno())
+        os.replace(tmp, path)
+    finally:
+        Path(tmp).unlink(missing_ok=True)
+
+
+def member_digest(tar, name):
+    info = tar.getmember(name)
+    if not info.isfile():
+        raise ServerError(f"{name} is not a regular archive member")
+    with tar.extractfile(info) as source:
+        h = hashlib.sha256()
+        for block in iter(lambda: source.read(1 << 20), b""):
+            h.update(block)
+        return h.hexdigest()
+
+
+def verify_install(home, expected):
+    archive = home / "release.tar.gz"
+    if archive.is_symlink() or not archive.is_file() or sha256(archive) != expected:
+        raise ServerError("cached archive is absent or differs from pinned release; repair cache explicitly")
+    with tarfile.open(archive, "r:gz") as tar:
+        for name in MEMBERS:
+            member = home / name
+            if (member.is_symlink() or not member.is_file() or not os.access(member, os.X_OK) or
+                    sha256(member) != member_digest(tar, name)):
+                raise ServerError(f"cached {name} differs from pinned archive; repair cache explicitly")
+    return home / "catcafe"
+
+
 def install(archive=None):
-    """Return the pinned server binary, downloading and verifying it once."""
+    """Publish one verified archive and members; verify bytes again on reuse."""
     system, machine = target()
     expected = ARCHIVES[(system, machine)]
-    home = cache_home() / VERSION / f"{system}_{machine}"
-    if (home / "archive.sha256").is_file() and \
-            (home / "archive.sha256").read_text().strip() == expected and \
-            all((home / m).is_file() for m in MEMBERS):
-        return home / "catcafe"
+    # Distinguish this layout from the old marker-only experimental cache.
+    parent = cache_home() / VERSION
+    parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    home = parent / f"{system}_{machine}-verified"
     name = f"catcafe_{VERSION[1:]}_{system}_{machine}.tar.gz"
-    home.parent.mkdir(parents=True, exist_ok=True)
-    with tempfile.TemporaryDirectory(dir=home.parent) as tmp:
-        if archive is None:
-            gh = shutil.which("gh")
-            if gh is None:
-                raise ServerError("downloading the release needs the GitHub CLI (gh) with access to "
-                                  f"{REPOSITORY}; or pass --archive with {name}")
-            done = subprocess.run([gh, "release", "download", VERSION, "--repo", REPOSITORY,
-                                   "--pattern", name, "--dir", tmp],
-                                  capture_output=True, text=True)
-            if done.returncode != 0:
-                raise ServerError("gh release download failed: " + done.stderr.strip()[-400:])
-            archive = Path(tmp) / name
-        actual = sha256(archive)
-        if actual != expected:
-            raise ServerError(f"{name} has SHA-256 {actual}, not the pinned {expected}")
-        staging = Path(tmp) / "release"
-        staging.mkdir()
-        with tarfile.open(archive, "r:gz") as tar:
-            # Extract only the named regular files, never paths from the archive.
-            for member in MEMBERS:
-                info = tar.getmember(member)
-                if not info.isfile():
-                    raise ServerError(f"{member} in {name} is not a regular file")
-                with tar.extractfile(info) as src, open(staging / member, "wb") as dst:
-                    shutil.copyfileobj(src, dst)
-                os.chmod(staging / member, 0o755)
-        (staging / "archive.sha256").write_text(expected + "\n")
+    with locked(parent / f".{system}_{machine}.lock"):
         if home.exists():
-            shutil.rmtree(home)
-        os.replace(staging, home)
-    return home / "catcafe"
+            return verify_install(home, expected)
+        with tempfile.TemporaryDirectory(dir=parent) as tmp:
+            staging = Path(tmp) / "release"
+            staging.mkdir(mode=0o700)
+            private_archive = staging / "release.tar.gz"
+            if archive is None:
+                gh = shutil.which("gh")
+                if gh is None:
+                    raise ServerError("downloading the release needs gh with repository access or --archive")
+                done = subprocess.run([gh, "release", "download", VERSION, "--repo", REPOSITORY,
+                                       "--pattern", name, "--dir", tmp],
+                                      capture_output=True, text=True)
+                if done.returncode:
+                    raise ServerError("gh release download failed: " + done.stderr.strip()[-400:])
+                archive = Path(tmp) / name
+            # Verification and extraction use the same private snapshot, not
+            # two opens of a caller-controlled archive path.
+            shutil.copyfile(archive, private_archive)
+            os.chmod(private_archive, 0o600)
+            actual = sha256(private_archive)
+            if actual != expected:
+                raise ServerError(f"{name} has SHA-256 {actual}, not the pinned {expected}")
+            with tarfile.open(private_archive, "r:gz") as tar:
+                for member in MEMBERS:
+                    info = tar.getmember(member)
+                    if not info.isfile():
+                        raise ServerError(f"{member} in {name} is not a regular file")
+                    with tar.extractfile(info) as src, open(staging / member, "wb") as dst:
+                        shutil.copyfileobj(src, dst)
+                    os.chmod(staging / member, 0o700)
+            verify_install(staging, expected)
+            os.replace(staging, home)
+        return home / "catcafe"
 
 
 def endpoints(state):
@@ -126,31 +180,51 @@ def endpoints(state):
 
 def describe(state, status="running"):
     where = endpoints(state)
+    env = {"CAT_CAFE_URL": where["url"], "CAT_CAFE_WORKSPACE": WORKSPACE,
+           "CAT_CAFE_PROJECT": PROJECT, "CAT_CAFE_MANAGED_DATA": state["data_dir"],
+           "CAT_CAFE_STORE_ID": state["store_id"], "CAT_CAFE_TOKEN": "",
+           "OTEL_EXPORTER_OTLP_ENDPOINT": where["otlp_http"],
+           "OTEL_EXPORTER_OTLP_PROTOCOL": "http/protobuf",
+           "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT": where["otlp_http"] + "/v1/traces",
+           "OTEL_EXPORTER_OTLP_LOGS_ENDPOINT": where["otlp_http"] + "/v1/logs",
+           "OTEL_EXPORTER_OTLP_TRACES_PROTOCOL": "http/protobuf",
+           "OTEL_EXPORTER_OTLP_LOGS_PROTOCOL": "http/protobuf",
+           "OTEL_EXPORTER_OTLP_HEADERS": "", "OTEL_EXPORTER_OTLP_TRACES_HEADERS": "",
+           "OTEL_EXPORTER_OTLP_LOGS_HEADERS": "", "OTEL_METRICS_EXPORTER": "none"}
+    for key in ("NO_PROXY", "no_proxy"):
+        env[key] = ",".join(filter(None, [os.getenv(key), "127.0.0.1", "localhost", "::1"]))
     return {"status": status, "version": state["version"], "pid": state["pid"],
             **where, "workspace": WORKSPACE, "project": PROJECT,
-            "data_dir": state["data_dir"], "log": state["log"],
-            "env": {"CAT_CAFE_URL": where["url"], "CAT_CAFE_WORKSPACE": WORKSPACE,
-                    "CAT_CAFE_PROJECT": PROJECT,
-                    "OTEL_EXPORTER_OTLP_ENDPOINT": where["otlp_http"]}}
+            "store_id": state["store_id"], "provider_enabled": state["provider_enabled"],
+            "data_dir": state["data_dir"], "log": state["log"], "env": env}
+
+
+class NoRedirect(HTTPRedirectHandler):
+    def redirect_request(self, *args, **kwargs):
+        return None
 
 
 def healthy(state):
     where = endpoints(state)
+    opener = build_opener(ProxyHandler({}), NoRedirect())
     try:
-        for url in (where["health"], where["url"] + "/api/info"):
-            with urlopen(url, timeout=2) as response:
-                if response.status != 200:
-                    return False
-        return True
+        with opener.open(where["health"], timeout=2) as response:
+            if response.status != 200:
+                return False
+        with opener.open(where["url"] + "/api/info", timeout=2) as response:
+            return (response.status == 200 and
+                    json.loads(response.read(65536)).get("version") == state["version"])
     except HTTPError as exc:
         # Not ready yet (e.g. 503 while starting); release the response.
         exc.close()
         return False
-    except (URLError, OSError, ValueError):
+    except (URLError, OSError, ValueError, AttributeError):
         return False
 
 
 def alive(pid):
+    if type(pid) is not int or pid <= 1:
+        return False
     try:
         # Reap it if it is our own exited child, so it does not linger.
         if os.waitpid(pid, os.WNOHANG)[0] == pid:
@@ -158,6 +232,8 @@ def alive(pid):
     except ChildProcessError:
         pass
     try:
+        if type(pid) is not int or pid <= 1:
+            return False
         os.kill(pid, 0)
         return True
     except ProcessLookupError:
@@ -166,22 +242,89 @@ def alive(pid):
         return True
 
 
+def process_identity(pid):
+    """Observe process generation and full argv, not a binary substring."""
+    if type(pid) is not int or pid <= 1 or not alive(pid):
+        return None
+    done = subprocess.run(["ps", "-ww", "-o", "pgid=", "-o", "lstart=",
+                           "-o", "command=", "-p", str(pid)], capture_output=True, text=True)
+    parts = done.stdout.strip().split(maxsplit=6)
+    if done.returncode or len(parts) != 7:
+        return None
+    identity = {"pgid": int(parts[0]), "started": " ".join(parts[1:6]), "command": parts[6]}
+    if sys.platform == "linux":
+        try:
+            proc = Path("/proc") / str(pid)
+            fields = (proc / "stat").read_text().rsplit(")", 1)[1].split()
+            identity["start_ticks"] = fields[19]
+            identity["boot"] = Path("/proc/sys/kernel/random/boot_id").read_text().strip()
+            identity["exe"] = os.readlink(proc / "exe")
+            identity["cwd"] = os.readlink(proc / "cwd")
+        except (OSError, IndexError):
+            return None
+    return identity
+
+
 def ours(state):
-    """The recorded pid still runs the binary this script started."""
-    if not alive(state["pid"]):
+    pid = state.get("pid")
+    witness = state.get("process")
+    if not isinstance(witness, dict) or type(pid) is not int or pid <= 1:
         return False
-    done = subprocess.run(["ps", "-o", "command=", "-p", str(state["pid"])],
-                          capture_output=True, text=True)
-    command, binary = done.stdout.strip(), state["binary"]
-    # A pid reused by another program does not name our binary.
-    return command == binary or command.startswith(binary + " ") or (" " + binary) in command
+    current = process_identity(pid)
+    return (current is not None and current == witness and current["pgid"] == pid and
+            (sys.platform != "linux" or current["cwd"] == state["data_dir"]))
 
 
 def read_state(data):
     path = data / "server.json"
     if not path.is_file():
         return None
-    return json.loads(path.read_text())
+    if path.is_symlink():
+        raise ServerError("refusing symlinked lifecycle record")
+    state = json.loads(path.read_text())
+    if not isinstance(state, dict) or state.get("data_dir") != str(data):
+        raise ServerError("lifecycle record does not identify this data directory")
+    return state
+
+
+def store_identity(data, create=False):
+    store = data / "store"
+    path = store / "identity.json"
+    if create:
+        store.mkdir(exist_ok=True, mode=0o700)
+        if not path.exists():
+            atomic_json(path, {"store_id": secrets.token_hex(16)})
+    if store.is_symlink() or path.is_symlink() or not path.is_file():
+        raise ServerError("managed storage identity is unavailable")
+    identity = json.loads(path.read_text()).get("store_id")
+    if not isinstance(identity, str) or len(identity) != 32 or any(c not in "0123456789abcdef" for c in identity):
+        raise ServerError("invalid managed storage identity")
+    return identity
+
+
+def managed_source(data, url, expected=None):
+    """Verify the cooperating manager's storage and process witness."""
+    data = Path(data).expanduser().resolve()
+    if not data.is_dir():
+        raise ServerError("managed CAT Cafe data directory is unavailable")
+    state = read_state(data)
+    if (not state or not ours(state) or endpoints(state)["url"] != url.rstrip("/") or
+            state.get("store_id") != store_identity(data) or not healthy(state)):
+        raise ServerError("managed CAT Cafe source is not established")
+    if expected is not None and state["store_id"] != expected:
+        raise ServerError("managed CAT Cafe storage identity changed")
+    return state["store_id"]
+
+
+@contextlib.contextmanager
+def managed_access(data, url, expected):
+    """Keep cooperative lifecycle changes out of an individual HTTP call."""
+    data = Path(data).expanduser().resolve()
+    if not data.is_dir():
+        raise ServerError("managed CAT Cafe data directory is unavailable")
+    with locked(data / ".lifecycle.lock"):
+        managed_source(data, url, expected)
+        yield
 
 
 def port_free(port):
@@ -203,70 +346,177 @@ def tail(path, lines=20):
         return ""
 
 
-def start(data, ports, archive=None, timeout=60):
-    data.mkdir(parents=True, exist_ok=True)
+def local_environment(data, binary, ports, providers=False):
+    # Ambient DB/plugin/collector configuration and credentials are not
+    # authority. Select the entire local profile explicitly.
+    env = {k: os.environ[k] for k in ("PATH", "HOME", "TMPDIR", "TMP", "TEMP",
+                                     "LANG", "LC_ALL", "SSL_CERT_FILE", "SSL_CERT_DIR")
+           if k in os.environ}
+    store = data / "store"
+    env.update({"CAT_HTTP_ENDPOINT": f"127.0.0.1:{ports['http']}",
+                "CAT_OTLP_GRPC_ENDPOINT": f"127.0.0.1:{ports['otlp_grpc']}",
+                "CAT_OTLP_HTTP_ENDPOINT": f"127.0.0.1:{ports['otlp_http']}",
+                "CAT_HEALTH_ENDPOINT": f"127.0.0.1:{ports['health']}",
+                "DATA_DIR": str(store), "TRACE_DATA_DIR": str(store / "traces"),
+                "DB_DRIVER": "sqlite", "DB_DSN": str(store / "cat_cafe.db"),
+                "CAT_PLUGIN_DIR": str(binary.parent),
+                "CAT_WASM_CACHE_DIR": str(store / "wasm-cache"),
+                "CAT_ONLINE_EVALS": "false", "NO_PROXY": "127.0.0.1,localhost,::1",
+                "no_proxy": "127.0.0.1,localhost,::1"})
+    if providers:
+        keys = {k: os.environ[k] for k in ("OPENAI_API_KEY", "ANTHROPIC_API_KEY") if os.getenv(k)}
+        if not keys:
+            raise ServerError("--enable-providers requires explicit provider credentials")
+        env.update(keys)
+    return env
+
+
+def start(data, ports, archive=None, timeout=60, providers=False):
+    if (set(ports) != set(PORTS) or
+            any(type(p) is not int or not 1 <= p <= 65535 for p in ports.values()) or
+            len(set(ports.values())) != len(PORTS)):
+        raise ServerError("choose four distinct nonzero TCP ports")
+    if not math.isfinite(timeout) or not 0 < timeout <= 600:
+        raise ServerError("startup timeout must be in (0, 600] seconds")
+    data = Path(data).expanduser().resolve()
+    data.mkdir(parents=True, exist_ok=True, mode=0o700)
     os.chmod(data, 0o700)
+    with locked(data / ".lifecycle.lock"):
+        return start_locked(data, ports, archive, timeout, providers)
+
+
+def start_locked(data, ports, archive, timeout, providers):
     state = read_state(data)
-    if state and ours(state):
-        if state["ports"] != ports:
-            raise ServerError(f"a server already runs for {data} on other ports; stop it first")
-        return {**describe(state), "already_running": True}
+    if state:
+        if ours(state):
+            if state["ports"] != ports or state.get("provider_enabled") != providers:
+                raise ServerError("server already runs with different configuration; stop it first")
+            if state.get("store_id") != store_identity(data) or not healthy(state):
+                raise ServerError("owned server is unhealthy or storage changed; inspect before restart")
+            return {**describe(state), "already_running": True}
+        if state.get("pid") is None or alive(state["pid"]):
+            raise ServerError("server ownership is unknown; do not overwrite the launch record")
     busy = [f"{label}={port}" for label, port in ports.items() if not port_free(port)]
     if busy:
-        raise ServerError("ports in use on 127.0.0.1: " + ", ".join(busy) +
-                          " (choose others with --http-port, --otlp-http-port, ...)")
-    binary = install(archive)
-    store = data / "store"
-    store.mkdir(exist_ok=True)
+        raise ServerError("ports in use on 127.0.0.1: " + ", ".join(busy))
+    binary = install(archive).resolve()
+    identity = store_identity(data, create=True)
+    env = local_environment(data, binary, ports, providers)
     log_path = data / "server.log"
-    # CAT Cafe has no authentication: listen on loopback only.
-    env = {**os.environ,
-           "CAT_HTTP_ENDPOINT": f"127.0.0.1:{ports['http']}",
-           "CAT_OTLP_GRPC_ENDPOINT": f"127.0.0.1:{ports['otlp_grpc']}",
-           "CAT_OTLP_HTTP_ENDPOINT": f"127.0.0.1:{ports['otlp_http']}",
-           "CAT_HEALTH_ENDPOINT": f"127.0.0.1:{ports['health']}",
-           "DATA_DIR": str(store), "TRACE_DATA_DIR": str(store / "traces")}
-    with open(log_path, "ab") as log:
-        process = subprocess.Popen([str(binary)], cwd=data, env=env, stdin=subprocess.DEVNULL,
-                                   stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
-    state = {"pid": process.pid, "version": VERSION, "binary": str(binary), "ports": ports,
-             "data_dir": str(data), "log": str(log_path), "started": time.time()}
-    (data / "server.json").write_text(json.dumps(state, indent=2) + "\n")
-    deadline = time.monotonic() + timeout
-    while time.monotonic() < deadline:
-        if process.poll() is not None:
-            raise ServerError(f"CAT Cafe exited with status {process.returncode}:\n" + tail(log_path))
-        if healthy(state):
-            # The server outlives this command by design.
-            with warnings.catch_warnings():
-                warnings.simplefilter("ignore", ResourceWarning)
-                del process
-            return describe(state)
-        time.sleep(0.25)
-    stop(data)
-    raise ServerError(f"CAT Cafe did not become healthy within {timeout}s:\n" + tail(log_path))
+    state = {"pid": None, "version": VERSION, "binary": str(binary), "ports": ports,
+             "data_dir": str(data), "log": str(log_path), "store_id": identity,
+             "provider_enabled": providers, "generation": secrets.token_hex(16),
+             "phase": "starting"}
+    # If the launching command is killed before publishing the PID, the
+    # intent record blocks another launch instead of losing ownership silently.
+    atomic_json(data / "server.json", state)
+    process = None
+    try:
+        fd = os.open(log_path, os.O_CREAT | os.O_WRONLY | os.O_APPEND | os.O_NOFOLLOW, 0o600)
+        with os.fdopen(fd, "ab") as log:
+            process = subprocess.Popen([str(binary)], cwd=data, env=env, stdin=subprocess.DEVNULL,
+                                       stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
+        state["pid"] = process.pid
+        state["process"] = process_identity(process.pid)
+        if state["process"] is None or state["process"]["pgid"] != process.pid:
+            raise ServerError("cannot establish identity of launched server")
+        atomic_json(data / "server.json", state)
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            if process.poll() is not None:
+                raise ServerError(f"CAT Cafe exited with status {process.returncode}:\n" + tail(log_path))
+            if healthy(state) and ours(state):
+                state["phase"] = "running"
+                atomic_json(data / "server.json", state)
+                with warnings.catch_warnings():
+                    warnings.simplefilter("ignore", ResourceWarning)
+                    del process
+                return describe(state)
+            time.sleep(0.25)
+        raise ServerError(f"CAT Cafe did not become healthy within {timeout}s:\n" + tail(log_path))
+    except BaseException:
+        # Clean up the child we actually own, not another invocation's PID.
+        # If cleanup fails the launch record remains for reconciliation.
+        if process is not None and process.poll() is None:
+            process.terminate()
+            try:
+                process.wait(timeout=10)
+            except subprocess.TimeoutExpired:
+                process.kill()
+                process.wait(timeout=10)
+        (data / "server.json").unlink(missing_ok=True)
+        raise
+
+
+def signal_owned(state, sig):
+    if not ours(state):
+        raise ServerError("process ownership changed; refusing signal")
+    pid = state["pid"]
+    if hasattr(os, "pidfd_open") and hasattr(signal, "pidfd_send_signal"):
+        fd = os.pidfd_open(pid)
+        try:
+            if not ours(state):
+                raise ServerError("process ownership changed; refusing signal")
+            signal.pidfd_send_signal(fd, sig)
+        finally:
+            os.close(fd)
+    else:
+        # macOS lacks pidfds: use the generation witness immediately before
+        # signalling the one process, not a process group. This is not an
+        # atomic OS capability against adversarial PID reuse.
+        if not ours(state):
+            raise ServerError("process ownership changed; refusing signal")
+        os.kill(pid, sig)
 
 
 def stop(data, timeout=15):
-    state = read_state(data)
-    if state is None:
+    data = Path(data).expanduser().resolve()
+    if not data.is_dir():
         return {"status": "stopped", "data_dir": str(data)}
-    if ours(state):
-        os.killpg(state["pid"], signal.SIGTERM)
-        deadline = time.monotonic() + timeout
-        while alive(state["pid"]) and time.monotonic() < deadline:
-            time.sleep(0.1)
-        if alive(state["pid"]):
-            os.killpg(state["pid"], signal.SIGKILL)
-    (data / "server.json").unlink(missing_ok=True)
-    return {"status": "stopped", "data_dir": str(data)}
+    with locked(data / ".lifecycle.lock"):
+        state = read_state(data)
+        if state is None:
+            return {"status": "stopped", "data_dir": str(data)}
+        pid = state.get("pid")
+        if pid is None or (alive(pid) and not ours(state)):
+            raise ServerError("server ownership is unknown; refusing to signal or erase record")
+        if ours(state):
+            state["phase"] = "stopping"
+            atomic_json(data / "server.json", state)
+            signal_owned(state, signal.SIGTERM)
+            deadline = time.monotonic() + timeout
+            while alive(pid) and time.monotonic() < deadline:
+                if not ours(state):
+                    raise ServerError("server ownership changed during shutdown; retain record")
+                time.sleep(0.1)
+            if alive(pid):
+                signal_owned(state, signal.SIGKILL)
+                deadline = time.monotonic() + 5
+                while alive(pid) and time.monotonic() < deadline:
+                    if not ours(state):
+                        raise ServerError("server ownership changed during shutdown; retain record")
+                    time.sleep(0.1)
+            if alive(pid):
+                raise ServerError("server shutdown not established; retain record")
+        (data / "server.json").unlink(missing_ok=True)
+        return {"status": "stopped", "data_dir": str(data)}
 
 
 def status(data):
-    state = read_state(data)
-    if state is None or not ours(state):
+    data = Path(data).expanduser().resolve()
+    if not data.is_dir():
         return {"status": "stopped", "data_dir": str(data)}
-    return describe(state, "running" if healthy(state) else "unhealthy")
+    with locked(data / ".lifecycle.lock"):
+        state = read_state(data)
+        if state is None:
+            return {"status": "stopped", "data_dir": str(data)}
+        pid = state.get("pid")
+        if pid is None or (alive(pid) and not ours(state)):
+            return {"status": "ownership_unknown", "data_dir": str(data), "pid": pid}
+        if not alive(pid):
+            return {"status": "stopped", "data_dir": str(data)}
+        return describe(state, "running" if healthy(state) and
+                        store_identity(data) == state["store_id"] else "unhealthy")
 
 
 def main(argv=None):
@@ -277,6 +527,8 @@ def main(argv=None):
                         help="server state, logs and data (default: %(default)s)")
     parser.add_argument("--archive", help=f"a downloaded release archive for this platform ({VERSION})")
     parser.add_argument("--timeout", type=float, default=60, help="seconds to wait for health")
+    parser.add_argument("--enable-providers", action="store_true",
+                        help="explicitly enable provider credentials and possible online evaluations")
     for label, port in PORTS.items():
         parser.add_argument("--" + label.replace("_", "-") + "-port", type=int, default=port)
     args = parser.parse_args(argv)
@@ -284,7 +536,7 @@ def main(argv=None):
     ports = {label: getattr(args, label + "_port") for label in PORTS}
     try:
         if args.command == "start":
-            result = start(data, ports, args.archive, args.timeout)
+            result = start(data, ports, args.archive, args.timeout, args.enable_providers)
         elif args.command == "stop":
             result = stop(data)
         else:

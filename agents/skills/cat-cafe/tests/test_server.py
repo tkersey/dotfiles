@@ -25,7 +25,7 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         self.send_response(200 if self.path in ("/status", "/api/info") else 404)
         self.end_headers()
-        self.wfile.write(b"{}")
+        self.wfile.write(b'{"version":"v0.11.0"}' if self.path == "/api/info" else b"{}")
     def log_message(self, *args):
         pass
 
@@ -34,7 +34,7 @@ def serve(endpoint):
     ThreadingHTTPServer((host, int(port)), Handler).serve_forever()
 
 with open(os.path.join(os.environ["DATA_DIR"], "env.json"), "w") as f:
-    json.dump({k: v for k, v in os.environ.items() if k.startswith(("CAT_", "DATA_DIR", "TRACE_"))}, f)
+    json.dump({k: v for k, v in os.environ.items() if k.startswith(("CAT_", "DATA_DIR", "TRACE_", "DB_", "OPENAI_", "ANTHROPIC_"))}, f)
 threading.Thread(target=serve, args=(os.environ["CAT_HEALTH_ENDPOINT"],), daemon=True).start()
 serve(os.environ["CAT_HTTP_ENDPOINT"])
 """
@@ -85,10 +85,12 @@ class ServerTests(unittest.TestCase):
         ports = free_ports()
         started = server.start(self.data, ports, self.archive, timeout=20)
         self.assertEqual(started["status"], "running")
-        self.assertEqual(started["env"], {
-            "CAT_CAFE_URL": f"http://127.0.0.1:{ports['http']}", "CAT_CAFE_WORKSPACE": "default",
-            "CAT_CAFE_PROJECT": "default",
-            "OTEL_EXPORTER_OTLP_ENDPOINT": f"http://127.0.0.1:{ports['otlp_http']}"})
+        self.assertEqual(started["env"]["CAT_CAFE_URL"], f"http://127.0.0.1:{ports['http']}")
+        self.assertEqual(started["env"]["CAT_CAFE_STORE_ID"], started["store_id"])
+        self.assertEqual(started["env"]["CAT_CAFE_MANAGED_DATA"], str(self.data))
+        self.assertEqual(started["env"]["CAT_CAFE_TOKEN"], "")
+        self.assertEqual(started["env"]["OTEL_EXPORTER_OTLP_TRACES_ENDPOINT"],
+                         f"http://127.0.0.1:{ports['otlp_http']}/v1/traces")
         # The unauthenticated server listens on loopback only.
         given = json.loads((self.data / "store" / "env.json").read_text())
         for key in ("CAT_HTTP_ENDPOINT", "CAT_OTLP_GRPC_ENDPOINT", "CAT_OTLP_HTTP_ENDPOINT",
@@ -113,7 +115,7 @@ class ServerTests(unittest.TestCase):
     def test_only_named_members_are_installed(self):
         binary = server.install(self.archive)
         self.assertEqual(sorted(p.name for p in binary.parent.iterdir()),
-                         ["archive.sha256", "catcafe", "catcafe-evaluator-python"])
+                         ["catcafe", "catcafe-evaluator-python", "release.tar.gz"])
         self.assertFalse((Path(self.tmp.name) / "escape").exists())
         # A cached install is reused without the archive.
         self.assertEqual(server.install(), binary)
@@ -123,8 +125,7 @@ class ServerTests(unittest.TestCase):
         fake_archive(other, extra=[("README.md", b"changed")])
         with self.assertRaisesRegex(server.ServerError, "not the pinned"):
             server.install(other)
-        self.assertFalse((server.cache_home() / server.VERSION).exists() and
-                         any((server.cache_home() / server.VERSION).iterdir()))
+        self.assertFalse(any(p.is_dir() for p in (server.cache_home() / server.VERSION).iterdir()))
 
     def test_busy_port_is_refused_before_starting(self):
         ports = free_ports()
@@ -139,9 +140,58 @@ class ServerTests(unittest.TestCase):
         (self.data / "server.json").write_text(json.dumps({
             "pid": os.getpid(), "binary": "/nonexistent/catcafe", "ports": free_ports(),
             "version": server.VERSION, "data_dir": str(self.data), "log": "x"}))
-        self.assertEqual(server.status(self.data)["status"], "stopped")
-        self.assertEqual(server.stop(self.data)["status"], "stopped")
-        self.assertIsNone(server.read_state(self.data))
+        self.assertEqual(server.status(self.data)["status"], "ownership_unknown")
+        with patch.object(server, "signal_owned", side_effect=AssertionError("wrong process")):
+            with self.assertRaisesRegex(server.ServerError, "ownership is unknown"):
+                server.stop(self.data)
+        self.assertIsNotNone(server.read_state(self.data))
+
+    def test_cache_reuse_verifies_each_executable(self):
+        binary = server.install(self.archive)
+        binary.write_bytes(b"changed")
+        with self.assertRaisesRegex(server.ServerError, "differs from pinned archive"):
+            server.install()
+
+    def test_local_profile_excludes_ambient_database_plugin_and_provider_authority(self):
+        with patch.dict(os.environ, {"DB_DRIVER":"postgres","DB_DSN":"remote",
+                                    "CAT_PLUGIN_DIR":"/unrelated","CAT_WASM_CACHE_DIR":"/unrelated",
+                                    "OPENAI_API_KEY":"dummy","ANTHROPIC_API_KEY":"dummy",
+                                    "CAT_ONLINE_EVALS":"true"}):
+            ports = free_ports()
+            result = server.start(self.data, ports, self.archive)
+            given = json.loads((self.data / "store" / "env.json").read_text())
+            self.assertEqual(given["DB_DRIVER"],"sqlite")
+            self.assertEqual(given["DB_DSN"],str(self.data / "store/cat_cafe.db"))
+            self.assertEqual(given["CAT_ONLINE_EVALS"],"false")
+            self.assertNotIn("OPENAI_API_KEY",given)
+            self.assertNotIn("ANTHROPIC_API_KEY",given)
+            self.assertNotEqual(given["CAT_PLUGIN_DIR"],"/unrelated")
+            self.assertFalse(result["provider_enabled"])
+
+    def test_storage_identity_survives_restart_not_replacement(self):
+        ports = free_ports()
+        a = server.start(self.data, ports, self.archive)
+        server.stop(self.data)
+        b = server.start(self.data, ports, self.archive)
+        self.assertEqual(a["store_id"], b["store_id"])
+        self.assertEqual(server.managed_source(self.data,b["url"],a["store_id"]),a["store_id"])
+        server.stop(self.data)
+        other = self.data.parent / "other"
+        c = server.start(other, ports, self.archive)
+        try:
+            self.assertNotEqual(a["store_id"], c["store_id"])
+            with self.assertRaisesRegex(server.ServerError,"storage identity changed"):
+                server.managed_source(other,c["url"],a["store_id"])
+        finally:
+            server.stop(other)
+
+    def test_invalid_port_and_timeout_are_refused_before_launch(self):
+        ports = free_ports()
+        for bad, timeout in (({**ports,"http":0},60),
+                             ({**ports,"http":ports["health"]},60),(ports,float("nan"))):
+            with self.assertRaises(server.ServerError):
+                server.start(self.data,bad,self.archive,timeout)
+        self.assertFalse(self.data.exists())
 
     def test_unsupported_platform_is_reported(self):
         with patch.object(server.sys, "platform", "win32"):
