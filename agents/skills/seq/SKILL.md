@@ -402,7 +402,12 @@ cumulative accounting.
 
 Adapters differ only in the evidence they supply. Claude transcripts with
 request records mark `here`, `elsewhere`, or `unplaced`; older transcripts
-without them leave authorship null.
+without them leave authorship null. From Seq 1.8.0, Codex CLI 0.166 and later
+rollouts emit one final per-request row per `token_usage_record`, keyed
+`<thread_id>:<response_id>` and marked `here` when the thread is the rollout's
+own. From a rollout's first record on, its `token_count` snapshots emit no rows.
+Those Codex totals include compaction requests; an older executable reads the
+same rollouts through cumulative accounting, as a lower bound.
 
 ```bash
 seq_definition_root="$seq_skill_root/definitions/seq"
