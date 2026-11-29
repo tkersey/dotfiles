@@ -41,7 +41,7 @@ uv run --script scripts/gamelan_cli.py inspect run.sqlite
 
 Every run has a random `run` identity, fixed at init and shown in the view.
 It distinguishes runs of the same program, e.g. in effect authorizations and
-receipts. Run-store format 5 is incompatible with earlier experimental semantic journals;
+receipts. Run-store format 6 is incompatible with earlier experimental semantic journals;
 keep earlier stores and their matching reader. Never rewrite or discard them
 to make them readable.
 
@@ -61,7 +61,7 @@ uv run --no-project python scripts/gamelan_cli.py receipts run.sqlite
 The raw custody commands (`receipts` and `show --receipt`) require only Python
 3.11+ and SQLite, not the Gamelan package, an available program, or successful
 replay. The list is index metadata; the selected receipt's body is checked
-against its digest before return. These commands support raw formats 3 to 5.
+against its digest before return. These commands support raw formats 3 to 6.
 `show --id` requires semantic replay. Replay and pending-receipt admission
 also verify stored receipt body digests; the store is not tamper-proof.
 
@@ -113,7 +113,12 @@ rejection recurs on every attempt), when work falls outside the authorized
 scope, or when the caller refuses it. The program receives outcome `declined`
 with result `{"reason"}`. Nothing ran, so a declined occurrence admits no
 later evidence, and claimed work cannot be declined (abandon it instead).
-Like other receipts it is committed before the program reacts.
+Like other receipts it is committed before the program reacts. Decline is
+a semantic decision: it requires an undisputed, non-faulted continuation.
+Both decline and abandon are staged only when no receipt awaits assimilation,
+within the same write transaction. This prevents two decisions from consuming
+the same predecessor. Already-claimed observations may still arrive after a
+decision is staged and are retained in receipt order.
 
 Attributable evidence arriving after a disposition is retained in the original
 occurrence's late_observations without folding it again. Exact duplicate
@@ -122,12 +127,13 @@ provenance as additional, inconclusive (effect_unknown), or after_abandonment.
 Neither equal data digests nor unequal captures establish semantic equivalence
 or contradiction. Even receipt identity is visible to a transducer.
 
-Every distinct late receipt concerning a folded disposition requires review,
-except an effect_unknown observation after abandonment: the program already
-holds `unresolved`, and the observation adds nothing (it is still retained).
+Every distinct late receipt concerning a folded disposition requires review.
+An effect_unknown status after abandonment does not imply that the evidence
+adds nothing: a new job identity or partial capture may change what is known
+without determining the ultimate outcome.
 The view lists disputed journal revisions in disputes and reports disputed
 even while work is outstanding. Ready work becomes blocked; no new claim,
-stimulus or scope admission can proceed. Previously claimed work can still
+stimulus, decline or scope admission can proceed. Previously claimed work can still
 deliver evidence and be folded, but no resulting request becomes actionable.
 The original state and historical dispositions are retained.
 

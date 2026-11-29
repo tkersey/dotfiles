@@ -260,6 +260,37 @@ class Tests(unittest.TestCase):
             {"id": "y", "baseline": observed("-2.5e+2"), "candidate": observed("-250")}]})["data"]
         self.assertEqual([r["delta"] for r in exponent["rows"]], ["1/10000000", "0"])
 
+    def test_typed_measurements_preserve_numeric_kind_and_provenance(self):
+        raw = (b'{"id":"j","status":"completed","revision_id":"r1","scores":['
+               b'{"metric_name":"int","score_type":"binary","score":1},'
+               b'{"metric_name":"decimal","score_type":"continuous","score":0.850},'
+               b'{"metric_name":"exp","score_type":"continuous","score":1e-07},'
+               b'{"metric_name":"text","score_type":"continuous","score":"0.850"},'
+               b'{"metric_name":"bool","score_type":"binary","score":true},'
+               b'{"metric_name":"missing","score_type":"continuous"},'
+               b'{"metric_name":"categorical","score_type":"categorical","label":"ok"},'
+               b'{"metric_name":"invalid_binary","score_type":"binary","score":2},'
+               b'{"metric_name":"duplicate","score_type":"continuous","score":0},'
+               b'{"metric_name":"duplicate","score_type":"continuous","score":1}]}')
+        import cat_cafe
+        result = execute("jobs.get", {"job_id":"j"}, FakeClient(cat_cafe.Capture(raw, True, 200)))
+        projection = result["measurement_projection"]
+        self.assertEqual(projection["source"], "capture")
+        self.assertEqual(projection["capture_sha256"], result["capture"]["sha256"])
+        self.assertEqual(projection["revision_id"], "r1")
+        metrics = projection["metrics"]
+        for name, text in (("int","1"),("decimal","0.850"),("exp","1e-07")):
+            self.assertEqual(metrics[name]["status"], "numeric")
+            self.assertEqual(metrics[name]["value"], {"kind":"decimal","text":text})
+        for name in ("text","bool","invalid_binary","duplicate"):
+            self.assertEqual(metrics[name]["status"], "invalid")
+            self.assertNotIn("value", metrics[name])
+        self.assertEqual(metrics["missing"]["status"], "missing")
+        self.assertEqual(metrics["categorical"]["status"], "categorical")
+        normalized = execute("jobs.get", {"job_id":"j"}, FakeClient(cat_cafe.decode(raw)))
+        self.assertEqual(normalized["measurement_projection"]["source"], "normalized")
+        self.assertEqual(normalized["measurement_projection"]["metrics"]["decimal"]["value"]["text"], "0.85")
+
     def test_revision_expectation_is_postcondition_not_server_selector(self):
         response = {"id": "j", "status": "pending", "revision_id": "v2"}
         client = FakeClient(response)

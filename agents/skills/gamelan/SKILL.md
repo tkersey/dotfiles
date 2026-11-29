@@ -91,7 +91,8 @@ When the outcome of claimed work cannot be established, close it with
 `unresolved` and decides what follows; it is never counted as an observation.
 Ready work that will never be realized (an invalid request, work outside the
 authorized scope, an operation the caller refuses) is closed with `decline`
-without claiming it; nothing ran, and the program receives outcome `declined`
+without claiming it, only when the continuation is undisputed and no receipt
+awaits assimilation. Nothing ran, and the program receives outcome `declined`
 with the reason.
 
 For empirical work, load the installed $cat-cafe skill through the host
@@ -132,8 +133,9 @@ succeeded. Preserve pending jobs, coverage, unverified scores, failures, and
 inconclusive results. Only a paid, persistent or ongoing operation can be
 ambiguous; a failed read is a terminal observation. When non-execution is established by a pre-send failure, an effect is a
 terminal rejected observation. A remote HTTP refusal is not by itself proof
-that an effect did not occur; preserve ambiguity and reconcile. The first remote claim
-admits the run's CAT Cafe origin/workspace/project; a remote claim in any other
+that an effect did not occur; preserve ambiguity and reconcile. In a single-scope run, the first unqualified remote claim may
+admit its origin/workspace/project. For a multi-scope construction, admit the
+intended default before remote dispatch. A remote claim in any other
 scope is rejected until that scope is admitted with an explicit
 `{"op":"admit-scope","scope":{...}}`. A request that names no scope targets
 the run's first admitted scope, so admitting another never strands earlier

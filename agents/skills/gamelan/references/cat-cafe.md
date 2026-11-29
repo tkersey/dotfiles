@@ -96,17 +96,31 @@ data cannot fit the VM's integer-only JSON domain, data_projected is false:
 the entire serialized envelope remains available. Do not substitute a
 rounded score, empty object or fabricated judgment.
 
-CAT Cafe scores are fractional, so such data is also delivered as
-`data_decimal`: the same structure with every number outside the signed
-64-bit integers replaced by its exact decimal text (`"0.850"`, `"1e-07"`).
-The digits come from the captured response bytes when the capture is
-complete and decodes to the same data, otherwise from the envelope. A
-program can branch on it or pass scores straight to `compare.paired`. Those
-numbers are strings there: a string field and a fractional number look alike,
-so consult the evidence (`show`) where that distinction matters.
+CAT Cafe supplies an operation-specific measurement_projection for
+completed evaluator responses (jobs and unsaved evaluator tests). It has a
+source (capture or normalized), metrics keyed by metric name, issues, and
+available job/trace/template/revision identities. A numeric metric is a
+record with status "numeric", score_type, and value {"kind":"decimal",
+"text":"0.850"}; integral scores use exactly the same form ("1"). The
+projection preserves JSON numeric kind, so string or Boolean scores are
+invalid, not numbers. Missing, invalid and categorical metrics do not carry
+a numeric value. Duplicate metric names are invalid. Numeric validity is
+only a representational check, not adjudication of the property measured.
+For compare.paired, use the numeric value's text only after establishing
+measurement identity and coverage. A normalized source cannot claim the
+original response's decimal lexemes. Other fractional generic data remains
+available in the original envelope, not a type-erasing string projection.
+
+Capture integrity (base64, length, digest, completeness metadata and
+agreement with normalized data when supplied) is checked before admitting a
+positive observation. A mismatch retains the envelope but withholds data
+and typed measurements; reads fail and effects remain unknown. A native
+capture-derived projection binds the capture digest; manual observations
+remain caller-attested rather than authenticated or independently proved.
 
 The program receives that full result. The view shows a summary instead:
-status, data_projected, data_decimal (when present), id, next_cursor, `envelope` (sha256 and bytes of
+status, data_projected, capture_verified (when present), measurement_projection
+source/digest, id, next_cursor, `envelope` (sha256 and bytes of
 envelope_json), `data_sha256`, error and capture metadata (bytes, sha256,
 complete, http_status). Use `show --id OCCURRENCE` for the full result,
 with `--out` for confidential or large evidence.
@@ -155,8 +169,12 @@ apply protocol with these operations (local example):
 {"op":"cat-observe","run":null,"id":"1.0","receipt":"simulation-only","envelope_json":"{\"operation\":\"calibrate.binary\",\"status\":\"ok\",\"data\":{\"counts\":{\"false_pass\":0}}}"}
 ```
 
-The first remote claim admits its origin/workspace/project to the run's
-`cat_scopes`. A remote claim in a scope that is not admitted is rejected.
+In a single-scope run with no explicitly scoped work, the first remote claim
+may admit its origin/workspace/project to the run's `cat_scopes`. In a
+multi-scope construction, explicitly admit the intended default before remote
+dispatch; an explicitly scoped request or a mixed outstanding batch cannot
+choose the first scope by scheduling order. A remote claim in an unadmitted
+scope is rejected.
 A request without a `scope` record targets the run's first admitted scope,
 whatever the environment says, so admitting another scope never strands work
 emitted earlier. A request for another admitted scope includes its `scope`

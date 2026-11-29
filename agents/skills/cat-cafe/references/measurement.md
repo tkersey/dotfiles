@@ -61,8 +61,14 @@ established common measurement interpretation. Direction is explicit
 Use exact decimal strings (at most 128 characters; an exponent of at most
 three digits, as JSON encoders emit for small values such as `1e-07`) from
 retained evidence; do not reconstruct precision from already rounded floats.
-Inside Gamelan, a job result's `data_decimal` carries scores as the server's
-own decimal text, ready to pass here. Missing,
+Inside Gamelan, use the native `measurement_projection.metrics` records
+from evaluator responses. Only a record with status numeric supplies a
+`value.kind: decimal` and exact decimal text; a string spelling a number,
+a Boolean, invalid binary score, duplicate metric or missing value cannot
+supply that record. Both integer and fractional JSON scores have the same
+typed form. The source is capture (with its digest) or normalized; the latter
+cannot recover original digits. Adjudicate measurement identity before
+passing the text here. Missing,
 failed and inconclusive sides carry no score. The operation reports each
 pair's disposition and exact candidate-minus-baseline delta only where both
 observed scores share the requested measurement identity. Arithmetic uses

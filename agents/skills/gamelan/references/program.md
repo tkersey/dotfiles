@@ -15,7 +15,9 @@ See [two-researchers.json](../assets/two-researchers.json) for a runnable exampl
   objective and optional input and skill, or a CAT Cafe record with exactly
   type, key, operation and one of arguments (a record) or arguments_json
   (JSON object text), optionally with an intended scope record. Without one,
-  a remote request targets the run's first admitted scope; the client must
+  a remote request targets the run's first admitted scope. For multi-scope
+  constructions admit the intended default before dispatch; an explicitly
+  scoped request cannot establish it by execution order. The client must
   match the target. The objective is nonempty; skill
   is an opaque caller-chosen name, never a built-in dependency. See
   [CAT Cafe integration](cat-cafe.md) for the second form. Key must be
