@@ -32,6 +32,9 @@ authoritative projection. Program and SDK version are fixed for a run.
 Retain the database and its rollback journal if one is present; use SQLite's
 backup facilities rather than copying a live file. Do not edit journal rows.
 The database is not tamper-proof or a security sandbox.
+Every admitted JSON document must be UTF-8, nested at most 128 levels, with
+integer literals of at most 640 digits, so replay never depends on the
+interpreter, its settings or the stack (see [CAT Cafe integration](cat-cafe.md)).
 
 ```sh
 uv run --script scripts/gamelan_cli.py init run.sqlite program.json

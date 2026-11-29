@@ -52,8 +52,46 @@ def unique(pairs):
     return result
 
 
+# Every JSON document Gamelan admits (programs, operations, receipts, journal
+# rows, envelopes, captures, arguments, authorization files) passes one
+# structural rule, so whether it parses never depends on the interpreter, its
+# settings or the current stack, and replay reaches what admission recorded:
+# strict UTF-8, at most MAX_NESTING levels (checked without recursion), and
+# integer literals of at most MAX_INTEGER_DIGITS digits, which int() accepts
+# under every int_max_str_digits setting Python permits.
+MAX_NESTING = 128
+MAX_INTEGER_DIGITS = 640
+JSON_TOKENS = re.compile(r'"(?:[^"\\]|\\.)*"|[\[\]{}]', re.DOTALL)
+
+
+def check_nesting(text):
+    depth = 0
+    for match in JSON_TOKENS.finditer(text):
+        token = match.group()
+        if token == "[" or token == "{":
+            depth += 1
+            if depth > MAX_NESTING:
+                raise ValueError(f"JSON nested deeper than {MAX_NESTING} levels")
+        elif token == "]" or token == "}":
+            depth -= 1
+
+
+def admit_json(source, *, parse_int, parse_float):
+    if isinstance(source, (bytes, bytearray)):
+        source = bytes(source).decode("utf-8")  # strict; never sniff UTF-16/32
+    check_nesting(source)
+    return json.loads(source, object_pairs_hook=unique, parse_int=parse_int,
+                      parse_float=parse_float, parse_constant=unsupported)
+
+
+def bounded_int(text):
+    if len(text.lstrip("-")) > MAX_INTEGER_DIGITS:
+        raise ValueError(f"integer literal longer than {MAX_INTEGER_DIGITS} digits")
+    return int(text)
+
+
 def integer(text):
-    value = int(text)
+    value = bounded_int(text)
     require(-(2**63) <= value < 2**63, "integer outside signed 64-bit range")
     return value
 
@@ -63,8 +101,7 @@ def unsupported(text):
 
 
 def decode(text):
-    return json.loads(text, object_pairs_hook=unique, parse_int=integer,
-                      parse_float=unsupported, parse_constant=unsupported)
+    return admit_json(text, parse_int=integer, parse_float=unsupported)
 
 
 def read(path):
@@ -94,31 +131,8 @@ def expanded(value):
             expanded(v)
 
 
-# External JSON has an explicit nesting bound. Whether recursive parsing and
-# projection of deeper values succeed depends on the interpreter and the current
-# stack depth, and replay must reach exactly the result admission recorded.
-MAX_NESTING = 128
-JSON_TOKENS = re.compile(r'"(?:[^"\\]|\\.)*"|[\[\]{}]')
-
-
-def check_nesting(text):
-    """Reject a JSON document nested deeper than MAX_NESTING, without recursion."""
-    if isinstance(text, (bytes, bytearray)):
-        text = bytes(text).decode("utf-8", errors="replace")
-    depth = 0
-    for match in JSON_TOKENS.finditer(text):
-        token = match.group()
-        if token == "[" or token == "{":
-            depth += 1
-            if depth > MAX_NESTING:
-                raise ValueError(f"JSON nested deeper than {MAX_NESTING} levels")
-        elif token == "]" or token == "}":
-            depth -= 1
-
-
 def external_json(text):
-    check_nesting(text)
-    value = json.loads(text, object_pairs_hook=unique, parse_constant=unsupported)
+    value = admit_json(text, parse_int=bounded_int, parse_float=float)
     encode(value)
     return value
 
@@ -357,9 +371,7 @@ def lexical_json(source):
         if len(text) <= 20 and -(2**63) <= int(text) < 2**63:
             return int(text)
         return Lexeme(text)
-    check_nesting(source)
-    return json.loads(source, object_pairs_hook=unique, parse_int=whole,
-                      parse_float=Lexeme, parse_constant=unsupported)
+    return admit_json(source, parse_int=whole, parse_float=Lexeme)
 
 
 def evidence_text(envelope, envelope_json, verified):

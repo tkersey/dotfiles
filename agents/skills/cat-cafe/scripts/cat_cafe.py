@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# /// script
+# requires-python = ">=3.11"
+# ///
 """Bounded CAT Cafe domain operations, shared by CLI and Gamelan."""
 import argparse
 import base64
@@ -962,7 +965,9 @@ def main(argv=None):
     group.add_argument("--args-file", help="JSON argument object in a file")
     parser.add_argument("--allow-effect", action="store_true", help="authorize this invocation only")
     ns = parser.parse_args(argv)
+    # Only failures before anything executes are local rejections (exit 2).
     try:
+        prepared = None
         if ns.operation == "list":
             result = [describe(name) for name in (*OPERATIONS, *LOCAL)]
         elif ns.operation == "describe":
@@ -979,12 +984,20 @@ def main(argv=None):
             else:
                 args = decode(ns.args or "{}")
             client = None if ns.operation in LOCAL else Client.from_env()
-            result = execute(ns.operation, args, client, lambda *_: ns.allow_effect)
-        print(canonical(result))
-        return 1 if isinstance(result, dict) and result.get("status") in {"failed", "rejected", "effect_unknown", "measurement_failed", "measurement_mismatch"} else 0
-    except (ContractError, OSError, ValueError) as exc:
+            prepared = authorized(plan(ns.operation, args, client), lambda *_: ns.allow_effect)
+    except (ContractError, OSError, ValueError, RecursionError) as exc:
         print(canonical({"operation": ns.operation, "status": "rejected", "error": str(exc)}))
         return 2
+    if prepared is not None:
+        result = send(prepared, client)
+    try:
+        print(canonical(result))
+    except (OSError, ValueError) as exc:
+        # The operation already ran: never report it as rejected.
+        with contextlib.suppress(OSError, ValueError):
+            print(f"{ns.operation} ran, but its result could not be written: {exc}", file=sys.stderr)
+        return 1
+    return 1 if isinstance(result, dict) and result.get("status") in {"failed", "rejected", "effect_unknown", "measurement_failed", "measurement_mismatch"} else 0
 
 
 if __name__ == "__main__":

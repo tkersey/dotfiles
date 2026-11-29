@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# /// script
+# requires-python = ">=3.11"
+# ///
 """Run a local CAT Cafe server for this skill: a pinned, verified release on loopback.
 
 start   install the pinned release if needed, run it, wait until it is healthy

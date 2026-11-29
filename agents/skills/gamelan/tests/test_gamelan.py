@@ -1468,6 +1468,39 @@ class ContractTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "nested deeper"):
             cli.external_json(text(levels + 1))
 
+    def test_every_admitted_json_document_parses_the_same_everywhere(self):
+        nested = "[" * (cli.MAX_NESTING + 1) + "]" * (cli.MAX_NESTING + 1)
+        for parse in (cli.decode, cli.external_json, cli.lexical_json):
+            with self.subTest(parser=parse.__name__):
+                with self.assertRaisesRegex(ValueError, "nested deeper"):
+                    parse(nested)
+                parse("[" * cli.MAX_NESTING + "]" * cli.MAX_NESTING)
+        with tempfile.TemporaryDirectory() as tmp:  # apply operations are read with decode
+            operation = Path(tmp) / "op.json"
+            operation.write_text('{"op":"event","tag":"Start","data":' + nested + "}")
+            with self.assertRaisesRegex(ValueError, "nested deeper"):
+                cli.read(operation)
+        # int() of a long literal succeeds or fails by int_max_str_digits; the
+        # admitted bound is accepted under every setting Python permits.
+        original = sys.get_int_max_str_digits()
+        try:
+            for limit in (0, 640, 4300):
+                sys.set_int_max_str_digits(limit)
+                with self.assertRaisesRegex(ValueError, "longer than 640 digits"):
+                    cli.external_json("[" + "7" * 641 + "]")
+                self.assertEqual(cli.external_json("[" + "7" * 640 + "]"), [int("7" * 640)])
+                self.assertEqual(cli.lexical_json("[" + "7" * 900 + "]")[0].text, "7" * 900)
+        finally:
+            sys.set_int_max_str_digits(original)
+        # Only UTF-8: json.loads(bytes) would otherwise sniff UTF-16, where an
+        # escaped quote read as UTF-8 hides real brackets from the bound.
+        hidden = '["\\"", ' + nested + ', "x"]'
+        for encoding in ("utf-16", "utf-16-le", "utf-32"):
+            with self.subTest(encoding=encoding):
+                with self.assertRaises(ValueError):
+                    cli.external_json(hidden.encode(encoding))
+        self.assertEqual(cli.external_json('["\\"", 1]'.encode()), ['"', 1])
+
     def test_managed_source_lost_after_claim_is_rejected_without_sending(self):
         args = {"body":{"name":"candidate"}}
         scope = {**SCOPE, "store_id":"a"*32}

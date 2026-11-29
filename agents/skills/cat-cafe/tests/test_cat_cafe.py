@@ -499,6 +499,30 @@ class Tests(unittest.TestCase):
             self.assertEqual(decision["observed_status"], "failed")
             self.assertNotIn("collection_encoding", decision)
 
+    def test_cli_never_reports_an_executed_operation_as_rejected(self):
+        # The operation ran; failing to write its result (a non-UTF-8 stdout,
+        # a closed pipe) must not tell the caller that nothing happened.
+        ascii_out = io.TextIOWrapper(io.BytesIO(), encoding="ascii")
+        args = json.dumps({"cases": [{"id": "café", "reference": "pass", "candidate": "fail"}]})
+        with redirect_stdout(ascii_out), patch("sys.stderr", io.StringIO()) as err:
+            self.assertEqual(main(["calibrate.binary", "--args", args]), 1)
+        ascii_out.flush()
+        self.assertNotIn(b"rejected", ascii_out.buffer.getvalue())
+        self.assertIn("ran, but its result could not be written", err.getvalue())
+
+    def test_deeply_nested_arguments_are_a_local_rejection(self):
+        out = io.StringIO()
+        with redirect_stdout(out):
+            self.assertEqual(main(["calibrate.binary", "--args", "[" * 100000 + "]" * 100000]), 2)
+        self.assertEqual(json.loads(out.getvalue())["status"], "rejected")
+
+    def test_scripts_declare_their_python_floor(self):
+        # uv honors inline script metadata; without it the documented
+        # invocation can pick an older interpreter that cannot import them.
+        scripts = Path(__file__).resolve().parents[1] / "scripts"
+        for name in ("cat_cafe.py", "server.py"):
+            self.assertIn('# requires-python = ">=3.11"', (scripts / name).read_text().splitlines()[:5])
+
     def test_client_refuses_insecure_credentials(self):
         with self.assertRaises(ContractError):
             Client("http://example.com", "w", "p", "token")

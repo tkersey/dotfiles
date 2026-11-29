@@ -107,10 +107,12 @@ collection_encoding (array or null) distinguishes the source representation.
 A nil slice denotes an empty list only when the operation catalog permits it.
 Wrapped collections retain their object structure. Capture bytes remain
 authoritative for all original lexemes and representation distinctions.
-External JSON (envelopes, captures, request arguments, authorization files) is
-admitted only up to 128 levels of nesting, checked without recursion, so
-admission and replay agree on every interpreter and stack depth. A native
-capture nested deeper becomes a failed observation (effect_unknown for an
+Every JSON document Gamelan admits (programs, operations, receipts, envelopes,
+captures, request arguments, authorization files) must be UTF-8, nested at most
+128 levels and carry integer literals of at most 640 digits. The rule is checked
+without recursion and independently of Python's int_max_str_digits setting, so
+admission and replay agree on every interpreter, setting and stack depth. A
+native capture outside it becomes a failed observation (effect_unknown for an
 effect) with the capture retained for inspection.
 
 CAT Cafe defines the versioned cat-cafe.observation/v3 interpretation. For
