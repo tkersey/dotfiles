@@ -2,7 +2,7 @@
 name: seq
 description: "Reconstruct bounded, provenance-preserving observations from supported native sessions and explicit input relations with Seq 1.x. Use for `$seq`, session, tool, and message forensics, token accounting, worker attribution, or historical evidence reports."
 metadata:
-  version: "3.1.0"
+  version: "3.2.0"
 ---
 
 # Seq
@@ -303,10 +303,21 @@ records preserve that baseline; incomplete or invalid assertions break it.
 Preserve same-session exact-profile deduplication across the boundary. This
 retains proven child work even when an ancestor later records the same tuple.
 
-A fork-linked record with unknown ordinal/boundary, an unobserved initial
-baseline, or unmatched inherited usage leaves attribution unavailable. Older
-logs without those facts no longer receive a confident total from counter
-equality alone. Retain sibling and independent-root usage. Apply session and
+A child record that chain does not prove is owned only when it starts a fresh
+counter and no ancestor holds an identical record. It starts a fresh counter
+when it is the session's first usage assertion or its implied predecessor is
+zero in all five components. A record whose position is unknown (no persisted
+ordinal or no recorded boundary) gets the same check, proven or not. The lineage
+join compares the record with every ancestor record in all ten counters. A copy
+carries its original's counters exactly, so a match leaves the record
+unavailable as a suspected copy, never counted; an unmatched record is the
+child's own. Only `last_token_usage` is counted, never an inherited baseline.
+Codex forks and workers restart their counters at zero and copy no ancestor
+counters, so this rule, not counter equality, attributes their work.
+
+A record before the boundary that matches no ancestor, or one that follows a
+broken chain without a fresh start, leaves attribution unavailable. Retain
+sibling and independent-root usage. Apply session and
 time selection after ownership, preserving unresolved ancestry even when the
 selected child or window omits the ancestor. Tree-inclusive selection loads
 history ancestors for ownership; an ancestor outside the selected control tree
@@ -316,14 +327,21 @@ out-of-repository ancestor can therefore be unavailable.
 Missing cached/reasoning fields are unknown, not observed zero; they can prevent
 exact lineage attribution without making the source malformed. Do not sum
 cumulative legacy snapshots or infer unsupported increments from their order.
-An absent, excluded, or unread history ancestor, or one with no asserted token
-tuples, also leaves descendant ownership unavailable under this attribution rule.
+An absent, excluded, or unread history ancestor leaves descendant ownership
+unavailable, because copies of its records cannot be ruled out. A readable
+ancestor with no asserted token tuples cannot be the source of a copy and does
+not block its descendants.
 `token_usage_observation_count` measures asserted records before replay removal;
 replayed counters and observed zero remain evidence. Neutral records alone do not
 establish an ancestor's usage baseline, though neutral leaves remain harmless.
 Retain genuinely observed zero-token transitions as valid zero usage. Null-info
 events are neutral observations without a usage tuple; count them as no-usage
-observations without treating them as zero-token transitions.
+observations without treating them as zero-token transitions. A compaction
+marker is neutral too: a record whose last-usage components are all zero with a
+positive last total, and whose running totals are internally consistent, reports
+a context size, not usage. Codex writes one after each compaction. The
+compaction request's own usage never enters Codex's cumulative counters, so a
+cumulative total over a compacted session is a lower bound by that request.
 
 **Per-request accounting.** A per-request row reports one request's own usage,
 identified by `request_key`. A request counts at most once, as the class
@@ -384,7 +402,16 @@ cumulative accounting.
 
 Adapters differ only in the evidence they supply. Claude transcripts with
 request records mark `here`, `elsewhere`, or `unplaced`; older transcripts
-without them leave authorship null.
+without them leave authorship null. From Seq 1.8.0, Codex CLI 0.166 and later
+rollouts emit one final per-request row per `token_usage_record`, keyed
+`<thread_id>:<response_id>` and marked `here` when the thread is the rollout's
+own. In a rollout with records, Seq drops a `token_count` snapshot only when a
+record carries its usage, when it re-reports an earlier snapshot, or when it is
+a compaction marker; snapshot usage no record covers stays a cumulative row.
+Those Codex totals include compaction requests; an older executable reads the
+same rollouts through cumulative accounting, as a lower bound. In a child
+session, a kept snapshot that follows dropped covered snapshots cannot prove
+progress, so that session's usage is unavailable rather than guessed.
 
 ```bash
 seq_definition_root="$seq_skill_root/definitions/seq"
