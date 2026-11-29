@@ -241,6 +241,85 @@
       "decision": {
         "observed_status": "effect_unknown"
       }
+    },
+    {
+      "name": "empty online rules",
+      "operation": "rules.list",
+      "arguments": {},
+      "body": "[]",
+      "decision": {
+        "observed_status": "ok",
+        "collection_encoding": "array"
+      }
+    },
+    {
+      "name": "empty datasets",
+      "operation": "datasets.list",
+      "arguments": {},
+      "body": "[]",
+      "decision": {
+        "observed_status": "ok",
+        "collection_encoding": "array"
+      }
+    },
+    {
+      "name": "empty trace scores",
+      "operation": "scores.list",
+      "arguments": {
+        "trace_id": "t"
+      },
+      "body": "[]",
+      "decision": {
+        "observed_status": "ok",
+        "collection_encoding": "array"
+      }
+    },
+    {
+      "name": "empty trace jobs",
+      "operation": "jobs.list",
+      "arguments": {
+        "trace_id": "t"
+      },
+      "body": "[]",
+      "decision": {
+        "observed_status": "ok",
+        "collection_encoding": "array"
+      }
+    },
+    {
+      "name": "empty wrapped runs",
+      "operation": "experiments.runs",
+      "arguments": {
+        "experiment_id": "e"
+      },
+      "body": "{\"runs\":[]}",
+      "decision": {
+        "observed_status": "ok"
+      }
+    },
+    {
+      "name": "nil wrapped runs invalid",
+      "operation": "experiments.runs",
+      "arguments": {
+        "experiment_id": "e"
+      },
+      "body": "null",
+      "decision": {
+        "observed_status": "failed"
+      }
+    },
+    {
+      "name": "allocated run evaluations",
+      "operation": "experiments.evaluations",
+      "arguments": {
+        "experiment_id": "e",
+        "run_id": "r"
+      },
+      "body": "[]",
+      "decision": {
+        "observed_status": "ok",
+        "collection_encoding": "array"
+      }
     }
   ]
 }

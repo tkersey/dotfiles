@@ -159,8 +159,12 @@ def observation_domain():
 
 def same_domain(state):
     try:
-        return state.get("domain") == observation_domain()
-    except (OSError, ValueError, ServerError):
+        if state.get("domain") != observation_domain():
+            return False
+        if "endpoint_directory" in state:
+            reservation_directory(state)
+        return True
+    except (OSError, ValueError, KeyError, ServerError):
         return False
 
 
@@ -229,11 +233,16 @@ def release_endpoints(state):
     if not directory.is_dir():
         return
     owner = reservation_owner(state)
-    with locked(directory / ".lock", deadline=admission_deadline(ADMISSION_TIMEOUT)):
-        records = endpoint_records(directory)
-        remaining = {port: witness for port, witness in records.items() if witness != owner}
-        if remaining != records:
-            atomic_json(directory / "owners.json", remaining)
+    try:
+        with locked(directory / ".lock", deadline=admission_deadline(ADMISSION_TIMEOUT)):
+            records = endpoint_records(directory)
+            remaining = {port: witness for port, witness in records.items() if witness != owner}
+            if remaining != records:
+                atomic_json(directory / "owners.json", remaining)
+    except Busy as exc:
+        # The process may already be stopped. Do not describe a failed
+        # cleanup as failure to acquire the initial lifecycle lease.
+        raise ServerError("endpoint reservation cleanup unavailable; retain launch record") from exc
 
 
 def member_digest(tar, name):
@@ -419,9 +428,9 @@ def process_liveness(pid):
             done = subprocess.run(["ps", "-o", "stat=", "-p", str(pid)],
                                   capture_output=True, text=True)
             state = done.stdout.strip() if done.returncode == 0 else ""
-        if state.startswith(("Z", "X")):
+        if state.startswith(("Z", "X", "x")):
             return "stopped"
-        if state and state[0] in "RSDTtIUWLP":
+        if state and state[0] in "RSDTtIUWLPK":
             return "running"
         return "unknown" if alive(pid) else "stopped"
     except OSError:
@@ -442,7 +451,7 @@ def process_identity(pid):
             command = [os.fsdecode(arg) for arg in (proc / "cmdline").read_bytes().split(b"\0")[:-1]]
             after = linux_stat(pid)
             if (before["start_ticks"] != after["start_ticks"] or before["pgid"] != after["pgid"] or
-                    after["state"] in ("Z", "X") or not command):
+                    after["state"] in ("Z", "X", "x") or not command):
                 return None
             return {"pgid": after["pgid"], "boot": boot, "start_ticks": after["start_ticks"],
                     "exe": exe, "cwd": cwd, "command": command}
@@ -616,6 +625,7 @@ def start(data, ports, archive=None, timeout=60, providers=False, *, admission_t
         raise ServerError("choose four distinct nonzero TCP ports")
     if not math.isfinite(timeout) or not 0 < timeout <= 600:
         raise ServerError("startup timeout must be in (0, 600] seconds")
+    admission_deadline(admission_timeout)
     data = Path(data).expanduser().resolve()
     if any(ch in str(data) for ch in ("?", "#", "\n", "\r")):
         raise ServerError("data directory has an ambiguous SQLite path")
