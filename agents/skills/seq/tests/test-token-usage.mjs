@@ -223,7 +223,6 @@ try {
     ['missing-recorded-ordinal', { subagent_history_start_ordinal: 50 }, [], [first, next]],
     ['missing-history-boundary', {}, [41, 51], [first, next]],
     ['omitted-prefix-baseline', { subagent_history_start_ordinal: 50 }, [51], [first]],
-    ['omitted-prefix-different-tuple', { subagent_history_start_ordinal: 50 }, [51], [next]],
     ['unmatched-inherited-profile', { subagent_history_start_ordinal: 50 }, [41], [next]],
   ];
   for (const [name, metadata, ordinals, observations] of unknownCases) {
@@ -236,6 +235,72 @@ try {
     assert.ok(unknown.unavailable_observation_count > 0);
     checks += 1;
   }
+
+  // A child record that is not proven against an earlier observed tuple is owned when it starts a
+  // fresh counter (first assertion or zero predecessor) and no ancestor holds an identical record.
+  const inheritedTree = join(temporary, 'inherited-baseline-tree');
+  session(inheritedTree, 'inherited-root', [first]);
+  session(inheritedTree, 'inherited-child', [next], 'inherited-root', { subagent_history_start_ordinal: 50 }, [51]);
+  const inherited = observe(['--root', inheritedTree, '--session-id', 'inherited-child']);
+  assert.equal(inherited.verdict, 'valid', 'an inherited baseline without a copied record is not replay; the child owns its delta');
+  assert.equal(inherited.total_tokens, 10);
+  checks += 1;
+
+  const fresh = (total, last = total) => modern(usage(total, 0, 0, 0), usage(last, 0, 0, 0));
+  const forkTree = join(temporary, 'zero-start-fork-tree');
+  session(forkTree, 'fork-root', [first]);
+  session(forkTree, 'zero-fork', [fresh(7), fresh(12, 5)], 'fork-root', { subagent_history_start_ordinal: 50 }, [51, 61]);
+  const forkTotals = observe(['--root', forkTree]);
+  assert.equal(forkTotals.verdict, 'valid', 'a fork whose counter restarts at zero after its boundary owns its records');
+  assert.equal(forkTotals.total_tokens, 22);
+  assert.equal(observe(['--root', forkTree, '--session-id', 'zero-fork']).total_tokens, 12);
+  checks += 2;
+
+  const workerTree = join(temporary, 'zero-start-worker-tree');
+  session(workerTree, 'worker-root', [first]);
+  session(workerTree, 'zero-worker', [fresh(7), fresh(12, 5)], 'worker-root');
+  const workerTotals = observe(['--root', workerTree]);
+  assert.equal(workerTotals.verdict, 'valid', 'a worker without positions owns a fresh counter no ancestor shares');
+  assert.equal(workerTotals.total_tokens, 22);
+  checks += 1;
+
+  const counterlessTree = join(temporary, 'counterless-parent-tree');
+  session(counterlessTree, 'counterless-root', []);
+  session(counterlessTree, 'counterless-worker', [fresh(7), fresh(12, 5)], 'counterless-root');
+  const counterless = observe(['--root', counterlessTree]);
+  assert.equal(counterless.verdict, 'valid', 'a readable parent without counters cannot be the source of a copy');
+  assert.equal(counterless.total_tokens, 12);
+  checks += 1;
+
+  const collisionStartTree = join(temporary, 'zero-start-collision-tree');
+  session(collisionStartTree, 'collision-start-root', [fresh(7)]);
+  session(collisionStartTree, 'collision-start-fork', [fresh(7)], 'collision-start-root', { subagent_history_start_ordinal: 50 }, [51]);
+  const collisionStart = observe(['--root', collisionStartTree, '--session-id', 'collision-start-fork']);
+  assert.equal(collisionStart.verdict, 'unavailable', 'a fresh counter identical to an ancestor record may be a copy');
+  assert.equal(collisionStart.total_tokens, null);
+  assert.equal(collisionStart.unavailable_observation_count, 1);
+  checks += 1;
+
+  const copiedWorkerTree = join(temporary, 'copied-worker-tree');
+  session(copiedWorkerTree, 'copied-root', [fresh(7), fresh(12, 5)]);
+  session(copiedWorkerTree, 'copied-worker', [fresh(7), fresh(12, 5), fresh(20, 8)], 'copied-root');
+  const copiedWorker = observe(['--root', copiedWorkerTree]);
+  assert.equal(copiedWorker.verdict, 'unavailable', 'records a positionless child shares with an ancestor are suspected copies, not owned usage');
+  assert.equal(copiedWorker.total_tokens, null);
+  assert.equal(copiedWorker.unavailable_observation_count, 2);
+  checks += 1;
+
+  // Codex writes a context-size marker after compaction: every component zero, a positive total,
+  // and the running total unchanged. It asserts no usage and must not conflict with its neighbor.
+  const markerInfo = { total_token_usage: usage(10, 0, 0, 0), last_token_usage: { input_tokens: 0, cached_input_tokens: 0, output_tokens: 0, reasoning_output_tokens: 0, total_tokens: 4 } };
+  check('compaction-marker', [first, markerInfo, next], { verdict: 'valid', transition_count: 2, total_tokens: 20, no_usage_observation_count: 1, invalid_observation_count: 0, ambiguous_observation_count: 0 });
+  const markerTree = join(temporary, 'compaction-marker-tree');
+  session(markerTree, 'marker-root', [first, markerInfo]);
+  session(markerTree, 'marker-fork', [fresh(7)], 'marker-root', { subagent_history_start_ordinal: 50 }, [51]);
+  const markerTotals = observe(['--root', markerTree]);
+  assert.equal(markerTotals.verdict, 'valid', 'a compaction marker does not leave descendants unresolved');
+  assert.equal(markerTotals.total_tokens, 17);
+  checks += 1;
 
   const resetTree = join(temporary, 'counter-reset-tree');
   const five = modern(usage(5, 0, 0, 0), usage(5, 0, 0, 0));
@@ -306,9 +371,9 @@ try {
   session(neutralTree, 'neutral-root', [null], 'neutral-grandparent');
   session(neutralTree, 'neutral-child', [first, next], 'neutral-root', { subagent_history_start_ordinal: 50 }, [41, 51]);
   const neutralChild = observe(['--root', neutralTree, '--session-id', 'neutral-child']);
-  assert.equal(neutralChild.verdict, 'unavailable', 'neutral ancestor records cannot establish transition ownership');
-  assert.equal(neutralChild.total_tokens, null);
-  assert.ok(neutralChild.unresolved_ancestry_observation_count > 0);
+  assert.equal(neutralChild.verdict, 'valid', 'replay is proven against any ancestor, past a parent with only neutral records');
+  assert.equal(neutralChild.total_tokens, 10);
+  assert.equal(neutralChild.unresolved_ancestry_observation_count, 0);
   checks += 1;
 
   const emptyAncestorTree = join(temporary, 'empty-ancestor-tree');
@@ -316,8 +381,8 @@ try {
   session(emptyAncestorTree, 'empty-root', [], 'empty-grandparent');
   session(emptyAncestorTree, 'empty-root-child', [first, next], 'empty-root', { subagent_history_start_ordinal: 50 }, [41, 51]);
   const emptyAncestor = observe(['--root', emptyAncestorTree, '--session-id', 'empty-root-child']);
-  assert.equal(emptyAncestor.verdict, 'unavailable', 'a readable ancestor with no counters is insufficient ownership evidence');
-  assert.equal(emptyAncestor.total_tokens, null);
+  assert.equal(emptyAncestor.verdict, 'valid', 'a readable ancestor with no counters does not block replay proven against an older ancestor');
+  assert.equal(emptyAncestor.total_tokens, 10);
   checks += 1;
 
   const replayTree = join(temporary, 'replay-tree');
