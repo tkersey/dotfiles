@@ -333,8 +333,10 @@ class Client:
         # apparently ambiguous effect.
         for label, value in (("CAT_CAFE_WORKSPACE", self.workspace),
                              ("CAT_CAFE_PROJECT", self.project)):
-            if any(ord(c) < 0x20 or ord(c) == 0x7f or ord(c) > 0xff for c in value):
-                raise ContractError(label + " is not a valid HTTP header value")
+            # Printable ASCII without edge whitespace: headers (Latin-1,
+            # trimmed) and the path (UTF-8) must name the same scope.
+            if any(not 0x20 <= ord(c) <= 0x7e for c in value) or value != value.strip():
+                raise ContractError(label + " must be printable ASCII without leading or trailing spaces")
         if any(not 0x21 <= ord(c) <= 0x7e for c in self.token):
             raise ContractError("CAT_CAFE_TOKEN must be visible ASCII without whitespace")
         if not 0 < self.timeout <= 120:
@@ -589,9 +591,11 @@ def admit_measurement(envelope, arguments=None, *, already_interpreted=False):
                     (code is not None and (type(code) is not int or not 200 <= code < 300))):
                 return {**result, "status_inconsistent": True,
                         "status_reason": "positive status lacks a complete successful capture"}
-        if status in INTERPRETED and not already_interpreted:
+        if not already_interpreted:
+            # A caller-attested status must be the one CAT Cafe derives from
+            # the response, by the same derivation acquired responses get.
             try:
-                derived = interpret(name, envelope["data"], arguments)
+                derived = derive_status(name, envelope["data"], arguments)
             except (KeyError, RemoteError, TypeError, AttributeError):
                 derived = None
             if derived != status:
@@ -825,7 +829,13 @@ def plan(name, args, client=None):
     if name in {"rules.preview", "rules.backfill"}:
         if not isinstance(body.get("from"), str) or not isinstance(body.get("to"), str) or type(body.get("limit")) is not int or not 1 <= body["limit"] <= 10000:
             raise ContractError("backfill requires explicit from, to and limit")
-        body["dry_run"] = name == "rules.preview"
+        forced = name == "rules.preview"
+        if "dry_run" in body and body["dry_run"] is not forced:
+            # Never silently reverse an explicit flag (true would become a
+            # real, paid backfill).
+            raise ContractError("rules.preview is always a dry run and rules.backfill never is; "
+                                "omit dry_run or choose the operation that matches it")
+        body["dry_run"] = forced
     # Establish deterministic body encodability and the byte bound before
     # the caller claims anything. The admitted snapshot fixes these values.
     body_bytes(body)
@@ -905,14 +915,25 @@ def interpret_acquired(envelope, arguments, effect):
             return {**result, "status": unknown, "error": "acquired response has no data"}
         value = envelope["data"]
     try:
-        status = interpret(envelope["operation"], value, arguments)
-        expected = arguments.get("expected_revision_id")
-        if expected is not None and value.get("revision_id") != expected:
-            return {**result, "status": "measurement_mismatch",
-                    "error": "expected evaluator revision not established", "data": value}
+        status = derive_status(envelope["operation"], value, arguments)
     except (RemoteError, TypeError, AttributeError) as exc:
         return {**result, "status": unknown, "error": str(exc), "data": value}
+    if status == "measurement_mismatch":
+        return {**result, "status": status,
+                "error": "expected evaluator revision not established", "data": value}
     return {**result, "status": status, "data": value}
+
+
+def derive_status(name, value, arguments):
+    """The status CAT Cafe derives from a response: its interpretation, then
+    the expected-revision postcondition (a client-side check, so a response
+    otherwise interpretable but for another revision is measurement_mismatch).
+    The one derivation for acquired responses and attested envelopes alike."""
+    status = interpret(name, value, arguments)
+    expected = (arguments or {}).get("expected_revision_id")
+    if expected is not None and value.get("revision_id") != expected:
+        return "measurement_mismatch"
+    return status
 
 
 def admit_observation(envelope, arguments, effect):

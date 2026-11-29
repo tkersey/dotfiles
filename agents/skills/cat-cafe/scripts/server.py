@@ -621,9 +621,6 @@ def process_identity(pid):
             before = linux_stat(pid)
             boot = Path("/proc/sys/kernel/random/boot_id").read_text().strip()
             exe = os.readlink(proc / "exe")
-            # A deleted or replaced cached binary does not change the running
-            # image (the generation is the identity): keep stop possible.
-            exe = exe[:-len(" (deleted)")] if exe.endswith(" (deleted)") else exe
             cwd = os.readlink(proc / "cwd")
             command = [os.fsdecode(arg) for arg in (proc / "cmdline").read_bytes().split(b"\0")[:-1]]
             after = linux_stat(pid)
@@ -643,8 +640,11 @@ def process_identity(pid):
 
 def same_process(current, witness):
     if sys.platform == "linux":
-        current = {k: v for k, v in current.items() if k != "started"}
-        witness = {k: v for k, v in witness.items() if k != "started"}
+        # The generation (boot, start ticks) with cwd and argv identifies the
+        # process; the executable path is provenance only, since moving,
+        # replacing or deleting the cached binary changes it in procfs.
+        current = {k: v for k, v in current.items() if k not in ("started", "exe")}
+        witness = {k: v for k, v in witness.items() if k not in ("started", "exe")}
     return current == witness
 
 
@@ -702,8 +702,38 @@ def ours(state):
             same_process(current, witness))
 
 
+def interrupted_launch_witness(state):
+    """Complete a Linux launch interrupted after only its generation was recorded.
+
+    The generation was read from the spawned child while it ran, so a live
+    process with that generation, this launch's working directory and its
+    exact command is the launch: the witness start would have recorded.
+    """
+    if (sys.platform != "linux" or not same_domain(state) or
+            state.get("phase") != "starting" or recorded_generation(state) is None or
+            complete_process_witness(state, state.get("process"))):
+        return None
+    current = process_identity(state["pid"])
+    # The launch passes no arguments, so its binary is argv's last element
+    # (argv is [binary], or [interpreter, binary] for a script).
+    if (complete_process_witness(state, current) and
+            recorded_generation(state, current) == recorded_generation(state) and
+            current["command"][-1] == state.get("binary")):
+        return current
+    return None
+
+
 def superseded(state):
     """A different admitted generation in the same domain establishes exit."""
+    if sys.platform == "darwin":
+        # A process's start time never changes: another lstart for the
+        # recorded PID (read with LC_ALL=C TZ=UTC0) means the original exited.
+        witness = state.get("process")
+        if not complete_process_witness(state, witness):
+            return False
+        current = process_identity(state["pid"])
+        return (isinstance(current, dict) and isinstance(current.get("started"), str) and
+                current["started"] != witness["started"])
     return generation_relation(state) == "different"
 
 
@@ -742,6 +772,9 @@ def ownership(state):
         if superseded(state):
             return "stopped"
         if observed == "running" and ours(state):
+            return "owned"
+        if observed == "running" and (witness := interrupted_launch_witness(state)) is not None:
+            state["process"] = witness  # the caller acts on the completed witness
             return "owned"
     except (OSError, ValueError, KeyError):
         pass
@@ -846,9 +879,12 @@ def port_free(port):
     return False
 
 
-def tail(path, lines=20):
+def tail(path, lines=20, limit=64 * 1024):
+    """The log's last lines, reading only its last `limit` bytes."""
     try:
-        return "\n".join(Path(path).read_text(errors="replace").splitlines()[-lines:])
+        with open(path, "rb") as log:
+            log.seek(max(0, log.seek(0, os.SEEK_END) - limit))
+            return "\n".join(log.read().decode(errors="replace").splitlines()[-lines:])
     except OSError:
         return ""
 
@@ -1013,12 +1049,13 @@ def start_locked(data, ports, archive, timeout, providers):
                     except subprocess.TimeoutExpired:
                         signal_group(process.pid, signal.SIGKILL)
                         process.wait(timeout=10)
+                # Reaped by its own Popen: drop the handle at once, so it can
+                # never vouch for a later holder of the PID. Unreaped (cleanup
+                # failed), it stays, so a later stop here still reaps it.
+                LAUNCHED.pop(process.pid, None)
                 # Whatever survives the leader (it may have crashed after
                 # spawning a plugin), where the group is provably the launch's.
                 end_launch_group(state)
-                # Reaped by its own Popen. Unreaped (cleanup failed), the
-                # handle stays, so a later stop here still reaps the child.
-                LAUNCHED.pop(process.pid, None)
             if not refused:
                 release_endpoints(state)
         except Exception as cleanup:
@@ -1299,8 +1336,7 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("command", choices=["start", "status", "env", "stop", "reservations", "reconcile"])
-    parser.add_argument("--data-dir", default=str(default_data_dir()),
-                        help="server state, logs and data (default: %(default)s)")
+    parser.add_argument("--data-dir", help=f"server state, logs and data (default: STATE_ROOT/{VERSION})")
     parser.add_argument("--archive", help=f"a downloaded release archive for this platform ({VERSION})")
     parser.add_argument("--timeout", type=float,
                         help="start: seconds to wait for health (default 60); "
@@ -1316,10 +1352,18 @@ def main(argv=None):
     target.add_argument("--expected-reservation", help="reservation_sha256 from reservations")
     for label, port in PORTS.items():
         parser.add_argument("--" + label.replace("_", "-") + "-port", type=int, default=port)
-    args = parser.parse_args(argv)
-    data = Path(args.data_dir).expanduser().absolute()
-    ports = {label: getattr(args, label + "_port") for label in PORTS}
+    raw = sys.argv[1:] if argv is None else list(argv)
     try:
+        args = parser.parse_args(raw)
+    except SystemExit as exc:
+        if exc.code not in (0, None) and "env" in raw:
+            # argparse reported the usage error on stderr; keep env's
+            # contract that a failure makes `eval "$(server.py env)"` fail.
+            return emit("false", exc.code)
+        raise
+    try:
+        data = Path(args.data_dir).expanduser().absolute() if args.data_dir else default_data_dir()
+        ports = {label: getattr(args, label + "_port") for label in PORTS}
         if args.command == "start":
             result = start(data, ports, args.archive, 60 if args.timeout is None else args.timeout,
                            args.enable_providers, admission_timeout=args.admission_timeout)
@@ -1336,7 +1380,8 @@ def main(argv=None):
             result = status(data, admission_timeout=args.admission_timeout)
             if args.command == "env":
                 if result["status"] != "running":
-                    raise ServerError(f"no running CAT Cafe server for {data}; run start first")
+                    raise ServerError(f"no running CAT Cafe server for {data} "
+                                      f"(status: {result['status']}); see status")
                 # env's output is its product: losing it is a failure.
                 return emit("\n".join(f"export {k}={shlex.quote(v)}" for k, v in result["env"].items()),
                             0, lost=1)

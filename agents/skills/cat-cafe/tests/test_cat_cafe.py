@@ -91,10 +91,16 @@ class Tests(unittest.TestCase):
 
     def test_preview_cannot_mutate(self):
         client = FakeClient({"complete": True, "incomplete": False})
-        args = {"rule_id": "r", "body": {"from": "a", "to": "b", "limit": 1, "dry_run": False}}
+        args = {"rule_id": "r", "body": {"from": "a", "to": "b", "limit": 1}}
         execute("rules.preview", args, client)
         self.assertIs(client.calls[0][3]["dry_run"], True)
-        self.assertIs(args["body"]["dry_run"], False)
+        self.assertNotIn("dry_run", args["body"])
+        execute("rules.preview", {**args, "body": {**args["body"], "dry_run": True}}, client)
+        # A conflicting explicit flag is refused, never reversed: a backfill
+        # asked to be a dry run must not become a real, paid one.
+        for name, flag in (("rules.preview", False), ("rules.backfill", True)):
+            with self.subTest(name=name), self.assertRaisesRegex(ContractError, "always a dry run"):
+                plan(name, {"rule_id": "r", "body": {**args["body"], "dry_run": flag}}, client)
         with self.assertRaises(ContractError):
             execute("rules.preview", {"rule_id": "r", "body": {}}, client)
 
@@ -180,7 +186,12 @@ class Tests(unittest.TestCase):
                       **kwargs}
             with self.assertRaises(ContractError):
                 Client(**values)
-        Client("https://example.invalid", "équipe", "p", "abc.DEF-123_~+/=")
+        # Headers (Latin-1, edge-trimmed) and the path (UTF-8) must name one
+        # scope: printable ASCII only, without edge spaces.
+        for workspace in ("équipe", " w", "w "):
+            with self.subTest(workspace=workspace), self.assertRaisesRegex(ContractError, "printable ASCII"):
+                Client("https://example.invalid", workspace, "p", "abc.DEF-123_~+/=")
+        Client("https://example.invalid", "my team", "p", "abc.DEF-123_~+/=")
         Client("https://example.invalid:8443", "w", "p")
         # Container service names may contain underscores.
         Client("http://cat_cafe:8080", "w", "p")

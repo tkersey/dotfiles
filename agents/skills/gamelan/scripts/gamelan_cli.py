@@ -382,19 +382,9 @@ def cat_observation(item, envelope_json, interpretation):
         return failed_observation(interpretation.get("status_reason") or
                                   interpretation.get("projection_rejected") or
                                   "CAT Cafe status is inconsistent with evidence")
-    if item["request"]["operation"] == "jobs.get" and status in (
-            "pending", "unverified_measurement", "inconclusive", "measurement_failed",
-            "measurement_mismatch", "ok"):
-        if not (isinstance(envelope.get("data"), dict) and
-                envelope["data"].get("id") == cat_arguments(item["request"]).get("job_id")):
-            return failed_observation("job response identity differs from request")
-    if item["request"]["operation"] in ("jobs.submit", "jobs.get"):
-        expected = cat_arguments(item["request"]).get("expected_revision_id")
-        if expected is not None and status in (
-                "pending", "unverified_measurement", "inconclusive", "measurement_failed", "ok"):
-            if not (isinstance(envelope.get("data"), dict) and
-                    envelope["data"].get("revision_id") == expected):
-                return failed_observation("expected evaluator revision not established")
+    # Job identity and the expected-revision postcondition are part of the
+    # status CAT Cafe derives (its contract), checked there for acquired and
+    # attested envelopes alike, not mirrored here.
     if "data" in envelope:
         # One representation for all data. Do not duplicate the same large
         # integer-only tree under both data and data_exact.

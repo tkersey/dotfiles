@@ -699,13 +699,61 @@ class ServerTests(unittest.TestCase):
         # the running image and its generation are unchanged, so it is ours.
         started = server.start(self.data, free_ports(), self.archive)
         real = os.readlink
-        def readlink(path, *args, **kwargs):
-            target = real(path, *args, **kwargs)
-            return target + " (deleted)" if str(path).endswith("/exe") else target
+        for shown in ("{} (deleted)", "/moved/aside/catcafe"):
+            def readlink(path, *args, **kwargs):
+                target = real(path, *args, **kwargs)
+                return shown.format(target) if str(path).endswith("/exe") else target
+            with self.subTest(exe=shown), patch.object(server.os, "readlink", side_effect=readlink):
+                self.assertEqual(server.status(self.data)["status"], "running")
         with patch.object(server.os, "readlink", side_effect=readlink):
-            self.assertEqual(server.status(self.data)["status"], "running")
             self.assertEqual(server.stop(self.data)["status"], "stopped")
         self.assertFalse(server.alive(started["pid"]))
+
+    @unittest.skipUnless(sys.platform == "linux", "only Linux records a generation before the full witness")
+    def test_launch_interrupted_after_its_generation_stays_stoppable(self):
+        # start was killed after recording only the child's generation: the
+        # live process with that generation, this cwd and this command is it.
+        started = server.start(self.data, free_ports(), self.archive)
+        state = server.read_state(self.data)
+        partial = {**state, "phase": "starting",
+                   "process": {k: state["process"][k] for k in ("boot", "start_ticks")}}
+        server.atomic_json(self.data / "server.json", partial)
+        self.assertEqual(server.ownership(server.read_state(self.data)), "owned")
+        self.assertEqual(server.stop(self.data)["status"], "stopped")
+        self.assertFalse(server.alive(started["pid"]))
+
+    @unittest.skipUnless(sys.platform == "darwin", "macOS identifies the process by its start time")
+    def test_another_start_time_for_the_recorded_pid_means_stopped(self):
+        server.start(self.data, free_ports(), self.archive)
+        state = server.read_state(self.data)
+        other = {**state, "process": {**state["process"], "started": "Thu Jan  1 00:00:00 1970"}}
+        self.assertEqual(server.ownership(other), "stopped")
+        self.assertEqual(server.ownership(state), "owned")
+        self.assertEqual(server.stop(self.data)["status"], "stopped")
+
+    def test_failed_cleanup_never_keeps_a_reaped_handle(self):
+        # The leader crashed (reaped), then cleanup failed: its handle must not
+        # remain to vouch for a later holder of the PID.
+        self.data.mkdir(mode=0o700)
+        (self.data / "spawn-plugin").touch()
+        (self.data / "crash-after-plugin").touch()
+        with patch.object(server, "end_launch_group", side_effect=RuntimeError("group probe failed")):
+            with self.assertRaisesRegex(server.ServerError, "launch cleanup failed"):
+                server.start(self.data, free_ports(), self.archive)
+        self.assertEqual(server.LAUNCHED, {})
+        self.written_pid(self.data / "plugin.pid")  # registers the stand-in's cleanup
+
+    def test_env_usage_errors_still_fail_the_eval(self):
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            self.assertEqual(server.main(["env", "--data-dir", str(self.data), "--bogus"]), 2)
+        self.assertEqual(out.getvalue(), "false\n")
+        self.assertIn("unrecognized arguments", err.getvalue())
+
+    def test_log_tail_reads_only_the_end(self):
+        log = self.data.parent / "big.log"
+        log.write_text("".join(f"line {i}\n" for i in range(50000)))
+        self.assertEqual(server.tail(log, 3), "line 49997\nline 49998\nline 49999")
 
     def test_malformed_ports_reserve_nothing(self):
         server.start(self.data, free_ports(), self.archive)

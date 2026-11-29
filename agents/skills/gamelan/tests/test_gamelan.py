@@ -1228,7 +1228,10 @@ class ContractTests(unittest.TestCase):
         self.assertEqual(result["projection_rejected"],
                          "supplied projection differs from canonical interpretation")
         mismatch = self.measured(normalized,data=self.cat.decode(raw),status="measurement_mismatch")
-        self.assertEqual(mismatch["projection_rejected"],"operation or status carries no measurement")
+        # A claimed mismatch the response does not establish (no expected
+        # revision was requested) is rejected by the same derivation.
+        self.assertTrue(mismatch["projection_rejected"].startswith(
+            "status measurement_mismatch is not established by the response"))
         unrelated = self.measured(normalized,raw,operation="traces.get")
         self.assertEqual(unrelated["status"],"failed")
         self.assertNotIn("measurement_projection",unrelated)
@@ -1810,6 +1813,31 @@ class ContractTests(unittest.TestCase):
             view = cli.dispatch_cat_cafe(path, 1, "1.0", CAT_DIR)
         self.assertEqual(view["status"], "observation_retained")
         self.assertIn(f"receipt {view['receipt_id']} remains pending", view["message"])
+
+    def test_attested_job_statuses_follow_the_canonical_derivation(self):
+        # A caller-attested job status must be the one CAT Cafe derives from
+        # the response, revision postcondition included, as for a dispatched
+        # response. Otherwise it closes nothing: a paid claim stays open.
+        args = {"body": {"trace_id": "t"}, "expected_revision_id": "v1"}
+        claim = {"op": "claim", "id": "1.0", "binding": {
+            "effect": "paid_or_compute", "scope": SCOPE, "authorization": "0" * 64}}
+        def observe(status, data):
+            return {"op": "cat-observe", "run": None, "id": "1.0", "receipt": status,
+                    "envelope_json": cli.encode({"operation": "jobs.submit", "status": status, "data": data,
+                                                 "scope": {"workspace": "w", "project": "p"}})}
+        program = self.cat_program("jobs.submit", args)
+        for status, data, expected in (
+                ("pending", {"id": "j", "status": "pending", "revision_id": "v2"}, "effect_unknown"),
+                ("measurement_mismatch", {"revision_id": "v2"}, "effect_unknown"),
+                ("measurement_mismatch", {"id": "j", "status": "pending", "revision_id": "v2"},
+                 "measurement_mismatch"),
+                ("pending", {"id": "j", "status": "pending", "revision_id": "v1"}, "pending")):
+            with self.subTest(status=status, data=data):
+                view = cli.simulate(program, [START, claim, observe(status, data)])
+                if expected == "effect_unknown":
+                    self.assertEqual(view["claimed"][0]["observations"][0]["result"]["status"], expected)
+                else:
+                    self.assertEqual(view["completed"][0]["result"]["status"], expected)
 
     def test_simulation_reports_why_a_receipt_was_not_assimilated(self):
         class Older:
