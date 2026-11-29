@@ -32,7 +32,8 @@ Reuse sufficient existing arguments; require universality or uniqueness only whe
 - Determine skill intent from context. Native slash commands, shell variables, paths, and literal examples retain their meanings; discussing or editing a skill does not by itself request its execution.
 - If a requested skill cannot be resolved or loaded, report the specific limitation and any required native invocation, and continue independent work where possible.
 - Load a skill unasked when the task, the user's words, or your own situation (a repeated failed fix, a design decision, a contradiction) matches its description. A matching skill is capability, not process overhead; it may conclude that nothing more is needed.
-- Use `$metanoetic` when the same fix has failed twice, patches keep piling up, or requirements contradict; use `$universalist` when designing or changing a data model, interface, algorithm, or invariant.
+- Use `$metanoetic` when the same fix has failed twice, patches keep piling up, review or verification rounds keep finding new problems, or requirements contradict; use `$universalist` when designing or changing a data model, interface, algorithm, or invariant.
+- After a context compaction, or when a loaded skill's files or these instructions change mid-session, reload the skills and instructions in use before continuing.
 
 ## Reuse consequential experience
 

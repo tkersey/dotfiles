@@ -5,7 +5,8 @@ description: >-
   accepting inherited framing, convention, or "it has to be this way". Use when
   the user asks to reason from first principles or asks why something is
   necessary; when a design, fix, or explanation rests on analogy, habit, or an
-  unexamined assumption; when a constraint is claimed but not shown; or when a
+  unexamined assumption; when a constraint is claimed but not shown or one
+  option is called the only way; or when a
   proposed solution adds ongoing obligations (syncing, scheduling, caching,
   compatibility layers) whose need is unclear. Not needed when the premises
   for the current decision are already established.

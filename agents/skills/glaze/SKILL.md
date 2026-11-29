@@ -6,7 +6,7 @@ description: >-
   fix, or a smaller scope than the goal deserves; when a limit ("can't", "too
   hard", "not possible here") is assumed rather than shown; when promising
   options are left unexplored; or when the user asks for more ambition, a
-  bolder or better solution, or to go further. Improves the work itself, not a
+  bolder or better solution, a radical alternative, or to go further. Improves the work itself, not a
   list of ideas, and keeps the user's requirements, authority, and
   evidence-based claims. Not for routine tasks where adequate is the goal.
 ---
