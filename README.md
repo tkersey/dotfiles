@@ -50,6 +50,16 @@ The system config links into this checkout, so repository updates affect the
 shared defaults. Keep the checkout at a revision containing
 `codex/config.toml`.
 
+### Skill continuity hooks
+
+`agents/hooks/skill_continuity.py` tells the agent when skill or instruction
+text it relies on has left its context. On each prompt it names skills loaded
+earlier in the session whose `SKILL.md` has since changed, and changed
+`CLAUDE.md`/`AGENTS.md` files. In Codex it also lists the skills loaded before
+a compaction; Claude Code re-attaches invoked skills itself. Claude Code runs
+it from `claude/settings.json`; Codex runs it from `codex/config.toml` only
+after you trust the two hooks once with `/hooks`.
+
 ### Ledger maintenance
 
 Native Ledger writes report validation, publication, and storage errors in their
