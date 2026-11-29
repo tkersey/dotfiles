@@ -136,7 +136,7 @@ def atomic_json(path, value):
     fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=".state-")
     try:
         with os.fdopen(fd, "w") as out:
-            json.dump(value, out, sort_keys=True)
+            json.dump(value, out, sort_keys=True, allow_nan=False)
             out.write("\n")
             out.flush()
             os.fsync(out.fileno())
@@ -165,10 +165,13 @@ def read_json_record(path):
             return result
         def reject_constant(value):
             raise ServerError("nonfinite record member: " + value)
+        def reject_fraction(value):
+            raise ServerError("lifecycle and reservation records require integer JSON numbers")
         try:
             with os.fdopen(os.dup(fd), "r", encoding="utf-8") as source:
-                value = json.load(source, object_pairs_hook=unique, parse_constant=reject_constant)
-        except (ValueError, ServerError) as exc:
+                value = json.load(source, object_pairs_hook=unique, parse_constant=reject_constant,
+                                  parse_float=reject_fraction)
+        except (ValueError, ServerError, RecursionError) as exc:
             # Name the file: the operator must find and inspect it.
             raise ServerError(f"invalid record {path}: {exc}") from exc
     finally:
@@ -499,13 +502,23 @@ def linux_stat(pid):
     return {"state": fields[0], "pgid": int(fields[2]), "start_ticks": str(int(fields[19]))}
 
 
+def generation_key(boot, ticks):
+    """Admit the canonical Linux generation representation before comparison."""
+    if (not isinstance(boot, str) or not boot or boot != boot.strip() or
+            not isinstance(ticks, str) or not ticks.isascii() or not ticks.isdecimal() or
+            len(ticks) > 20 or (len(ticks) > 1 and ticks.startswith("0")) or
+            int(ticks) > 2**64 - 1):
+        return None
+    return boot, ticks
+
+
 def linux_generation(pid):
     """Generation is available without observing the process's exe or cwd."""
     if type(pid) is not int or pid <= 1:
         return None
     try:
-        return (Path("/proc/sys/kernel/random/boot_id").read_text().strip(),
-                linux_stat(pid)["start_ticks"])
+        return generation_key(Path("/proc/sys/kernel/random/boot_id").read_text().strip(),
+                              linux_stat(pid)["start_ticks"])
     except (OSError, ValueError, IndexError):
         return None
 
@@ -570,34 +583,91 @@ def same_process(current, witness):
     return current == witness
 
 
-def ours(state):
+def recorded_generation(state, witness=None):
+    domain = state.get("domain")
+    witness = state.get("process") if witness is None else witness
+    if (not isinstance(domain, dict) or domain.get("platform") != "linux" or
+            not isinstance(witness, dict)):
+        return None
+    key = generation_key(witness.get("boot"), witness.get("start_ticks"))
+    return key if key is not None and key[0] == domain.get("boot") else None
+
+
+def generation_relation(state):
+    """Compare only admitted generation keys from the same observation domain."""
+    if sys.platform != "linux" or not same_domain(state):
+        return "unknown"
+    recorded = recorded_generation(state)
+    if recorded is None:
+        return "unknown"
+    current = linux_generation(state.get("pid"))
+    if not isinstance(current, tuple) or len(current) != 2:
+        return "unknown"
+    observed = generation_key(*current)
+    if observed is None or observed[0] != recorded[0]:
+        return "unknown"
+    return "same" if observed == recorded else "different"
+
+
+def complete_process_witness(state, witness):
     pid = state.get("pid")
-    witness = state.get("process")
-    if not same_domain(state) or not isinstance(witness, dict) or type(pid) is not int or pid <= 1:
+    if (type(pid) is not int or pid <= 1 or not isinstance(witness, dict) or
+            type(witness.get("pgid")) is not int or witness["pgid"] != pid):
         return False
-    current = process_identity(pid)
-    return (current is not None and same_process(current, witness) and current["pgid"] == pid and
-            (sys.platform != "linux" or current["cwd"] == state["data_dir"]))
+    if sys.platform == "linux":
+        command = witness.get("command")
+        return (recorded_generation(state, witness) is not None and
+                isinstance(witness.get("exe"), str) and Path(witness["exe"]).is_absolute() and
+                isinstance(witness.get("cwd"), str) and witness["cwd"] == state.get("data_dir") and
+                isinstance(command, list) and bool(command) and bool(command[0]) and
+                all(isinstance(arg, str) for arg in command))
+    return all(isinstance(witness.get(k), str) and witness[k].strip()
+               for k in ("started", "command"))
+
+
+def ours(state):
+    witness = state.get("process")
+    if (not same_domain(state) or state.get("phase", "running") not in ("starting", "running", "stopping") or
+            not complete_process_witness(state, witness)):
+        return False
+    current = process_identity(state["pid"])
+    return (complete_process_witness(state, current) and
+            same_process(current, witness))
 
 
 def superseded(state):
-    """Different generation in the same observation domain establishes exit."""
-    witness = state.get("process")
-    if (sys.platform != "linux" or not same_domain(state) or not isinstance(witness, dict) or
-            not {"boot", "start_ticks"} <= witness.keys()):
-        return False
-    current = linux_generation(state.get("pid"))
-    return current is not None and current != (witness["boot"], witness["start_ticks"])
+    """A different admitted generation in the same domain establishes exit."""
+    return generation_relation(state) == "different"
 
 
 def ownership(state):
-    """Classify the recorded generation; never inspect a foreign PID domain."""
+    """Classify recorded evidence, not merely the current occupant of a PID."""
     if not same_domain(state):
         return "unknown"
     pid = state.get("pid")
-    if pid is None and state.get("phase") == "reserving":
-        # No process can launch before the starting intent is committed.
-        return "stopped"
+    phase = state.get("phase", "running")
+    if phase == "reserving":
+        # Only an admissible pre-launch intent establishes non-launch.
+        owner = {k: state.get(k) for k in ("data_dir", "generation", "store_id")}
+        ports = state.get("ports")
+        if ("pid" in state and pid is None and "process" not in state and
+                valid_reservation_owner(owner) and "endpoint_directory" in state and
+                isinstance(ports, dict) and set(ports) == set(PORTS) and
+                all(type(p) is int and 1 <= p <= 65535 for p in ports.values()) and
+                len(set(ports.values())) == len(PORTS)):
+            return "stopped"
+        return "unknown"
+    if phase not in ("starting", "running", "stopping"):
+        return "unknown"
+    if type(pid) is not int or pid <= 1:
+        return "unknown"
+    # A returned PID alone is spawn evidence, not the identity of the
+    # original generation. Legacy or damaged witnesses remain reconcilable.
+    if sys.platform == "linux":
+        if recorded_generation(state) is None:
+            return "unknown"
+    elif not complete_process_witness(state, state.get("process")):
+        return "unknown"
     observed = process_liveness(pid)
     if observed == "stopped":
         return observed
@@ -615,10 +685,10 @@ def read_state(data):
     state = read_json_record(data / "server.json")
     if state is not None:
         if state.get("data_dir") != str(data):
-            raise ServerError("lifecycle record does not identify this data directory")
+            raise ServerError(f"lifecycle record {data / 'server.json'} does not identify this data directory")
         if "generation" in state and (not isinstance(state["generation"], str) or
                                       not state["generation"].strip()):
-            raise ServerError("invalid lifecycle generation")
+            raise ServerError(f"invalid lifecycle generation in {data / 'server.json'}")
     return state
 
 
@@ -775,21 +845,30 @@ def start_locked(data, ports, archive, timeout, providers):
                                        stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
         state["pid"] = process.pid
         deadline = time.monotonic() + timeout
-        # Popen returns once exec passes its point of no return, which can be
-        # before Linux publishes the new argv: a first read may find an empty
-        # cmdline. Retry the witness within the startup budget while the
-        # child runs; it is still required before the PID is published.
-        while True:
-            state["process"] = process_identity(process.pid)
-            if (state["process"] is not None or process.poll() is not None or
-                    time.monotonic() >= deadline):
-                break
-            time.sleep(0.05)
-        if process.poll() is not None:
-            raise ServerError(f"CAT Cafe exited with status {process.returncode}:\n" + tail(log_path))
-        if state["process"] is None or state["process"]["pgid"] != process.pid:
-            raise ServerError("cannot establish identity of launched server")
+        # Retain the successful spawn before attempting its interpretation.
+        # A bare PID is deliberately not an ownership or exit witness.
         atomic_json(data / "server.json", state)
+        if sys.platform == "linux" and same_domain(state) and process.poll() is None:
+            key = linux_generation(process.pid)
+            if key is not None and key[0] == domain["boot"] and process.poll() is None:
+                state["process"] = {"boot": key[0], "start_ticks": key[1]}
+                atomic_json(data / "server.json", state)
+        # Linux may not have published argv when Popen returns. Retry the
+        # stronger witness without discarding the already retained evidence.
+        while True:
+            candidate = process_identity(process.pid)
+            if process.poll() is not None:
+                raise ServerError(f"CAT Cafe exited with status {process.returncode}:\n" + tail(log_path))
+            if complete_process_witness(state, candidate):
+                prior = recorded_generation(state)
+                if prior is not None and recorded_generation(state, candidate) != prior:
+                    raise ServerError("launched process generation changed during witness acquisition")
+                state["process"] = candidate
+                atomic_json(data / "server.json", state)
+                break
+            if time.monotonic() >= deadline:
+                raise ServerError("cannot establish identity of launched server")
+            time.sleep(0.05)
         while time.monotonic() < deadline:
             if process.poll() is not None:
                 raise ServerError(f"CAT Cafe exited with status {process.returncode}:\n" + tail(log_path))
@@ -849,11 +928,7 @@ def signal_if_owned(state, sig):
 
 def same_linux_generation(state):
     """Enough evidence for continued observation, never authority to signal."""
-    witness = state.get("process")
-    if (sys.platform != "linux" or not same_domain(state) or not isinstance(witness, dict) or
-            not all(isinstance(witness.get(k), str) and witness[k] for k in ("boot", "start_ticks"))):
-        return False
-    return linux_generation(state.get("pid")) == (witness["boot"], witness["start_ticks"])
+    return generation_relation(state) == "same"
 
 
 def await_shutdown(state, timeout):
