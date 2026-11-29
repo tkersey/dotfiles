@@ -335,6 +335,85 @@ class Client:
             raise RemoteError("transport or response decoding failed") from exc
 
 
+def decimal_score(text):
+    # Bound both the literal and exponent before constructing the rational.
+    if (not isinstance(text, str) or len(text) > 128 or not re.fullmatch(
+            r"-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?(?:[eE][+-]?[0-9]{1,3})?", text)):
+        raise ContractError("score must be a bounded decimal string")
+    return Fraction(text)
+
+
+@dataclass(frozen=True)
+class NumericLexeme:
+    text: str
+
+
+def measurement_projection(name, value, capture):
+    """Typed, unadjudicated scores from a completed native evaluator response.
+
+    Retain original numeric kind and text. A string spelling a number is
+    not a numeric measurement. No claim of property adequacy is made.
+    """
+    if name not in {"jobs.get", "jobs.submit", "jobs.replay", "evaluators.test"}:
+        return None
+    source = "capture" if capture is not None else "normalized"
+    raw = capture.raw if capture is not None else canonical(value)
+    def unsupported(_):
+        raise ContractError("nonfinite JSON number")
+    # decode() has already rejected duplicate members and nonfinite numbers
+    # on the native HTTP path. This separate parse keeps original lexemes.
+    exact = json.loads(raw, parse_int=NumericLexeme, parse_float=NumericLexeme,
+                       parse_constant=unsupported)
+    projection = {"source": source, "metrics": {}, "issues": []}
+    if capture is not None:
+        projection["capture_sha256"] = hashlib.sha256(capture.raw).hexdigest()
+    for key in ("id", "trace_id", "span_id", "evaluator_template_id", "revision_id"):
+        if isinstance(exact.get(key), str):
+            projection[key] = exact[key]
+    rows = exact.get("scores")
+    if rows is None:
+        return projection
+    if not isinstance(rows, list):
+        projection["issues"].append("scores is not an array")
+        return projection
+    for index, row in enumerate(rows):
+        if not isinstance(row, dict) or not isinstance(row.get("metric_name"), str) or not row["metric_name"].strip():
+            projection["issues"].append(f"score {index} lacks metric identity")
+            continue
+        metric = row["metric_name"]
+        if metric in projection["metrics"]:
+            projection["metrics"][metric] = {"status": "invalid", "reason": "duplicate metric identity"}
+            continue
+        kind = row.get("score_type")
+        record = {"status": "invalid"}
+        if isinstance(kind, str):
+            record["score_type"] = kind
+        if isinstance(row.get("score_id"), str):
+            record["score_id"] = row["score_id"]
+        score = row.get("score")
+        if kind == "categorical":
+            if isinstance(row.get("label"), str) and score is None:
+                record.update(status="categorical", label=row["label"])
+            else:
+                record["reason"] = "invalid categorical score"
+        elif kind not in ("binary", "continuous"):
+            record["reason"] = "unknown score type"
+        elif score is None:
+            record["status"] = "missing"
+        elif not isinstance(score, NumericLexeme):
+            record["reason"] = "score is not a JSON number"
+        else:
+            try:
+                numeric = decimal_score(score.text)
+                if kind == "binary" and numeric not in (0, 1):
+                    raise ContractError("binary score is not zero or one")
+                record.update(status="numeric", value={"kind": "decimal", "text": score.text})
+            except ContractError as exc:
+                record["reason"] = str(exc)
+        projection["metrics"][metric] = record
+    return projection
+
+
 def paired(args):
     """Compare one attested measurement identity over an explicit population."""
     identity = args["measurement_id"]
@@ -351,12 +430,7 @@ def paired(args):
         if set(side) != {"status", "measurement_id", "score"} or not side["measurement_id"].strip():
             raise ContractError("observed measurement requires identity and score")
         text = side["score"]
-        # JSON encoders emit exponents for small or large values (Go writes
-        # 1e-07); a three-digit exponent keeps the rational bounded.
-        if len(text) > 128 or not re.fullmatch(
-                r"-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?(?:[eE][+-]?[0-9]{1,3})?", text):
-            raise ContractError("score must be a bounded decimal string")
-        return Fraction(text)
+        return decimal_score(text)
 
     for case in args["cases"]:
         cid = case["id"]
@@ -547,7 +621,12 @@ def send(admitted, client):
                     "data": value}
     except RemoteError as exc:
         return {**envelope, "status": unknown, "error": str(exc), "data": value}
-    return {**envelope, "status": status, "data": value}
+    result = {**envelope, "status": status, "data": value}
+    if status in ("unverified_measurement", "inconclusive"):
+        projection = measurement_projection(name, value, received if isinstance(received, Capture) else None)
+        if projection is not None:
+            result["measurement_projection"] = projection
+    return result
 
 
 def execute(name, args, client=None, authorize=None):

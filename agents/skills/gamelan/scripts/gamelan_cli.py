@@ -21,7 +21,7 @@ CAT_FORMS = ({"type", "key", "operation", "arguments"},
              {"type", "key", "operation", "arguments_json"})
 EFFECTS = ("paid_or_compute", "write", "ongoing")
 RECEIPTS = {"resolve", "cat-observe", "abandon", "decline"}
-STORE_VERSION = 5
+STORE_VERSION = 6
 
 
 def require(condition, message):
@@ -156,6 +156,15 @@ def cat_observation(item, envelope_json):
                        "effect_unknown"), "unrecognized CAT Cafe result status")
     result = {"status": status, "envelope_json": envelope_json,
               "data_projected": False, "scope": scope}
+    capture = envelope.get("capture")
+    if "capture" in envelope:
+        result["capture_verified"] = capture_integrity(envelope)
+        if not result["capture_verified"]:
+            # Retain the original envelope. Its claimed data cannot become
+            # a positive domain observation when byte custody fails.
+            result["status"] = ("effect_unknown" if binding["effect"] in EFFECTS else "failed")
+            result["error"] = "CAT Cafe capture integrity mismatch"
+            return result, cat_summary(result, envelope)
     if item["request"]["operation"] == "jobs.get" and status in (
             "pending", "unverified_measurement", "inconclusive", "measurement_failed",
             "measurement_mismatch", "ok"):
@@ -174,49 +183,52 @@ def cat_observation(item, envelope_json):
             result["data"] = decode(encode(envelope["data"]))
             result["data_projected"] = True
         except ValueError:
-            # Fractions or out-of-range integers: give the program exact
-            # decimal text rather than nothing.
-            decimal = decimal_projection(envelope, envelope_json)
-            if decimal is not None:
-                result["data_decimal"] = decimal
+            # Nonrepresentable generic data remains in the retained envelope.
+            pass
         if isinstance(envelope["data"], dict) and status not in ("failed", "rejected"):
             for field in ("id", "next_cursor", "revision_id"):
                 value = envelope["data"].get(field)
                 if isinstance(value, str):
                     result[field] = value
+    projection = envelope.get("measurement_projection")
+    if status in ("unverified_measurement", "inconclusive") and isinstance(projection, dict):
+        source = projection.get("source")
+        if ((source == "capture" and result.get("capture_verified") is True and
+             capture.get("complete") is True and
+             projection.get("capture_sha256") == capture.get("sha256")) or
+                (source == "normalized" and capture is None)):
+            # CAT Cafe owns the projection's semantics. Manual receipts
+            # remain caller-attested; verify custody, not source truth.
+            try:
+                result["measurement_projection"] = decode(encode(projection))
+            except ValueError:
+                pass
     return result, cat_summary(result, envelope)
 
 
-def decimal_json(source):
-    """JSON whose numbers outside the signed 64-bit integers keep their literal text."""
-    def whole(text):
-        value = int(text)
-        return value if -(2**63) <= value < 2**63 else text
-    return json.loads(source, object_pairs_hook=unique, parse_int=whole,
-                      parse_float=lambda text: text, parse_constant=unsupported)
-
-
-def decimal_projection(envelope, envelope_json):
-    """Data with exact decimal strings in place of numbers the VM cannot hold.
-
-    Prefers the captured response bytes, which carry the server's own
-    digits, when they decode to the same data; otherwise uses the envelope
-    text. Returns None rather than failing an otherwise valid observation.
-    """
+def capture_integrity(envelope):
+    """Check captured bytes and their normalized data, not caller authenticity."""
+    capture = envelope.get("capture")
+    if not isinstance(capture, dict):
+        return False
     try:
-        capture = envelope.get("capture")
-        if (isinstance(capture, dict) and capture.get("complete") is True and
-                isinstance(capture.get("body"), str)):
-            try:
-                raw = base64.b64decode(capture["body"], validate=True)
-                if json.loads(raw, object_pairs_hook=unique,
-                              parse_constant=unsupported) == envelope["data"]:
-                    return decode(encode(decimal_json(raw)))
-            except (ValueError, RecursionError):
-                pass
-        return decode(encode(decimal_json(envelope_json)["data"]))
-    except (ValueError, RecursionError, KeyError):
-        return None
+        if (capture.get("encoding") != "base64" or
+                not isinstance(capture.get("body"), str) or
+                type(capture.get("bytes")) is not int or
+                type(capture.get("complete")) is not bool):
+            return False
+        raw = base64.b64decode(capture["body"], validate=True)
+        if len(raw) != capture["bytes"] or hashlib.sha256(raw).hexdigest() != capture.get("sha256"):
+            return False
+        if "data" in envelope:
+            # Canonical normalized comparison distinguishes bool/int and
+            # int/float. Original numeric lexemes come from CAT Cafe's
+            # typed projection, never this lossy equality test.
+            if not capture["complete"] or encode(external_json(raw)) != encode(envelope["data"]):
+                return False
+        return True
+    except (ValueError, RecursionError, TypeError, UnicodeError):
+        return False
 
 
 def evidence_ref(text):
@@ -234,12 +246,17 @@ def cat_summary(result, envelope):
     summary = {k: result[k] for k in ("status", "data_projected", "scope", "id", "next_cursor", "revision_id")
                if k in result}
     summary["envelope"] = evidence_ref(result["envelope_json"])
-    if "data_decimal" in result:
-        summary["data_decimal"] = True
+    if "capture_verified" in result:
+        summary["capture_verified"] = result["capture_verified"]
+    if "measurement_projection" in result:
+        projection = result["measurement_projection"]
+        summary["measurement_projection"] = {
+            "source": projection.get("source"), "sha256": digest(projection)}
     if "data" in envelope:
         summary["data_sha256"] = digest(envelope["data"])
-    if isinstance(envelope.get("error"), str):
-        summary["error"] = envelope["error"][:256]
+    error = result.get("error", envelope.get("error"))
+    if isinstance(error, str):
+        summary["error"] = error[:256]
     capture = envelope.get("capture")
     if isinstance(capture, dict):
         summary["capture"] = {
@@ -448,8 +465,10 @@ class Machine:
         require(name(oid) and name(operation["receipt"]), "occurrence and receipt required")
         item = self.work.get(oid)
         if op == "decline":
-            # Closing work that will never be realized is a decision, not an
-            # observation, and applies only to unclaimed work: nothing ran.
+            # A semantic decision needs an admissible continuation, unlike
+            # a receipt of already realized work.
+            require(self.fault is None and not self.disputes(),
+                    "cannot decline work in a faulted or disputed continuation")
             require(item is not None and item["state"] == "ready" and name(operation["reason"]),
                     "decline requires ready (unclaimed) work and a reason")
             return item, False, "declined", {"reason": operation["reason"]}, None
@@ -516,9 +535,14 @@ class Machine:
                 if intended is not None:
                     require(intended == scope, "CAT Cafe request scope differs from claim")
                 if scope is not None:
-                    # A request without a scope targets the run's first
-                    # admitted scope: the environment never chooses, and
-                    # admitting another scope never strands earlier work.
+                    # Explicitly scoped work never establishes the default
+                    # through scheduling order. Before the first remote
+                    # claim in a mixed batch, the caller fixes the default.
+                    if not self.cat_scopes:
+                        require(intended is None and not any(
+                            cat_request(other["request"]) and "scope" in other["request"]
+                            for other in self.work.values()),
+                            "admit the default CAT Cafe scope before explicitly scoped work")
                     target = intended or (self.cat_scopes[0] if self.cat_scopes else scope)
                     require(scope == target,
                             "a request without a scope targets the run's first admitted "
@@ -558,9 +582,9 @@ class Machine:
                 # Retained without evaluation; keep the established reason visible.
                 record["retained"] = rejection
             if late:
-                # After abandonment the program already holds "unresolved";
-                # a further effect_unknown observation adds nothing to review.
-                review = item["folded"] and not (unknown and item["outcome"] == "unresolved")
+                # Unknown describes the outcome, not the information in
+                # the receipt. It may contain a new job ID or capture.
+                review = item["folded"]
                 record["outcome"] = outcome
                 record["class"] = self.classify(item, summary)
                 record["revision"] = self.revision
@@ -644,7 +668,7 @@ def checked_receipt(body, expected_digest):
 def receipt_store(db):
     # The raw receipt schema is stable across these versions; semantic
     # replay is not. Recovery must not need a compatible kernel.
-    require(db.execute("PRAGMA user_version").fetchone()[0] in (3, 4, STORE_VERSION),
+    require(db.execute("PRAGMA user_version").fetchone()[0] in (3, 4, 5, STORE_VERSION),
             "unsupported raw receipt store format")
 
 
@@ -734,10 +758,11 @@ def stage(db, operation, revision, correlated=False):
             require(operation.get("op") == "cat-observe", "not a correlated observation")
         else:
             require(revision == machine.revision, "stale revision; inspect and reconcile")
-        # Abandon is a decision, not an observation. Do not let it race an
-        # already retained result whose disposition has not yet been decided.
-        if operation["op"] == "abandon":
-            require(not pending_receipts(db), "assimilate retained receipts before abandonment")
+        # Decisions depend on the admitted predecessor. Serialize them
+        # against pending receipts, including another decision about the
+        # same occurrence. External observations may still arrive later.
+        if operation["op"] in ("abandon", "decline"):
+            require(not pending_receipts(db), "assimilate retained receipts before decisions")
         machine.receipt(operation)
         body = encode(operation)
         key = hashlib.sha256(body.encode()).hexdigest()
