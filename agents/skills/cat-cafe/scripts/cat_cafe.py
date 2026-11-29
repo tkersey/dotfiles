@@ -433,7 +433,7 @@ def decimal_score(text):
     return Fraction(text)
 
 
-INTERPRETATION_CONTRACT = "cat-cafe.observation/v1"
+INTERPRETATION_CONTRACT = "cat-cafe.observation/v2"
 MEASUREMENT_OPERATIONS = frozenset({"jobs.get", "jobs.submit", "jobs.replay", "evaluators.test"})
 # Statuses interpret() derives from a response: coverage, job progress and
 # measurement. Each is a claim about that response and is checked against it.
@@ -726,6 +726,8 @@ def interpret(name, value, arguments=None):
             raise RemoteError("unrecognized trace node response")
         if "trace_id" in arguments and value["trace_id"] != arguments["trace_id"]:
             raise RemoteError("trace response identity differs from request")
+        if "node_id" in arguments and value.get("id") != arguments["node_id"]:
+            raise RemoteError("node response identity differs from request")
     if name == "traces.search":
         if not isinstance(value, dict) or not isinstance(value.get("traces"), list) or type(value.get("has_more")) is not bool:
             raise RemoteError("unrecognized trace search response")

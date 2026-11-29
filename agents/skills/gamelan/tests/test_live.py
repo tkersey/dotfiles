@@ -62,7 +62,9 @@ class LiveGamelanTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.tmp = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(cls.tmp.cleanup)
         cls.data = Path(cls.tmp.name) / "server"
+        cls.addClassCleanup(server.stop, cls.data)
         cls.server = server.start(cls.data, free_ports(), os.environ.get("CAT_CAFE_ARCHIVE"),
                                   timeout=90)
         cls.cat = cli.load_cat_cafe(CAT_DIR)
@@ -84,16 +86,13 @@ class LiveGamelanTests(unittest.TestCase):
             if any(t.get("traceID") == cls.trace_id for t in page["data"]["traces"]):
                 break
             time.sleep(0.25)
+        else:
+            raise AssertionError("ingested trace never became searchable")
         template = cls.cat.execute("evaluators.publish", {"body": {
             "name": "fast", "kind": "builtin", "created_by": "gamelan-skill-live",
             "config": {"check": "latency_budget", "params": {"max_duration_ms": 1000}}}},
             client, lambda *_: True)
         cls.template_id = template["data"]["id"]
-
-    @classmethod
-    def tearDownClass(cls):
-        server.stop(cls.data)
-        cls.tmp.cleanup()
 
     def test_program_reads_a_trace_and_polls_a_job_to_completion(self):
         poll = rec(type=lit("Poll"), key=lit("Poll:job"), operation=lit("jobs.get"),
@@ -115,7 +114,8 @@ class LiveGamelanTests(unittest.TestCase):
                 {"on": "Polled", "guard": status_is("pending"), "updates": [], "emits": [poll]},
                 {"on": "Polled", "guard": status_is("unverified_measurement"),
                  "updates": [{"slot": "done", "expr": lit(True)}], "emits": []}]}]}
-        scope = {"origin": self.server["url"], "workspace": "default", "project": "default"}
+        scope = {"origin": self.server["url"], "workspace": "default", "project": "default",
+                 "store_id": self.server["store_id"]}
         with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, self.server["env"]):
             path = Path(tmp) / "run.sqlite"
             run = cli.initialize(path, program)["run"]

@@ -64,16 +64,13 @@ class LiveTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.tmp = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(cls.tmp.cleanup)
         cls.data = Path(cls.tmp.name) / "server"
+        cls.addClassCleanup(server.stop, cls.data)
         cls.server = server.start(cls.data, free_ports(), os.environ.get("CAT_CAFE_ARCHIVE"),
                                   timeout=90)
         cls.client = Client(cls.server["url"], "default", "default")
         cls.trace_id = send_trace(cls.server["otlp_http"], cls.client)
-
-    @classmethod
-    def tearDownClass(cls):
-        server.stop(cls.data)
-        cls.tmp.cleanup()
 
     def test_trace_round_trip(self):
         tree = execute("traces.get", {"trace_id": self.trace_id}, self.client)

@@ -618,7 +618,7 @@ class ContractTests(unittest.TestCase):
         second = copy.deepcopy(emits[0])
         second["fields"][1]["val_expr"] = lit("Research:second")
         emits.append(second)
-        payload = cli.encode({"spans": ["x" * 100] * 2000}).encode()
+        payload = cli.encode({"trace_id": "t", "spans": ["x" * 100] * 2000}).encode()
         with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, ENV, clear=True), \
                 patch.object(cli, "load_cat_cafe", return_value=self.cat), \
                 patch("urllib.request.OpenerDirector.open",
@@ -1347,6 +1347,62 @@ class ContractTests(unittest.TestCase):
                 cli.stored(path)
             with self.assertRaisesRegex(ValueError, "unsupported raw receipt store format"):
                 cli.receipts(path)
+
+    def test_native_acquisition_is_retained_before_interpreter_and_pinned(self):
+        raw = b'{"trace_id":"t","all_nodes":[]}'
+        with self.remote(return_value=self.cat.Capture(raw, True, 200)) as (path, remote):
+            cli.initialize(path, self.cat_program("traces.get", {"trace_id":"t"}))
+            self.store(path, START, 0)
+            original = self.cat.admit_observation
+            with patch.object(self.cat, "admit_observation",
+                              side_effect=RuntimeError("interpreter stopped")):
+                pending = cli.dispatch_cat_cafe(path, 1, "1.0", CAT_DIR)
+            self.assertEqual(pending["status"], "observation_retained")
+            operation = cli.show(path, receipt_id=pending["receipt_id"])["operation"]
+            evidence = cli.external_json(operation["envelope_json"])
+            self.assertEqual(evidence["status"], "acquired")
+            self.assertNotIn("data", evidence)
+            self.assertEqual(base64.b64decode(evidence["capture"]["body"]), raw)
+            class Compatible:
+                INTERPRETATION_CONTRACT = self.cat.INTERPRETATION_CONTRACT
+                __gamelan_source_sha256__ = "0" * 64
+                admit_observation = staticmethod(original)
+            with self.assertRaisesRegex(ValueError, "interpreter changed"):
+                cli.assimilate(path, cat_module=Compatible())
+            view = cli.assimilate(path, receipt_id=pending["receipt_id"], cat_module=Compatible(),
+                                  adopt_reason="independently reviewed compatible interpreter")
+            self.assertEqual(view["completed"][0]["result"]["status"], "ok")
+            decision = view["completed"][0]["result"]["interpretation"]
+            self.assertEqual(decision["interpreter_sha256"], "0"*64)
+            self.assertEqual(decision["expected_interpreter_sha256"], self.cat.__gamelan_source_sha256__)
+            self.assertIn("interpreter_adoption", decision)
+            remote.assert_called_once()
+            self.assertEqual(view, cli.stored(path))
+
+    def test_managed_store_identity_is_part_of_scope(self):
+        with self.remote(return_value={"trace_id":"t"}) as (path, remote):
+            cli.initialize(path, self.two_reads())
+            self.store(path, START, 0)
+            original = self.cat.Client.from_env()
+            from dataclasses import replace
+            # Mock only the managed-source witness; scope checking is real.
+            class Manager:
+                class ServerError(Exception):
+                    pass
+                @staticmethod
+                @contextlib.contextmanager
+                def managed_access(*args):
+                    yield
+            with patch.object(self.cat, "local_manager", return_value=Manager):
+                a = replace(original, managed_data="/local/a", store_id="a"*32)
+                b = replace(original, managed_data="/local/b", store_id="b"*32)
+                with patch.object(self.cat.Client, "from_env", return_value=a):
+                    view = cli.dispatch_cat_cafe(path, 1, "1.0", CAT_DIR)
+                self.assertEqual(view["cat_scopes"][0]["store_id"], "a"*32)
+                with patch.object(self.cat.Client, "from_env", return_value=b):
+                    with self.assertRaises(ValueError):
+                        cli.dispatch_cat_cafe(path, view["revision"], "1.1", CAT_DIR)
+            remote.assert_called_once()
 
     def test_parser(self):
         for text in ('{"a":1,"a":2}', '{"a":1.0}', '{"a":9223372036854775808}'):

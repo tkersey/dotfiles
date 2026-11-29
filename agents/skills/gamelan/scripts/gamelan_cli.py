@@ -23,7 +23,7 @@ CAT_FORMS = ({"type", "key", "operation", "arguments"},
 EFFECTS = ("paid_or_compute", "write", "ongoing")
 RECEIPTS = {"resolve", "cat-observe", "abandon", "decline"}
 STORE_VERSION = 1
-INTERPRETATION_CONTRACT = "cat-cafe.observation/v1"
+INTERPRETATION_CONTRACT = "cat-cafe.observation/v2"
 # Statuses CAT Cafe derives from a response; its interpreter checks each.
 INTERPRETED = ("ok", "partial", "pending", "unverified_measurement", "inconclusive",
                "measurement_failed")
@@ -121,13 +121,25 @@ def conforms(actual, expected):
     return type(actual) is type(expected) and actual == expected
 
 
+def hex_digest(value, length=64):
+    return isinstance(value, str) and len(value) == length and set(value) <= set("0123456789abcdef")
+
+
 def validate_scope(scope):
-    shape(scope, {"origin", "workspace", "project"})
+    require(isinstance(scope, dict) and set(scope) in (
+        {"origin", "workspace", "project"}, {"origin", "workspace", "project", "store_id"}),
+        "invalid CAT Cafe scope")
     require(all(map(name, scope.values())), "incomplete CAT Cafe scope")
+    if "store_id" in scope:
+        require(hex_digest(scope["store_id"], 32), "invalid managed store identity")
 
 
 def validate_binding(binding):
-    shape(binding, {"effect", "scope", "authorization"})
+    require(isinstance(binding, dict) and set(binding) in (
+        {"effect", "scope", "authorization"}, {"effect", "scope", "authorization", "interpreter_sha256"}),
+        "invalid CAT Cafe binding")
+    if "interpreter_sha256" in binding:
+        require(hex_digest(binding["interpreter_sha256"]), "invalid interpreter identity")
     effect = binding["effect"]
     require(effect in ("local", "read", *EFFECTS), "unknown CAT Cafe effect class")
     if effect == "local":
@@ -153,19 +165,19 @@ def cat_attribution(item, envelope_json):
     binding = item["binding"]
     scope = binding["scope"]
     expected_scope = None if scope is None else {
-        k: scope[k] for k in ("workspace", "project")
+        k: v for k, v in scope.items() if k != "origin"
     }
     require(envelope.get("scope") == expected_scope, "CAT Cafe response scope mismatch")
     status = envelope.get("status")
     require(status in ("ok", "partial", "pending", "unverified_measurement",
                        "inconclusive", "measurement_failed", "measurement_mismatch", "failed", "rejected",
-                       "effect_unknown"), "unrecognized CAT Cafe result status")
+                       "effect_unknown", "acquired"), "unrecognized CAT Cafe result status")
     require(status != "effect_unknown" or binding["effect"] in EFFECTS,
             "only a potentially effectful invocation can be effect_unknown")
     return envelope
 
 
-def derive_interpretation(operation, cat_module=None, retain_reason=None):
+def derive_interpretation(operation, item, cat_module=None, retain_reason=None, adopt_reason=None):
     """Derive once, after custody. Replay consumes the recorded decision."""
     if operation["op"] != "cat-observe":
         return None
@@ -176,7 +188,10 @@ def derive_interpretation(operation, cat_module=None, retain_reason=None):
                    "measurement_projection" in envelope or "measurement_withhold" in envelope)
     # Every status CAT Cafe derives from a response (coverage, job progress,
     # measurement) is checked by its interpreter, not only measurements.
-    if envelope["status"] in INTERPRETED or measurement:
+    pinned = item["binding"].get("interpreter_sha256")
+    if pinned is not None:
+        decision["expected_interpreter_sha256"] = pinned
+    if envelope["status"] in (*INTERPRETED, "acquired", "measurement_mismatch") or measurement:
         if retain_reason is not None:
             decision["retained"] = "interpretation retained without evaluation: " + retain_reason
             if measurement:
@@ -197,9 +212,24 @@ def derive_interpretation(operation, cat_module=None, retain_reason=None):
                 module = cat_module
             require(getattr(module, "INTERPRETATION_CONTRACT", None) == INTERPRETATION_CONTRACT,
                     "CAT Cafe interpretation contract is incompatible; receipt remains retained")
-            decision = decode(encode(module.admit_measurement(envelope)))
+            actual = getattr(module, "__gamelan_source_sha256__", None)
+            require(hex_digest(actual), "interpreter implementation identity is unavailable")
+            if pinned is not None and actual != pinned:
+                require(name(adopt_reason),
+                        "CAT Cafe interpreter changed; retain receipt or explicitly adopt for this receipt")
+            elif adopt_reason is not None:
+                raise ValueError("adoption requires a different pinned interpreter")
+            decision = decode(encode(module.admit_observation(
+                envelope, cat_arguments(item["request"]), item["binding"]["effect"])))
             require(isinstance(decision, dict) and decision.get("contract") == INTERPRETATION_CONTRACT,
                     "CAT Cafe did not return the required interpretation contract")
+            decision["interpreter_sha256"] = actual
+            if pinned is not None:
+                decision["expected_interpreter_sha256"] = pinned
+            if adopt_reason is not None:
+                decision["interpreter_adoption"] = adopt_reason
+    require(adopt_reason is None or "interpreter_adoption" in decision,
+            "adoption must establish a new interpretation")
     return {**decision, "envelope_sha256": evidence_ref(text)["sha256"]}
 
 
@@ -213,7 +243,10 @@ def cat_observation(item, envelope_json, interpretation):
     result = {"status": status, "envelope_json": envelope_json,
               "data_projected": False, "scope": binding["scope"],
               "interpretation": {"contract": interpretation["contract"],
-                                 "sha256": digest(interpretation)}}
+                                 "sha256": digest(interpretation),
+                                 **{k: interpretation[k] for k in ("interpreter_sha256",
+                                     "expected_interpreter_sha256", "interpreter_adoption")
+                                    if k in interpretation}}}
     if "projection_rejected" in interpretation:
         result["projection_rejected"] = interpretation["projection_rejected"]
 
@@ -226,6 +259,20 @@ def cat_observation(item, envelope_json, interpretation):
         result["capture_verified"] = capture_integrity(envelope)
         if not result["capture_verified"]:
             return failed_observation("CAT Cafe capture integrity mismatch")
+    if status == "acquired":
+        status = interpretation.get("observed_status")
+        if status is None:
+            return failed_observation(interpretation.get("retained", "acquired evidence not interpreted"))
+        require(status in (*INTERPRETED, "measurement_mismatch", "failed", "rejected", "effect_unknown"),
+                "invalid recorded observation status")
+        result["status"] = status
+        if "observed_error" in interpretation:
+            result["error"] = interpretation["observed_error"]
+        if interpretation.get("data_from_capture") is True:
+            require(result.get("capture_verified") is True and envelope["capture"]["complete"] is True,
+                    "recorded data lacks a verified capture")
+            envelope = {**envelope, "data": external_json(base64.b64decode(
+                envelope["capture"]["body"], validate=True))}
     if interpretation.get("status_inconsistent") is True:
         return failed_observation(interpretation.get("status_reason") or
                                   interpretation.get("projection_rejected") or
@@ -506,6 +553,7 @@ class Machine:
                   "awaiting_effects" if self.work else "complete" if done else "quiescent")
         return {"run": self.run, "revision": self.revision, "status": status,
                 "program": digest(self.program), "kernel": VERSION,
+                "observation_contract": INTERPRETATION_CONTRACT,
                 "fault": self.fault, "state": state, "ready": ready,
                 "blocked": blocked, "claimed": claimed,
                 "completed": [public(i) for i in self.completed],
@@ -893,20 +941,23 @@ def stage(db, operation, revision, correlated=False):
     return receipt_id
 
 
-def assimilate_db(db, retain_reason=None, receipt_id=None, *, cat_module=None):
+def assimilate_db(db, retain_reason=None, receipt_id=None, *, cat_module=None, adopt_reason=None):
     """Admit a complete successor or retain evidence against its predecessor."""
-    require((retain_reason is None) == (receipt_id is None),
-            "retention requires both a reason and the observed pending receipt id")
-    if retain_reason is not None:
-        require(name(retain_reason) and type(receipt_id) is int and receipt_id > 0,
-                "invalid retention reason or receipt id")
+    require(retain_reason is None or adopt_reason is None,
+            "retention and interpreter adoption are distinct decisions")
+    reason = retain_reason if retain_reason is not None else adopt_reason
+    require((reason is None) == (receipt_id is None),
+            "retention or adoption requires a reason and the observed pending receipt id")
+    if reason is not None:
+        require(name(reason) and type(receipt_id) is int and receipt_id > 0,
+                "invalid reason or receipt id")
     while True:
         with db:
             db.execute("BEGIN IMMEDIATE")
             machine = reconstruct(db)
             queue = pending_receipts(db)
             if not queue:
-                require(retain_reason is None, "no pending receipt to retain")
+                require(retain_reason is None and adopt_reason is None, "no pending receipt to decide")
                 return inspect_db(db, machine)
             entry = queue[0]
             if receipt_id is not None:
@@ -918,7 +969,13 @@ def assimilate_db(db, retain_reason=None, receipt_id=None, *, cat_module=None):
             # original receipt pending; no effect is repeated. Retention
             # without evaluation is explicit. Reuse the same interpretation
             # for the rejected-candidate path.
-            interpretation = derive_interpretation(operation, cat_module, rejection)
+            item = None
+            if operation["op"] == "cat-observe":
+                item = machine.show(operation["id"])
+            elif adopt_reason is not None:
+                raise ValueError("interpreter adoption requires a CAT Cafe receipt")
+            interpretation = derive_interpretation(operation, item, cat_module, rejection, adopt_reason)
+            adopt_reason = None
             if rejection is None:
                 try:
                     successor = digest(machine.apply(operation, interpretation=interpretation))
@@ -969,10 +1026,11 @@ def stored(path, operation=None, revision=None, *, correlated=False, expected_ru
         db.close()
 
 
-def assimilate(path, retain_reason=None, receipt_id=None, *, cat_module=None):
+def assimilate(path, retain_reason=None, receipt_id=None, *, cat_module=None, adopt_reason=None):
     db = open_run(path)
     try:
-        return assimilate_db(db, retain_reason, receipt_id, cat_module=cat_module)
+        return assimilate_db(db, retain_reason, receipt_id, cat_module=cat_module,
+                             adopt_reason=adopt_reason)
     finally:
         db.close()
 
@@ -988,10 +1046,14 @@ def show(path, oid=None, receipt_id=None):
 def load_cat_cafe(skill_dir):
     path = Path(skill_dir).resolve() / "scripts" / "cat_cafe.py"
     require(path.is_file(), "CAT Cafe operation script unavailable")
-    spec = importlib.util.spec_from_file_location("_gamelan_cat_cafe", path)
+    source = path.read_bytes()
+    checksum = hashlib.sha256(source).hexdigest()
+    spec = importlib.util.spec_from_file_location("_gamelan_cat_cafe_" + checksum, path)
     module = importlib.util.module_from_spec(spec)
     sys.modules[spec.name] = module
-    spec.loader.exec_module(module)
+    # Execute the exact bytes whose implementation identity is retained.
+    exec(compile(source, str(path), "exec"), module.__dict__)
+    module.__gamelan_source_sha256__ = checksum
     return module
 
 
@@ -1001,6 +1063,9 @@ def prepare_cat_cafe(module, run, oid, request, authorization):
     A rejection here leaves the obligation ready: no claim, no ambiguity.
     """
     operation = request["operation"]
+    require(getattr(module, "INTERPRETATION_CONTRACT", None) == INTERPRETATION_CONTRACT and
+            hex_digest(getattr(module, "__gamelan_source_sha256__", None)),
+            "CAT Cafe interpreter is not compatible with this run")
     # Defects of the request itself recur on every attempt; say how to
     # close the occurrence. Environment and grant errors stay fixable.
     decline = "; the request itself is invalid, so decline the occurrence"
@@ -1013,10 +1078,7 @@ def prepare_cat_cafe(module, run, oid, request, authorization):
         prepared = module.plan(operation, cat_arguments(request), client)
     except module.ContractError as exc:
         raise ValueError("CAT Cafe rejected the request: " + str(exc) + decline) from exc
-    scope = None if client is None else {
-        "origin": client.url.rstrip("/"), "workspace": client.workspace,
-        "project": client.project,
-    }
+    scope = None if client is None else module.scope_of(client)
     if "scope" in request:
         require(request["scope"] == scope, "CAT Cafe request scope differs from client" +
                 (decline + " (a local operation has no remote scope)" if client is None else ""))
@@ -1031,13 +1093,14 @@ def prepare_cat_cafe(module, run, oid, request, authorization):
         # send (e.g. the dry_run flag forced for backfill), not an inferred grant.
         admitted = module.authorized(prepared, lambda actual_operation, actual_scope, actual_args: (
             actual_operation == operation and
-            actual_scope == {k: scope[k] for k in ("workspace", "project")} and
+            actual_scope == {k: v for k, v in scope.items() if k != "origin"} and
             encode(actual_args) == encode(authorization["arguments"])))
         grant = digest(authorization)
     else:
         require(authorization is None, "authorization not applicable to read/local operation")
         admitted = module.authorized(prepared, None)
-    binding = {"effect": effect, "scope": scope, "authorization": grant}
+    binding = {"effect": effect, "scope": scope, "authorization": grant,
+               "interpreter_sha256": module.__gamelan_source_sha256__}
     validate_binding(binding)
     return admitted, client, binding
 
@@ -1046,14 +1109,14 @@ def invoke_cat_cafe(module, request, prepared, client, binding):
     scope = binding["scope"]
     envelope_json = None
     try:
-        envelope_json = encode(module.send(prepared, client))
+        envelope_json = encode(module.acquire(prepared, client))
         cat_attribution({"request": request, "binding": binding}, envelope_json)
     except Exception:
         # Only an effect can have happened without an admissible response.
         # A failed read or local computation is a terminal observation.
         envelope_json = encode({
             "operation": request["operation"],
-            **({} if scope is None else {"scope": {k: scope[k] for k in ("workspace", "project")}}),
+            **({} if scope is None else {"scope": {k: v for k, v in scope.items() if k != "origin"}}),
             "status": "effect_unknown" if binding["effect"] in EFFECTS else "failed",
             "error": "CAT Cafe did not return an admissible observation",
             **({"uninterpretable_envelope_json": envelope_json}
@@ -1126,6 +1189,8 @@ def main(argv=None):
     p.add_argument("run")
     p.add_argument("--retain-reason", help="retain the named pending receipt without evaluating its successor")
     p.add_argument("--receipt-id", type=int, help="observed first pending receipt id")
+    p.add_argument("--adopt-interpreter-reason",
+                   help="explicitly adopt a different compatible implementation for the named receipt")
     p.add_argument("--cat-cafe-dir", help="actual CAT Cafe skill directory for new interpretation")
     p = sub.add_parser("show")
     p.add_argument("run")
@@ -1163,7 +1228,8 @@ def main(argv=None):
             result = receipts(args.run)
         elif args.command == "assimilate":
             result = assimilate(args.run, args.retain_reason, args.receipt_id,
-                                cat_module=args.cat_cafe_dir)
+                                cat_module=args.cat_cafe_dir,
+                                adopt_reason=args.adopt_interpreter_reason)
         elif args.command == "show":
             result = show(args.run, args.id, args.receipt)
             if args.out:
