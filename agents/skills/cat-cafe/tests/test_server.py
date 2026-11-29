@@ -6,6 +6,8 @@ import hashlib
 import io
 import json
 import os
+import shutil
+import signal
 import socket
 import subprocess
 import threading
@@ -491,6 +493,86 @@ class ServerTests(unittest.TestCase):
                 pass
         self.assertEqual(server.stop(self.data)["status"], "stopped")
         self.assertEqual(started["status"], "running")
+
+    def test_shutdown_waits_through_linux_exit_window(self):
+        # A signalled Linux process drops exe/cmdline while procfs still says
+        # running: the same generation is exiting, not an ownership change.
+        state = {"pid": 4242, "process": {"boot": "b1", "start_ticks": "33"}}
+        with patch.object(server.sys, "platform", "linux"), \
+                patch.object(server, "ownership", side_effect=["owned", "unknown", "unknown", "stopped"]), \
+                patch.object(server, "linux_generation", return_value=("b1", "33")):
+            self.assertTrue(server.await_shutdown(state, 5))
+        with patch.object(server.sys, "platform", "linux"), \
+                patch.object(server, "ownership", return_value="unknown"), \
+                patch.object(server, "linux_generation", return_value=None):
+            with self.assertRaisesRegex(server.ServerError, "unknown during shutdown"):
+                server.await_shutdown(state, 5)
+
+    def test_reservation_lapses_with_its_launch_record(self):
+        ports = free_ports()
+        started = server.start(self.data, ports, self.archive)
+        os.kill(started["pid"], signal.SIGKILL)
+        deadline = time.monotonic() + 10
+        while server.alive(started["pid"]):
+            self.assertLess(time.monotonic(), deadline, "server did not exit")
+            time.sleep(0.05)
+        # A crashed launch whose directory is then removed leaves no record
+        # that a client could verify, so its reservation must not wedge ports.
+        shutil.rmtree(self.data)
+        self.assertEqual(server.start(self.data, ports, self.archive)["status"], "running")
+        # A live launch still holds its reservation against another directory.
+        with patch.object(server, "port_free", return_value=True), \
+                patch.object(server.subprocess, "Popen") as spawn:
+            with self.assertRaisesRegex(server.ServerError, "reserved by"):
+                server.start(self.data.parent / "other", ports, self.archive)
+            spawn.assert_not_called()
+
+    def test_launch_is_recognized_from_another_state_root(self):
+        started = server.start(self.data, free_ports(), self.archive)
+        state = server.read_state(self.data)
+        # The record names its reservation root; the environment need not.
+        with patch.dict(os.environ, {"XDG_STATE_HOME": str(self.data.parent / "elsewhere")}):
+            self.assertEqual(server.status(self.data)["status"], "running")
+            cat_cafe.Client(started["url"], "default", "default",
+                            managed_data=str(self.data), store_id=started["store_id"])
+            self.assertEqual(server.stop(self.data)["status"], "stopped")
+        self.assertFalse(server.endpoints_reserved(state))
+        with self.assertRaisesRegex(server.ServerError, "reservation root changed"):
+            server.reservation_directory({**state, "endpoint_directory": str(self.data.parent / "x")})
+
+    def test_reconcile_retires_an_uncertain_record_with_a_reason(self):
+        ports = free_ports()
+        server.start(self.data, ports, self.archive)
+        with self.assertRaisesRegex(server.ServerError, "owned and running"):
+            server.reconcile(self.data, "should refuse")
+        self.assertEqual(server.status(self.data)["status"], "running")
+        server.stop(self.data)
+        # An interrupted launch (like an earlier boot's record) stays
+        # uncertain and keeps its reservation until someone decides.
+        domain = server.observation_domain()
+        uncertain = {"pid": None, "phase": "starting", "domain": domain, "data_dir": str(self.data),
+                     "ports": ports, "generation": "g", "store_id": "s",
+                     "endpoint_directory": str(server.endpoint_directory(domain))}
+        server.atomic_json(self.data / "server.json", uncertain)
+        server.reserve_endpoints(uncertain)
+        self.assertEqual(server.status(self.data)["status"], "ownership_unknown")
+        with self.assertRaisesRegex(server.ServerError, "ownership is unknown"):
+            server.start(self.data, ports, self.archive)
+        with self.assertRaisesRegex(server.ServerError, "requires a reason"):
+            server.reconcile(self.data, "  ")
+        with patch.object(server, "signal_owned") as signal_, \
+                contextlib.redirect_stdout(io.StringIO()) as out:
+            self.assertEqual(server.main(["reconcile", "--data-dir", str(self.data),
+                                          "--reason", "host rebooted"]), 0)
+            signal_.assert_not_called()
+        result = json.loads(out.getvalue())
+        self.assertEqual(result["status"], "reconciled")
+        archived = json.loads(Path(result["record"]).read_text())
+        self.assertEqual((archived["generation"], archived["reconciled"]["reason"]),
+                         ("g", "host rebooted"))
+        self.assertIsNone(server.read_state(self.data))
+        # The retired launch's reservation lapsed with its record.
+        self.assertEqual(server.start(self.data, ports, self.archive)["status"], "running")
 
     def test_stale_client_cannot_send_to_replacement_store(self):
         ports = free_ports()

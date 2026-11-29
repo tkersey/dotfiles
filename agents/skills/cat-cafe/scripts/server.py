@@ -5,6 +5,7 @@ start   install the pinned release if needed, run it, wait until it is healthy
 status  report whether the server for a data directory is running
 env     print shell exports for the running server (CAT_CAFE_URL, ...)
 stop    stop the server this script started for a data directory
+reconcile  retire an uncertain launch record (--reason required); never signals
 """
 import argparse
 import contextlib
@@ -181,10 +182,14 @@ def reservation_owner(state):
 
 
 def reservation_directory(state):
-    directory = endpoint_directory(state["domain"])
-    if state.get("endpoint_directory") != str(directory):
+    # The launch record names its reservation root, so a later command with
+    # another XDG_STATE_HOME still finds it. Its shape must match the
+    # recorded domain's key; a consistent root matters only for new launches.
+    expected = endpoint_directory(state["domain"])
+    recorded = Path(state.get("endpoint_directory", ""))
+    if not recorded.is_absolute() or recorded.parts[-3:] != expected.parts[-3:]:
         raise ServerError("managed endpoint reservation root changed")
-    return directory
+    return recorded
 
 
 def endpoint_records(directory):
@@ -199,6 +204,17 @@ def endpoint_records(directory):
     return records
 
 
+def reservation_live(owner):
+    """A reservation lasts while its launch record does. Without the record no
+    client can verify that launch, and port preflight still sees a listener;
+    an unreadable owner directory keeps the reservation."""
+    try:
+        record = read_state(Path(owner["data_dir"]))
+    except (OSError, ValueError, KeyError, TypeError, ServerError):
+        return True
+    return record is not None and record.get("generation") == owner.get("generation")
+
+
 def reserve_endpoints(state):
     directory = reservation_directory(state)
     directory.mkdir(parents=True, exist_ok=True, mode=0o700)
@@ -207,7 +223,7 @@ def reserve_endpoints(state):
         records = endpoint_records(directory)
         for port in state["ports"].values():
             previous = records.get(str(port))
-            if previous is not None and previous != owner:
+            if previous is not None and previous != owner and reservation_live(previous):
                 raise ServerError(f"endpoint 127.0.0.1:{port} reserved by {previous.get('data_dir')}; "
                                   "reconcile its launch before reuse")
         for port in state["ports"].values():
@@ -739,13 +755,23 @@ def signal_if_owned(state, sig):
             raise
 
 
+def exiting(state):
+    """The same Linux generation with its ownership witness momentarily
+    unreadable: a signalled process releases its exe and cmdline while procfs
+    still reports it running, before it becomes a zombie. This justifies
+    waiting, never a signal."""
+    witness = state.get("process")
+    return (sys.platform == "linux" and isinstance(witness, dict) and
+            linux_generation(state.get("pid")) == (witness.get("boot"), witness.get("start_ticks")))
+
+
 def await_shutdown(state, timeout):
     deadline = time.monotonic() + timeout
     while True:
         observed = ownership(state)
         if observed == "stopped":
             return True
-        if observed != "owned":
+        if observed != "owned" and not exiting(state):
             raise ServerError("server ownership changed or is unknown during shutdown; retain record")
         if time.monotonic() >= deadline:
             return False
@@ -776,6 +802,34 @@ def stop(data, timeout=15, *, admission_timeout=ADMISSION_TIMEOUT):
         return {"status": "stopped", "data_dir": str(data)}
 
 
+def reconcile(data, reason, *, admission_timeout=ADMISSION_TIMEOUT):
+    """Retire an uncertain launch record on the operator's attestation.
+
+    Ownership that cannot be established automatically (an earlier boot, a
+    foreign namespace, an interrupted launch, a record from an older
+    revision) needs an explicit decision. This never signals: it refuses an
+    owned server and sets the record aside with the reason. Without the
+    record its endpoint reservations lapse; port preflight still sees any
+    listener.
+    """
+    if not isinstance(reason, str) or not reason.strip():
+        raise ServerError("reconcile requires a reason")
+    data = Path(data).expanduser().resolve()
+    if not data.is_dir():
+        return {"status": "stopped", "data_dir": str(data)}
+    with lifecycle_lock(data, timeout=admission_timeout):
+        state = read_state(data)
+        if state is None:
+            return {"status": "stopped", "data_dir": str(data)}
+        if ownership(state) == "owned":
+            raise ServerError("server is owned and running; stop it instead of reconciling")
+        stamp = time.strftime("%Y%m%dT%H%M%SZ", time.gmtime())
+        archived = data / f"server.json.reconciled-{stamp}-{secrets.token_hex(4)}"
+        atomic_json(archived, {**state, "reconciled": {"reason": reason.strip(), "at": stamp}})
+        (data / "server.json").unlink()
+        return {"status": "reconciled", "data_dir": str(data), "record": str(archived)}
+
+
 def status(data, *, admission_timeout=ADMISSION_TIMEOUT):
     data = Path(data).expanduser().resolve()
     if not data.is_dir():
@@ -796,7 +850,7 @@ def status(data, *, admission_timeout=ADMISSION_TIMEOUT):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("command", choices=["start", "status", "env", "stop"])
+    parser.add_argument("command", choices=["start", "status", "env", "stop", "reconcile"])
     parser.add_argument("--data-dir", default=str(default_data_dir()),
                         help="server state, logs and data (default: %(default)s)")
     parser.add_argument("--archive", help=f"a downloaded release archive for this platform ({VERSION})")
@@ -805,6 +859,7 @@ def main(argv=None):
                         help="seconds to wait for gate and lifecycle lease (0: nonblocking)")
     parser.add_argument("--enable-providers", action="store_true",
                         help="explicitly enable provider credentials and possible online evaluations")
+    parser.add_argument("--reason", help="reconcile: why the recorded launch no longer runs")
     for label, port in PORTS.items():
         parser.add_argument("--" + label.replace("_", "-") + "-port", type=int, default=port)
     args = parser.parse_args(argv)
@@ -816,6 +871,8 @@ def main(argv=None):
                            admission_timeout=args.admission_timeout)
         elif args.command == "stop":
             result = stop(data, admission_timeout=args.admission_timeout)
+        elif args.command == "reconcile":
+            result = reconcile(data, args.reason, admission_timeout=args.admission_timeout)
         else:
             result = status(data, admission_timeout=args.admission_timeout)
             if args.command == "env":

@@ -14,6 +14,7 @@ import tempfile
 import time
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 from urllib.request import Request, urlopen
 
 SCRIPTS = Path(__file__).resolve().parents[1] / "scripts"
@@ -65,6 +66,10 @@ class LiveTests(unittest.TestCase):
     def setUpClass(cls):
         cls.tmp = tempfile.TemporaryDirectory()
         cls.addClassCleanup(cls.tmp.cleanup)
+        # Keep endpoint reservations out of the user's real state root.
+        state = patch.dict(os.environ, {"XDG_STATE_HOME": str(Path(cls.tmp.name) / "state")})
+        state.start()
+        cls.addClassCleanup(state.stop)
         cls.data = Path(cls.tmp.name) / "server"
         cls.addClassCleanup(server.stop, cls.data)
         cls.server = server.start(cls.data, free_ports(), os.environ.get("CAT_CAFE_ARCHIVE"),
