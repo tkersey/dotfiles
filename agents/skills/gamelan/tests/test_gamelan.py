@@ -1270,6 +1270,14 @@ class ContractTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError,"replay diverged"):
                 cli.stored(path)
             self.assertEqual(cli.show(path,receipt_id=pending["receipt_id"])["operation"],receipt)
+            # Journaled under another observation contract: replay names the cause.
+            record["measurement_projection"]["metrics"]["m"]["value"]["text"] = "1"
+            record["contract"] = "cat-cafe.observation/v6"
+            with contextlib.closing(sqlite3.connect(path)) as db, db:
+                db.execute("UPDATE journal SET interpretation=? WHERE revision=3",(cli.encode(record),))
+            with self.assertRaisesRegex(ValueError,"interpreted under 'cat-cafe.observation/v6'"):
+                cli.stored(path)
+            self.assertEqual(cli.receipts(path)["receipts"][0]["id"],pending["receipt_id"])
 
     def test_every_derived_status_is_checked_against_the_response(self):
         claim = {"op": "claim", "id": "1.0", "binding": {
@@ -1555,9 +1563,16 @@ class ContractTests(unittest.TestCase):
                 done = subprocess.run([sys.executable, str(ROOT / "scripts/gamelan_cli.py"), "init", str(run),
                                        str(ROOT / "assets/two-researchers.json")],
                                       stdout=write_end, stderr=subprocess.PIPE, text=True, timeout=120)
+                # stdout and stderr both a closed pipe (`2>&1 | head`): exit's
+                # flush of either must not replace the status with 120.
+                both = subprocess.run([sys.executable, str(ROOT / "scripts/gamelan_cli.py"), "init",
+                                       str(Path(tmp) / "both.sqlite"), str(ROOT / "assets/two-researchers.json")],
+                                      stdout=write_end, stderr=write_end, timeout=120)
             finally:
                 os.close(write_end)
             self.assertEqual(done.returncode, 0, done.stderr)
+            self.assertEqual(both.returncode, 0)
+            self.assertEqual(cli.stored(Path(tmp) / "both.sqlite")["revision"], 0)
             # The run holds this result: stderr points there instead of
             # copying it (a `show` result may be large or confidential).
             self.assertIn("result could not be written to stdout; inspect the run", done.stderr)

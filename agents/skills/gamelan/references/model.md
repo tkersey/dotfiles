@@ -23,7 +23,8 @@ continuations, or fail-open check machinery.
 
 All output is JSON. Nonzero exit means the requested operation was not
 established. If an established operation's result cannot be written (for
-example a closed pipe), the exit status still reflects the operation.
+example a closed pipe, even with stderr closed too), the exit status still
+reflects the operation.
 observation_not_committed, the only copy of its evidence, is then written to
 stderr in full; any other result is recovered by inspecting the run, as stderr
 says. A mutation uses a compare-and-commit revision in an SQLite
@@ -69,7 +70,7 @@ The raw custody commands (`receipts` and `show --receipt`) require only Python
 3.11+ and SQLite, not the Gamelan package, an available program, or successful
 replay. The list is index metadata; the selected receipt's body is checked
 against its digest before return. CAT Cafe interpretation
-(`cat-cafe.observation/v6`) is derived after receipt custody, then retained
+(`cat-cafe.observation/v7`) is derived after receipt custody, then retained
 with its contract identity and the envelope digest in the semantic journal. It
 checks every status CAT Cafe derives from a response (coverage, job progress
 and measurement) against that response, and canonicalizes measurements.
@@ -77,7 +78,9 @@ Replay consumes the recorded interpretation and checks the successor digest,
 without importing CAT Cafe. An unavailable or incompatible interpreter leaves
 the receipt pending; resume assimilation with a matching CAT Cafe
 (`--cat-cafe-dir`, or the one installed beside Gamelan), or explicitly retain
-without evaluation. This does not authenticate manual observations.
+without evaluation. This does not authenticate manual observations. Replay
+refuses an interpretation journaled under another observation contract, naming
+both; the raw custody commands still read that run.
 `show --id` requires semantic replay. Replay and pending-receipt admission
 also verify stored receipt body digests; the store is not tamper-proof.
 

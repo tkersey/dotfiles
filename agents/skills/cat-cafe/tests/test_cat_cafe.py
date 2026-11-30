@@ -543,6 +543,15 @@ class Tests(unittest.TestCase):
         self.assertIn("ran, but its result could not be written", done.stderr)
         self.assertEqual(json.loads(done.stderr.splitlines()[-1])["data"]["counts"]["false_fail"], 1)
         self.assertNotIn("Exception ignored", done.stderr)
+        # stderr closed too (`2>&1 | head`): exit's flush must not make it 120.
+        read_end, write_end = os.pipe()
+        os.close(read_end)
+        try:
+            both = __import__("subprocess").run([sys.executable, str(script), "calibrate.binary", "--args", args],
+                                                stdout=write_end, stderr=write_end, timeout=60)
+        finally:
+            os.close(write_end)
+        self.assertEqual(both.returncode, 1)
 
     def test_closed_pipe_keeps_a_rejection_exit_2(self):
         # Nothing ran: the status must stay 2, not become the interpreter's 120.
@@ -569,6 +578,19 @@ class Tests(unittest.TestCase):
         for url in ("http://127.0.0.1:8080", "http://localhost:8080", "http://1e100.net"):
             Client(url, "w", "p")
 
+    def test_an_origin_has_one_spelling(self):
+        # Each spelling would be a separate scope and grant identity.
+        for url, canonical in (("http://LOCALHOST:8000", "http://localhost:8000"),
+                               ("http://localhost:08000", "http://localhost:8000"),
+                               ("http://[0:0::1]:8000", "http://[::1]:8000"),
+                               ("http://[::A]:8000", "http://[::a]:8000"),
+                               ("http://localhost:80", "http://localhost"),
+                               ("https://example.com:443/", "https://example.com")):
+            with self.subTest(url=url), self.assertRaisesRegex(ContractError, __import__("re").escape(canonical) + "$"):
+                Client(url, "w", "p")
+        for url in ("http://localhost:8000", "http://[::1]:8000", "https://example.com:8443", "http://localhost/"):
+            Client(url, "w", "p")
+
     def test_loopback_is_one_predicate_for_validation_and_bypass(self):
         import cat_cafe
         for host in ("localhost", "cat.localhost", "127.0.0.1", "127.8.9.10", "::1"):
@@ -584,9 +606,9 @@ class Tests(unittest.TestCase):
         # One owner of the expected-revision rule: whatever derive_status
         # names for a response is admissible when attested.
         import cat_cafe
+        # (An ill-formed postcondition derives no status at all; see
+        # test_attested_status_gets_the_acquired_derivation.)
         for args, data in (({"job_id": "j", "expected_revision_id": "v1"},
-                            {"id": "j", "status": "pending", "revision_id": "v2"}),
-                           ({"job_id": "j", "expected_revision_id": ""},
                             {"id": "j", "status": "pending", "revision_id": "v2"}),
                            ({"job_id": "j"}, {"id": "j", "status": "pending", "revision_id": "v2"})):
             with self.subTest(args=args):
@@ -623,8 +645,18 @@ class Tests(unittest.TestCase):
             with self.subTest(status=status, data=data):
                 decision = cat_cafe.admit_observation(
                     {"operation": "jobs.get", "status": status, "data": data}, args, "read")
-                self.assertEqual(decision["contract"], "cat-cafe.observation/v6")
+                self.assertEqual(decision["contract"], "cat-cafe.observation/v7")
                 self.assertEqual(decision.get("status_inconsistent", False), not consistent)
+        # Contract v7: only the job operations take the postcondition, and
+        # only as a nonblank string; elsewhere no status is derived.
+        for name, arguments, data in (
+                ("traces.get", {"trace_id": "t", "expected_revision_id": "r"}, {"trace_id": "t"}),
+                ("jobs.get", {"job_id": "j", "expected_revision_id": 5}, {"id": "j", "status": "pending"}),
+                ("jobs.get", {"job_id": "j", "expected_revision_id": ""}, {"id": "j", "status": "pending"})):
+            with self.subTest(name=name, arguments=arguments):
+                decision = cat_cafe.admit_observation(
+                    {"operation": name, "status": "measurement_mismatch", "data": data}, arguments, "read")
+                self.assertTrue(decision["status_inconsistent"])
 
     def test_deeply_nested_arguments_are_a_local_rejection(self):
         out = io.StringIO()

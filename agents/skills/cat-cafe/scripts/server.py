@@ -1216,16 +1216,26 @@ def pidfd_signal(state, pid, sig):
     return True
 
 
-def signal_if_owned(state, sig):
-    try:
-        signal_owned(state, sig)
-    except (ServerError, OSError):
-        observed = ownership(state)
-        if observed == "stopped":
+def signal_if_owned(state, sig, deadline):
+    """Deliver sig while the recorded process is provably ours; return without
+    signalling only once its exit is established. An identity that cannot be
+    read while the process remains (a transient /proc or ps failure, or an
+    exit in progress) is re-observed until the deadline, never taken as
+    delivery; the deadline then fails with the record retained."""
+    while True:
+        try:
+            signal_owned(state, sig)
             return
-        if observed != "owned" and exiting_or_stopped(state):
-            return  # exiting with its identity unreadable, or just exited: never signal blindly
-        raise
+        except (ServerError, OSError) as exc:
+            observed = shutdown_observation(state)
+            if observed == "stopped":
+                return
+            if observed == "changed":
+                raise
+            if time.monotonic() >= deadline:
+                raise ServerError(f"{signal.Signals(sig).name} not delivered before its deadline "
+                                  "(ownership not re-witnessed, or the signal refused); retain record") from exc
+        time.sleep(0.1)
 
 
 def same_linux_generation(state):
@@ -1233,13 +1243,12 @@ def same_linux_generation(state):
     return generation_relation(state) == "same"
 
 
-def await_shutdown(state, timeout):
-    deadline = time.monotonic() + timeout
+def await_shutdown(state, deadline):
     while True:
-        observed = ownership(state)
+        observed = shutdown_observation(state)
         if observed == "stopped":
             return True
-        if observed != "owned" and not exiting_or_stopped(state):
+        if observed == "changed":
             raise ServerError("server ownership changed or is unknown during shutdown; retain record")
         if time.monotonic() >= deadline:
             return False
@@ -1265,10 +1274,17 @@ def recorded_process_running(state):
     return same_linux_generation(state) or same_darwin_start(state)
 
 
-def exiting_or_stopped(state):
-    """Still exiting (recorded process at its PID), or finished exiting
-    between two observations: re-observed, never assumed."""
-    return recorded_process_running(state) or ownership(state) == "stopped"
+def shutdown_observation(state):
+    """The one observation signalling and waiting share: "owned", "stopped",
+    "unwitnessed" (the recorded process remains at its PID with its identity
+    unreadable: keep observing, never a signal authority) or "changed". An
+    exit between two observations is re-observed, never assumed."""
+    observed = ownership(state)
+    if observed in ("owned", "stopped"):
+        return observed
+    if recorded_process_running(state):
+        return "unwitnessed"
+    return "stopped" if ownership(state) == "stopped" else "changed"
 
 
 def stop(data, timeout=15, *, admission_timeout=ADMISSION_TIMEOUT):
@@ -1287,10 +1303,12 @@ def stop(data, timeout=15, *, admission_timeout=ADMISSION_TIMEOUT):
         if observed == "owned":
             state["phase"] = "stopping"
             atomic_json(data / "server.json", state)
-            signal_if_owned(state, signal.SIGTERM)
-            if not await_shutdown(state, timeout):
-                signal_if_owned(state, signal.SIGKILL)
-                if not await_shutdown(state, 5):
+            grace = time.monotonic() + timeout
+            signal_if_owned(state, signal.SIGTERM, grace)
+            if not await_shutdown(state, grace):
+                final = time.monotonic() + 5
+                signal_if_owned(state, signal.SIGKILL, final)
+                if not await_shutdown(state, final):
                     raise ServerError("server shutdown not established; retain record")
         # A plugin may outlive its leader (exited on SIGTERM, killed, or dead
         # on its own before this stop).
@@ -1470,7 +1488,7 @@ def env_boundary(raw):
         # The output is env's product: losing it is a failure.
         return emit(captured.getvalue().rstrip("\n"), 0, lost=1)
     warn(captured.getvalue().rstrip("\n"))
-    return emit("false", code)
+    return emit("false", code or 2)  # no export reached stdout: never 0, help included
 
 
 def run(raw):
@@ -1531,23 +1549,38 @@ def warn(text):
 
 def emit(text, code, lost=None):
     """Write a result; the exit status reflects the command, not delivery
-    (unless the output is the product: then `lost` is the status).
-
-    stdout to a pipe is block-buffered: flush here so a closed reader cannot
-    fail at interpreter exit and replace the status (a started server, say).
-    """
+    (unless the output is the product: then `lost` is the status). Flushed
+    here, so a loss is known now; settle_streams keeps interpreter exit from
+    replacing the status."""
     try:
         print(text)
         sys.stdout.flush()
     except (OSError, ValueError, AttributeError):  # closed, or no stdout at all
         warn("result could not be written to stdout; it follows:\n" + text)
-        with contextlib.suppress(OSError, ValueError, AttributeError):
-            devnull = os.open(os.devnull, os.O_WRONLY)
-            os.dup2(devnull, sys.stdout.fileno())
-            os.close(devnull)
         return code if lost is None else lost
     return code
 
 
+def settle_streams():
+    """Interpreter exit flushes stdout and stderr, and a failed flush there
+    replaces the exit status with 120. Flush both now, and point a stream
+    that cannot be written at /dev/null, so the status stands whatever was
+    lost (stdout and stderr may both be a closed pipe: `2>&1 | head`)."""
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.flush()
+        except (OSError, ValueError, AttributeError):  # closed pipe or file, or None
+            with contextlib.suppress(OSError, ValueError, AttributeError):
+                devnull = os.open(os.devnull, os.O_WRONLY)
+                try:
+                    os.dup2(devnull, stream.fileno())
+                finally:
+                    os.close(devnull)
+
+
 if __name__ == "__main__":
-    sys.exit(main())
+    try:
+        exit_status = main()
+    finally:
+        settle_streams()
+    sys.exit(exit_status)

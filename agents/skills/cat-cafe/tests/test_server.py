@@ -558,11 +558,17 @@ class ServerTests(unittest.TestCase):
             done = subprocess.run([sys.executable, str(Path(server.__file__)), "status",
                                    "--data-dir", str(self.data)],
                                   stdout=write_end, stderr=subprocess.PIPE, text=True, timeout=60)
+            # stdout and stderr both a closed pipe (`2>&1 | head`): exit's
+            # flush of either must not replace the status with 120.
+            both = subprocess.run([sys.executable, str(Path(server.__file__)), "status",
+                                   "--data-dir", str(self.data)],
+                                  stdout=write_end, stderr=write_end, timeout=60)
         finally:
             os.close(write_end)
         self.assertEqual(done.returncode, 0, done.stderr)
         self.assertEqual(json.loads(done.stderr.split("it follows:\n", 1)[1])["status"], "unrecorded")
         self.assertNotIn("Exception ignored", done.stderr)
+        self.assertEqual(both.returncode, 0)
 
     def test_launch_handles_never_outlive_their_child(self):
         # A reaped launch's PID may later belong to a host's own child: the
@@ -858,7 +864,7 @@ class ServerTests(unittest.TestCase):
         state = {"pid": 4242}
         with patch.object(server, "ownership", side_effect=["unknown", "stopped", "stopped"]), \
                 patch.object(server, "recorded_process_running", return_value=False):
-            self.assertTrue(server.await_shutdown(state, 5))
+            self.assertTrue(server.await_shutdown(state, time.monotonic() + 5))
 
     def test_reconcile_refuses_while_the_recorded_process_runs(self):
         # Ownership unknown (e.g. identity unreadable), but the recorded
@@ -878,7 +884,7 @@ class ServerTests(unittest.TestCase):
                      ["--timeout", "env"], ["env", "--data-dir", str(self.data)]):
             out, err = io.StringIO(), io.StringIO()
             with self.subTest(argv=argv), contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
-                server.main(argv)
+                self.assertNotEqual(server.main(argv), 0, argv)
             self.assertEqual(out.getvalue(), "false\n", argv)
         out = io.StringIO()
         with contextlib.redirect_stdout(out), patch.object(sys, "stderr", None):
@@ -889,7 +895,35 @@ class ServerTests(unittest.TestCase):
         with patch.object(server, "signal_owned", side_effect=server.ServerError("ownership changed")), \
                 patch.object(server, "ownership", side_effect=["unknown", "stopped"]), \
                 patch.object(server, "recorded_process_running", return_value=False):
-            server.signal_if_owned({"pid": 4242}, signal.SIGKILL)
+            server.signal_if_owned({"pid": 4242}, signal.SIGKILL, time.monotonic() + 5)
+
+    def test_a_signal_attempt_never_counts_an_unsent_signal(self):
+        # The recorded process remains with its identity unreadable: keep
+        # observing until the deadline, then fail; never return as if sent.
+        with patch.object(server, "signal_owned", side_effect=server.ServerError("ownership changed")), \
+                patch.object(server, "ownership", return_value="unknown"), \
+                patch.object(server, "recorded_process_running", return_value=True):
+            with self.assertRaisesRegex(server.ServerError, "SIGTERM not delivered before its deadline"):
+                server.signal_if_owned({"pid": 4242}, signal.SIGTERM, time.monotonic() + 0.3)
+
+    def test_stop_never_skips_sigterm_on_a_transient_identity_miss(self):
+        # A /proc read or ps fork fails briefly while the server runs: the
+        # attempt re-observes and delivers SIGTERM, not SIGKILL after grace.
+        server.start(self.data, free_ports(), self.archive)
+        real_ours, real_signal = server.ours, server.signal_owned
+        misses, delivered = [2], []
+        def ours(state):
+            if state.get("phase") == "stopping" and misses[0]:
+                misses[0] -= 1
+                return False
+            return real_ours(state)
+        def signal_owned(state, sig):
+            real_signal(state, sig)
+            delivered.append(sig)
+        with patch.object(server, "ours", side_effect=ours), \
+                patch.object(server, "signal_owned", side_effect=signal_owned):
+            self.assertEqual(server.stop(self.data, timeout=5)["status"], "stopped")
+        self.assertEqual((misses[0], delivered), (0, [signal.SIGTERM]))
 
     def test_start_completes_a_healthy_interrupted_launch(self):
         ports = free_ports()
@@ -1080,13 +1114,13 @@ class ServerTests(unittest.TestCase):
                 patch.object(server, "same_domain", return_value=True), \
                 patch.object(server, "ownership", side_effect=["owned", "unknown", "unknown", "stopped"]), \
                 patch.object(server, "linux_generation", return_value=("b1", "33")):
-            self.assertTrue(server.await_shutdown(state, 5))
+            self.assertTrue(server.await_shutdown(state, time.monotonic() + 5))
         with patch.object(server.sys, "platform", "linux"), \
                 patch.object(server, "same_domain", return_value=True), \
                 patch.object(server, "ownership", return_value="unknown"), \
                 patch.object(server, "linux_generation", return_value=None):
             with self.assertRaisesRegex(server.ServerError, "unknown during shutdown"):
-                server.await_shutdown(state, 5)
+                server.await_shutdown(state, time.monotonic() + 5)
 
     def test_orphan_reservation_requires_exact_retirement_decision(self):
         ports = free_ports()
@@ -1191,7 +1225,7 @@ class ServerTests(unittest.TestCase):
                 patch.object(server, "ownership", return_value="unknown"), \
                 patch.object(server, "linux_generation") as generation:
             with self.assertRaisesRegex(server.ServerError, "unknown during shutdown"):
-                server.await_shutdown(state, 5)
+                server.await_shutdown(state, time.monotonic() + 5)
             generation.assert_not_called()
 
     def test_launch_is_recognized_from_another_state_root(self):

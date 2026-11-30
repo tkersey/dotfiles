@@ -195,6 +195,11 @@ LOCAL = {
 }
 
 
+# The operations whose responses carry the job's evaluator revision: the
+# only ones taking expected_revision_id.
+REVISION_POSTCONDITION = frozenset({"jobs.submit", "jobs.get"})
+
+
 def describe(name):
     if name in LOCAL:
         return {"operation": name, "effect": "local", "arguments": LOCAL[name]}
@@ -202,7 +207,7 @@ def describe(name):
         raise ContractError("unknown operation")
     op = OPERATIONS[name]
     schema = op.schema()
-    if name in {"jobs.submit", "jobs.get"}:
+    if name in REVISION_POSTCONDITION:
         # Client-side postcondition, not a server-side revision selector.
         schema["properties"]["expected_revision_id"] = {"type": "string", "minLength": 1}
     return {"operation": name, "effect": op.effect, "arguments": schema}
@@ -354,6 +359,14 @@ class Client:
                 raise ValueError("invalid authority")
         except ValueError as exc:
             raise ContractError("CAT_CAFE_URL must have an unambiguous ASCII authority") from exc
+        # One spelling per origin: the authority exactly as it serializes
+        # (lowercase host, compressed IPv6, a decimal port without leading
+        # zeros, the scheme's default port omitted).
+        canonical = "[" + ipaddress.IPv6Address(host).compressed + "]" if ":" in host else host
+        if u.port is not None and u.port != {"http": 80, "https": 443}[u.scheme]:
+            canonical += f":{u.port}"
+        if u.netloc != canonical:
+            raise ContractError(f"CAT_CAFE_URL must spell its origin canonically: {u.scheme}://{canonical}")
         if self.token and u.scheme != "https":
             raise ContractError("bearer credentials require HTTPS")
         segment(self.workspace)
@@ -473,7 +486,7 @@ def decimal_score(text):
     return Fraction(text)
 
 
-INTERPRETATION_CONTRACT = "cat-cafe.observation/v6"
+INTERPRETATION_CONTRACT = "cat-cafe.observation/v7"
 MEASUREMENT_OPERATIONS = frozenset({"jobs.get", "jobs.submit", "jobs.replay", "evaluators.test"})
 # Statuses interpret() derives from a response: coverage, job progress and
 # measurement. Each is a claim about that response and is checked against it.
@@ -945,9 +958,13 @@ def derive_status(name, value, arguments):
     The one derivation for acquired responses and attested envelopes alike."""
     status = interpret(name, value, arguments)
     expected = (arguments or {}).get("expected_revision_id")
-    if expected is not None and value.get("revision_id") != expected:
-        return "measurement_mismatch"
-    return status
+    if expected is None:
+        return status
+    if name not in REVISION_POSTCONDITION or not isinstance(expected, str) or not expected:
+        # Arguments claimed by hand need not have met the operation schema.
+        raise TypeError("expected_revision_id is a nonblank string postcondition of "
+                        "jobs.submit and jobs.get only")
+    return "measurement_mismatch" if value.get("revision_id") != expected else status
 
 
 def admit_observation(envelope, arguments, effect):
@@ -1043,8 +1060,8 @@ def main(argv=None):
 def emit(text, code, lost, context):
     """Write one JSON result, returning code, or lost if stdout fails.
 
-    stdout to a pipe is block-buffered: flush here, so a closed reader fails
-    now rather than at interpreter exit, where status 120 would replace code.
+    stdout to a pipe is block-buffered: flush here, so a loss is known now;
+    settle_streams keeps interpreter exit from replacing the status.
     """
     try:
         print(text)
@@ -1055,14 +1072,30 @@ def emit(text, code, lost, context):
             print(f"{context}: {exc}; it follows:", file=sys.stderr)
             print(text, file=sys.stderr)
             sys.stderr.flush()
-        with contextlib.suppress(OSError, ValueError, AttributeError):
-            # The exit-time flush must not fail again and replace the status.
-            devnull = os.open(os.devnull, os.O_WRONLY)
-            os.dup2(devnull, sys.stdout.fileno())
-            os.close(devnull)
         return lost
     return code
 
 
+def settle_streams():
+    """Interpreter exit flushes stdout and stderr, and a failed flush there
+    replaces the exit status with 120. Flush both now, and point a stream
+    that cannot be written at /dev/null, so the status stands whatever was
+    lost (stdout and stderr may both be a closed pipe: `2>&1 | head`)."""
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.flush()
+        except (OSError, ValueError, AttributeError):  # closed pipe or file, or None
+            with contextlib.suppress(OSError, ValueError, AttributeError):
+                devnull = os.open(os.devnull, os.O_WRONLY)
+                try:
+                    os.dup2(devnull, stream.fileno())
+                finally:
+                    os.close(devnull)
+
+
 if __name__ == "__main__":
-    sys.exit(main())
+    try:
+        exit_status = main()
+    finally:
+        settle_streams()
+    sys.exit(exit_status)

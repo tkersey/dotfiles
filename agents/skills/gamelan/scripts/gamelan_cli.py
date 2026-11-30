@@ -25,7 +25,7 @@ CAT_FORMS = ({"type", "key", "operation", "arguments"},
 EFFECTS = ("paid_or_compute", "write", "ongoing")
 RECEIPTS = {"resolve", "cat-observe", "abandon", "decline"}
 STORE_VERSION = 1
-INTERPRETATION_CONTRACT = "cat-cafe.observation/v6"
+INTERPRETATION_CONTRACT = "cat-cafe.observation/v7"
 # Statuses CAT Cafe derives from a response; its interpreter checks each.
 INTERPRETED = ("ok", "partial", "pending", "unverified_measurement", "inconclusive",
                "measurement_failed")
@@ -325,6 +325,10 @@ def derive_interpretation(operation, item, cat_module=None, retain_reason=None):
 
 def cat_observation(item, envelope_json, interpretation):
     envelope = cat_attribution(item, envelope_json)
+    recorded = interpretation.get("contract") if isinstance(interpretation, dict) else None
+    require(not isinstance(recorded, str) or recorded == INTERPRETATION_CONTRACT,
+            f"observation interpreted under {recorded[:64]!r}; this version replays only "
+            f"{INTERPRETATION_CONTRACT}: preserve the run (receipts still reads its custody)")
     require(isinstance(interpretation, dict) and interpretation.get("contract") == INTERPRETATION_CONTRACT and
             interpretation.get("envelope_sha256") == evidence_ref(envelope_json)["sha256"],
             "recorded interpretation does not identify the receipt")
@@ -1378,14 +1382,13 @@ def main(argv=None):
 
 
 def emit(text, code, keep=False):
-    """Write the result; the exit status reflects the operation, not delivery."""
+    """Write the result; the exit status reflects the operation, not delivery
+    (settle_streams keeps interpreter exit from replacing it)."""
     try:
         print(text)
         sys.stdout.flush()
     except (OSError, ValueError, AttributeError):
         # A closed pipe (or no stdout at all): the operation's outcome stands.
-        # Point stdout at /dev/null so the exit-time flush cannot fail again
-        # and replace this status.
         with contextlib.suppress(OSError, ValueError, AttributeError):
             if keep:
                 print("result could not be written to stdout; it follows:", file=sys.stderr)
@@ -1393,12 +1396,29 @@ def emit(text, code, keep=False):
             else:
                 print("result could not be written to stdout; inspect the run", file=sys.stderr)
             sys.stderr.flush()
-        with contextlib.suppress(OSError, ValueError, AttributeError):
-            devnull = os.open(os.devnull, os.O_WRONLY)
-            os.dup2(devnull, sys.stdout.fileno())
-            os.close(devnull)
     return code
 
 
+def settle_streams():
+    """Interpreter exit flushes stdout and stderr, and a failed flush there
+    replaces the exit status with 120. Flush both now, and point a stream
+    that cannot be written at /dev/null, so the status stands whatever was
+    lost (stdout and stderr may both be a closed pipe: `2>&1 | head`)."""
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.flush()
+        except (OSError, ValueError, AttributeError):  # closed pipe or file, or None
+            with contextlib.suppress(OSError, ValueError, AttributeError):
+                devnull = os.open(os.devnull, os.O_WRONLY)
+                try:
+                    os.dup2(devnull, stream.fileno())
+                finally:
+                    os.close(devnull)
+
+
 if __name__ == "__main__":
-    sys.exit(main())
+    try:
+        exit_status = main()
+    finally:
+        settle_streams()
+    sys.exit(exit_status)
