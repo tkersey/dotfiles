@@ -225,7 +225,7 @@ def observation_domain():
     """Identify the local process/network observation domain, or fail closed."""
     if sys.platform == "linux":
         # /proc may have been mounted from another PID namespace.
-        if int(Path("/proc/self/stat").read_text().split(" ", 1)[0]) != os.getpid():
+        if int(Path("/proc/self/stat").read_bytes().split(b" ", 1)[0]) != os.getpid():
             raise ServerError("procfs does not describe this PID namespace")
         return {"platform": "linux",
                 "boot": Path("/proc/sys/kernel/random/boot_id").read_text().strip(),
@@ -509,12 +509,18 @@ def valid_pid(pid):
     return type(pid) is int and 1 < pid <= 2**31 - 1
 
 
-def ps(pid, *columns):
+def run_ps(args):
     """ps output is part of the ownership witness, so it has one spelling: a
-    fixed locale and timezone, never the caller's TZ or LC_* settings."""
+    fixed locale and timezone, never the caller's TZ or LC_* settings. Under
+    LC_ALL=C, ps escapes any non-ASCII or non-printable byte (vis(3)), so its
+    output is ASCII whatever processes are named or carry; surrogateescape
+    keeps decoding total regardless."""
     env = {"PATH": os.environ.get("PATH") or "/usr/bin:/bin", "LC_ALL": "C", "TZ": "UTC0"}
-    args = ["ps", "-ww"] + [arg for column in columns for arg in ("-o", column + "=")]
-    return subprocess.run(args + ["-p", str(pid)], capture_output=True, text=True, env=env)
+    return subprocess.run(["ps", *args], capture_output=True, text=True, errors="surrogateescape", env=env)
+
+
+def ps(pid, *columns):
+    return run_ps(["-ww"] + [arg for column in columns for arg in ("-o", column + "=")] + ["-p", str(pid)])
 
 
 # Each child this process launched, by PID, until its own Popen reaps it.
@@ -719,8 +725,7 @@ def launch_token_carriers(generation):
                 except OSError:
                     continue
         return found
-    env = {"PATH": os.environ.get("PATH") or "/usr/bin:/bin", "LC_ALL": "C", "TZ": "UTC0"}
-    done = subprocess.run(["ps", "-A", "-wwE", "-o", "pid=,command="], capture_output=True, text=True, env=env)
+    done = run_ps(["-A", "-wwE", "-o", "pid=,command="])
     found = []
     for line in done.stdout.splitlines():
         pid, _, rest = line.strip().partition(" ")
@@ -1149,8 +1154,7 @@ def group_members(pgid):
                 except (OSError, ValueError, IndexError) as exc:
                     raise ServerError("process group inspection failed; retain record") from exc
         return members
-    env = {"PATH": os.environ.get("PATH") or "/usr/bin:/bin", "LC_ALL": "C", "TZ": "UTC0"}
-    done = subprocess.run(["ps", "-A", "-o", "pid=,pgid="], capture_output=True, text=True, env=env)
+    done = run_ps(["-A", "-o", "pid=,pgid="])
     if done.returncode != 0:
         # A failed inspection is not an empty group: the caller keeps the record.
         raise ServerError("process group inspection failed; retain record")
@@ -1169,9 +1173,7 @@ def carries_launch(pid, generation):
     try:
         if sys.platform == "linux":
             return token.encode() in (Path("/proc") / str(pid) / "environ").read_bytes().split(b"\0")
-        env = {"PATH": os.environ.get("PATH") or "/usr/bin:/bin", "LC_ALL": "C", "TZ": "UTC0"}
-        done = subprocess.run(["ps", "-wwE", "-o", "command=", "-p", str(pid)],
-                              capture_output=True, text=True, env=env)
+        done = run_ps(["-wwE", "-o", "command=", "-p", str(pid)])
     except OSError:
         return False
     return done.returncode == 0 and token in done.stdout.split()
@@ -1207,7 +1209,9 @@ def end_launch_group(state):
         if not members:
             return True
         if not any(carries_launch(member, generation) for member in members):
-            return False
+            # Members that exited while being read prove nothing and need
+            # nothing: unsettled only while unproven members still live.
+            return not live_members(pgid)
         signal_group(pgid, signal.SIGKILL)
         deadline = time.monotonic() + 2
         while live_members(pgid):

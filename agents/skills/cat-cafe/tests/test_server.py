@@ -974,6 +974,33 @@ class ServerTests(unittest.TestCase):
             self.written_pid(self.data / "plugin.pid")
         self.assertIsNotNone(server.read_state(self.data))
 
+    def test_no_process_name_or_environment_breaks_an_observation(self):
+        # This process's own name may be anything too (a host process loads
+        # this module, or renames itself): the domain reads /proc/self/stat as bytes.
+        stat = f"{os.getpid()} (we) \xff) S 1 1 1 0 -1 0 0 0 0 0 0 0 0 0 20 0 1 0 7 0 0\n".encode("latin-1")
+        def read_bytes(path):
+            return stat if path.name == "stat" else b""
+        def read_text(path):
+            return stat.decode() if path.name == "stat" else "b1\n"  # strict, like the real one
+        with patch.object(server.sys, "platform", "linux"), \
+                patch.object(server.Path, "read_bytes", read_bytes), \
+                patch.object(server.Path, "read_text", read_text), \
+                patch.object(server.os, "readlink", return_value="pid:[1]"):
+            self.assertEqual(server.observation_domain()["boot"], "b1")
+        # Another process's arguments or environment may hold any bytes: ps
+        # (LC_ALL=C) escapes them, so a process and the host-wide scan still read.
+        generation = "g" + os.urandom(8).hex()
+        child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"],
+                                 env={**os.environ, server.LAUNCH_ENV: generation,
+                                      "CAT_CAFE_TEST_BYTES": os.fsdecode(b"\xff\xfe")})
+        self.addCleanup(child.wait)
+        self.addCleanup(child.kill)
+        deadline = time.monotonic() + 10
+        while not server.carries_launch(child.pid, generation):
+            self.assertLess(time.monotonic(), deadline, "child environment never observed")
+            time.sleep(0.05)
+        self.assertIn(child.pid, server.launch_token_carriers(generation))
+
     def test_procfs_stat_parses_any_process_name(self):
         # A process may name itself anything, a ")" or undecodable bytes included.
         line = b"4242 (we) \xff) S 1 4242 4242 0 -1 0 0 0 0 0 0 0 0 0 20 0 1 0 12345 0 0\n"
@@ -1009,6 +1036,9 @@ class ServerTests(unittest.TestCase):
                     self.assertFalse(server.end_launch_group(state))  # unproven members remain
                 with patch.object(server, "live_members", side_effect=server.ServerError("failed")):
                     self.assertFalse(server.end_launch_group(state))  # inspection failed
+                with patch.object(server, "live_members", side_effect=[[1, 2], []]), \
+                        patch.object(server, "carries_launch", return_value=False):
+                    self.assertTrue(server.end_launch_group(state))  # exited while being read
                 killed.assert_not_called()
                 with patch.object(server, "live_members", side_effect=[[1, 2], []]), \
                         patch.object(server, "carries_launch", return_value=True):
