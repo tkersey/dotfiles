@@ -76,8 +76,8 @@ def default_data_dir():
 
 
 def canonical_data_dir(data):
-    """The one identity of a data directory: every command, the record's
-    data_dir, its archives and the CLI's report all name it this way."""
+    """The one identity of a data directory: every command and the record's
+    data_dir name it this way."""
     return Path(data).expanduser().resolve()
 
 
@@ -795,6 +795,11 @@ def superseded(state):
 
 def ownership(state):
     """Classify recorded evidence, not merely the current occupant of a PID."""
+    if isinstance(state.get("unsettled"), dict):
+        # Marked only once its leader's exit was established (settle_record):
+        # stopped, whoever holds the PID now. Its group is re-examined on
+        # retirement, never signalled without the generation's proof.
+        return "stopped"
     if not same_domain(state):
         return "unknown"
     pid = state.get("pid")
@@ -1120,10 +1125,14 @@ def start_locked(data, ports, archive, timeout, providers):
                 LAUNCHED.pop(process.pid, None)
             # Whatever survives the leader (it may have crashed after spawning
             # a plugin), where the group is provably the launch's.
-            retire_launch(data, state, release=not refused)
+            unsettled = retire_launch(data, state, release=not refused)
         except Exception as cleanup:
             raise ServerError(f"launch cleanup failed ({cleanup}); launch record retained; "
                               f"launch failed first: {failure}") from failure
+        if unsettled and isinstance(failure, Exception):
+            raise ServerError(f"{failure}\nIts process group is unsettled (members may still run); its record "
+                              "and endpoint reservation are kept. Once they have ended, retire it with "
+                              f"reconcile --expected-record {unsettled['record_sha256']}") from failure
         raise
 
 
@@ -1205,8 +1214,9 @@ def end_launch_group(state):
     the group ended, another process holds the recorded PID (an id in use as
     a group id is never reissued), or the proven group emptied after SIGKILL.
     Unsettled (False): members remain that no proof covers, inspection
-    failed, or members outlived SIGKILL. The caller then archives the record
-    instead of deleting it: the generation is never lost, and nothing blocks.
+    failed, or members outlived SIGKILL. The record (with the generation)
+    and its reservation are then kept, marked, until a later retirement
+    settles the group or reconcile retires it.
     """
     pgid, generation = state.get("pid"), state.get("generation")
     if not valid_pid(pgid) or not isinstance(generation, str):
@@ -1264,6 +1274,8 @@ def settle_record(data, state, settled):
     if settled:
         record.unlink(missing_ok=True)
         return {}
+    if isinstance(state.get("unsettled"), dict):
+        return {"launch_group": "unsettled", **record_ref(state)}  # already marked
     marked = {**state, "unsettled": {
         "reason": "launch group not established ended",
         "at": time.strftime("%Y%m%dT%H%M%SZ", time.gmtime())}}

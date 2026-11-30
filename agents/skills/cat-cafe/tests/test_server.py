@@ -922,6 +922,10 @@ class ServerTests(unittest.TestCase):
         with patch.object(server, "group_members", side_effect=unproven):
             result = server.stop(self.data)
             self.assertEqual((result["status"], result["launch_group"]), ("stopped", "unsettled"))
+            # Marked once: re-examination keeps the record and its digest
+            # (a second later, a rewritten mark would differ).
+            time.sleep(1.1)
+            self.assertEqual(server.stop(self.data)["record_sha256"], result["record_sha256"])
             kept = server.read_state(self.data)
             self.assertEqual((kept["generation"], "unsettled" in kept), (generation, True))
             shown = server.status(self.data)
@@ -938,6 +942,21 @@ class ServerTests(unittest.TestCase):
                              for group in server.reservations()["reservations"]))
         self.assertEqual(server.start(self.data, ports, self.archive)["status"], "running")
 
+    def test_a_marked_record_without_its_witness_is_still_re_examined(self):
+        # A start that failed before recording its witness: the mark itself
+        # establishes the leader exited, so status reports it and the next
+        # start re-examines (and here settles) it.
+        started = server.start(self.data, free_ports(), self.archive)
+        state = server.read_state(self.data)
+        os.kill(started["pid"], signal.SIGKILL)
+        self.assertTrue(self.gone(started["pid"]))
+        server.atomic_json(self.data / "server.json", {
+            **{k: v for k, v in state.items() if k != "process"}, "phase": "starting",
+            "unsettled": {"reason": "launch group not established ended", "at": "20260101T000000Z"}})
+        shown = server.status(self.data)
+        self.assertEqual((shown["status"], shown["launch_group"]), ("stopped", "unsettled"))
+        self.assertEqual(server.start(self.data, free_ports(), self.archive)["status"], "running")
+
     def test_a_failed_start_keeps_an_unsettled_record_until_it_settles(self):
         # The next start re-examines the kept record: its proven group is
         # ended then, and the start proceeds.
@@ -946,7 +965,8 @@ class ServerTests(unittest.TestCase):
         (self.data / "crash-after-plugin").touch()
         try:
             with patch.object(server, "end_launch_group", return_value=False):
-                with self.assertRaisesRegex(server.ServerError, "exited with status 3"):
+                with self.assertRaisesRegex(server.ServerError, r"(?s)exited with status 3.*unsettled.*"
+                                                                r"reconcile --expected-record [0-9a-f]{64}"):
                     server.start(self.data, free_ports(), self.archive)
         finally:
             plugin = self.written_pid(self.data / "plugin.pid")  # registers the stand-in's cleanup
