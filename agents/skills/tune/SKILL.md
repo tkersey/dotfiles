@@ -157,7 +157,8 @@ Load [create.md](create.md), [edit.md](edit.md), or [tuning.md](tuning.md) for t
 selected mode. Read [authoring.md](authoring.md) before selecting or realizing a
 package intervention, including proposal-only surgery. It owns progressive
 disclosure, cognitive compilation, semantic-weakness selection, package integrity,
-and the fresh-eyes pass. A diagnosis ending in `no-change` need not load authoring.
+package verification, and the fresh-eyes pass. A diagnosis ending in `no-change`
+need not load authoring.
 
 Load deeper references, scripts, assets, and definitions only when the mode or
 change depends on them; inspect affected integrations before editing. Root owns
@@ -187,6 +188,8 @@ Intervention selection: [authoring.md](authoring.md#intervention-selection).
 Decision instrumentation: [authoring.md](authoring.md#decision-instrumentation).
 <a id="package-rules"></a>
 Package rules: [authoring.md](authoring.md#package-rules).
+<a id="package-verification"></a>
+Package verification: [authoring.md](authoring.md#package-verification).
 <a id="fresh-eyes-pass"></a>
 Fresh-eyes pass: [authoring.md](authoring.md#fresh-eyes-pass).
 <a id="create-mode"></a>

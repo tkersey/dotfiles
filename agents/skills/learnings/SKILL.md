@@ -1,15 +1,15 @@
 ---
 name: learnings
 description: >-
-  Recall and record lessons from past work. Use before a non-trivial decision in
-  an area past work touched (a recurring bug, a fragile system, a choice between
-  approaches) and after a surprise worth reusing: a fix that finally worked, a
-  fail-to-pass or flaky-to-stable fix, a gotcha or footgun, a workaround, a
-  retry loop, a strategy change, or a faster approach. Also when the user asks
-  "what do we already know about X?", wants lessons learned or takeaways, or
-  wants to search, browse, or correct learnings, and for admitting or
-  superseding learnings in memory. A check may end with nothing recorded; a
-  commit, PR, or handoff alone is not a trigger.
+  Recall and record lessons from past work (gotchas, footguns, workarounds,
+  fixes that finally worked, faster approaches). Use for "what do we already
+  know about X?", before a non-trivial decision in an area past work touched (a
+  recurring bug, a fragile system, a choice between approaches), and after a
+  surprise worth reusing: a fail-to-pass or flaky-to-stable fix, a gotcha, a
+  retry loop, a strategy change, or a faster method. Also when the user wants
+  lessons learned or takeaways, or to search, browse, or correct learnings, and
+  for admitting or superseding learnings in memory. A check may end with nothing
+  recorded; a commit, PR, or handoff alone is not a trigger.
 metadata:
   version: "8.5.0"
 ---

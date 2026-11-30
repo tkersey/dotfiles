@@ -150,18 +150,24 @@ Structural validation proves shape, not correctness, usefulness, or authority.
 - Keep the description under 1024 characters.
 - Put the purpose and the highest-yield observable cues in the first ~200
   characters. Codex trims every description evenly to fit its skills context
-  budget (212–216 characters with 68 catalog skills in November 2026), so later
-  text reaches Claude Code and the loaded skill but not Codex's skill list. A
-  current Codex session file shows the live width.
+  budget, so the width shrinks as more skills are enabled (observed in November
+  2026: 212–216 characters with 68 catalog skills, 412–416 with 46). Later text
+  reaches Claude Code and the loaded skill but not Codex's skill list. A current
+  Codex session file shows the live width.
 - Use standalone opening and closing frontmatter delimiter lines. Keep the raw
   `---` sequence out of the interior, including comments, keys, and values:
   Claude Code has been observed to terminate extraction at an embedded delimiter
   before interpreting YAML. Preserve literal syntax in the body or references.
-  In this source collection, run `uv run --no-project python -m unittest discover
-  -s agents/skills/tune/tests -p test_frontmatter.py` for frontmatter changes.
-  The check finds the intended standalone boundary independently and rejects
-  embedded delimiters. It supplements YAML validation; neither proves complete
-  native catalog rendering.
+  In this source collection, run this for frontmatter changes:
+
+  ```bash
+  uv run --no-project python -m unittest discover -s agents/skills/tune/tests -p test_frontmatter.py
+  ```
+
+  The check rejects embedded delimiters, non-key lines before the closing
+  delimiter (a missing boundary), and frontmatter without `name` and
+  `description`, across tracked and new skills but not ignored installs. It
+  supplements YAML validation; neither proves complete native catalog rendering.
 - Do not add README, INSTALL, or CHANGELOG files inside a skill package.
 - Do not add scripts that merely grade prose.
 - Do not add network dependencies, secrets, hidden global state, or
