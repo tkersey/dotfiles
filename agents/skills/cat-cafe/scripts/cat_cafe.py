@@ -272,8 +272,10 @@ def local_manager():
 
 
 def loopback_host(host):
-    """Whether an accepted origin host names this machine's loopback; the
-    proxy bypass and origin validation agree through this one predicate."""
+    """Whether an accepted origin host names this machine's loopback, for the
+    proxy bypass. Origin validation refuses the literal spellings this would
+    not recognize (IPv4-mapped, non-canonical numeric, trailing dot); a DNS
+    name that merely resolves to loopback is not loopback here."""
     if host == "localhost" or host.endswith(".localhost"):
         return True
     try:

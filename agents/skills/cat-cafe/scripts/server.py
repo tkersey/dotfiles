@@ -980,6 +980,12 @@ def start_locked(data, ports, archive, timeout, providers):
         if observed == "owned":
             if state["ports"] != ports or state.get("provider_enabled") != providers:
                 raise ServerError("server already runs with different configuration; stop it first")
+            if (state.get("phase") == "starting" and state.get("store_id") == store_identity(data)
+                    and healthy(state)):
+                # An interrupted launch whose witness ownership re-derived:
+                # finish what that start would have recorded.
+                state["phase"] = "running"
+                atomic_json(data / "server.json", state)
             if (state.get("phase") != "running" or state.get("store_id") != store_identity(data)
                     or not healthy(state)):
                 raise ServerError("owned server is unhealthy or storage changed; inspect before restart")
@@ -1217,8 +1223,8 @@ def signal_if_owned(state, sig):
         observed = ownership(state)
         if observed == "stopped":
             return
-        if observed != "owned" and recorded_process_running(state):
-            return  # exiting with its identity unreadable: keep observing, never signal blindly
+        if observed != "owned" and exiting_or_stopped(state):
+            return  # exiting with its identity unreadable, or just exited: never signal blindly
         raise
 
 
@@ -1233,9 +1239,7 @@ def await_shutdown(state, timeout):
         observed = ownership(state)
         if observed == "stopped":
             return True
-        if observed != "owned" and not recorded_process_running(state):
-            if ownership(state) == "stopped":
-                return True  # it finished exiting between the two observations
+        if observed != "owned" and not exiting_or_stopped(state):
             raise ServerError("server ownership changed or is unknown during shutdown; retain record")
         if time.monotonic() >= deadline:
             return False
@@ -1259,6 +1263,12 @@ def recorded_process_running(state):
     its Linux generation or macOS start time is still at the recorded PID.
     Enough to keep observing or to refuse retirement; never signal authority."""
     return same_linux_generation(state) or same_darwin_start(state)
+
+
+def exiting_or_stopped(state):
+    """Still exiting (recorded process at its PID), or finished exiting
+    between two observations: re-observed, never assumed."""
+    return recorded_process_running(state) or ownership(state) == "stopped"
 
 
 def stop(data, timeout=15, *, admission_timeout=ADMISSION_TIMEOUT):
@@ -1401,8 +1411,9 @@ def status(data, *, admission_timeout=ADMISSION_TIMEOUT):
 
 
 def build_parser(lenient=False):
-    """The CLI grammar; lenient converts no values (see invoked_command)."""
-    parser = argparse.ArgumentParser(description=__doc__,
+    """The CLI grammar; lenient converts no values and has no help action
+    (see invoked_command)."""
+    parser = argparse.ArgumentParser(description=__doc__, add_help=not lenient,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("command", choices=["start", "status", "env", "stop", "reservations", "reconcile"])
     parser.add_argument("--data-dir", help=f"server state, logs and data (default: STATE_ROOT/{VERSION})")
@@ -1428,7 +1439,7 @@ def invoked_command(raw):
     """The command argparse's own grammar (abbreviations, "--", option values)
     finds in raw, despite a value error in another argument."""
     try:
-        with contextlib.redirect_stderr(io.StringIO()):
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
             args, _ = build_parser(lenient=True).parse_known_args(raw)
     except SystemExit:
         return None
@@ -1436,22 +1447,38 @@ def invoked_command(raw):
 
 
 def main(argv=None):
-    parser = build_parser()
     raw = sys.argv[1:] if argv is None else list(argv)
+    command = invoked_command(raw)
+    if command == "env" or (command is None and "env" in raw):
+        return env_boundary(raw)
+    return run(raw)
+
+
+def env_boundary(raw):
+    """env's stdout is shell code for `eval`: only a successful export reaches
+    it. Whatever else the invocation would print there (usage, help, a stray
+    message) goes to stderr instead, and stdout gets `false` so the eval
+    fails. Enforced here, at the output, whatever path produced the output."""
+    captured = io.StringIO()
     try:
-        # argparse itself identifies the command (abbreviations, "--",
-        # option values); unknown arguments come back as extras.
-        args, extras = parser.parse_known_args(raw)
+        with contextlib.redirect_stdout(captured):
+            code = run(raw)
+        exported = code == 0
     except SystemExit as exc:
-        if exc.code not in (0, None) and invoked_command(raw) == "env":
-            # argparse reported the usage error on stderr; keep env's
-            # contract that a failure makes `eval "$(server.py env)"` fail.
-            return emit("false", exc.code)
-        raise
+        code, exported = (exc.code if isinstance(exc.code, int) else 0 if exc.code is None else 2), False
+    if exported:
+        # The output is env's product: losing it is a failure.
+        return emit(captured.getvalue().rstrip("\n"), 0, lost=1)
+    warn(captured.getvalue().rstrip("\n"))
+    return emit("false", code)
+
+
+def run(raw):
+    parser = build_parser()
+    # argparse itself identifies the command (abbreviations, "--", option
+    # values); unknown arguments come back as extras.
+    args, extras = parser.parse_known_args(raw)
     if extras:
-        if args.command == "env":
-            print(f"{parser.prog}: error: unrecognized arguments: {' '.join(extras)}", file=sys.stderr)
-            return emit("false", 2)
         parser.error("unrecognized arguments: " + " ".join(extras))
     try:
         if args.data_dir is not None and not args.data_dir.strip():
@@ -1477,9 +1504,8 @@ def main(argv=None):
                 if result["status"] != "running":
                     raise ServerError(f"no running CAT Cafe server for {data} "
                                       f"(status: {result['status']}); see status")
-                # env's output is its product: losing it is a failure.
-                return emit("\n".join(f"export {k}={shlex.quote(v)}" for k, v in result["env"].items()),
-                            0, lost=1)
+                print("\n".join(f"export {k}={shlex.quote(v)}" for k, v in result["env"].items()))
+                return 0  # env_boundary releases it
         return emit(json.dumps(result, indent=2, sort_keys=True), 0)
     except Busy as exc:
         failure = {"status": "busy", "message": str(exc)}
@@ -1489,11 +1515,18 @@ def main(argv=None):
         # Every command reports every failure, expected or not, as JSON.
         failure = {"status": "error", "message": f"unexpected {type(exc).__name__}: {exc}"}
     if args.command == "env":
-        # env's stdout is shell code for `eval`: report the failure on stderr
-        # and make the eval itself fail, never execute the message.
-        print(json.dumps(failure), file=sys.stderr)
-        return emit("false", 1)
+        warn(json.dumps(failure))  # env_boundary makes the eval fail
+        return 1
     return emit(json.dumps(failure), 1)
+
+
+def warn(text):
+    """Write to stderr only. With stderr closed (None), print(file=sys.stderr)
+    would write to stdout, which for env would reach `eval`."""
+    if text and sys.stderr is not None:
+        with contextlib.suppress(OSError, ValueError):
+            print(text, file=sys.stderr)
+            sys.stderr.flush()
 
 
 def emit(text, code, lost=None):
@@ -1507,10 +1540,7 @@ def emit(text, code, lost=None):
         print(text)
         sys.stdout.flush()
     except (OSError, ValueError, AttributeError):  # closed, or no stdout at all
-        with contextlib.suppress(OSError, ValueError, AttributeError):
-            print("result could not be written to stdout; it follows:", file=sys.stderr)
-            print(text, file=sys.stderr)
-            sys.stderr.flush()
+        warn("result could not be written to stdout; it follows:\n" + text)
         with contextlib.suppress(OSError, ValueError, AttributeError):
             devnull = os.open(os.devnull, os.O_WRONLY)
             os.dup2(devnull, sys.stdout.fileno())

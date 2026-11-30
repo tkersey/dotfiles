@@ -856,7 +856,7 @@ class ServerTests(unittest.TestCase):
 
     def test_shutdown_ends_well_when_the_process_exits_between_observations(self):
         state = {"pid": 4242}
-        with patch.object(server, "ownership", side_effect=["unknown", "stopped"]), \
+        with patch.object(server, "ownership", side_effect=["unknown", "stopped", "stopped"]), \
                 patch.object(server, "recorded_process_running", return_value=False):
             self.assertTrue(server.await_shutdown(state, 5))
 
@@ -870,6 +870,39 @@ class ServerTests(unittest.TestCase):
                 server.reconcile(self.data, "operator believes it stopped", expected_record=record)
         self.assertIsNotNone(server.read_state(self.data))
         self.assertEqual(server.stop(self.data)["status"], "stopped")
+
+    def test_env_stdout_carries_only_a_successful_export(self):
+        # Enforced at the output: whatever path runs (a missing value, help,
+        # an unknown flag, a failure with stderr closed), stdout is `false`.
+        for argv in (["env", "--data-dir"], ["env", "--help"], ["env", "--bogus", "--help"],
+                     ["--timeout", "env"], ["env", "--data-dir", str(self.data)]):
+            out, err = io.StringIO(), io.StringIO()
+            with self.subTest(argv=argv), contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                server.main(argv)
+            self.assertEqual(out.getvalue(), "false\n", argv)
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out), patch.object(sys, "stderr", None):
+            self.assertEqual(server.main(["env", "--data-dir", str(self.data)]), 1)
+        self.assertEqual(out.getvalue(), "false\n")
+
+    def test_escalation_ends_quietly_when_the_process_just_exited(self):
+        with patch.object(server, "signal_owned", side_effect=server.ServerError("ownership changed")), \
+                patch.object(server, "ownership", side_effect=["unknown", "stopped"]), \
+                patch.object(server, "recorded_process_running", return_value=False):
+            server.signal_if_owned({"pid": 4242}, signal.SIGKILL)
+
+    def test_start_completes_a_healthy_interrupted_launch(self):
+        ports = free_ports()
+        started = server.start(self.data, ports, self.archive)
+        state = server.read_state(self.data)
+        server.atomic_json(self.data / "server.json", {
+            **{k: v for k, v in state.items() if k != "process"}, "phase": "starting", "pid": None})
+        again = server.start(self.data, ports, self.archive)
+        self.assertTrue(again["already_running"])
+        self.assertEqual(again["pid"], started["pid"])
+        recorded = server.read_state(self.data)
+        self.assertEqual((recorded["phase"], recorded["pid"]), ("running", started["pid"]))
+        self.assertEqual(server.status(self.data)["status"], "running")
 
     def test_env_usage_errors_are_found_by_argparse_itself(self):
         for argv in (["--bogus", "env"], ["env", "--bogus"], ["--data-d", str(self.data), "env", "x"]):
