@@ -1,6 +1,13 @@
 ---
 name: cc
-description: "Drive native Claude Code reviews through `claude -p`: the bundled /review (standard) or a caller's exact review instructions with schema-enforced output (custom). Freeze the Git subject, enforce read-only execution, read back the exact session and original result, and follow up on that session. Not ultrareview, /security-review, --fix, or --comment."
+description: >-
+  Run a Claude Code review in a separate, read-only `claude -p` session: either
+  the bundled /review or the caller's exact review instructions with JSON-schema
+  output, then read back that session's result and send it follow-up questions.
+  Use when the user (often from Codex) says "ask Claude to review this", "get a
+  Claude Code review" or "second opinion from Claude" on a branch, commit range,
+  or current diff, or wants to follow up on an earlier Claude review session.
+  Not for applying fixes, posting PR comments, ultrareview, or /security-review.
 ---
 
 # CC

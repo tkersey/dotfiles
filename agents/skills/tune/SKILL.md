@@ -1,6 +1,15 @@
 ---
 name: tune
-description: "Create, edit, and tune agent skills; diagnose and improve software and agent latency, throughput, memory, cost, reliability, and task quality from measured evidence. Not unrelated feature development or cosmetic edits."
+description: >-
+  Create or edit agent skills, or improve measured software and agent quality,
+  latency, throughput, memory, cost, or reliability. Use for "create a skill",
+  "update or fix the skill", a skill that fails to trigger or triggers wrongly,
+  "optimize this code", profiling, bottlenecks, p95/p99 latency, allocations,
+  prompt caching,
+  tool latency, orchestration overhead, or task-success and cost regressions.
+  Establish a baseline for measured improvement; known package edits do not
+  require unrelated benchmarks. Owns skill creation here, using skill-creator
+  helpers when available. Not ordinary feature work.
 ---
 
 # Tune

@@ -4,20 +4,22 @@
     "skill": {
       "name": "land",
       "kind": "mixed",
-      "source_fingerprint": "land-v3-review-reconciliation-successor-epochs-astra-compat-v2"
+      "source_fingerprint": "land-v3-review-reconciliation-successor-epochs-astra-compat-v3"
     },
     "triggers": [
       {
         "trigger_id": "LAND-EXPLICIT-INTENT",
-        "description": "The user explicitly asks to merge, land, or finish one GitHub pull request.",
+        "description": "The user explicitly invokes Land or clearly asks to merge or land one GitHub pull request; finish/finalize wording qualifies only when context establishes merge intent.",
         "cue_literals": [
           "$land",
           "land this PR",
           "merge this PR",
-          "finish this PR"
+          "squash and merge"
         ],
         "cue_regexes": [],
         "exclusions": [
+          "ambiguous finish/finalize wording without clear merge intent",
+          "update or mark a PR ready without merge",
           "watch checks only",
           "close without merge",
           "delete branch only",
@@ -162,9 +164,11 @@
           "expected head OID"
         ],
         "success_signals": [
+          "clear user merge or land intent precedes landing effects",
           "all live identity fields match one immutable landing epoch"
         ],
         "failure_signals": [
+          "ambiguous completion wording grants landing authority",
           "branch-name-only targeting",
           "changed head silently retargeted",
           "mismatched repository or PR"

@@ -1,6 +1,14 @@
 ---
 name: codebase-doctrine
-description: "Derive or refresh durable, evidence-backed repository doctrine, including correctness atlases, doctrine audits, task-context projections, and repository-skill recommendations. Not quick onboarding, ordinary implementation, or generic review."
+description: >-
+  Study a repository in depth and write down the durable rules future changes
+  must respect: what must stay true and where, why it matters, what proves it,
+  what may vary freely, and which past failures to avoid. Use when asked for a
+  repo's invariants or a correctness atlas, evidence-backed guidance for
+  maintainers or agents, a refresh of that doctrine after changes, an audit of
+  code against it, a briefing on what matters for one specific task, or
+  evidence-based recommendations for repo-specific skills. Read-only. Not quick
+  onboarding or an architecture summary (e.g. /init).
 metadata:
   version: "3.0.0"
   activation_cost: high

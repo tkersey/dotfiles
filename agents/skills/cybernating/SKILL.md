@@ -1,11 +1,14 @@
 ---
 name: cybernating
 description: >-
-  Investigate textual sources behind agent, prompt, and skill evaluation successes,
-  failures, regressions, or mixed results; iteratively improve accuracy and latency
-  or the evaluation methods for those systems when asked. Use for interpreting
-  those results or revising their textual sources, not ordinary code review or a
-  specified mechanical text edit.
+  Explain why an agent, prompt, or skill passed, failed, regressed, or gave
+  mixed results on evals by tracing outcomes to the specific instruction text
+  responsible; when asked, iteratively revise that text, or the eval itself, to
+  raise accuracy and cut latency against a measured baseline. Use when eval or
+  benchmark scores for a prompt, skill, or agent dropped or shifted after an
+  edit, results are mixed or surprising, or someone asks to make a prompt or
+  skill more accurate or faster on its evals. Read-only unless improvement is
+  requested. Not for a specified text edit (use tune).
 ---
 
 # cybernating

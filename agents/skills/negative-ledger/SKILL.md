@@ -1,6 +1,15 @@
 ---
 name: negative-ledger
-description: "Check prior failures before consequential retries; assess what durable failures, reverts, and pivots establish and where useful evidence belongs. Use when a failed approach can change future routing, or for exclusion scope, lifecycle, and memory corrections. Skip ordinary successful closeout and transient errors without a durable failed hypothesis."
+description: >-
+  Check prior failed approaches before consequential retries or route choices;
+  assess and retain failed approaches when they can inform future work. Use when
+  a fix or experiment has no effect, a test or benchmark regresses, a change is
+  reverted, a proposed route resembles a past failure, or a failure could
+  disprove a reusable hypothesis, even on the first attempt. Also for "what
+  have we tried?", requests not to retry an approach, recording failed routes,
+  exclusion scope, lifecycle, and memory corrections.
+  Invocation may yield no record. Skip transient syntax errors, typos, and
+  other implementation failures that establish no reusable failed hypothesis.
 metadata:
   version: "8.5.0"
 ---

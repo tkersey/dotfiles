@@ -50,6 +50,42 @@ The system config links into this checkout, so repository updates affect the
 shared defaults. Keep the checkout at a revision containing
 `codex/config.toml`.
 
+### Skill continuity advisories
+
+`agents/hooks/skill_continuity.py` issues bounded recovery hints, not a
+reconstruction of the agent's loaded instructions. On Codex compaction it
+emits a stateless reminder to recover still-relevant governing context. Claude
+Code's native compaction handling is unchanged.
+
+On prompt submission in either host, it compares sampled content and resolved
+locators of conventional global and working-directory/ancestor instruction
+candidates, candidate skill-root identities, immediate child skill packages'
+`SKILL.md` entrypoints (including uncommitted edits), and the committed skill
+trees in this shared checkout. It checks conventional user and ancestor
+`.claude/skills` or `.agents/skills` roots, not the host's authoritative catalog.
+The first observation establishes only a baseline; subsequent differences in
+content or comparison scope are grounds for native re-resolution, not proof
+of changed active instructions. Directory labels in advisories are not
+invocation IDs; distinct locators remain distinct even when names coincide.
+It does not read transcripts, infer skill invocations, or automatically load
+a skill. A private, disposable per-user temporary cache holds fingerprints
+and bounded conventional entrypoint labels, not transcript paths or instruction
+text. Unchanged observations do not rewrite it.
+
+The comparison is bounded to 32 ancestor directories, 256 immediate children
+per candidate root, 128 candidate package directories in total, and 256 KiB
+per observed file. Exceeding a bound or losing an observation can make the
+comparison incomplete. Only shallow entrypoints are sampled; there is no
+recursive package scan. Uncommitted deeper references, arbitrary files outside
+the observed committed trees, other host-selected sources, changes before the
+first retained baseline, and transient changes between observations are not
+generally detected. Silence is not evidence of freshness or recovery.
+Use the actual governing sources when an edit is known, including your own
+edits, and preserve frozen workflow bindings. The manual reload preset remains
+available. The prompt hooks run from `claude/settings.json` and
+`codex/config.toml`; Codex's prompt and compaction hooks require approval with
+`/hooks`.
+
 ### Ledger maintenance
 
 Native Ledger writes report validation, publication, and storage errors in their

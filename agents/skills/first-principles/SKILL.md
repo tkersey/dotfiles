@@ -1,11 +1,15 @@
 ---
 name: first-principles
 description: >-
-  Re-derive a task from supported premises when inherited framing, assumptions,
-  or claims of necessity may constrain the solution. Use for `$first-principles`,
-  explicit requests to reason from first principles, or a material
-  premise-sufficiency question in design, explanation, or repair. Reuse adequate
-  derivations; do not impose a separate pass on settled work.
+  Rebuild the reasoning from established facts and real constraints instead of
+  accepting inherited framing, convention, or "it has to be this way". Use when
+  the user asks to reason from first principles or asks why something is
+  necessary; when a design, fix, or explanation rests on analogy, habit, or an
+  unexamined assumption; when a constraint is claimed but not shown or one
+  option is called the only way; or when a
+  proposed solution adds ongoing obligations (syncing, scheduling, caching,
+  compatibility layers) whose need is unclear. Not needed when the premises
+  for the current decision are already established.
 ---
 
 Start over from first principles. Set aside the current framing, solution, abstractions, conventions, analogies, and inherited constraints. State the irreducible outcome and the evidence that would establish it; separate established facts and necessary constraints from assumptions, hypotheses, preferences, and contingent choices; identify the governing invariants and causal mechanisms. Make the surviving premises explicit as a minimal axiom basis: label each as an observed fact, necessary constraint, chosen objective, or irreducible postulate; test each for necessity and independence and the set for consistency and sufficiency; distinguish axioms from definitions and derived claims; and admit no conclusion without a traceable derivation. Then derive the smallest sufficient approach upward from only that basis. Compare the derivation with any current approach and expose every hidden or unsupported premise, accidental constraint, unnecessary component, contradiction, and missed possibility. Be AXIOMATIC—RUTHLESSLY foundational, derivational, and exacting!

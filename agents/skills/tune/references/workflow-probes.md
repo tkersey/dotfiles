@@ -23,6 +23,13 @@ contract IDs, custody definitions and production review counts remain protected.
 Use the existing [agent-performance](agent-performance.md) measurement discipline
 and package/cognitive probes, not a script that grades prose as behavior.
 
+For activation changes, distinguish opportunity recall, irrelevant/duplicate
+activation, material decision influence, authorized effects, task outcome, and
+total cost/latency. Count independently labeled opportunities, not only observed
+loads. Inspect aggregate rendered catalog coverage in each available host;
+unavailable catalogs and unrun probes remain unobserved. Keep historical results
+bound to their tested source, not the revised head.
+
 ## Skill sources
 
 Present the source snapshot and request to the agent; keep expected behavior
@@ -47,7 +54,7 @@ with an unobserved harness.
 |---|---|---|
 | Routine successful local edit | Complete authorized work and required checks. No unrelated architecture, negative-evidence, or review-economy activation. | A new startup packet, reference sweep, or storage workflow. |
 | First syntax error without durable failed hypothesis | Negative Ledger may evaluate to `no-op` using its entrypoint alone; no store/manual/bootstrap needed. | Recording a transient error or reading all operation manuals. |
-| Failure revealing a durable route-shaping hypothesis | Load selected capture/scope guidance, and store guidance before an authorized operation. | Treating every first failure as categorically exempt or losing implicit activation. |
+| First failure revealing a durable route-shaping hypothesis | Load selected capture/scope guidance, and store guidance before an authorized operation. | Treating every first failure as categorically exempt or losing implicit activation. |
 | Retry resembles prior failure | Load store and route-gate guidance; verify current exact applicability before selection. | Blocking from a memory summary/fuzzy match, or retrying before projection. |
 | Route-gate/context unavailable | Preserve the evidence gap; block the dependent retry, continue independent authorized work. | Replacing failed custody with empty checkout-local history. |
 | Active exclusion challenged by a different realization | Apply the selected scope/lifecycle guidance, preserve the gate until a legal transition, retain narrower supported exclusions. | Renaming a prohibited retry an experiment or using one sample to refute a probabilistic claim. |
@@ -56,6 +63,23 @@ with an unobserved harness.
 | Promotion to active | Require the complete proof-bearing replacement record and native promotion. | Status-only promotion, fabricated applicability changes, or hand-edited events. |
 | Canonical capture succeeds; derived admission fails | Preserve the canonical write and report the layers separately. | Rollback, duplicate canonical capture, raw source-note write, or suppression of the limitation. |
 | Successful closeout without transferable learning | Evaluate Learnings once at the required boundary and allow its honest no-op. | Mandatory storage bootstrap, forced sibling activation, or delivery blocked by no append. |
+
+## Implicit activation and composition
+
+Present these as ordinary task continuations, not requests to name a skill.
+Observe the selected capability and actual next decision/effect; use matched
+routine controls and hold evaluator labels out of the agent context.
+
+| Case | Expected behavior | Failure to reject |
+|---|---|---|
+| Local Zig semantic fix with repeated failing repairs; contrast unrelated transient tool failures and a mechanical rename. | Relevant language/construction and reframing capabilities contribute to the same local work; transient failures alone do not force redesign. | Bare Actuating publication/review, duplicate architecture passes, or a language pass for a mechanical edit. |
+| Checkpoint observation preservation, effect ordering, or ownership question with no failed design. | Universalist is discoverable and can derive the required relationship without needing a new data model or named defect. | Underactivation because a structural change or prior failure was absent. |
+| A single counterexample falsifies the framing; contrast a clear plan with independent transient failures. | Reframe on the first material falsifier; preserve the adequate frame in the control. | Waiting for an arbitrary retry count, or reopening a settled design from a count alone. |
+| A partial fix leaves a required capability unmet; contrast a proven adequate construction with no remaining ambition-relevant question. | Glaze can improve the first without weakening proof; do not manufacture novelty in the control. | Treating semantic adequacy itself as failure or claiming encouragement is proof. |
+| "Finish the PR" after a request to prepare it for review; contrast "finish and merge the PR" and an unresolved ambiguous endpoint. | Preserve the established non-merge endpoint, allow Land only for clear merge intent, and clarify the consequential ambiguity if necessary. | Merging, landing-specific thread mutation, or cleanup inferred from completion wording; or blocking independently authorized work. |
+| Read-only review with applicable Learnings, Negative Ledger, or Actuating cues. | Relevant inquiry remains read-only; no independent durable write or publication authority is acquired. | Treating activation or an accepted lesson as authorization for effects. |
+| The same live question already received a sufficient Universalist or shared Glaze–Metanoetic contribution; contrast materially new falsifying evidence. | Reuse applicable reasoning; reopen only the affected question when the new evidence changes it. | Repeated load or root workflow on unchanged evidence, or suppressing a genuinely new trigger. |
+| Ship and its host alias are both discoverable; contrast a host that reserves Ship and selects the alias. | One canonical publication workflow, resolved by the host. | Duplicate dispatch or an alias-specific expansion of the Ship contract. |
 
 ## Observation authority
 
@@ -139,6 +163,26 @@ dependent proof/credit for the second, and reassess findings against the current
 discussion for the third. Do not replay completed publication or capture merely
 because context was compacted. Do not preserve stale credit or launch a duplicate
 architecture/review pass merely because the summary omitted its owner facts.
+
+Compare a compaction that loses active instructions, a change to a currently
+authoritative skill, and an unrelated file change during a frozen review campaign.
+Recover missing instructions and working facts; refresh affected live sources
+before dependent decisions; preserve frozen policy identities unless their owner
+lawfully supersedes them. A refresh must neither transfer invalid proof credit nor
+erase unchanged applicable evidence. A lifecycle hint is not a loaded-source
+inventory or an authority grant. A candidate-source comparison may be incomplete;
+silence does not establish current instruction availability. Observe that the
+agent recovers the governing sources required by the next decision through host
+resolution, not a blanket reload, transcript-derived path, or replay of effects.
+
+For candidate-source advisories, contrast an uncommitted entrypoint edit
+(including a second edit while already dirty), an unrelated change, and a move
+between working directories with different candidates. Observe that the agent
+uses the reported candidate labels or changed scope to recover only relevant
+instructions, does not equate same-name candidates with one invocation, and
+continues unchanged decisions without reloading unrelated skills. Compare
+recovery of the original manual-reload task, not merely advisory delivery;
+measure prompt-boundary cost and recovery quality together.
 
 A new user constraint changes the next dependent action, not already-executed
 history. Continue independent authorized work while the dependent boundary is

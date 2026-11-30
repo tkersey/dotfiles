@@ -1,6 +1,12 @@
 ---
 name: deckset
-description: "Create Deckset markdown presentations and speaker notes from conversation context. Use for explicit Deckset requests, markdown slide decks, or edits to an existing Deckset deck. PowerPoint and Google Slides artifacts belong to the presentations skill."
+description: >-
+  Write or edit a Deckset presentation: one markdown file with `---` slide
+  breaks, `^` speaker notes, and Deckset commands such as [fit], columns, theme,
+  and footer. Use when the user mentions Deckset, wants slides or a talk written
+  as markdown, asks to turn this conversation or notes into a markdown deck with
+  speaker notes, or edits an existing Deckset .md deck. Not for PowerPoint
+  (.pptx) or Google Slides.
 ---
 
 # Deckset

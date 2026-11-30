@@ -94,3 +94,11 @@ label = "metanoetic analysis gist"
 input = "We need to sync the releases of horos, kosmos and protean. First make sure we've released the latest version of horos. Then update kosmos to use it and make a release. Lastly update protean to use the latest from horos and kosmos and also make a release."
 label = "adaptive agent releases"
 
+# Bounded candidate-source comparisons on prompts; stateless recovery hint on compaction.
+[[hooks.UserPromptSubmit]]
+hooks = [{ type = "command", command = "/bin/sh -c '$HOME/.dotfiles/agents/hooks/skill_continuity.py codex'", timeout = 10 }]
+
+[[hooks.SessionStart]]
+matcher = "^compact$"
+hooks = [{ type = "command", command = "/bin/sh -c '$HOME/.dotfiles/agents/hooks/skill_continuity.py codex'", timeout = 10 }]
+

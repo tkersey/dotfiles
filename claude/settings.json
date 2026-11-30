@@ -33,6 +33,19 @@
     "type": "command",
     "command": "$HOME/.dotfiles/claude/statusline.py"
   },
+  "hooks": {
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "$HOME/.dotfiles/agents/hooks/skill_continuity.py claude",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  },
   "alwaysThinkingEnabled": true,
   "spinnerVerbs": {
     "mode": "replace",

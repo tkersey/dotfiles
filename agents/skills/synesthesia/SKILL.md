@@ -1,12 +1,15 @@
 ---
 name: synesthesia
 description: >-
-  Translate software and architecture into sensory models and back into precise
-  engineering meaning. Use for explicit sensory explanations or renditions,
-  compare-by-feel requests, concrete representational ambiguity, and reuse or
-  revision of established sensory mappings and durable mapping/boundary events.
-  Not an automatic architecture, performance, or UX audit; literal requests for
-  syntax or appearance alone do not imply sensory intent.
+  Describe software or architecture as something you can see, hear, or feel
+  (space, texture, rhythm, weight, pressure) and translate that picture back
+  into precise engineering terms. Use for 'what does this system feel like?',
+  'what would this sound like?', 'map the architecture to the senses', 'which
+  design feels lighter or smoother?', or when two plausible readings of a
+  structure, timing, interaction, or boundary need a new angle to tell apart;
+  also to reuse, correct, or retract a sensory mapping ('remember this
+  mapping'). Not for architecture or performance work alone, or literal
+  questions like 'what does valid JSON look like?'.
 metadata:
   version: "4.2.0"
   activation_cost: low

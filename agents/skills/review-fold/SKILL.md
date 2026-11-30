@@ -1,6 +1,15 @@
 ---
 name: review-fold
-description: "Classify and quotient current review findings, tests, incidents, and other witnessed falsifiers while preserving original provenance. Decide current applicability and whether each proposed law is entailed by the accepted Goal, a strengthening, preference, new requirement, or underdetermined. With enclosing write authority, persist only accepted entailed witnesses in the Review Fold counterexample corpus; recompute current applicability, observational classes, recurrence, and family hypotheses from current evidence; The enclosing task retains architecture, repair, review-credit, and completion decisions."
+description: >-
+  Triage review findings, failing tests, bug reports, and incidents: decide
+  which are established, which still apply to the current code, which are
+  duplicates of one underlying problem, and whether each reflects a requirement
+  of the accepted goal or only a stricter wish, preference, or new requirement.
+  Use when asked whether a review comment is valid or in scope, when a batch of
+  PR findings or CI failures needs sorting before fixing, when a bug may be a
+  recurrence, or to record or recall past counterexamples. Classifies only: the
+  calling task decides fixes, and records are written only with its write
+  authority.
 ---
 
 # Review Fold

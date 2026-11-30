@@ -1,6 +1,13 @@
 ---
 name: diadoche
-description: "Share useful coding-session context with another person or agent, and receive it through a secret gist. Use for explicit `$diadoche`, exporting selected session context, cross-agent handoffs, or continuing work from a shared context bundle. Use Seq for native evidence and Ledger for artifact exchange; keep the shared format independent of the originating agent."
+description: >-
+  Package selected context from a coding session (decisions and reasons, open
+  questions, current file state, cited evidence) into a checked handoff bundle,
+  share it as a secret GitHub gist, and load a received bundle to continue the
+  work. Use when the user wants to hand off work to another person or agent,
+  share what this session found, send context to a teammate or to Claude/Codex,
+  or gives a Diadoche gist link or bundle to pick up from. Upload only on an
+  explicit request to share: a secret gist is readable by anyone with its URL.
 metadata:
   version: "1.1.0"
 ---

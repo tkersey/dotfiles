@@ -1,6 +1,15 @@
 ---
 name: elenctic
-description: "Explicit-only PR review: adjudicate prior threads, review unchecked (or explicitly all-changed) files and causal consequences, and return evidence-backed findings with a pragmatic default merge policy; request pedantic for stricter engineering gates. Fork sessions by default; request 'with subagents' for native subagents. Request 'for resolution' for groups, or 'for construction' for feedback-based code-change proposals without implementation. Say 'auto approve' to submit approval after a whole-PR APPROVE; disabled by default."
+description: >-
+  Explicit-only deep GitHub PR review via `$elenctic`. Re-checks earlier review
+  threads, reviews changed files not yet marked Viewed (or all, with
+  selection=all-changed) and the code they affect, and returns evidence-backed
+  findings, draft comments, and a merge verdict (pragmatic by default; ask for
+  pedantic). Runs reviewers as forked sessions, or 'with subagents'. Options:
+  'for resolution' groups findings for fixing; 'for construction' turns PR
+  feedback into code-change proposals; 'auto approve' submits a GitHub approval
+  after a whole-PR APPROVE (off by default). May mark files Viewed and resolve
+  its own threads when justified; never implements fixes or posts comments.
 ---
 
 # Elenctic

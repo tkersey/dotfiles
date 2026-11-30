@@ -1,6 +1,14 @@
 ---
 name: ergon
-description: "Use for durable dependency-aware work tracking: create, close, reopen, link or unlink task prerequisites, and inspect ready work, exact blockers, task dependencies, or task history. Invoke explicitly with $ergon or implicitly when the request calls for maintaining or querying a durable task graph. Ergon owns a passive Ledger definition; Ledger enforces the task graph atomically."
+description: >-
+  Maintain a durable, repo-local task graph across sessions: create, close,
+  reopen, link or unlink prerequisites through Ledger; inspect ready tasks,
+  exact blockers, dependencies, or task history. Use when the user asks to
+  track work across sessions, says "X depends on Y", "mark X done", or "what
+  can I work on next?" about tracked tasks, asks for a task's blockers, or
+  invokes $ergon.
+  Not an in-session checklist, ordinary debugging, or routine coding
+  bookkeeping.
 ---
 
 # Ergon

@@ -1,6 +1,14 @@
 ---
 name: lean
-description: "Use for deliberate Lean 4 work: proof repair, theorem development, verified programs, model/specification design, external-code models, state-machine or trace invariants, termination proofs, Std/mathlib theorem discovery, Lake/toolchain diagnosis, and high-assurance trust audits. Do not use for Lean management/process-improvement, Coq/Isabelle/Agda/Rocq work, or informal pseudocode unless comparison or translation to Lean 4 is requested."
+description: >-
+  Write, fix, and check Lean 4 proofs and programs: repair failing theorems and
+  tactics, prove properties of Lean code or of models of external systems (state
+  machines, protocols, parsers), fix termination, find Std/mathlib lemmas, fix
+  Lake, toolchain, and import errors, and audit sorry, axioms, and
+  native_decide. Use when working with .lean files, a lakefile or
+  lean-toolchain, `lake build` errors, or mathlib, or when asked to prove or
+  formally verify something in Lean. Not for lean management/process
+  improvement, or Coq, Isabelle, Agda, or Rocq unless translating to Lean 4.
 ---
 
 # Lean

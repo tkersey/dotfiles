@@ -1,11 +1,14 @@
 ---
 name: assay
 description: >-
-  Assess whether evidence warrants a completion, correctness, preservation,
-  improvement, or evaluator claim about identified work. Use for evidence
-  sufficiency, conflicting results, lost observations, or candidate comparison.
-  Not routine implementation, code review, source-cause investigation, or an
-  automatic audit of every passing check.
+  Determine whether evidence supports a claim that work is done, correct,
+  behavior-preserving, faster, better, or that a test, benchmark, or grader
+  measures what it should. Use for 'is it actually fixed?', 'did anything
+  regress?', conflicting results, partial or indirect evidence, an interrupted
+  or lost run that matters to the claim, or evidence-based candidate selection.
+  Return supported, refuted, or unresolved with the deciding evidence. Not a
+  bug-hunting review or an automatic audit of every passing check; an optional
+  inconclusive diagnostic alone does not create a new obligation.
 ---
 
 # Assay

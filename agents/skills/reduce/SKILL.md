@@ -1,6 +1,16 @@
 ---
 name: reduce
-description: "Audit over-engineered codebases by factoring layers into live obligations, quotienting redundant distinctions, ablating unearned surface, and normalizing the survivors while preserving required behavior. Use when change latency or agent difficulty comes from frameworks, plugins, DI, codegen, task runners, config indirection, ORMs, GraphQL, monorepo or infrastructure tooling, web stacks, or requests to remove layers. In Actuating composition, classify enforcement sites before challenging candidates that preserve the same invalid region while adding or relocating compensating detection; never remove legitimate derived trust-boundary guards as residue."
+description: >-
+  Find and remove layers an over-engineered codebase no longer needs
+  (frameworks, plugins, dependency injection, codegen, task runners, config
+  indirection, ORMs, GraphQL, monorepo or infrastructure tooling, web stacks)
+  while preserving required behavior. Use when asked to simplify the
+  architecture, cut a layer, dependency, or tool, or judge whether an
+  abstraction earns its keep, or when small changes take too long or agents
+  struggle through indirection. Returns a keep, collapse, or remove verdict per
+  layer and may conclude a layer earns its place. Never removes a trust-boundary
+  check merely because it is enforced elsewhere. Not diff-level cleanup
+  (/simplify).
 ---
 
 # Reduce

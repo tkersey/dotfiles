@@ -1,6 +1,14 @@
 ---
 name: ledger
-description: "Read or write owner-selected canonical evidence; validate, materialize, or exchange artifacts. Use for runtime bootstrap, passive definitions, stable store selection, personal custody, migration, recovery, or authorized secret gist publication and retrieval. Semantic owners choose recall and capture; creating history or a receipt alone is not a trigger."
+description: >-
+  Run the `ledger` CLI, the artifact validation and storage runtime behind
+  Ergon, Learnings, Negative Ledger, and Diadoche: install or check it
+  (`ensure`), validate or materialize artifacts against a passive JSON
+  definition, run store transactions, projections, and `doctor`, author or debug
+  definitions, migrate or recover a store, and create or read secret GitHub
+  gists. Use when a skill or the user needs a `ledger` command, a .ledger/ store
+  is unhealthy or must move, or files are to be shared as a secret gist. Callers
+  decide what to record; publish a gist only on an explicit request to share.
 ---
 
 # Ledger
