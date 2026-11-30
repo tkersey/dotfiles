@@ -1199,14 +1199,19 @@ def carries_launch(pid, generation):
         except OSError as exc:
             raise ServerError(unreadable) from exc
     env = {"PATH": os.environ.get("PATH") or "/usr/bin:/bin", "LC_ALL": "C", "TZ": "UTC0"}
-    done = subprocess.run(["ps", "-wwE", "-o", "ruid=,command=", "-p", str(pid)],
+    done = subprocess.run(["ps", "-wwE", "-o", "ruid=,stat=,command=", "-p", str(pid)],
                           capture_output=True, text=True, env=env)
-    fields = done.stdout.split() if done.returncode == 0 else []
-    if not fields or not fields[0].isdigit():
+    fields = done.stdout.strip().split(None, 2) if done.returncode == 0 else []
+    if len(fields) != 3 or not fields[0].isdigit():
         if done.returncode != 0 and not alive(pid):
             return False
         raise ServerError(unreadable)
-    return int(fields[0]) == os.getuid() and token in fields[1:]
+    ruid, state, command = fields
+    if state.startswith("Z") or int(ruid) != os.getuid():
+        return False  # exited (unreaped), or another user's
+    if command.startswith("["):
+        raise ServerError(unreadable)  # ps(1): arguments unavailable, so no environment
+    return token in command.split()
 
 
 def end_launch_group(state):
@@ -1223,6 +1228,13 @@ def end_launch_group(state):
     pgid, generation = state.get("pid"), state.get("generation")
     if not valid_pid(pgid) or not isinstance(generation, str) or not same_domain(state):
         return
+    try:
+        if superseded(state):
+            # Another process holds the recorded PID. An id in use as a group
+            # id is never reissued, so no group with this id is the launch's.
+            return
+    except (OSError, ValueError, KeyError):
+        pass  # not established: the members' proof decides
     failed = None
     for member in group_members(pgid):
         try:

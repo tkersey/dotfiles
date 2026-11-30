@@ -944,11 +944,17 @@ class ServerTests(unittest.TestCase):
         me, other = os.getuid(), os.getuid() + 1
         token = f"{server.LAUNCH_ENV}=g"
         with patch.object(server.sys, "platform", "darwin"):
-            for uid, words, carries in ((other, f"cmd {token}", False), (me, f"cmd {token}", True),
-                                        (me, "cmd OTHER=1", False)):
-                shown = subprocess.CompletedProcess(["ps"], 0, stdout=f"  {uid} {words}\n", stderr="")
-                with self.subTest(uid=uid, words=words), patch.object(server.subprocess, "run", return_value=shown):
-                    self.assertEqual(server.carries_launch(4242, "g"), carries)
+            for uid, stat, words, carries in ((other, "S", f"cmd {token}", False), (me, "S", f"cmd {token}", True),
+                                              (me, "S", "cmd OTHER=1", False), (me, "Z", "[cmd]", False),
+                                              (me, "S", "[cmd]", None)):
+                shown = subprocess.CompletedProcess(["ps"], 0, stdout=f"  {uid} {stat} {words}\n", stderr="")
+                with self.subTest(uid=uid, stat=stat, words=words), \
+                        patch.object(server.subprocess, "run", return_value=shown):
+                    if carries is None:  # ps(1): arguments unavailable
+                        with self.assertRaisesRegex(server.ServerError, "environment inspection failed"):
+                            server.carries_launch(4242, "g")
+                    else:
+                        self.assertEqual(server.carries_launch(4242, "g"), carries)
         status = lambda uid: f"Name:\tx\nUid:\t{uid}\t{uid}\t{uid}\t{uid}\n"
         with patch.object(server.sys, "platform", "linux"):
             with patch.object(server.Path, "read_text", return_value=status(other)), \
@@ -975,10 +981,16 @@ class ServerTests(unittest.TestCase):
                         else:
                             with self.assertRaisesRegex(server.ServerError, "group inspection failed"):
                                 server.group_members(4242)
-        # One member's proof suffices; without one, any failure retains the record.
+        # A superseded leader's PID names no launch group: no member is read.
         state = {"pid": 4242, "generation": "g"}
+        with patch.object(server, "same_domain", return_value=True), \
+                patch.object(server, "superseded", return_value=True), \
+                patch.object(server, "group_members", side_effect=AssertionError("inspected members")):
+            server.end_launch_group(state)
+        # One member's proof suffices; without one, any failure retains the record.
         refused = server.ServerError("process 1 environment inspection failed; retain record")
         with patch.object(server, "same_domain", return_value=True), \
+                patch.object(server, "superseded", return_value=False), \
                 patch.object(server, "group_members", return_value=[1, 2]), \
                 patch.object(server, "signal_group") as killed:
             with patch.object(server, "carries_launch", side_effect=[refused, True]):
