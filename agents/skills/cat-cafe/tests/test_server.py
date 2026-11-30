@@ -911,8 +911,10 @@ class ServerTests(unittest.TestCase):
 
     def test_an_unsettled_group_keeps_its_record(self):
         # The command completes; it deletes the record only when nothing of
-        # the launch can remain, and otherwise archives it with its generation.
-        started = server.start(self.data, free_ports(), self.archive)
+        # the launch can remain, and otherwise archives it with its generation
+        # and keeps its reservation (termination is not established).
+        ports = free_ports()
+        started = server.start(self.data, ports, self.archive)
         generation = server.read_state(self.data)["generation"]
         os.kill(started["pid"], signal.SIGKILL)
         deadline = time.monotonic() + 10
@@ -922,11 +924,19 @@ class ServerTests(unittest.TestCase):
         with patch.object(server, "group_members",
                           side_effect=server.ServerError("process group inspection failed")):
             result = server.stop(self.data)
-        self.assertEqual((result["status"], result["launch_group"]), ("stopped", "unsettled"))
+        self.assertEqual((result["status"], result["launch_group"], result["reservations_retained"]),
+                         ("stopped", "unsettled", True))
         self.assertIsNone(server.read_state(self.data))
         archived = json.loads(Path(result["record"]).read_text())
         self.assertEqual(archived["generation"], generation)
         self.assertIn("unsettled", archived)
+        [orphan] = [group for group in server.reservations()["reservations"]
+                    if group["owner"]["generation"] == generation]
+        # Its ports stay reserved until the operator retires the orphan.
+        with self.assertRaisesRegex(server.ServerError, "reserved by"):
+            server.start(self.data, ports, self.archive)
+        server.reconcile(self.data, "group ended", expected_reservation=orphan["reservation_sha256"])
+        self.assertEqual(server.start(self.data, ports, self.archive)["status"], "running")
 
     def test_unsettled_archives_are_reported_from_the_data_directory(self):
         # The archive on disk is the report: every start, stop and status
@@ -965,8 +975,13 @@ class ServerTests(unittest.TestCase):
         self.assertEqual(len(cli("status")[1]["unsettled_records"]), 2)
         # An archive that cannot be written keeps the record and reports both failures.
         try:
+            real_atomic_json = server.atomic_json
+            def atomic_json(path, value):
+                if "unsettled" in value:
+                    raise OSError("disk full")
+                return real_atomic_json(path, value)
             with patch.object(server, "end_launch_group", return_value=False), \
-                    patch.object(server, "retirement_archive", side_effect=OSError("disk full")):
+                    patch.object(server, "atomic_json", side_effect=atomic_json):
                 with self.assertRaisesRegex(server.ServerError,
                                             r"(?s)launch cleanup failed \(disk full\).*launch failed first"):
                     server.start(self.data, free_ports(), self.archive)

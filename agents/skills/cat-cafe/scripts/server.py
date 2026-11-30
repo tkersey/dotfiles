@@ -151,19 +151,23 @@ def atomic_json(path, value):
             out.flush()
             os.fsync(out.fileno())
         os.replace(tmp, path)
-        # The rename is durable only once its directory is (macOS records are
-        # not boot-scoped, so an intent lost to a crash would strand a
-        # reservation published after it).
-        directory = os.open(path.parent, os.O_RDONLY)
-        try:
-            os.fsync(directory)
-        except OSError as exc:
-            if exc.errno not in (errno.EINVAL, errno.ENOTSUP):
-                raise
-        finally:
-            os.close(directory)
+        sync_directory(path.parent)
     finally:
         Path(tmp).unlink(missing_ok=True)
+
+
+def sync_directory(path):
+    """A rename is durable only once its directory is (macOS records are not
+    boot-scoped, so an intent lost to a crash would strand a reservation
+    published after it)."""
+    directory = os.open(path, os.O_RDONLY)
+    try:
+        os.fsync(directory)
+    except OSError as exc:
+        if exc.errno not in (errno.EINVAL, errno.ENOTSUP):
+            raise
+    finally:
+        os.close(directory)
 
 
 def read_json_record(path):
@@ -1241,7 +1245,10 @@ def retire_launch(data, state, *, release=True):
     by every start, stop and status result (unsettled_records)."""
     settled = end_launch_group(state)
     reap_launched(state.get("pid"))
-    if release:
+    if release and settled:
+        # Unsettled, the launch's termination is not established: its
+        # reservation stays, an orphan that reconcile --expected-reservation
+        # retires once the operator establishes the group ended.
         release_endpoints(state)
     return settle_record(data, state, settled)
 
@@ -1265,14 +1272,20 @@ def with_unsettled(command, data, result):
 def settle_record(data, state, settled):
     """Delete a settled launch's record; archive an unsettled one (generation
     included) so what could prove and end its group later is never lost."""
+    record = data / "server.json"
     if settled:
-        (data / "server.json").unlink(missing_ok=True)
+        record.unlink(missing_ok=True)
         return {}
-    archived = retirement_archive(data, "server.json", state,
-                                  "launch group not established ended; generation retained", {},
-                                  kind="unsettled")
-    (data / "server.json").unlink(missing_ok=True)
-    return {"launch_group": "unsettled", "record": str(archived)}
+    # Mark, then rename: the record and its archive never both exist, so an
+    # interrupted retirement leaves the (marked) record to retire again.
+    stamp = time.strftime("%Y%m%dT%H%M%SZ", time.gmtime())
+    atomic_json(record, {**state, "unsettled": {
+        "reason": "launch group not established ended; generation and reservation retained", "at": stamp}})
+    archived = data / f"server.json.unsettled-{stamp}-{secrets.token_hex(4)}"
+    os.replace(record, archived)
+    sync_directory(data)
+    return {"launch_group": "unsettled", "record": str(archived),
+            **({"reservations_retained": True} if "endpoint_directory" in state else {})}
 
 
 def pidfd_signal(state, pid, sig):
@@ -1406,10 +1419,10 @@ def stop(data, timeout=15, *, admission_timeout=ADMISSION_TIMEOUT):
         return {"status": "stopped", "data_dir": str(data), **retire_launch(data, state)}
 
 
-def retirement_archive(directory, prefix, record, reason, target, kind="reconciled"):
+def retirement_archive(directory, prefix, record, reason, target):
     stamp = time.strftime("%Y%m%dT%H%M%SZ", time.gmtime())
-    archived = directory / f"{prefix}.{kind}-{stamp}-{secrets.token_hex(4)}"
-    atomic_json(archived, {**record, kind: {
+    archived = directory / f"{prefix}.reconciled-{stamp}-{secrets.token_hex(4)}"
+    atomic_json(archived, {**record, "reconciled": {
         "reason": reason, "at": stamp, **target}})
     return archived
 
