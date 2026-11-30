@@ -670,7 +670,7 @@ def process_identity(pid):
         except (OSError, ValueError, IndexError):
             return None
     done = ps(pid, "pgid", "lstart", "command")
-    parts = done.stdout.strip().split(maxsplit=6)
+    parts = done.stdout.rstrip("\n").lstrip().split(maxsplit=6)
     if done.returncode or len(parts) != 7 or not parts[0].isdigit():
         return None  # an unreadable observation is not evidence
     return {"pgid": int(parts[0]), "started": " ".join(parts[1:6]), "command": parts[6]}
@@ -811,9 +811,14 @@ def superseded(state):
     return generation_relation(state) == "different"
 
 
+def unsettled_mark(state):
+    """Whether a record carries the unsettled mark settle_record writes."""
+    return isinstance(state.get("unsettled"), dict)
+
+
 def ownership(state):
     """Classify recorded evidence, not merely the current occupant of a PID."""
-    if isinstance(state.get("unsettled"), dict):
+    if unsettled_mark(state):
         # Marked only once its leader's exit was established (settle_record):
         # stopped, whoever holds the PID now. Its group is re-examined on
         # retirement, never signalled without the generation's proof.
@@ -1292,7 +1297,7 @@ def settle_record(data, state, settled):
     if settled:
         record.unlink(missing_ok=True)
         return {}
-    if isinstance(state.get("unsettled"), dict):
+    if unsettled_mark(state):
         return {"launch_group": "unsettled", **record_ref(state)}  # already marked
     marked = {**state, "unsettled": {
         "reason": "launch group not established ended",
@@ -1418,15 +1423,25 @@ def stop(data, timeout=15, *, admission_timeout=ADMISSION_TIMEOUT):
         if observed == "unknown":
             raise ServerError("server ownership is unknown; refusing to signal or erase record")
         if observed == "owned":
+            previous = state.get("phase")
             state["phase"] = "stopping"
             atomic_json(data / "server.json", state)
-            grace = time.monotonic() + timeout
-            signal_if_owned(state, signal.SIGTERM, grace)
-            if not await_shutdown(state, grace):
-                final = time.monotonic() + 5
-                signal_if_owned(state, signal.SIGKILL, final)
-                if not await_shutdown(state, final):
-                    raise ServerError("server shutdown not established; retain record")
+            try:
+                grace = time.monotonic() + timeout
+                signal_if_owned(state, signal.SIGTERM, grace)
+                if not await_shutdown(state, grace):
+                    final = time.monotonic() + 5
+                    signal_if_owned(state, signal.SIGKILL, final)
+                    if not await_shutdown(state, final):
+                        raise ServerError("server shutdown not established; retain record")
+            except BaseException:
+                # Exit not established: a server still running as ours keeps
+                # its phase, so a failed stop does not leave it unusable.
+                with contextlib.suppress(Exception):
+                    if ownership(state) == "owned":
+                        state["phase"] = previous
+                        atomic_json(data / "server.json", state)
+                raise
         # A plugin may outlive its leader (exited on SIGTERM, killed, or dead
         # on its own before this stop).
         return {"status": "stopped", "data_dir": str(data), **retire_launch(data, state)}
@@ -1537,7 +1552,7 @@ def status(data, *, admission_timeout=ADMISSION_TIMEOUT):
                     **on_disk}
         if observed == "stopped":
             return {"status": "stopped", "data_dir": str(data), **on_disk,
-                    **({"launch_group": "unsettled"} if "unsettled" in state else {})}
+                    **({"launch_group": "unsettled"} if unsettled_mark(state) else {})}
         return {**describe(state, "running" if state.get("phase") == "running" and healthy(state) and
                         store_identity(data) == state["store_id"] else "unhealthy"), **on_disk}
 

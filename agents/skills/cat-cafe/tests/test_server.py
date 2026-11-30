@@ -942,6 +942,27 @@ class ServerTests(unittest.TestCase):
                              for group in server.reservations()["reservations"]))
         self.assertEqual(server.start(self.data, ports, self.archive)["status"], "running")
 
+    def test_a_failed_stop_leaves_a_running_server_usable(self):
+        # Exit not established, the server still runs as ours: its phase is
+        # restored, so status, env and managed clients keep working.
+        server.start(self.data, free_ports(), self.archive)
+        with patch.object(server, "signal_if_owned", side_effect=server.ServerError("SIGTERM not delivered")):
+            with self.assertRaisesRegex(server.ServerError, "SIGTERM not delivered"):
+                server.stop(self.data)
+        self.assertEqual(server.read_state(self.data)["phase"], "running")
+        self.assertEqual(server.status(self.data)["status"], "running")
+
+    def test_the_mark_is_one_predicate_and_ps_keeps_trailing_spaces(self):
+        # A record whose "unsettled" is not the mark settle_record writes is
+        # not marked, for ownership and status alike.
+        self.assertFalse(server.unsettled_mark({"unsettled": True}))
+        self.assertTrue(server.unsettled_mark({"unsettled": {"reason": "r", "at": "t"}}))
+        # ps prints a command's trailing spaces raw, and the witness keeps them.
+        shown = subprocess.CompletedProcess(["ps"], 0, stdout="  4242 Mon Jan  1 00:00:00 2026 /p/bin  \n", stderr="")
+        with patch.object(server.sys, "platform", "darwin"), patch.object(server, "alive", return_value=True), \
+                patch.object(server, "ps", return_value=shown):
+            self.assertEqual(server.process_identity(4242)["command"], "/p/bin  ")
+
     def test_a_marked_record_without_its_witness_is_still_re_examined(self):
         # A start that failed before recording its witness: the mark itself
         # establishes the leader exited, so status reports it and the next
