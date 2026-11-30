@@ -906,6 +906,28 @@ class ServerTests(unittest.TestCase):
             with self.assertRaisesRegex(server.ServerError, "SIGTERM not delivered before its deadline"):
                 server.signal_if_owned({"pid": 4242}, signal.SIGTERM, time.monotonic() + 0.3)
 
+    def test_a_failed_group_inspection_is_not_an_empty_group(self):
+        # `ps -A` can fail on macOS (a sandbox refusing it). That proves no
+        # plugin absent: the command fails and the record that could end the
+        # group later is retained.
+        failed = subprocess.CompletedProcess(["ps"], 1, stdout="", stderr="denied")
+        with patch.object(server.sys, "platform", "darwin"), \
+                patch.object(server.subprocess, "run", return_value=failed):
+            with self.assertRaisesRegex(server.ServerError, "group inspection failed"):
+                server.group_members(4242)
+        started = server.start(self.data, free_ports(), self.archive)
+        os.kill(started["pid"], signal.SIGKILL)
+        deadline = time.monotonic() + 10
+        while server.alive(started["pid"]):
+            self.assertLess(time.monotonic(), deadline, "server did not exit")
+            time.sleep(0.05)
+        with patch.object(server, "group_members",
+                          side_effect=server.ServerError("process group inspection failed; retain record")):
+            with self.assertRaisesRegex(server.ServerError, "group inspection failed"):
+                server.stop(self.data)
+        self.assertIsNotNone(server.read_state(self.data))
+        self.assertEqual(server.stop(self.data)["status"], "stopped")
+
     def test_a_failed_inspection_during_shutdown_keeps_observing(self):
         # ps cannot fork (EAGAIN): nothing is established; observe again.
         with patch.object(server, "ownership", side_effect=["unknown", "stopped"]), \

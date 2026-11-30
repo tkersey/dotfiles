@@ -1151,6 +1151,9 @@ def group_members(pgid):
         return members
     env = {"PATH": os.environ.get("PATH") or "/usr/bin:/bin", "LC_ALL": "C", "TZ": "UTC0"}
     done = subprocess.run(["ps", "-A", "-o", "pid=,pgid="], capture_output=True, text=True, env=env)
+    if done.returncode != 0:
+        # A failed inspection is not an empty group: the caller keeps the record.
+        raise ServerError("process group inspection failed; retain record")
     members = []
     for line in done.stdout.splitlines():
         fields = line.split()
