@@ -48,7 +48,9 @@ successfully, then verify the affected settings resolve as intended.
 
 The system config links into this checkout, so repository updates affect the
 shared defaults. Keep the checkout at a revision containing
-`codex/config.toml`.
+`codex/config.toml`. This installation deliberately trusts the mutable
+checkout as executable configuration; review changes to its linked config
+and hook implementation accordingly.
 
 ### Skill continuity advisories
 
@@ -83,8 +85,14 @@ generally detected. Silence is not evidence of freshness or recovery.
 Use the actual governing sources when an edit is known, including your own
 edits, and preserve frozen workflow bindings. The manual reload preset remains
 available. The prompt hooks run from `claude/settings.json` and
-`codex/config.toml`; Codex's prompt and compaction hooks require approval with
-`/hooks`.
+`codex/config.toml`. When Codex loads these hooks from the system config layer
+(`/etc/codex/config.toml`), they are managed and eligible to run without
+`/hooks` approval. Updates to the linked configuration or hook code can affect
+subsequent executions without another per-hook approval. Managed trust is a
+host authorization classification, not a guarantee of source integrity,
+elevated OS privileges, execution, delivery, or successful recovery. Verify
+the effective source and trust status with `hooks/list`; use native execution
+evidence to establish delivery and recovery.
 
 ### Ledger maintenance
 

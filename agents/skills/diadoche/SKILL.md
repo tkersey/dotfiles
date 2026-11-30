@@ -1,13 +1,13 @@
 ---
 name: diadoche
 description: >-
-  Package selected context from a coding session (decisions and reasons, open
-  questions, current file state, cited evidence) into a checked handoff bundle,
-  share it as a secret GitHub gist, and load a received bundle to continue the
-  work. Use when the user wants to hand off work to another person or agent,
-  share what this session found, send context to a teammate or to Claude/Codex,
-  or gives a Diadoche gist link or bundle to pick up from. Upload only on an
-  explicit request to share: a secret gist is readable by anyone with its URL.
+  Prepare or receive checked coding-session handoff bundles for another person
+  or agent. Upload a secret GitHub gist only on explicit request to share;
+  anyone with its URL can read it.
+  Package selected decisions and reasons, open questions, current file state,
+  and cited evidence to continue the work. Use when the user wants to hand off
+  work, share what this session found, send context to a teammate or to
+  Claude/Codex, or gives a Diadoche gist link or bundle to pick up from.
 metadata:
   version: "1.1.0"
 ---

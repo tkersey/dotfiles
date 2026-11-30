@@ -148,6 +148,37 @@ Structural validation proves shape, not correctness, usefulness, or authority.
 - Default frontmatter to `name` and `description`.
 - Use a hyphen-case name of at most 64 characters matching the folder.
 - Keep the description under 1024 characters.
+- Author progressively informative description prefixes: put purpose, complete
+  discriminating cues, and consequential authority/non-trigger restrictions
+  before examples. Keep a trigger and its indispensable qualifier together;
+  prefer a compact qualified clause to a list whose guard is cut off. Aim for
+  a useful self-contained opening around 200 characters under tight budgets,
+  not a universal cutoff or a limit on total description length. Codex can
+  allocate varying prefix widths, select a short description, remove
+  descriptions, or omit entries depending on the actual rendering policy,
+  catalog and budget. Inspect the actual model-visible representation for
+  intended consumers, not just metadata returned by a discovery API. Preserve
+  the full operative contract; selection does not grant effect authority.
+- Use standalone opening and closing frontmatter delimiter lines. Keep the raw
+  `---` sequence out of the interior, including comments, keys, and values:
+  Claude Code has been observed to terminate extraction at an embedded delimiter
+  before interpreting YAML. Preserve literal syntax in the body or references.
+  In this source collection, run this for frontmatter changes:
+
+  ```bash
+  uv run --no-project python -m unittest discover -s agents/skills/tune/tests -p test_frontmatter.py
+  ```
+
+  The check enforces this collection's plain top-level metadata-key convention,
+  detects embedded delimiters and typical missing-boundary/prose cases, and
+  requires top-level `name` and `description` keys. It is not a general YAML
+  parser. Git selects tracked and new, non-ignored entrypoints; failed Git
+  discovery leaves the check incomplete, not broadened to ignored installs.
+  For an explicitly selected source-only snapshot without Git metadata, set
+  `TUNE_FRONTMATTER_SOURCE=snapshot` for the same command only when all immediate
+  child entrypoints belong to that snapshot. Do not substitute snapshot mode
+  after a failed Git observation. Supplement the check with YAML validation
+  and relevant native catalog observation.
 - Do not add README, INSTALL, or CHANGELOG files inside a skill package.
 - Do not add scripts that merely grade prose.
 - Do not add network dependencies, secrets, hidden global state, or
@@ -155,6 +186,28 @@ Structural validation proves shape, not correctness, usefulness, or authority.
 - Preserve concurrent and unrelated work.
 - Do not delegate edits to a system-managed optimizer.
 - Root owns all skill-package mutation.
+
+## Package verification
+
+Identify and complete the verification obligations affected by a package change
+in any authoring route, including direct and transitive consumers, cross-package
+source contracts, generated representations, discovery and composition, and
+actual host interpretation where relevant. Discover tests regardless of language
+or package location; a literal path search alone does not establish coverage.
+Reuse sufficient evidence for unaffected obligations. Required checks must
+finish successfully on the delivered state; report blockers and do not waive them
+or claim completion from adjacent passing tests.
+
+Distinguish exact text required by an authoritative contract (such as verbatim
+doctrine) from lexical assertions used as proxies for semantic obligations.
+Investigate a failing proxy against the governing requirement and actual
+consumer before changing either source or test. Preserve the required meaning
+and proof bar; do not weaken a contract or its evidence merely to obtain a pass.
+Keep structural checks, native rendering and behavioral results distinct, and
+bind each to the artifact and consumer actually observed. If an installed
+consumer cannot be reproduced before publication, identify the missing
+observation and the authorized environment needed to obtain it; do not infer
+native success from source validity or use landing to waive required checks.
 
 ## Fresh-eyes pass
 

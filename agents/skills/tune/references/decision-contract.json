@@ -4,7 +4,7 @@
     "skill": {
       "name": "tune",
       "kind": "mixed",
-      "source_fingerprint": "unified-create-edit-evidence-tune-v16-interpretation-probes"
+      "source_fingerprint": "unified-create-edit-evidence-tune-v19-qualified-prefix-and-source-scope"
     },
     "triggers": [
       {

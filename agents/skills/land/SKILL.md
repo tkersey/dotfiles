@@ -1,14 +1,16 @@
 ---
 name: land
 description: >-
-  Merge a selected GitHub PR end to end: reconcile unresolved review threads,
-  qualify the exact head, merge or wait for the queue or auto-merge, verify
-  live MERGED state, and perform authorized branch/worktree cleanup. Use only
-  on explicit $land or clear user intent to merge or land (e.g. "merge this PR",
-  "squash and merge", "land it"). "Finish/finalize the PR" qualifies only when
-  context clearly establishes merge intent; PR updates, readiness, CI watching,
-  or branch cleanup alone do not. Ship creates, updates, or promotes a PR
-  without merging.
+  Merge a GitHub PR only on explicit $land or clear user merge intent. Qualify
+  the exact head, reconcile reviews, verify merge and clean up as authorized.
+  Finishing a PR alone is not merge intent.
+  Reconcile unresolved review threads, qualify the selected head, merge or
+  wait for the queue or auto-merge, verify live MERGED state, and perform
+  authorized branch/worktree cleanup. Use on "merge this PR", "squash and
+  merge", or "land it". "Finish/finalize the PR" qualifies only when context
+  clearly establishes merge intent; PR updates, readiness, CI watching, or
+  branch cleanup alone do not. Ship creates, updates, or promotes a PR without
+  merging.
 ---
 
 # Land
