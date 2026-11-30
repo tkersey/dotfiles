@@ -995,9 +995,7 @@ def start_locked(data, ports, archive, timeout, providers):
             return {**describe(state), "already_running": True}
         if observed != "stopped":
             raise ServerError("server ownership is unknown; do not overwrite the launch record")
-        predecessor = retire_launch(data, state)  # its plugins may outlive a leader that died on its own
-    else:
-        predecessor = {}
+        retire_launch(data, state)  # its plugins may outlive a leader that died on its own
     binary = install(archive).resolve()
     identity = store_identity(data, create=True)
     env = local_environment(data, binary, ports, providers)
@@ -1074,7 +1072,7 @@ def start_locked(data, ports, archive, timeout, providers):
             if healthy(state) and ours(state):
                 state["phase"] = "running"
                 atomic_json(data / "server.json", state)
-                return {**describe(state), **({"predecessor": predecessor} if predecessor else {})}
+                return describe(state)
             time.sleep(0.25)
         raise ServerError(f"CAT Cafe did not become healthy within {timeout}s:\n" + tail(log_path))
     except BaseException as failure:
@@ -1103,14 +1101,10 @@ def start_locked(data, ports, archive, timeout, providers):
                 LAUNCHED.pop(process.pid, None)
             # Whatever survives the leader (it may have crashed after spawning
             # a plugin), where the group is provably the launch's.
-            report = retire_launch(data, state, release=not refused)
+            retire_launch(data, state, release=not refused)
         except Exception as cleanup:
             raise ServerError(f"launch cleanup failed ({cleanup}); launch record retained; "
                               f"launch failed first: {failure}") from failure
-        unsettled = [f"{name} launch group unsettled; record archived at {r['record']}"
-                     for name, r in (("this", report), ("predecessor", predecessor)) if r]
-        if unsettled and isinstance(failure, Exception):
-            raise ServerError(f"{failure}; " + "; ".join(unsettled)) from failure
         raise
 
 
@@ -1233,12 +1227,29 @@ def live_members(pgid):
 def retire_launch(data, state, *, release=True):
     """The one retirement of an exited launch: end what remains of its group
     where provable, reap it, release its endpoints, settle its record. Returns
-    the settlement report ({} when settled), which every caller surfaces."""
+    the settlement report ({} when settled); the archive itself is reported
+    by every start, stop and status result (unsettled_records)."""
     settled = end_launch_group(state)
     reap_launched(state.get("pid"))
     if release:
         release_endpoints(state)
     return settle_record(data, state, settled)
+
+
+def unsettled_records(data):
+    """The data directory's archived records of unsettled launch groups, until
+    an operator removes them. Derived from disk, so no exit path of any
+    command can drop the report."""
+    try:
+        return sorted(str(path) for path in Path(data).glob("server.json.unsettled-*"))
+    except OSError:
+        return []
+
+
+def with_unsettled(command, data, result):
+    """start, stop and status results, success or failure, list them."""
+    records = unsettled_records(data) if data is not None and command in ("start", "stop", "status") else []
+    return {**result, "unsettled_records": records} if records else result
 
 
 def settle_record(data, state, settled):
@@ -1567,6 +1578,7 @@ def run(raw):
     args, extras = parser.parse_known_args(raw)
     if extras:
         parser.error("unrecognized arguments: " + " ".join(extras))
+    data = None
     try:
         if args.data_dir is not None and not args.data_dir.strip():
             # An unset variable must not silently select the default server.
@@ -1593,7 +1605,7 @@ def run(raw):
                                       f"(status: {result['status']}); see status")
                 print("\n".join(f"export {k}={shlex.quote(v)}" for k, v in result["env"].items()))
                 return 0  # env_boundary releases it
-        return emit(json.dumps(result, indent=2, sort_keys=True), 0)
+        return emit(json.dumps(with_unsettled(args.command, data, result), indent=2, sort_keys=True), 0)
     except Busy as exc:
         failure = {"status": "busy", "message": str(exc)}
     except (ServerError, OSError, ValueError, KeyError, tarfile.TarError) as exc:
@@ -1604,7 +1616,7 @@ def run(raw):
     if args.command == "env":
         warn(json.dumps(failure))  # env_boundary makes the eval fail
         return 1
-    return emit(json.dumps(failure), 1)
+    return emit(json.dumps(with_unsettled(args.command, data, failure)), 1)
 
 
 def warn(text):

@@ -928,32 +928,50 @@ class ServerTests(unittest.TestCase):
         self.assertEqual(archived["generation"], generation)
         self.assertIn("unsettled", archived)
 
-    def test_every_retirement_reports_an_unsettled_group(self):
-        # One retirement for stop, a replacing start and failed-start cleanup;
-        # each says when it archived instead of deleting.
+    def test_unsettled_archives_are_reported_from_the_data_directory(self):
+        # The archive on disk is the report: every start, stop and status
+        # result, success or failure, lists it until it is removed, so no exit
+        # path of any command can drop it.
+        def cli(*argv):
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                code = server.main([*argv, "--data-dir", str(self.data)])
+            return code, json.loads(out.getvalue())
         started = server.start(self.data, free_ports(), self.archive)
         os.kill(started["pid"], signal.SIGKILL)
         self.assertTrue(self.gone(started["pid"]))
         unproven = server.ServerError("process group inspection failed")
         with patch.object(server, "group_members", side_effect=unproven):
-            again = server.start(self.data, free_ports(), self.archive)
-        self.assertEqual(again["predecessor"]["launch_group"], "unsettled")
-        self.assertTrue(Path(again["predecessor"]["record"]).exists())
-        self.assertEqual(server.stop(self.data), {"status": "stopped", "data_dir": str(self.data)})
+            server.start(self.data, free_ports(), self.archive)  # replaces the unsettled predecessor
+        code, shown = cli("status")
+        self.assertEqual((code, shown["status"]), (0, "running"))
+        [first] = shown["unsettled_records"]
+        self.assertIn("generation", json.loads(Path(first).read_text()))
+        with patch.object(server, "ownership", return_value="unknown"):
+            code, failed = cli("stop")
+        self.assertEqual((code, failed["status"], failed["unsettled_records"]), (1, "error", [first]))
+        code, stopped = cli("stop")
+        self.assertEqual((code, stopped["status"], stopped["unsettled_records"]), (0, "stopped", [first]))
+        self.assertNotIn("launch_group", stopped)  # this stop settled its own group
+        # A failed start's own unsettled group is reported the same way.
         (self.data / "spawn-plugin").touch()
         (self.data / "crash-after-plugin").touch()
-        with patch.object(server, "end_launch_group", return_value=False):
-            with self.assertRaisesRegex(server.ServerError,
-                                        r"(?s)exited with status 3.*this launch group unsettled; record archived at"):
-                server.start(self.data, free_ports(), self.archive)
-        self.written_pid(self.data / "plugin.pid")  # registers the stand-in's cleanup
-        self.assertIsNone(server.read_state(self.data))
+        try:
+            with patch.object(server, "end_launch_group", return_value=False):
+                with self.assertRaisesRegex(server.ServerError, "exited with status 3"):
+                    server.start(self.data, free_ports(), self.archive)
+        finally:
+            self.written_pid(self.data / "plugin.pid")  # registers the stand-in's cleanup
+        self.assertEqual(len(cli("status")[1]["unsettled_records"]), 2)
         # An archive that cannot be written keeps the record and reports both failures.
-        with patch.object(server, "end_launch_group", return_value=False), \
-                patch.object(server, "retirement_archive", side_effect=OSError("disk full")):
-            with self.assertRaisesRegex(server.ServerError, r"launch cleanup failed \(disk full\).*launch failed first"):
-                server.start(self.data, free_ports(), self.archive)
-        self.written_pid(self.data / "plugin.pid")
+        try:
+            with patch.object(server, "end_launch_group", return_value=False), \
+                    patch.object(server, "retirement_archive", side_effect=OSError("disk full")):
+                with self.assertRaisesRegex(server.ServerError,
+                                            r"(?s)launch cleanup failed \(disk full\).*launch failed first"):
+                    server.start(self.data, free_ports(), self.archive)
+        finally:
+            self.written_pid(self.data / "plugin.pid")
         self.assertIsNotNone(server.read_state(self.data))
 
     def test_procfs_stat_parses_any_process_name(self):
