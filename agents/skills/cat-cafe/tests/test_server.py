@@ -910,60 +910,38 @@ class ServerTests(unittest.TestCase):
                 server.signal_if_owned({"pid": 4242}, signal.SIGTERM, time.monotonic() + 0.3)
 
     def test_an_unsettled_group_keeps_its_record(self):
-        # The command completes; it deletes the record only when nothing of
-        # the launch can remain, and otherwise archives it with its generation
-        # and keeps its reservation (termination is not established).
+        # Termination not established: the record (its generation) and the
+        # reservation stay, marked; stop completes, status reports it, start
+        # refuses a successor, and re-examination or reconcile settles it.
         ports = free_ports()
         started = server.start(self.data, ports, self.archive)
         generation = server.read_state(self.data)["generation"]
         os.kill(started["pid"], signal.SIGKILL)
-        deadline = time.monotonic() + 10
-        while server.alive(started["pid"]):
-            self.assertLess(time.monotonic(), deadline, "server did not exit")
-            time.sleep(0.05)
-        with patch.object(server, "group_members",
-                          side_effect=server.ServerError("process group inspection failed")):
-            result = server.stop(self.data)
-        self.assertEqual((result["status"], result["launch_group"], result["reservations_retained"]),
-                         ("stopped", "unsettled", True))
-        self.assertIsNone(server.read_state(self.data))
-        archived = json.loads(Path(result["record"]).read_text())
-        self.assertEqual(archived["generation"], generation)
-        self.assertIn("unsettled", archived)
-        [orphan] = [group for group in server.reservations()["reservations"]
-                    if group["owner"]["generation"] == generation]
-        # Its ports stay reserved until the operator retires the orphan.
-        with self.assertRaisesRegex(server.ServerError, "reserved by"):
-            server.start(self.data, ports, self.archive)
-        server.reconcile(self.data, "group ended", expected_reservation=orphan["reservation_sha256"])
-        self.assertEqual(server.start(self.data, ports, self.archive)["status"], "running")
-
-    def test_unsettled_archives_are_reported_from_the_data_directory(self):
-        # The archive on disk is the report: every start, stop and status
-        # result, success or failure, lists it until it is removed, so no exit
-        # path of any command can drop it.
-        def cli(*argv):
-            out = io.StringIO()
-            with contextlib.redirect_stdout(out):
-                code = server.main([*argv, "--data-dir", str(self.data)])
-            return code, json.loads(out.getvalue())
-        started = server.start(self.data, free_ports(), self.archive)
-        os.kill(started["pid"], signal.SIGKILL)
         self.assertTrue(self.gone(started["pid"]))
         unproven = server.ServerError("process group inspection failed")
         with patch.object(server, "group_members", side_effect=unproven):
-            server.start(self.data, free_ports(), self.archive)  # replaces the unsettled predecessor
-        code, shown = cli("status")
-        self.assertEqual((code, shown["status"]), (0, "running"))
-        [first] = shown["unsettled_records"]
-        self.assertIn("generation", json.loads(Path(first).read_text()))
-        with patch.object(server, "ownership", return_value="unknown"):
-            code, failed = cli("stop")
-        self.assertEqual((code, failed["status"], failed["unsettled_records"]), (1, "error", [first]))
-        code, stopped = cli("stop")
-        self.assertEqual((code, stopped["status"], stopped["unsettled_records"]), (0, "stopped", [first]))
-        self.assertNotIn("launch_group", stopped)  # this stop settled its own group
-        # A failed start's own unsettled group is reported the same way.
+            result = server.stop(self.data)
+            self.assertEqual((result["status"], result["launch_group"]), ("stopped", "unsettled"))
+            kept = server.read_state(self.data)
+            self.assertEqual((kept["generation"], "unsettled" in kept), (generation, True))
+            shown = server.status(self.data)
+            self.assertEqual((shown["status"], shown["launch_group"], shown["record_sha256"]),
+                             ("stopped", "unsettled", result["record_sha256"]))
+            self.assertTrue(any(group["owner"]["generation"] == generation
+                                for group in server.reservations()["reservations"]))
+            with self.assertRaisesRegex(server.ServerError, "reconcile --expected-record " + result["record_sha256"]):
+                server.start(self.data, free_ports(), self.archive)
+            # The operator attests the group ended: reconcile retires record and reservation.
+            server.reconcile(self.data, "group ended", expected_record=result["record_sha256"])
+        self.assertIsNone(server.read_state(self.data))
+        self.assertFalse(any(group["owner"]["generation"] == generation
+                             for group in server.reservations()["reservations"]))
+        self.assertEqual(server.start(self.data, ports, self.archive)["status"], "running")
+
+    def test_a_failed_start_keeps_an_unsettled_record_until_it_settles(self):
+        # The next start re-examines the kept record: its proven group is
+        # ended then, and the start proceeds.
+        self.data.mkdir(mode=0o700)
         (self.data / "spawn-plugin").touch()
         (self.data / "crash-after-plugin").touch()
         try:
@@ -971,15 +949,23 @@ class ServerTests(unittest.TestCase):
                 with self.assertRaisesRegex(server.ServerError, "exited with status 3"):
                     server.start(self.data, free_ports(), self.archive)
         finally:
-            self.written_pid(self.data / "plugin.pid")  # registers the stand-in's cleanup
-        self.assertEqual(len(cli("status")[1]["unsettled_records"]), 2)
-        # An archive that cannot be written keeps the record and reports both failures.
+            plugin = self.written_pid(self.data / "plugin.pid")  # registers the stand-in's cleanup
+        shown = server.status(self.data)
+        self.assertEqual((shown["status"], shown["launch_group"]), ("stopped", "unsettled"))
+        (self.data / "spawn-plugin").unlink()
+        (self.data / "crash-after-plugin").unlink()
+        self.assertEqual(server.start(self.data, free_ports(), self.archive)["status"], "running")
+        self.assertTrue(self.gone(plugin), "re-examination did not end the kept launch's plugin")
+        server.stop(self.data)
+        # A mark that cannot be written keeps the record and reports both failures.
+        (self.data / "spawn-plugin").touch()
+        (self.data / "crash-after-plugin").touch()
+        real_atomic_json = server.atomic_json
+        def atomic_json(path, value):
+            if "unsettled" in value:
+                raise OSError("disk full")
+            return real_atomic_json(path, value)
         try:
-            real_atomic_json = server.atomic_json
-            def atomic_json(path, value):
-                if "unsettled" in value:
-                    raise OSError("disk full")
-                return real_atomic_json(path, value)
             with patch.object(server, "end_launch_group", return_value=False), \
                     patch.object(server, "atomic_json", side_effect=atomic_json):
                 with self.assertRaisesRegex(server.ServerError,
@@ -990,8 +976,8 @@ class ServerTests(unittest.TestCase):
         self.assertIsNotNone(server.read_state(self.data))
 
     def test_one_data_directory_identity_however_spelled(self):
-        # Every command, its record, its archives and the CLI's report name the
-        # data directory one way, whatever spelling --data-dir was given.
+        # Every command and its record name the data directory one way,
+        # whatever spelling --data-dir was given.
         def cli(*argv):
             out = io.StringIO()
             with contextlib.redirect_stdout(out):
@@ -1004,11 +990,10 @@ class ServerTests(unittest.TestCase):
         os.symlink(self.data.parent, alias)
         with patch.object(server, "group_members", side_effect=server.ServerError("inspection failed")):
             stopped = cli("stop", "--data-dir", str(alias / self.data.name))
-        self.assertEqual(stopped["data_dir"], str(self.data))
-        self.assertEqual(stopped["unsettled_records"], [stopped["record"]])
-        # A ".." through a missing component names the same directory too.
+        self.assertEqual((stopped["data_dir"], stopped["launch_group"]), (str(self.data), "unsettled"))
+        # A ".." through a missing component names the same directory and record.
         shown = cli("status", "--data-dir", str(self.data.parent / "missing" / ".." / self.data.name))
-        self.assertEqual((shown["data_dir"], shown["unsettled_records"]), (str(self.data), [stopped["record"]]))
+        self.assertEqual((shown["data_dir"], shown["record_sha256"]), (str(self.data), stopped["record_sha256"]))
 
     def test_no_process_name_or_environment_breaks_an_observation(self):
         # This process's own name may be anything too (a host process loads

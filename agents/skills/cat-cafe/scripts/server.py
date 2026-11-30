@@ -1010,7 +1010,11 @@ def start_locked(data, ports, archive, timeout, providers):
             return {**describe(state), "already_running": True}
         if observed != "stopped":
             raise ServerError("server ownership is unknown; do not overwrite the launch record")
-        retire_launch(data, state)  # its plugins may outlive a leader that died on its own
+        unsettled = retire_launch(data, state)  # its plugins may outlive a leader that died on its own
+        if unsettled:
+            raise ServerError("the previous launch's process group is unsettled (members may still run); "
+                              "its record and endpoint reservation are kept. Once they have ended, retire "
+                              f"it with reconcile --expected-record {unsettled['record_sha256']}")
     binary = install(archive).resolve()
     identity = store_identity(data, create=True)
     env = local_environment(data, binary, ports, providers)
@@ -1240,52 +1244,31 @@ def live_members(pgid):
 
 def retire_launch(data, state, *, release=True):
     """The one retirement of an exited launch: end what remains of its group
-    where provable, reap it, release its endpoints, settle its record. Returns
-    the settlement report ({} when settled); the archive itself is reported
-    by every start, stop and status result (unsettled_records)."""
+    where provable, reap it, and, once the group is settled, release its
+    endpoints and delete its record. Returns {} when settled, else the
+    unsettled report."""
     settled = end_launch_group(state)
     reap_launched(state.get("pid"))
     if release and settled:
-        # Unsettled, the launch's termination is not established: its
-        # reservation stays, an orphan that reconcile --expected-reservation
-        # retires once the operator establishes the group ended.
         release_endpoints(state)
     return settle_record(data, state, settled)
 
 
-def unsettled_records(data):
-    """The data directory's archived records of unsettled launch groups, until
-    an operator removes them. Derived from disk, so no exit path of any
-    command can drop the report."""
-    try:
-        return sorted(str(path) for path in Path(data).glob("server.json.unsettled-*"))
-    except OSError:
-        return []
-
-
-def with_unsettled(command, data, result):
-    """start, stop and status results, success or failure, list them."""
-    records = unsettled_records(data) if data is not None and command in ("start", "stop", "status") else []
-    return {**result, "unsettled_records": records} if records else result
-
-
 def settle_record(data, state, settled):
-    """Delete a settled launch's record; archive an unsettled one (generation
-    included) so what could prove and end its group later is never lost."""
+    """Delete a settled launch's record. An unsettled launch's termination is
+    not established, so its record (the generation that can prove and end its
+    group) and its endpoint reservation stay: the record is marked, every later
+    stop or start re-examines the group (and settles it once it ended), status
+    reports it, and reconcile --expected-record retires it on attestation."""
     record = data / "server.json"
     if settled:
         record.unlink(missing_ok=True)
         return {}
-    # Mark, then rename: the record and its archive never both exist, so an
-    # interrupted retirement leaves the (marked) record to retire again.
-    stamp = time.strftime("%Y%m%dT%H%M%SZ", time.gmtime())
-    atomic_json(record, {**state, "unsettled": {
-        "reason": "launch group not established ended; generation and reservation retained", "at": stamp}})
-    archived = data / f"server.json.unsettled-{stamp}-{secrets.token_hex(4)}"
-    os.replace(record, archived)
-    sync_directory(data)
-    return {"launch_group": "unsettled", "record": str(archived),
-            **({"reservations_retained": True} if "endpoint_directory" in state else {})}
+    marked = {**state, "unsettled": {
+        "reason": "launch group not established ended",
+        "at": time.strftime("%Y%m%dT%H%M%SZ", time.gmtime())}}
+    atomic_json(record, marked)
+    return {"launch_group": "unsettled", **record_ref(marked)}
 
 
 def pidfd_signal(state, pid, sig):
@@ -1523,7 +1506,8 @@ def status(data, *, admission_timeout=ADMISSION_TIMEOUT):
             return {"status": "ownership_unknown", "data_dir": str(data), "pid": state.get("pid"),
                     **on_disk}
         if observed == "stopped":
-            return {"status": "stopped", "data_dir": str(data), **on_disk}
+            return {"status": "stopped", "data_dir": str(data), **on_disk,
+                    **({"launch_group": "unsettled"} if "unsettled" in state else {})}
         return {**describe(state, "running" if state.get("phase") == "running" and healthy(state) and
                         store_identity(data) == state["store_id"] else "unhealthy"), **on_disk}
 
@@ -1628,7 +1612,7 @@ def run(raw):
                                       f"(status: {result['status']}); see status")
                 print("\n".join(f"export {k}={shlex.quote(v)}" for k, v in result["env"].items()))
                 return 0  # env_boundary releases it
-        return emit(json.dumps(with_unsettled(args.command, data, result), indent=2, sort_keys=True), 0)
+        return emit(json.dumps(result, indent=2, sort_keys=True), 0)
     except Busy as exc:
         failure = {"status": "busy", "message": str(exc)}
     except (ServerError, OSError, ValueError, KeyError, tarfile.TarError) as exc:
@@ -1639,7 +1623,7 @@ def run(raw):
     if args.command == "env":
         warn(json.dumps(failure))  # env_boundary makes the eval fail
         return 1
-    return emit(json.dumps(with_unsettled(args.command, data, failure)), 1)
+    return emit(json.dumps(failure), 1)
 
 
 def warn(text):
