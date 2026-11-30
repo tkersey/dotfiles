@@ -974,6 +974,27 @@ class ServerTests(unittest.TestCase):
             self.written_pid(self.data / "plugin.pid")
         self.assertIsNotNone(server.read_state(self.data))
 
+    def test_one_data_directory_identity_however_spelled(self):
+        # Every command, its record, its archives and the CLI's report name the
+        # data directory one way, whatever spelling --data-dir was given.
+        def cli(*argv):
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                server.main(list(argv))
+            return json.loads(out.getvalue())
+        started = server.start(self.data, free_ports(), self.archive)
+        os.kill(started["pid"], signal.SIGKILL)
+        self.assertTrue(self.gone(started["pid"]))
+        alias = self.data.parent / "alias"
+        os.symlink(self.data.parent, alias)
+        with patch.object(server, "group_members", side_effect=server.ServerError("inspection failed")):
+            stopped = cli("stop", "--data-dir", str(alias / self.data.name))
+        self.assertEqual(stopped["data_dir"], str(self.data))
+        self.assertEqual(stopped["unsettled_records"], [stopped["record"]])
+        # A ".." through a missing component names the same directory too.
+        shown = cli("status", "--data-dir", str(self.data.parent / "missing" / ".." / self.data.name))
+        self.assertEqual((shown["data_dir"], shown["unsettled_records"]), (str(self.data), [stopped["record"]]))
+
     def test_no_process_name_or_environment_breaks_an_observation(self):
         # This process's own name may be anything too (a host process loads
         # this module, or renames itself): the domain reads /proc/self/stat as bytes.

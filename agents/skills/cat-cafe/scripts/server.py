@@ -75,6 +75,12 @@ def default_data_dir():
     return state_home() / VERSION
 
 
+def canonical_data_dir(data):
+    """The one identity of a data directory: every command, the record's
+    data_dir, its archives and the CLI's report all name it this way."""
+    return Path(data).expanduser().resolve()
+
+
 def target():
     system = {"darwin": "darwin", "linux": "linux"}.get(sys.platform)
     machine = {"arm64": "arm64", "aarch64": "arm64",
@@ -864,7 +870,7 @@ def store_identity(data, create=False):
 
 def managed_source(data, url, expected=None, *, check_health=True):
     """Verify the cooperating manager's storage and process witness."""
-    data = Path(data).expanduser().resolve()
+    data = canonical_data_dir(data)
     if not data.is_dir():
         raise ServerError("managed CAT Cafe data directory is unavailable")
     state = read_state(data)
@@ -881,7 +887,7 @@ def managed_source(data, url, expected=None, *, check_health=True):
 def managed_access(data, url, expected):
     """Share the realization lifetime with other requests, exclude mutation."""
 
-    data = Path(data).expanduser().resolve()
+    data = canonical_data_dir(data)
     if not data.is_dir():
         raise ServerError("managed CAT Cafe data directory is unavailable")
     with lifecycle_lock(data, shared=True):
@@ -968,7 +974,7 @@ def start(data, ports, archive=None, timeout=60, providers=False, *, admission_t
     if not math.isfinite(timeout) or not 0 < timeout <= 600:
         raise ServerError("startup timeout must be in (0, 600] seconds")
     admission_deadline(admission_timeout)
-    data = Path(data).expanduser().resolve()
+    data = canonical_data_dir(data)
     if any(ch in str(data) for ch in ("?", "#", "\n", "\r")):
         raise ServerError("data directory has an ambiguous SQLite path")
     data.mkdir(parents=True, exist_ok=True, mode=0o700)
@@ -1375,7 +1381,7 @@ def shutdown_observation(state):
 def stop(data, timeout=15, *, admission_timeout=ADMISSION_TIMEOUT):
     if not math.isfinite(timeout) or not 0 < timeout <= 600:
         raise ServerError("stop timeout must be in (0, 600] seconds")
-    data = Path(data).expanduser().resolve()
+    data = canonical_data_dir(data)
     if not existing_directory(data):
         return {"status": "unrecorded", "data_dir": str(data)}
     with lifecycle_lock(data, timeout=admission_timeout):
@@ -1441,7 +1447,7 @@ def reconcile(data, reason, *, expected_record=None, expected_reservation=None,
     if ((expected_record is None) == (expected_reservation is None) or
             not valid_digest(expected_record if expected_record is not None else expected_reservation)):
         raise ServerError("reconcile requires exactly one valid expected record or reservation digest")
-    data = Path(data).expanduser().resolve()
+    data = canonical_data_dir(data)
     if expected_reservation is not None:
         if not existing_directory(data):
             # Restore a removed lock directory only for a reservation that
@@ -1489,7 +1495,7 @@ def reconcile(data, reason, *, expected_record=None, expected_reservation=None,
 
 
 def status(data, *, admission_timeout=ADMISSION_TIMEOUT):
-    data = Path(data).expanduser().resolve()
+    data = canonical_data_dir(data)
     if not existing_directory(data):
         return {"status": "unrecorded", "data_dir": str(data)}
     with lifecycle_lock(data, shared=True, timeout=admission_timeout):
@@ -1587,7 +1593,7 @@ def run(raw):
         if args.data_dir is not None and not args.data_dir.strip():
             # An unset variable must not silently select the default server.
             raise ServerError("--data-dir is empty")
-        data = default_data_dir() if args.data_dir is None else Path(args.data_dir).expanduser().absolute()
+        data = canonical_data_dir(default_data_dir() if args.data_dir is None else args.data_dir)
         ports = {label: getattr(args, label + "_port") for label in PORTS}
         if args.command == "start":
             result = start(data, ports, args.archive, 60 if args.timeout is None else args.timeout,
