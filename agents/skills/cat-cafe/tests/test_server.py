@@ -942,15 +942,19 @@ class ServerTests(unittest.TestCase):
                              for group in server.reservations()["reservations"]))
         self.assertEqual(server.start(self.data, ports, self.archive)["status"], "running")
 
-    def test_a_failed_stop_leaves_a_running_server_usable(self):
-        # Exit not established, the server still runs as ours: its phase is
-        # restored, so status, env and managed clients keep working.
+    def test_a_failed_stop_leaves_the_record_as_found(self):
+        # Exit not established: the record is untouched (a phase-less record
+        # stays phase-less), so status, env and managed clients keep working.
         server.start(self.data, free_ports(), self.archive)
+        state = server.read_state(self.data)
+        server.atomic_json(self.data / "server.json", {k: v for k, v in state.items() if k != "phase"})
+        found = (self.data / "server.json").read_bytes()
         with patch.object(server, "signal_if_owned", side_effect=server.ServerError("SIGTERM not delivered")):
             with self.assertRaisesRegex(server.ServerError, "SIGTERM not delivered"):
                 server.stop(self.data)
-        self.assertEqual(server.read_state(self.data)["phase"], "running")
+        self.assertEqual((self.data / "server.json").read_bytes(), found)
         self.assertEqual(server.status(self.data)["status"], "running")
+        self.assertEqual(server.stop(self.data)["status"], "stopped")
 
     def test_the_mark_is_one_predicate_and_ps_keeps_trailing_spaces(self):
         # A record whose "unsettled" is not the mark settle_record writes is
@@ -1152,19 +1156,19 @@ class ServerTests(unittest.TestCase):
         # attempt re-observes and delivers SIGTERM, not SIGKILL after grace.
         server.start(self.data, free_ports(), self.archive)
         real_ours, real_signal = server.ours, server.signal_owned
-        misses, delivered = [2], []
+        calls, delivered = [0], []
         def ours(state):
-            if state.get("phase") == "stopping" and misses[0]:
-                misses[0] -= 1
-                return False
-            return real_ours(state)
+            # stop's ownership check reads it; the first signal attempt and
+            # its re-observation miss it.
+            calls[0] += 1
+            return False if calls[0] in (2, 3) else real_ours(state)
         def signal_owned(state, sig):
             real_signal(state, sig)
             delivered.append(sig)
         with patch.object(server, "ours", side_effect=ours), \
                 patch.object(server, "signal_owned", side_effect=signal_owned):
             self.assertEqual(server.stop(self.data, timeout=5)["status"], "stopped")
-        self.assertEqual((misses[0], delivered), (0, [signal.SIGTERM]))
+        self.assertEqual((calls[0] >= 3, delivered), (True, [signal.SIGTERM]))
 
     def test_ps_escape_spells_a_path_as_ps_does(self):
         # Witnessed on macOS: vis(3) under LC_ALL=C.

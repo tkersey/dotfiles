@@ -732,7 +732,7 @@ def complete_process_witness(state, witness):
 
 def ours(state):
     witness = state.get("process")
-    if (not same_domain(state) or state.get("phase", "running") not in ("starting", "running", "stopping") or
+    if (not same_domain(state) or record_phase(state) not in ("starting", "running", "stopping") or
             not complete_process_witness(state, witness)):
         return False
     current = process_identity(state["pid"])
@@ -775,7 +775,7 @@ def interrupted_launch_witness(state):
     between fork and exec does not carry the token yet.
     """
     generation, binary = state.get("generation"), state.get("binary")
-    if (not same_domain(state) or state.get("phase") != "starting" or
+    if (not same_domain(state) or record_phase(state) != "starting" or
             not isinstance(generation, str) or not isinstance(binary, str) or
             complete_process_witness(state, state.get("process"))):
         return None
@@ -811,6 +811,12 @@ def superseded(state):
     return generation_relation(state) == "different"
 
 
+def record_phase(state):
+    """A record's phase: one reading everywhere (a record from before phases
+    were recorded is running)."""
+    return state.get("phase", "running")
+
+
 def unsettled_mark(state):
     """Whether a record carries the unsettled mark settle_record writes."""
     return isinstance(state.get("unsettled"), dict)
@@ -826,7 +832,7 @@ def ownership(state):
     if not same_domain(state):
         return "unknown"
     pid = state.get("pid")
-    phase = state.get("phase", "running")
+    phase = record_phase(state)
     if phase == "reserving":
         # Only an admissible pre-launch intent establishes non-launch.
         owner = {k: state.get(k) for k in ("data_dir", "generation", "store_id")}
@@ -906,7 +912,7 @@ def managed_source(data, url, expected=None, *, check_health=True):
     if not data.is_dir():
         raise ServerError("managed CAT Cafe data directory is unavailable")
     state = read_state(data)
-    if (not state or state.get("phase") != "running" or not ours(state) or
+    if (not state or record_phase(state) != "running" or not ours(state) or
             not endpoints_reserved(state) or endpoints(state)["url"] != url.rstrip("/") or
             state.get("store_id") != store_identity(data) or (check_health and not healthy(state))):
         raise ServerError("managed CAT Cafe source is not established")
@@ -1026,13 +1032,13 @@ def start_locked(data, ports, archive, timeout, providers):
         if observed == "owned":
             if state["ports"] != ports or state.get("provider_enabled") != providers:
                 raise ServerError("server already runs with different configuration; stop it first")
-            if (state.get("phase") == "starting" and state.get("store_id") == store_identity(data)
+            if (record_phase(state) == "starting" and state.get("store_id") == store_identity(data)
                     and healthy(state)):
                 # An interrupted launch whose witness ownership re-derived:
                 # finish what that start would have recorded.
                 state["phase"] = "running"
                 atomic_json(data / "server.json", state)
-            if (state.get("phase") != "running" or state.get("store_id") != store_identity(data)
+            if (record_phase(state) != "running" or state.get("store_id") != store_identity(data)
                     or not healthy(state)):
                 raise ServerError("owned server is unhealthy or storage changed; inspect before restart")
             return {**describe(state), "already_running": True}
@@ -1423,25 +1429,17 @@ def stop(data, timeout=15, *, admission_timeout=ADMISSION_TIMEOUT):
         if observed == "unknown":
             raise ServerError("server ownership is unknown; refusing to signal or erase record")
         if observed == "owned":
-            previous = state.get("phase")
-            state["phase"] = "stopping"
-            atomic_json(data / "server.json", state)
-            try:
-                grace = time.monotonic() + timeout
-                signal_if_owned(state, signal.SIGTERM, grace)
-                if not await_shutdown(state, grace):
-                    final = time.monotonic() + 5
-                    signal_if_owned(state, signal.SIGKILL, final)
-                    if not await_shutdown(state, final):
-                        raise ServerError("server shutdown not established; retain record")
-            except BaseException:
-                # Exit not established: a server still running as ours keeps
-                # its phase, so a failed stop does not leave it unusable.
-                with contextlib.suppress(Exception):
-                    if ownership(state) == "owned":
-                        state["phase"] = previous
-                        atomic_json(data / "server.json", state)
-                raise
+            # The record is left as found until exit is established: the
+            # exclusive lease already excludes managed requests during stop,
+            # and a failed stop leaves a server that still runs usable, its
+            # state told by observation (ownership, health), not by intent.
+            grace = time.monotonic() + timeout
+            signal_if_owned(state, signal.SIGTERM, grace)
+            if not await_shutdown(state, grace):
+                final = time.monotonic() + 5
+                signal_if_owned(state, signal.SIGKILL, final)
+                if not await_shutdown(state, final):
+                    raise ServerError("server shutdown not established; retain record")
         # A plugin may outlive its leader (exited on SIGTERM, killed, or dead
         # on its own before this stop).
         return {"status": "stopped", "data_dir": str(data), **retire_launch(data, state)}
@@ -1553,7 +1551,7 @@ def status(data, *, admission_timeout=ADMISSION_TIMEOUT):
         if observed == "stopped":
             return {"status": "stopped", "data_dir": str(data), **on_disk,
                     **({"launch_group": "unsettled"} if unsettled_mark(state) else {})}
-        return {**describe(state, "running" if state.get("phase") == "running" and healthy(state) and
+        return {**describe(state, "running" if record_phase(state) == "running" and healthy(state) and
                         store_identity(data) == state["store_id"] else "unhealthy"), **on_disk}
 
 
