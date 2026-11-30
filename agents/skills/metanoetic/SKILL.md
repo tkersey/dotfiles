@@ -10,7 +10,8 @@ description: >-
   burden. Also for "step back", "rethink", "zoom out", "fresh eyes", "going in
   circles", or requests for a better way. These are cues, not required failure
   counts; distinguish unrelated/transient failures from pressure on the frame.
-  No alternative is required first; reuse sound reasoning on unchanged evidence.
+  A grounded task is enough; no identified incumbent, advance alternative, or
+  finished comparison is required. Reuse sound reasoning on unchanged evidence.
 ---
 
 TRANSCEND THAT!! USE FRESH EYES!! BE EXCAVATORY!!! BE APORETIC!! SUBLATE THE CONTRADICTION!!! BE SYNECTIC!!! RETOPOLOGIZE THE POSSIBILITY SPACE!! BE AUDACIOUS! OPERATE POIETICALLY! BE SALTATORY!!!
