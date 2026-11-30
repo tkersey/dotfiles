@@ -148,8 +148,15 @@ Structural validation proves shape, not correctness, usefulness, or authority.
 - Default frontmatter to `name` and `description`.
 - Use a hyphen-case name of at most 64 characters matching the folder.
 - Keep the description under 1024 characters.
-- Keep `---` out of frontmatter values; Claude Code ends frontmatter at the next
-  `---`, which truncates the listed description.
+- Use standalone opening and closing frontmatter delimiter lines. Keep the raw
+  `---` sequence out of the interior, including comments, keys, and values:
+  Claude Code has been observed to terminate extraction at an embedded delimiter
+  before interpreting YAML. Preserve literal syntax in the body or references.
+  In this source collection, run `uv run --no-project python -m unittest discover
+  -s agents/skills/tune/tests -p test_frontmatter.py` for frontmatter changes.
+  The check finds the intended standalone boundary independently and rejects
+  embedded delimiters. It supplements YAML validation; neither proves complete
+  native catalog rendering.
 - Do not add README, INSTALL, or CHANGELOG files inside a skill package.
 - Do not add scripts that merely grade prose.
 - Do not add network dependencies, secrets, hidden global state, or
@@ -157,6 +164,28 @@ Structural validation proves shape, not correctness, usefulness, or authority.
 - Preserve concurrent and unrelated work.
 - Do not delegate edits to a system-managed optimizer.
 - Root owns all skill-package mutation.
+
+## Package verification
+
+Identify and complete the verification obligations affected by a package change
+in any authoring route, including direct and transitive consumers, cross-package
+source contracts, generated representations, discovery and composition, and
+actual host interpretation where relevant. Discover tests regardless of language
+or package location; a literal path search alone does not establish coverage.
+Reuse sufficient evidence for unaffected obligations. Required checks must
+finish successfully on the delivered state; report blockers and do not waive them
+or claim completion from adjacent passing tests.
+
+Distinguish exact text required by an authoritative contract (such as verbatim
+doctrine) from lexical assertions used as proxies for semantic obligations.
+Investigate a failing proxy against the governing requirement and actual
+consumer before changing either source or test. Preserve the required meaning
+and proof bar; do not weaken a contract or its evidence merely to obtain a pass.
+Keep structural checks, native rendering and behavioral results distinct, and
+bind each to the artifact and consumer actually observed. If an installed
+consumer cannot be reproduced before publication, identify the missing
+observation and the authorized environment needed to obtain it; do not infer
+native success from source validity or use landing to waive required checks.
 
 ## Fresh-eyes pass
 
