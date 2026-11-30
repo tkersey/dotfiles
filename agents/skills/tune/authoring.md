@@ -148,6 +148,8 @@ Structural validation proves shape, not correctness, usefulness, or authority.
 - Default frontmatter to `name` and `description`.
 - Use a hyphen-case name of at most 64 characters matching the folder.
 - Keep the description under 1024 characters.
+- Keep `---` out of frontmatter values; Claude Code ends frontmatter at the next
+  `---`, which truncates the listed description.
 - Do not add README, INSTALL, or CHANGELOG files inside a skill package.
 - Do not add scripts that merely grade prose.
 - Do not add network dependencies, secrets, hidden global state, or
