@@ -271,6 +271,17 @@ def local_manager():
     return _LOCAL_MANAGER
 
 
+def loopback_host(host):
+    """Whether an accepted origin host names this machine's loopback; the
+    proxy bypass and origin validation agree through this one predicate."""
+    if host == "localhost" or host.endswith(".localhost"):
+        return True
+    try:
+        return ipaddress.ip_address(host).is_loopback
+    except ValueError:
+        return False
+
+
 @dataclass(frozen=True)
 class Client:
     url: str
@@ -317,7 +328,10 @@ class Client:
             if ":" in host:
                 if "%" in host or not u.netloc.startswith("["):
                     raise ValueError("ambiguous IPv6 literal")
-                ipaddress.IPv6Address(host)
+                if ipaddress.IPv6Address(host).ipv4_mapped is not None:
+                    # A second spelling of an IPv4 origin (and not loopback
+                    # to ipaddress before Python 3.13): one spelling only.
+                    raise ValueError("IPv4-mapped IPv6 literal")
             else:
                 # One spelling per origin, and every accepted loopback host
                 # recognized as loopback (proxy bypass): a trailing dot leaves
@@ -427,13 +441,8 @@ class Client:
             except (OSError, ValueError, http.client.HTTPException):
                 return Capture(b"".join(chunks)[:MAX_BYTES], False, status)
         try:
-            host = urlsplit(self.url).hostname
-            try:
-                loopback = ipaddress.ip_address(host).is_loopback
-            except ValueError:
-                loopback = host == "localhost"
             handlers = [NoRedirect()]
-            if loopback:
+            if loopback_host(urlsplit(self.url).hostname):
                 handlers.append(ProxyHandler({}))
             with build_opener(*handlers).open(Request(url, data=data, headers=headers, method=method),
                                                  timeout=self.timeout) as response:
@@ -462,7 +471,7 @@ def decimal_score(text):
     return Fraction(text)
 
 
-INTERPRETATION_CONTRACT = "cat-cafe.observation/v5"
+INTERPRETATION_CONTRACT = "cat-cafe.observation/v6"
 MEASUREMENT_OPERATIONS = frozenset({"jobs.get", "jobs.submit", "jobs.replay", "evaluators.test"})
 # Statuses interpret() derives from a response: coverage, job progress and
 # measurement. Each is a claim about that response and is checked against it.
@@ -618,18 +627,6 @@ def admit_measurement(envelope, arguments=None, *, already_interpreted=False):
                           if derived else f"status {status} is not established by the response")
                 return {**result, "status_inconsistent": True, "status_reason": reason,
                         **({"projection_rejected": reason} if proposed or withholding else {})}
-    if status == "measurement_mismatch":
-        expected = (arguments or {}).get("expected_revision_id")
-        data = envelope.get("data")
-        if (name not in {"jobs.submit", "jobs.get"} or not expected or
-                not isinstance(data, dict) or data.get("revision_id") == expected):
-            # This is a special postcondition, not an independent positive
-            # measurement. Legacy direct checks without arguments cannot
-            # establish it either.
-            return {**result, "status_inconsistent": True,
-                    "status_reason": "evaluator revision mismatch is not established",
-                    **({"projection_rejected": "operation or status carries no measurement"}
-                       if proposed or withholding else {})}
     if status == "ok" and name in OPERATIONS and OPERATIONS[name].collection in (
             "array", "nullable_array"):
         # The original data remains untouched. The interpretation establishes

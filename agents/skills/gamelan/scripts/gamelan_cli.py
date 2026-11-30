@@ -25,7 +25,7 @@ CAT_FORMS = ({"type", "key", "operation", "arguments"},
 EFFECTS = ("paid_or_compute", "write", "ongoing")
 RECEIPTS = {"resolve", "cat-observe", "abandon", "decline"}
 STORE_VERSION = 1
-INTERPRETATION_CONTRACT = "cat-cafe.observation/v5"
+INTERPRETATION_CONTRACT = "cat-cafe.observation/v6"
 # Statuses CAT Cafe derives from a response; its interpreter checks each.
 INTERPRETED = ("ok", "partial", "pending", "unverified_measurement", "inconclusive",
                "measurement_failed")

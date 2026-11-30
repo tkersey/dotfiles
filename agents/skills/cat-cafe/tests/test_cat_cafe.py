@@ -569,6 +569,32 @@ class Tests(unittest.TestCase):
         for url in ("http://127.0.0.1:8080", "http://localhost:8080", "http://1e100.net"):
             Client(url, "w", "p")
 
+    def test_loopback_is_one_predicate_for_validation_and_bypass(self):
+        import cat_cafe
+        for host in ("localhost", "cat.localhost", "127.0.0.1", "127.8.9.10", "::1"):
+            self.assertTrue(cat_cafe.loopback_host(host), host)
+        for host in ("example.com", "localhost.example", "10.0.0.1"):
+            self.assertFalse(cat_cafe.loopback_host(host), host)
+        with self.assertRaises(ContractError):  # a second spelling of 127.0.0.1
+            Client("http://[::ffff:127.0.0.1]:8080", "w", "p")
+        Client("http://cat.localhost:8080", "w", "p")
+        Client("http://[::1]:8080", "w", "p")
+
+    def test_an_attested_status_is_never_one_its_own_derivation_refuses(self):
+        # One owner of the expected-revision rule: whatever derive_status
+        # names for a response is admissible when attested.
+        import cat_cafe
+        for args, data in (({"job_id": "j", "expected_revision_id": "v1"},
+                            {"id": "j", "status": "pending", "revision_id": "v2"}),
+                           ({"job_id": "j", "expected_revision_id": ""},
+                            {"id": "j", "status": "pending", "revision_id": "v2"}),
+                           ({"job_id": "j"}, {"id": "j", "status": "pending", "revision_id": "v2"})):
+            with self.subTest(args=args):
+                derived = cat_cafe.derive_status("jobs.get", data, args)
+                decision = cat_cafe.admit_observation(
+                    {"operation": "jobs.get", "status": derived, "data": data}, args, "read")
+                self.assertFalse(decision.get("status_inconsistent", False), derived)
+
     def test_failed_transport_records_a_proposed_projection_as_rejected(self):
         import cat_cafe
         envelope = {"operation": "jobs.get", "status": "unverified_measurement",
@@ -597,7 +623,7 @@ class Tests(unittest.TestCase):
             with self.subTest(status=status, data=data):
                 decision = cat_cafe.admit_observation(
                     {"operation": "jobs.get", "status": status, "data": data}, args, "read")
-                self.assertEqual(decision["contract"], "cat-cafe.observation/v5")
+                self.assertEqual(decision["contract"], "cat-cafe.observation/v6")
                 self.assertEqual(decision.get("status_inconsistent", False), not consistent)
 
     def test_deeply_nested_arguments_are_a_local_rejection(self):

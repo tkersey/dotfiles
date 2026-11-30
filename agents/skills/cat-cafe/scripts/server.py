@@ -13,6 +13,7 @@ reconcile  retire an exact launch record or orphan reservation; never signals
 """
 import argparse
 import contextlib
+import io
 import errno
 import fcntl
 import hashlib
@@ -465,10 +466,10 @@ def describe(state, status="running"):
            "OTEL_EXPORTER_OTLP_LOGS_PROTOCOL": "http/protobuf",
            "OTEL_EXPORTER_OTLP_HEADERS": "", "OTEL_EXPORTER_OTLP_TRACES_HEADERS": "",
            "OTEL_EXPORTER_OTLP_LOGS_HEADERS": "", "OTEL_METRICS_EXPORTER": "none"}
-    for key in ("NO_PROXY", "no_proxy"):
-        # Deduplicated, so repeated `eval "$(server.py env)"` is idempotent.
-        hosts = [h for h in (os.getenv(key) or "").split(",") if h] + ["127.0.0.1", "localhost", "::1"]
-        env[key] = ",".join(dict.fromkeys(hosts))
+    # Both spellings carry every inherited exclusion (programs read either),
+    # deduplicated so repeated `eval "$(server.py env)"` is idempotent.
+    inherited = [h for key in ("NO_PROXY", "no_proxy") for h in (os.getenv(key) or "").split(",") if h]
+    env["NO_PROXY"] = env["no_proxy"] = ",".join(dict.fromkeys(inherited + ["127.0.0.1", "localhost", "::1"]))
     return {"status": status, **record_ref(state), "version": state["version"], "pid": state["pid"],
             **where, "workspace": WORKSPACE, "project": PROJECT,
             "store_id": state["store_id"], "provider_enabled": state["provider_enabled"],
@@ -1213,8 +1214,12 @@ def signal_if_owned(state, sig):
     try:
         signal_owned(state, sig)
     except (ServerError, OSError):
-        if ownership(state) != "stopped":
-            raise
+        observed = ownership(state)
+        if observed == "stopped":
+            return
+        if observed != "owned" and recorded_process_running(state):
+            return  # exiting with its identity unreadable: keep observing, never signal blindly
+        raise
 
 
 def same_linux_generation(state):
@@ -1228,7 +1233,9 @@ def await_shutdown(state, timeout):
         observed = ownership(state)
         if observed == "stopped":
             return True
-        if observed != "owned" and not same_linux_generation(state) and not same_darwin_start(state):
+        if observed != "owned" and not recorded_process_running(state):
+            if ownership(state) == "stopped":
+                return True  # it finished exiting between the two observations
             raise ServerError("server ownership changed or is unknown during shutdown; retain record")
         if time.monotonic() >= deadline:
             return False
@@ -1245,6 +1252,13 @@ def same_darwin_start(state):
         return False
     done = ps(state["pid"], "lstart")
     return done.returncode == 0 and " ".join(done.stdout.split()) == witness["started"]
+
+
+def recorded_process_running(state):
+    """The recorded process still runs (perhaps exiting, identity unreadable):
+    its Linux generation or macOS start time is still at the recorded PID.
+    Enough to keep observing or to refuse retirement; never signal authority."""
+    return same_linux_generation(state) or same_darwin_start(state)
 
 
 def stop(data, timeout=15, *, admission_timeout=ADMISSION_TIMEOUT):
@@ -1340,7 +1354,7 @@ def reconcile(data, reason, *, expected_record=None, expected_reservation=None,
         observed = ownership(state)
         if observed == "owned":
             raise ServerError("server is owned and running; stop it instead of reconciling")
-        if observed != "stopped" and same_linux_generation(state):
+        if observed != "stopped" and recorded_process_running(state):
             raise ServerError("recorded process generation still observable; retirement not established")
         # Decide before archiving whether the record identifies its reservation
         # exactly. A legacy/incomplete/malformed record retires alone; any
@@ -1386,16 +1400,17 @@ def status(data, *, admission_timeout=ADMISSION_TIMEOUT):
                         store_identity(data) == state["store_id"] else "unhealthy"), **on_disk}
 
 
-def main(argv=None):
+def build_parser(lenient=False):
+    """The CLI grammar; lenient converts no values (see invoked_command)."""
     parser = argparse.ArgumentParser(description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("command", choices=["start", "status", "env", "stop", "reservations", "reconcile"])
     parser.add_argument("--data-dir", help=f"server state, logs and data (default: STATE_ROOT/{VERSION})")
     parser.add_argument("--archive", help=f"a downloaded release archive for this platform ({VERSION})")
-    parser.add_argument("--timeout", type=float,
+    parser.add_argument("--timeout", type=str if lenient else float,
                         help="start: seconds to wait for health (default 60); "
                              "stop: seconds of SIGTERM grace before SIGKILL (default 15)")
-    parser.add_argument("--admission-timeout", type=float, default=ADMISSION_TIMEOUT,
+    parser.add_argument("--admission-timeout", type=str if lenient else float, default=ADMISSION_TIMEOUT,
                         help="seconds to wait for gate and lifecycle lease (0: nonblocking)")
     parser.add_argument("--enable-providers", action="store_true",
                         help="explicitly enable provider credentials (queued jobs may then realize "
@@ -1405,14 +1420,30 @@ def main(argv=None):
     target.add_argument("--expected-record", help="record_sha256 from status")
     target.add_argument("--expected-reservation", help="reservation_sha256 from reservations")
     for label, port in PORTS.items():
-        parser.add_argument("--" + label.replace("_", "-") + "-port", type=int, default=port)
+        parser.add_argument("--" + label.replace("_", "-") + "-port", type=str if lenient else int, default=port)
+    return parser
+
+
+def invoked_command(raw):
+    """The command argparse's own grammar (abbreviations, "--", option values)
+    finds in raw, despite a value error in another argument."""
+    try:
+        with contextlib.redirect_stderr(io.StringIO()):
+            args, _ = build_parser(lenient=True).parse_known_args(raw)
+    except SystemExit:
+        return None
+    return args.command
+
+
+def main(argv=None):
+    parser = build_parser()
     raw = sys.argv[1:] if argv is None else list(argv)
     try:
         # argparse itself identifies the command (abbreviations, "--",
         # option values); unknown arguments come back as extras.
         args, extras = parser.parse_known_args(raw)
     except SystemExit as exc:
-        if exc.code not in (0, None) and command_word(raw) == "env":
+        if exc.code not in (0, None) and invoked_command(raw) == "env":
             # argparse reported the usage error on stderr; keep env's
             # contract that a failure makes `eval "$(server.py env)"` fail.
             return emit("false", exc.code)
@@ -1463,20 +1494,6 @@ def main(argv=None):
         print(json.dumps(failure), file=sys.stderr)
         return emit("false", 1)
     return emit(json.dumps(failure), 1)
-
-
-def command_word(raw):
-    """The command among raw arguments (every option but these takes a value)."""
-    flags = {"--enable-providers", "-h", "--help"}
-    value_follows = False
-    for arg in raw:
-        if value_follows:
-            value_follows = False
-        elif arg.startswith("-"):
-            value_follows = arg not in flags and "=" not in arg
-        else:
-            return arg
-    return None
 
 
 def emit(text, code, lost=None):

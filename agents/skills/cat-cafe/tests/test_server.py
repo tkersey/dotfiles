@@ -60,6 +60,10 @@ if os.path.exists("spawn-plugin"):
         os._exit(3)
     if os.path.exists("ignore-term"):
         signal.signal(signal.SIGTERM, signal.SIG_IGN)
+if os.path.exists("exit-late-on-term"):
+    # Exits on its own a moment after SIGTERM, as a server mid-shutdown does.
+    import signal
+    signal.signal(signal.SIGTERM, lambda *_: threading.Timer(1.2, lambda: os._exit(0)).start())
 threading.Thread(target=serve, args=(os.environ["CAT_HEALTH_ENDPOINT"],), daemon=True).start()
 serve(os.environ["CAT_HTTP_ENDPOINT"])
 """
@@ -145,6 +149,12 @@ class ServerTests(unittest.TestCase):
         # Repeated `eval "$(server.py env)"` does not grow NO_PROXY.
         with patch.dict(os.environ, {"NO_PROXY": started["env"]["NO_PROXY"]}):
             self.assertEqual(server.status(self.data)["env"]["NO_PROXY"], started["env"]["NO_PROXY"])
+        # Exclusions set under either spelling reach both.
+        with patch.dict(os.environ, {"no_proxy": "corp.example"}):
+            os.environ.pop("NO_PROXY", None)
+            exported = server.status(self.data)["env"]
+            self.assertIn("corp.example", exported["NO_PROXY"].split(","))
+            self.assertEqual(exported["NO_PROXY"], exported["no_proxy"])
         state = server.read_state(self.data)
         self.assertEqual(server.stop(self.data)["status"], "stopped")
         self.assertFalse(server.endpoints_reserved(state))
@@ -826,6 +836,41 @@ class ServerTests(unittest.TestCase):
                 patch.object(server, "process_identity", side_effect=process_identity):
             self.assertEqual(server.stop(self.data, timeout=1.5)["status"], "stopped")
 
+    def test_escalation_waits_for_a_process_that_is_exiting(self):
+        # SIGTERM's grace ends while the server is still exiting with its
+        # identity unreadable: the SIGKILL attempt keeps observing instead of
+        # aborting stop, and the process finishes exiting by itself.
+        self.data.mkdir(mode=0o700)
+        (self.data / "exit-late-on-term").touch()
+        server.start(self.data, free_ports(), self.archive)
+        signalled_at = []
+        real_identity, real_signal = server.process_identity, server.signal_owned
+        def signal_owned(state, sig):
+            real_signal(state, sig)
+            signalled_at.append(time.monotonic())
+        def process_identity(pid):
+            return None if signalled_at else real_identity(pid)
+        with patch.object(server, "signal_owned", side_effect=signal_owned), \
+                patch.object(server, "process_identity", side_effect=process_identity):
+            self.assertEqual(server.stop(self.data, timeout=0.5)["status"], "stopped")
+
+    def test_shutdown_ends_well_when_the_process_exits_between_observations(self):
+        state = {"pid": 4242}
+        with patch.object(server, "ownership", side_effect=["unknown", "stopped"]), \
+                patch.object(server, "recorded_process_running", return_value=False):
+            self.assertTrue(server.await_shutdown(state, 5))
+
+    def test_reconcile_refuses_while_the_recorded_process_runs(self):
+        # Ownership unknown (e.g. identity unreadable), but the recorded
+        # generation or start time is still at the PID: no retirement.
+        server.start(self.data, free_ports(), self.archive)
+        record = server.status(self.data)["record_sha256"]
+        with patch.object(server, "ours", return_value=False):
+            with self.assertRaisesRegex(server.ServerError, "still observable"):
+                server.reconcile(self.data, "operator believes it stopped", expected_record=record)
+        self.assertIsNotNone(server.read_state(self.data))
+        self.assertEqual(server.stop(self.data)["status"], "stopped")
+
     def test_env_usage_errors_are_found_by_argparse_itself(self):
         for argv in (["--bogus", "env"], ["env", "--bogus"], ["--data-d", str(self.data), "env", "x"]):
             out = io.StringIO()
@@ -839,10 +884,20 @@ class ServerTests(unittest.TestCase):
                 server.main(["status", "--bogus"])
         self.assertEqual(out.getvalue(), "")
 
-    def test_command_word_skips_option_values(self):
-        self.assertEqual(server.command_word(["--data-dir", "env", "start", "--http-port", "abc"]), "start")
-        self.assertEqual(server.command_word(["--enable-providers", "env"]), "env")
-        self.assertEqual(server.command_word(["--data-dir=env", "status"]), "status")
+    def test_invoked_command_uses_argparse_grammar(self):
+        # Abbreviations, "--" and option values resolve as argparse resolves
+        # them, even when another argument's value is invalid.
+        for raw, command in ((["--data-dir", "env", "start", "--http-port", "abc"], "start"),
+                             (["--enable", "env", "--http-port", "abc"], "env"),
+                             (["--enable-p", "env", "--http-port", "abc"], "env"),
+                             (["--data-dir=env", "status"], "status"),
+                             (["--http-port", "abc", "--", "env"], "env")):
+            with self.subTest(raw=raw):
+                self.assertEqual(server.invoked_command(raw), command)
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(server.main(["--enable-p", "env", "--http-port", "abc"]), 2)
+        self.assertEqual(out.getvalue(), "false\n")
 
     @unittest.skipUnless(sys.platform == "darwin", "macOS identifies the process by its start time")
     def test_another_start_time_for_the_recorded_pid_means_stopped(self):
