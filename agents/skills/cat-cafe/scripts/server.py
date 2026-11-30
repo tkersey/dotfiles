@@ -1170,25 +1170,43 @@ def group_members(pgid):
 
 
 def carries_launch(pid, generation):
-    """Whether a process's environment carries this launch's generation: False
-    when its environment was read without it or the process is gone; an
-    environment that could not be inspected raises (never negative evidence)."""
+    """Whether a process's environment carries this launch's generation.
+
+    False is positive evidence: the process is gone, its real user is another
+    (a launch's processes keep the launching user as real uid, even across a
+    setuid exec; this is the usual occupant of a reused PID), or its
+    environment was read without the generation. This user's process whose
+    environment cannot be read raises: never negative evidence. The caller
+    keeps the record, and reconcile (which never signals) retires it.
+    """
     token = f"{LAUNCH_ENV}={generation}"
+    unreadable = f"process {pid} environment inspection failed; retain record (or reconcile)"
     if sys.platform == "linux":
+        proc = Path("/proc") / str(pid)
         try:
-            return token.encode() in (Path("/proc") / str(pid) / "environ").read_bytes().split(b"\0")
+            uids = next(line for line in (proc / "status").read_text().splitlines()
+                        if line.startswith("Uid:"))
+            if int(uids.split()[1]) != os.getuid():
+                return False
+        except (FileNotFoundError, ProcessLookupError, PermissionError):
+            return False  # gone, or hidden as another user's (hidepid)
+        except (OSError, ValueError, IndexError, StopIteration) as exc:
+            raise ServerError(unreadable) from exc
+        try:
+            return token.encode() in (proc / "environ").read_bytes().split(b"\0")
         except (FileNotFoundError, ProcessLookupError):
             return False
         except OSError as exc:
-            raise ServerError(f"process {pid} environment inspection failed; retain record") from exc
+            raise ServerError(unreadable) from exc
     env = {"PATH": os.environ.get("PATH") or "/usr/bin:/bin", "LC_ALL": "C", "TZ": "UTC0"}
-    done = subprocess.run(["ps", "-wwE", "-o", "command=", "-p", str(pid)],
+    done = subprocess.run(["ps", "-wwE", "-o", "ruid=,command=", "-p", str(pid)],
                           capture_output=True, text=True, env=env)
-    if done.returncode != 0:
-        if not alive(pid):
+    fields = done.stdout.split() if done.returncode == 0 else []
+    if not fields or not fields[0].isdigit():
+        if done.returncode != 0 and not alive(pid):
             return False
-        raise ServerError(f"process {pid} environment inspection failed; retain record")
-    return token in done.stdout.split()
+        raise ServerError(unreadable)
+    return int(fields[0]) == os.getuid() and token in fields[1:]
 
 
 def end_launch_group(state):

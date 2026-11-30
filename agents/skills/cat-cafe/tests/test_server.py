@@ -939,12 +939,31 @@ class ServerTests(unittest.TestCase):
                     server.carries_launch(4242, "g")
             with patch.object(server, "alive", return_value=False):
                 self.assertFalse(server.carries_launch(4242, "g"))
+        # Another user's process (the usual occupant of a reused PID) is
+        # positively not the launch's: no failure, whatever its environment.
+        me, other = os.getuid(), os.getuid() + 1
+        token = f"{server.LAUNCH_ENV}=g"
+        with patch.object(server.sys, "platform", "darwin"):
+            for uid, words, carries in ((other, f"cmd {token}", False), (me, f"cmd {token}", True),
+                                        (me, "cmd OTHER=1", False)):
+                shown = subprocess.CompletedProcess(["ps"], 0, stdout=f"  {uid} {words}\n", stderr="")
+                with self.subTest(uid=uid, words=words), patch.object(server.subprocess, "run", return_value=shown):
+                    self.assertEqual(server.carries_launch(4242, "g"), carries)
+        status = lambda uid: f"Name:\tx\nUid:\t{uid}\t{uid}\t{uid}\t{uid}\n"
         with patch.object(server.sys, "platform", "linux"):
-            with patch.object(server.Path, "read_bytes", side_effect=PermissionError(errno.EACCES, "denied")):
-                with self.assertRaisesRegex(server.ServerError, "environment inspection failed"):
-                    server.carries_launch(4242, "g")
-            with patch.object(server.Path, "read_bytes", side_effect=FileNotFoundError(errno.ENOENT, "gone")):
+            with patch.object(server.Path, "read_text", return_value=status(other)), \
+                    patch.object(server.Path, "read_bytes", side_effect=AssertionError("read a foreign environ")):
                 self.assertFalse(server.carries_launch(4242, "g"))
+            with patch.object(server.Path, "read_text", side_effect=PermissionError(errno.EACCES, "hidepid")):
+                self.assertFalse(server.carries_launch(4242, "g"))
+            with patch.object(server.Path, "read_text", return_value=status(me)):
+                with patch.object(server.Path, "read_bytes", side_effect=PermissionError(errno.EACCES, "denied")):
+                    with self.assertRaisesRegex(server.ServerError, "environment inspection failed"):
+                        server.carries_launch(4242, "g")
+                with patch.object(server.Path, "read_bytes", side_effect=FileNotFoundError(errno.ENOENT, "gone")):
+                    self.assertFalse(server.carries_launch(4242, "g"))
+                with patch.object(server.Path, "read_bytes", return_value=b"A=1\0" + token.encode() + b"\0"):
+                    self.assertTrue(server.carries_launch(4242, "g"))
             # Enumeration skips only a vanished process or another user's.
             with patch.object(server.Path, "iterdir", return_value=[Path("/proc/4242"), Path("/proc/4243")]):
                 for error, skipped in ((FileNotFoundError(errno.ENOENT, "gone"), True),
