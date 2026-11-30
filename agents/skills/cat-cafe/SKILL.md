@@ -64,7 +64,8 @@ pidfds when the kernel allows them (otherwise, like macOS, a fresh ownership
 check immediately before the signal). Stop, and a start replacing an exited
 launch, kill what remains of the launch's own process group, proven by the
 launch generation its plugins inherit, so plugins end with it even after a
-crash. The
+crash; when that cannot be established, the record is archived with its
+generation (`launch_group: unsettled`), never discarded. The
 manager reads Linux process generation from procfs without ps or access to a
 replacement process's executable/cwd. Compare generations
 only within the recorded boot/PID/network observation domain. A mismatch in

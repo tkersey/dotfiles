@@ -665,7 +665,8 @@ class ServerTests(unittest.TestCase):
                 (self.data / "plugin.pid").unlink(missing_ok=True)
                 server.start(self.data, free_ports(), self.archive)
                 plugin = self.written_pid(self.data / "plugin.pid")
-                self.assertEqual(server.stop(self.data, timeout=1)["status"], "stopped")
+                self.assertEqual(server.stop(self.data, timeout=1),
+                                 {"status": "stopped", "data_dir": str(self.data)})
                 self.assertTrue(self.gone(plugin), "plugin outlived its stopped server")
 
     def test_failed_start_ends_a_crashed_servers_plugin(self):
@@ -691,7 +692,9 @@ class ServerTests(unittest.TestCase):
                 # SIGKILL is asynchronous; mid-exit, ownership rightly refuses.
                 self.assertTrue(self.gone(started["pid"]))
                 if successor == "stop":
-                    self.assertEqual(server.stop(self.data)["status"], "stopped")
+                    # Proven and killed, the group settles (its killed members,
+                    # unreaped zombies included, count as exited): no archive.
+                    self.assertEqual(server.stop(self.data), {"status": "stopped", "data_dir": str(self.data)})
                 else:
                     (self.data / "spawn-plugin").unlink()
                     self.assertEqual(server.start(self.data, free_ports(), self.archive)["status"], "running")
@@ -906,100 +909,73 @@ class ServerTests(unittest.TestCase):
             with self.assertRaisesRegex(server.ServerError, "SIGTERM not delivered before its deadline"):
                 server.signal_if_owned({"pid": 4242}, signal.SIGTERM, time.monotonic() + 0.3)
 
-    def test_a_failed_group_inspection_is_not_an_empty_group(self):
-        # `ps -A` can fail on macOS (a sandbox refusing it). That proves no
-        # plugin absent: the command fails and the record that could end the
-        # group later is retained.
-        failed = subprocess.CompletedProcess(["ps"], 1, stdout="", stderr="denied")
-        with patch.object(server.sys, "platform", "darwin"), \
-                patch.object(server.subprocess, "run", return_value=failed):
-            with self.assertRaisesRegex(server.ServerError, "group inspection failed"):
-                server.group_members(4242)
+    def test_an_unsettled_group_keeps_its_record(self):
+        # The command completes; it deletes the record only when nothing of
+        # the launch can remain, and otherwise archives it with its generation.
         started = server.start(self.data, free_ports(), self.archive)
+        generation = server.read_state(self.data)["generation"]
         os.kill(started["pid"], signal.SIGKILL)
         deadline = time.monotonic() + 10
         while server.alive(started["pid"]):
             self.assertLess(time.monotonic(), deadline, "server did not exit")
             time.sleep(0.05)
         with patch.object(server, "group_members",
-                          side_effect=server.ServerError("process group inspection failed; retain record")):
-            with self.assertRaisesRegex(server.ServerError, "group inspection failed"):
-                server.stop(self.data)
-        self.assertIsNotNone(server.read_state(self.data))
-        self.assertEqual(server.stop(self.data)["status"], "stopped")
+                          side_effect=server.ServerError("process group inspection failed")):
+            result = server.stop(self.data)
+        self.assertEqual((result["status"], result["launch_group"]), ("stopped", "unsettled"))
+        self.assertIsNone(server.read_state(self.data))
+        archived = json.loads(Path(result["record"]).read_text())
+        self.assertEqual(archived["generation"], generation)
+        self.assertIn("unsettled", archived)
 
-    def test_a_failed_member_inspection_proves_nothing(self):
-        # Each member's proof is True, False (read without the generation, or
-        # gone), or a failure, which is never negative evidence.
+    def test_group_settlement_decides_delete_or_archive(self):
+        state = {"pid": 4242, "generation": "g"}
+        with patch.object(server, "same_domain", return_value=True):
+            # Another process holds the recorded PID: settled, members unread.
+            with patch.object(server, "superseded", return_value=True), \
+                    patch.object(server, "group_members", side_effect=AssertionError("inspected members")):
+                self.assertTrue(server.end_launch_group(state))
+            with patch.object(server, "superseded", return_value=False), \
+                    patch.object(server, "signal_group") as killed:
+                with patch.object(server, "live_members", return_value=[]):
+                    self.assertTrue(server.end_launch_group(state))  # the group ended
+                with patch.object(server, "live_members", return_value=[1, 2]), \
+                        patch.object(server, "carries_launch", return_value=False):
+                    self.assertFalse(server.end_launch_group(state))  # unproven members remain
+                with patch.object(server, "live_members", side_effect=server.ServerError("failed")):
+                    self.assertFalse(server.end_launch_group(state))  # inspection failed
+                killed.assert_not_called()
+                with patch.object(server, "live_members", side_effect=[[1, 2], []]), \
+                        patch.object(server, "carries_launch", return_value=True):
+                    self.assertTrue(server.end_launch_group(state))  # proven, emptied after SIGKILL
+                killed.assert_called_once_with(4242, signal.SIGKILL)
+                with patch.object(server, "live_members", return_value=[1]), \
+                        patch.object(server, "carries_launch", return_value=True):
+                    self.assertFalse(server.end_launch_group(state))  # outlived SIGKILL
+        # Proof is positive only: an environment that cannot be read proves nothing.
         failed = subprocess.CompletedProcess(["ps"], 1, stdout="", stderr="denied")
         with patch.object(server.sys, "platform", "darwin"), \
                 patch.object(server.subprocess, "run", return_value=failed):
-            with patch.object(server, "alive", return_value=True):
-                with self.assertRaisesRegex(server.ServerError, "environment inspection failed"):
-                    server.carries_launch(4242, "g")
-            with patch.object(server, "alive", return_value=False):
-                self.assertFalse(server.carries_launch(4242, "g"))
-        # Another user's process (the usual occupant of a reused PID) is
-        # positively not the launch's: no failure, whatever its environment.
-        me, other = os.getuid(), os.getuid() + 1
-        token = f"{server.LAUNCH_ENV}=g"
-        with patch.object(server.sys, "platform", "darwin"):
-            for uid, stat, words, carries in ((other, "S", f"cmd {token}", False), (me, "S", f"cmd {token}", True),
-                                              (me, "S", "cmd OTHER=1", False), (me, "Z", "[cmd]", False),
-                                              (me, "S", "[cmd]", None)):
-                shown = subprocess.CompletedProcess(["ps"], 0, stdout=f"  {uid} {stat} {words}\n", stderr="")
-                with self.subTest(uid=uid, stat=stat, words=words), \
-                        patch.object(server.subprocess, "run", return_value=shown):
-                    if carries is None:  # ps(1): arguments unavailable
-                        with self.assertRaisesRegex(server.ServerError, "environment inspection failed"):
-                            server.carries_launch(4242, "g")
+            self.assertFalse(server.carries_launch(4242, "g"))
+        with patch.object(server.sys, "platform", "linux"), \
+                patch.object(server.Path, "read_bytes", side_effect=PermissionError(errno.EACCES, "denied")):
+            self.assertFalse(server.carries_launch(4242, "g"))
+        # A failed enumeration is not an empty group.
+        with patch.object(server.sys, "platform", "darwin"), \
+                patch.object(server.subprocess, "run", return_value=failed):
+            with self.assertRaisesRegex(server.ServerError, "group inspection failed"):
+                server.group_members(4242)
+        with patch.object(server.sys, "platform", "linux"), \
+                patch.object(server.Path, "iterdir", return_value=[Path("/proc/4242"), Path("/proc/4243")]):
+            for error, skipped in ((FileNotFoundError(errno.ENOENT, "gone"), True),
+                                   (PermissionError(errno.EACCES, "hidepid"), True),
+                                   (OSError(errno.EIO, "io"), False)):
+                with self.subTest(error=error), patch.object(server, "linux_stat", side_effect=error):
+                    if skipped:
+                        self.assertEqual(server.group_members(4242), [])
                     else:
-                        self.assertEqual(server.carries_launch(4242, "g"), carries)
-        status = lambda uid: f"Name:\tx\nUid:\t{uid}\t{uid}\t{uid}\t{uid}\n"
-        with patch.object(server.sys, "platform", "linux"):
-            with patch.object(server.Path, "read_text", return_value=status(other)), \
-                    patch.object(server.Path, "read_bytes", side_effect=AssertionError("read a foreign environ")):
-                self.assertFalse(server.carries_launch(4242, "g"))
-            with patch.object(server.Path, "read_text", side_effect=PermissionError(errno.EACCES, "hidepid")):
-                self.assertFalse(server.carries_launch(4242, "g"))
-            with patch.object(server.Path, "read_text", return_value=status(me)):
-                with patch.object(server.Path, "read_bytes", side_effect=PermissionError(errno.EACCES, "denied")):
-                    with self.assertRaisesRegex(server.ServerError, "environment inspection failed"):
-                        server.carries_launch(4242, "g")
-                with patch.object(server.Path, "read_bytes", side_effect=FileNotFoundError(errno.ENOENT, "gone")):
-                    self.assertFalse(server.carries_launch(4242, "g"))
-                with patch.object(server.Path, "read_bytes", return_value=b"A=1\0" + token.encode() + b"\0"):
-                    self.assertTrue(server.carries_launch(4242, "g"))
-            # Enumeration skips only a vanished process or another user's.
-            with patch.object(server.Path, "iterdir", return_value=[Path("/proc/4242"), Path("/proc/4243")]):
-                for error, skipped in ((FileNotFoundError(errno.ENOENT, "gone"), True),
-                                       (PermissionError(errno.EACCES, "hidepid"), True),
-                                       (OSError(errno.EIO, "io"), False)):
-                    with self.subTest(error=error), patch.object(server, "linux_stat", side_effect=error):
-                        if skipped:
-                            self.assertEqual(server.group_members(4242), [])
-                        else:
-                            with self.assertRaisesRegex(server.ServerError, "group inspection failed"):
-                                server.group_members(4242)
-        # A superseded leader's PID names no launch group: no member is read.
-        state = {"pid": 4242, "generation": "g"}
-        with patch.object(server, "same_domain", return_value=True), \
-                patch.object(server, "superseded", return_value=True), \
-                patch.object(server, "group_members", side_effect=AssertionError("inspected members")):
-            server.end_launch_group(state)
-        # One member's proof suffices; without one, any failure retains the record.
-        refused = server.ServerError("process 1 environment inspection failed; retain record")
-        with patch.object(server, "same_domain", return_value=True), \
-                patch.object(server, "superseded", return_value=False), \
-                patch.object(server, "group_members", return_value=[1, 2]), \
-                patch.object(server, "signal_group") as killed:
-            with patch.object(server, "carries_launch", side_effect=[refused, True]):
-                server.end_launch_group(state)
-            killed.assert_called_once_with(4242, signal.SIGKILL)
-            with patch.object(server, "carries_launch", side_effect=[refused, False]):
-                with self.assertRaisesRegex(server.ServerError, "environment inspection failed"):
-                    server.end_launch_group(state)
-            killed.assert_called_once()
+                        with self.assertRaisesRegex(server.ServerError, "group inspection failed"):
+                            server.group_members(4242)
 
     def test_a_failed_inspection_during_shutdown_keeps_observing(self):
         # ps cannot fork (EAGAIN): nothing is established; observe again.
@@ -1039,9 +1015,8 @@ class ServerTests(unittest.TestCase):
         state = server.read_state(self.data)
         server.atomic_json(self.data / "server.json", {
             **{k: v for k, v in state.items() if k != "process"}, "phase": "starting", "pid": None})
-        # A failed environment check is no witness, not an error.
-        refused = server.ServerError("environment inspection failed; retain record")
-        with patch.object(server, "carries_launch", side_effect=refused):
+        # Without the environment proof there is no witness: ownership unknown.
+        with patch.object(server, "carries_launch", return_value=False):
             self.assertEqual(server.status(self.data)["status"], "ownership_unknown")
         again = server.start(self.data, ports, self.archive)
         self.assertTrue(again["already_running"])

@@ -757,11 +757,8 @@ def interrupted_launch_witness(state):
         recorded = recorded_generation(state)
         if sys.platform == "linux" and recorded is not None and recorded_generation(trial, current) != recorded:
             continue
-        try:
-            if carries_launch(candidate, generation):
-                found.append((candidate, current))
-        except ServerError:
-            continue  # unwitnessed, not a witness
+        if carries_launch(candidate, generation):
+            found.append((candidate, current))
     return found[0] if len(found) == 1 else None
 
 
@@ -996,10 +993,10 @@ def start_locked(data, ports, archive, timeout, providers):
             return {**describe(state), "already_running": True}
         if observed != "stopped":
             raise ServerError("server ownership is unknown; do not overwrite the launch record")
-        end_launch_group(state)  # its plugins may outlive a leader that died on its own
+        settled = end_launch_group(state)  # its plugins may outlive a leader that died on its own
         reap_launched(state.get("pid"))
         release_endpoints(state)
-        (data / "server.json").unlink(missing_ok=True)
+        settle_record(data, state, settled)
     binary = install(archive).resolve()
     identity = store_identity(data, create=True)
     env = local_environment(data, binary, ports, providers)
@@ -1088,6 +1085,7 @@ def start_locked(data, ports, archive, timeout, providers):
             # uncertain, so keep it and the reservation for reconciliation.
             raise ServerError("launch interrupted while spawning; a server may be running: launch "
                               f"record and reservation retained ({type(failure).__name__})") from failure
+        settled = True
         try:
             if process is not None:
                 if process.poll() is None:
@@ -1105,13 +1103,13 @@ def start_locked(data, ports, archive, timeout, providers):
                 LAUNCHED.pop(process.pid, None)
                 # Whatever survives the leader (it may have crashed after
                 # spawning a plugin), where the group is provably the launch's.
-                end_launch_group(state)
+                settled = end_launch_group(state)
             if not refused:
                 release_endpoints(state)
         except Exception as cleanup:
             raise ServerError(f"launch cleanup failed ({cleanup}); launch record retained; "
                               f"launch failed first: {failure}") from failure
-        (data / "server.json").unlink(missing_ok=True)
+        settle_record(data, state, settled)
         raise
 
 
@@ -1170,81 +1168,76 @@ def group_members(pgid):
 
 
 def carries_launch(pid, generation):
-    """Whether a process's environment carries this launch's generation.
-
-    False is positive evidence: the process is gone, its real user is another
-    (a launch's processes keep the launching user as real uid, even across a
-    setuid exec; this is the usual occupant of a reused PID), or its
-    environment was read without the generation. This user's process whose
-    environment cannot be read raises: never negative evidence. The caller
-    keeps the record, and reconcile (which never signals) retires it.
-    """
+    """Whether a process's environment, read, carries this launch's
+    generation. Anything else (gone, unreadable, without it) proves nothing."""
     token = f"{LAUNCH_ENV}={generation}"
-    unreadable = f"process {pid} environment inspection failed; retain record (or reconcile)"
-    if sys.platform == "linux":
-        proc = Path("/proc") / str(pid)
-        try:
-            uids = next(line for line in (proc / "status").read_text().splitlines()
-                        if line.startswith("Uid:"))
-            if int(uids.split()[1]) != os.getuid():
-                return False
-        except (FileNotFoundError, ProcessLookupError, PermissionError):
-            return False  # gone, or hidden as another user's (hidepid)
-        except (OSError, ValueError, IndexError, StopIteration) as exc:
-            raise ServerError(unreadable) from exc
-        try:
-            return token.encode() in (proc / "environ").read_bytes().split(b"\0")
-        except (FileNotFoundError, ProcessLookupError):
-            return False
-        except OSError as exc:
-            raise ServerError(unreadable) from exc
-    env = {"PATH": os.environ.get("PATH") or "/usr/bin:/bin", "LC_ALL": "C", "TZ": "UTC0"}
-    done = subprocess.run(["ps", "-wwE", "-o", "ruid=,stat=,command=", "-p", str(pid)],
-                          capture_output=True, text=True, env=env)
-    fields = done.stdout.strip().split(None, 2) if done.returncode == 0 else []
-    if len(fields) != 3 or not fields[0].isdigit():
-        if done.returncode != 0 and not alive(pid):
-            return False
-        raise ServerError(unreadable)
-    ruid, state, command = fields
-    if state.startswith("Z") or int(ruid) != os.getuid():
-        return False  # exited (unreaped), or another user's
-    if command.startswith("["):
-        raise ServerError(unreadable)  # ps(1): arguments unavailable, so no environment
-    return token in command.split()
+    try:
+        if sys.platform == "linux":
+            return token.encode() in (Path("/proc") / str(pid) / "environ").read_bytes().split(b"\0")
+        env = {"PATH": os.environ.get("PATH") or "/usr/bin:/bin", "LC_ALL": "C", "TZ": "UTC0"}
+        done = subprocess.run(["ps", "-wwE", "-o", "command=", "-p", str(pid)],
+                              capture_output=True, text=True, env=env)
+    except OSError:
+        return False
+    return done.returncode == 0 and token in done.stdout.split()
 
 
 def end_launch_group(state):
-    """Kill what remains of a launch's process group, where provably the launch's.
+    """Kill what remains of a launch's process group, where provably the
+    launch's, and report whether the group is settled.
 
     The launch made the server a session leader, so its group id is its PID.
     A member carrying the launch generation proves the group is the launch's
     (a group id is not reused while the group exists); every member is then
-    the server's descendant, even one that dropped the variable. Without
-    that proof (none inherited it, the group ended, or another domain) the
-    group is left alone. An inspection that failed proves nothing: unless
-    another member proves the group, it raises and the caller keeps the record.
+    the server's descendant, even one that dropped the variable, and the
+    group is killed. Settled (True): nothing of the launch can remain, since
+    the group ended, another process holds the recorded PID (an id in use as
+    a group id is never reissued), or the proven group emptied after SIGKILL.
+    Unsettled (False): members remain that no proof covers, inspection
+    failed, or members outlived SIGKILL. The caller then archives the record
+    instead of deleting it: the generation is never lost, and nothing blocks.
     """
     pgid, generation = state.get("pid"), state.get("generation")
     if not valid_pid(pgid) or not isinstance(generation, str) or not same_domain(state):
-        return
+        return True  # nothing here could prove or end a group
     try:
         if superseded(state):
-            # Another process holds the recorded PID. An id in use as a group
-            # id is never reissued, so no group with this id is the launch's.
-            return
+            return True
     except (OSError, ValueError, KeyError):
-        pass  # not established: the members' proof decides
-    failed = None
-    for member in group_members(pgid):
-        try:
-            if carries_launch(member, generation):
-                signal_group(pgid, signal.SIGKILL)
-                return
-        except ServerError as exc:
-            failed = exc
-    if failed is not None:
-        raise failed
+        pass  # not established: inspect the group
+    try:
+        members = live_members(pgid)
+        if not members:
+            return True
+        if not any(carries_launch(member, generation) for member in members):
+            return False
+        signal_group(pgid, signal.SIGKILL)
+        deadline = time.monotonic() + 2
+        while live_members(pgid):
+            if time.monotonic() >= deadline:
+                return False
+            time.sleep(0.05)
+        return True
+    except (OSError, ServerError):
+        return False
+
+
+def live_members(pgid):
+    """The group's members that have not exited (an unreaped zombie has)."""
+    return [member for member in group_members(pgid) if process_liveness(member) != "stopped"]
+
+
+def settle_record(data, state, settled):
+    """Delete a settled launch's record; archive an unsettled one (generation
+    included) so what could prove and end its group later is never lost."""
+    if settled:
+        (data / "server.json").unlink(missing_ok=True)
+        return {}
+    archived = retirement_archive(data, "server.json", state,
+                                  "launch group not established ended; generation retained", {},
+                                  kind="unsettled")
+    (data / "server.json").unlink(missing_ok=True)
+    return {"launch_group": "unsettled", "record": str(archived)}
 
 
 def pidfd_signal(state, pid, sig):
@@ -1375,17 +1368,16 @@ def stop(data, timeout=15, *, admission_timeout=ADMISSION_TIMEOUT):
                     raise ServerError("server shutdown not established; retain record")
         # A plugin may outlive its leader (exited on SIGTERM, killed, or dead
         # on its own before this stop).
-        end_launch_group(state)
+        settled = end_launch_group(state)
         reap_launched(state.get("pid"))
         release_endpoints(state)
-        (data / "server.json").unlink(missing_ok=True)
-        return {"status": "stopped", "data_dir": str(data)}
+        return {"status": "stopped", "data_dir": str(data), **settle_record(data, state, settled)}
 
 
-def retirement_archive(directory, prefix, record, reason, target):
+def retirement_archive(directory, prefix, record, reason, target, kind="reconciled"):
     stamp = time.strftime("%Y%m%dT%H%M%SZ", time.gmtime())
-    archived = directory / f"{prefix}.reconciled-{stamp}-{secrets.token_hex(4)}"
-    atomic_json(archived, {**record, "reconciled": {
+    archived = directory / f"{prefix}.{kind}-{stamp}-{secrets.token_hex(4)}"
+    atomic_json(archived, {**record, kind: {
         "reason": reason, "at": stamp, **target}})
     return archived
 
