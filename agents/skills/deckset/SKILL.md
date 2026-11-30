@@ -1,8 +1,8 @@
 ---
 name: deckset
 description: >-
-  Write or edit a Deckset presentation: one markdown file with `---` slide
-  breaks, `^` speaker notes, and Deckset commands such as [fit], columns, theme,
+  Write or edit a Deckset presentation: one markdown file with horizontal-rule
+  slide breaks, `^` speaker notes, and Deckset commands such as [fit], columns, theme,
   and footer. Use when the user mentions Deckset, wants slides or a talk written
   as markdown, asks to turn this conversation or notes into a markdown deck with
   speaker notes, or edits an existing Deckset .md deck. Not for PowerPoint

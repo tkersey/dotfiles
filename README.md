@@ -83,8 +83,9 @@ generally detected. Silence is not evidence of freshness or recovery.
 Use the actual governing sources when an edit is known, including your own
 edits, and preserve frozen workflow bindings. The manual reload preset remains
 available. The prompt hooks run from `claude/settings.json` and
-`codex/config.toml`; Codex's prompt and compaction hooks require approval with
-`/hooks`.
+`codex/config.toml`. Codex loads its prompt and compaction hooks from the system
+config layer (`/etc/codex/config.toml`), where they are managed hooks that run
+without `/hooks` approval.
 
 ### Ledger maintenance
 
