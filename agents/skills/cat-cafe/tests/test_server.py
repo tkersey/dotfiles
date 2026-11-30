@@ -928,6 +928,48 @@ class ServerTests(unittest.TestCase):
         self.assertIsNotNone(server.read_state(self.data))
         self.assertEqual(server.stop(self.data)["status"], "stopped")
 
+    def test_a_failed_member_inspection_proves_nothing(self):
+        # Each member's proof is True, False (read without the generation, or
+        # gone), or a failure, which is never negative evidence.
+        failed = subprocess.CompletedProcess(["ps"], 1, stdout="", stderr="denied")
+        with patch.object(server.sys, "platform", "darwin"), \
+                patch.object(server.subprocess, "run", return_value=failed):
+            with patch.object(server, "alive", return_value=True):
+                with self.assertRaisesRegex(server.ServerError, "environment inspection failed"):
+                    server.carries_launch(4242, "g")
+            with patch.object(server, "alive", return_value=False):
+                self.assertFalse(server.carries_launch(4242, "g"))
+        with patch.object(server.sys, "platform", "linux"):
+            with patch.object(server.Path, "read_bytes", side_effect=PermissionError(errno.EACCES, "denied")):
+                with self.assertRaisesRegex(server.ServerError, "environment inspection failed"):
+                    server.carries_launch(4242, "g")
+            with patch.object(server.Path, "read_bytes", side_effect=FileNotFoundError(errno.ENOENT, "gone")):
+                self.assertFalse(server.carries_launch(4242, "g"))
+            # Enumeration skips only a vanished process or another user's.
+            with patch.object(server.Path, "iterdir", return_value=[Path("/proc/4242"), Path("/proc/4243")]):
+                for error, skipped in ((FileNotFoundError(errno.ENOENT, "gone"), True),
+                                       (PermissionError(errno.EACCES, "hidepid"), True),
+                                       (OSError(errno.EIO, "io"), False)):
+                    with self.subTest(error=error), patch.object(server, "linux_stat", side_effect=error):
+                        if skipped:
+                            self.assertEqual(server.group_members(4242), [])
+                        else:
+                            with self.assertRaisesRegex(server.ServerError, "group inspection failed"):
+                                server.group_members(4242)
+        # One member's proof suffices; without one, any failure retains the record.
+        state = {"pid": 4242, "generation": "g"}
+        refused = server.ServerError("process 1 environment inspection failed; retain record")
+        with patch.object(server, "same_domain", return_value=True), \
+                patch.object(server, "group_members", return_value=[1, 2]), \
+                patch.object(server, "signal_group") as killed:
+            with patch.object(server, "carries_launch", side_effect=[refused, True]):
+                server.end_launch_group(state)
+            killed.assert_called_once_with(4242, signal.SIGKILL)
+            with patch.object(server, "carries_launch", side_effect=[refused, False]):
+                with self.assertRaisesRegex(server.ServerError, "environment inspection failed"):
+                    server.end_launch_group(state)
+            killed.assert_called_once()
+
     def test_a_failed_inspection_during_shutdown_keeps_observing(self):
         # ps cannot fork (EAGAIN): nothing is established; observe again.
         with patch.object(server, "ownership", side_effect=["unknown", "stopped"]), \
@@ -966,6 +1008,10 @@ class ServerTests(unittest.TestCase):
         state = server.read_state(self.data)
         server.atomic_json(self.data / "server.json", {
             **{k: v for k, v in state.items() if k != "process"}, "phase": "starting", "pid": None})
+        # A failed environment check is no witness, not an error.
+        refused = server.ServerError("environment inspection failed; retain record")
+        with patch.object(server, "carries_launch", side_effect=refused):
+            self.assertEqual(server.status(self.data)["status"], "ownership_unknown")
         again = server.start(self.data, ports, self.archive)
         self.assertTrue(again["already_running"])
         self.assertEqual(again["pid"], started["pid"])

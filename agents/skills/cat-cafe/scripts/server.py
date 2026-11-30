@@ -757,8 +757,11 @@ def interrupted_launch_witness(state):
         recorded = recorded_generation(state)
         if sys.platform == "linux" and recorded is not None and recorded_generation(trial, current) != recorded:
             continue
-        if carries_launch(candidate, generation):
-            found.append((candidate, current))
+        try:
+            if carries_launch(candidate, generation):
+                found.append((candidate, current))
+        except ServerError:
+            continue  # unwitnessed, not a witness
     return found[0] if len(found) == 1 else None
 
 
@@ -1146,8 +1149,12 @@ def group_members(pgid):
                 try:
                     if linux_stat(int(entry.name))["pgid"] == pgid:
                         members.append(int(entry.name))
-                except (OSError, ValueError, IndexError):
-                    continue
+                except (FileNotFoundError, ProcessLookupError):
+                    continue  # exited during the scan
+                except PermissionError:
+                    continue  # another user's (hidepid): never this user's launch
+                except (OSError, ValueError, IndexError) as exc:
+                    raise ServerError("process group inspection failed; retain record") from exc
         return members
     env = {"PATH": os.environ.get("PATH") or "/usr/bin:/bin", "LC_ALL": "C", "TZ": "UTC0"}
     done = subprocess.run(["ps", "-A", "-o", "pid=,pgid="], capture_output=True, text=True, env=env)
@@ -1163,17 +1170,25 @@ def group_members(pgid):
 
 
 def carries_launch(pid, generation):
-    """Whether a process's environment carries this launch's generation."""
+    """Whether a process's environment carries this launch's generation: False
+    when its environment was read without it or the process is gone; an
+    environment that could not be inspected raises (never negative evidence)."""
     token = f"{LAUNCH_ENV}={generation}"
     if sys.platform == "linux":
         try:
             return token.encode() in (Path("/proc") / str(pid) / "environ").read_bytes().split(b"\0")
-        except OSError:
+        except (FileNotFoundError, ProcessLookupError):
             return False
+        except OSError as exc:
+            raise ServerError(f"process {pid} environment inspection failed; retain record") from exc
     env = {"PATH": os.environ.get("PATH") or "/usr/bin:/bin", "LC_ALL": "C", "TZ": "UTC0"}
     done = subprocess.run(["ps", "-wwE", "-o", "command=", "-p", str(pid)],
                           capture_output=True, text=True, env=env)
-    return done.returncode == 0 and token in done.stdout.split()
+    if done.returncode != 0:
+        if not alive(pid):
+            return False
+        raise ServerError(f"process {pid} environment inspection failed; retain record")
+    return token in done.stdout.split()
 
 
 def end_launch_group(state):
@@ -1184,13 +1199,22 @@ def end_launch_group(state):
     (a group id is not reused while the group exists); every member is then
     the server's descendant, even one that dropped the variable. Without
     that proof (none inherited it, the group ended, or another domain) the
-    group is left alone.
+    group is left alone. An inspection that failed proves nothing: unless
+    another member proves the group, it raises and the caller keeps the record.
     """
     pgid, generation = state.get("pid"), state.get("generation")
     if not valid_pid(pgid) or not isinstance(generation, str) or not same_domain(state):
         return
-    if any(carries_launch(member, generation) for member in group_members(pgid)):
-        signal_group(pgid, signal.SIGKILL)
+    failed = None
+    for member in group_members(pgid):
+        try:
+            if carries_launch(member, generation):
+                signal_group(pgid, signal.SIGKILL)
+                return
+        except ServerError as exc:
+            failed = exc
+    if failed is not None:
+        raise failed
 
 
 def pidfd_signal(state, pid, sig):
@@ -1222,10 +1246,11 @@ def pidfd_signal(state, pid, sig):
 
 def signal_if_owned(state, sig, deadline):
     """Deliver sig while the recorded process is provably ours; return without
-    signalling only once its exit is established. An identity that cannot be
-    read while the process remains (a transient /proc or ps failure, or an
-    exit in progress) is re-observed until the deadline, never taken as
-    delivery; the deadline then fails with the record retained."""
+    signalling only once its exit is established. While the recorded process
+    remains (its generation or start time still at the PID) with its identity
+    unreadable, or inspection cannot run at all, it is re-observed until the
+    deadline, never taken as delivery; the deadline then fails with the record
+    retained. Any other unestablished observation fails at once, record kept."""
     while True:
         try:
             signal_owned(state, sig)
