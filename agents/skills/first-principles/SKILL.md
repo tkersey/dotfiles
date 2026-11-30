@@ -1,14 +1,13 @@
 ---
 name: first-principles
 description: >-
-  Rebuild the reasoning from established facts and real constraints instead of
-  accepting inherited framing, convention, or "it has to be this way". Use when
-  the user asks to reason from first principles or asks why something is
-  necessary; when a design, fix, or explanation rests on analogy, habit, or an
-  unexamined assumption; when a constraint is claimed but not shown or one
-  option is called the only way; or when a
+  Rebuild the reasoning from established facts and real constraints when a
+  constraint is claimed but not shown, one option is called the only way, a
   proposed solution adds ongoing obligations (syncing, scheduling, caching,
-  compatibility layers) whose need is unclear. Not needed when the premises
+  compatibility layers) whose need is unclear, or the user asks why something is
+  necessary or to reason from first principles. Also when a design, fix, or
+  explanation rests on analogy, habit, an unexamined assumption, inherited
+  framing, convention, or "it has to be this way". Not needed when the premises
   for the current decision are already established.
 ---
 

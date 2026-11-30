@@ -148,6 +148,11 @@ Structural validation proves shape, not correctness, usefulness, or authority.
 - Default frontmatter to `name` and `description`.
 - Use a hyphen-case name of at most 64 characters matching the folder.
 - Keep the description under 1024 characters.
+- Put the purpose and the highest-yield observable cues in the first ~200
+  characters. Codex trims every description evenly to fit its skills context
+  budget (212–216 characters with 68 catalog skills in November 2026), so later
+  text reaches Claude Code and the loaded skill but not Codex's skill list. A
+  current Codex session file shows the live width.
 - Use standalone opening and closing frontmatter delimiter lines. Keep the raw
   `---` sequence out of the interior, including comments, keys, and values:
   Claude Code has been observed to terminate extraction at an embedded delimiter
