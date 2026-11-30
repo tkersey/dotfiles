@@ -53,9 +53,9 @@ uv run --script scripts/gamelan_cli.py inspect run.sqlite
 Every run has a random `run` identity, fixed at init and shown in the view.
 It distinguishes runs of the same program, e.g. in effect authorizations and
 receipts. The run store is format 2 (SQLite `user_version`); a store in any
-other format is refused, never reinterpreted. Format 1, whose journal digests
-cover the observation contract, keeps its receipts readable by the raw custody
-commands. Never rewrite or discard a store to make it readable.
+other format is refused, never reinterpreted (format 1 came only from
+pre-release builds of this skill). Never rewrite or discard a store to make it
+readable.
 
 The view summarizes CAT Cafe observations (status, scope, ids, digests,
 error and capture metadata). It avoids reprinting their full retained bodies.
@@ -255,4 +255,4 @@ CAT Cafe operations are explicitly dispatched with their native authorization
 contract. The consuming agent and CAT Cafe must enforce their own permissions
 and constraints.
 
-For native CAT Cafe dispatch, the claim includes the loaded interpreter source digest and the receipt contains acquired transport evidence. The interpretation decision records the interpreting implementation's source digest (and the dispatching one's, whenever the claim pinned it) and the envelope digest before successor admission. The versioned observation contract decides compatibility: an implementation satisfying the same contract can interpret a pending receipt. The digests are provenance, not a gate; a different contract version leaves the receipt pending. The independent CAT Cafe conformance corpus specifies required observable semantics; a declaration of compatibility is an implementation obligation, not a proof. Version 3 introduced a canonical bare collection projection with retained source encoding, a change to the program-facing semantic contract; version 4 holds caller-attested job statuses to the same derivation as acquired responses (the expected-revision postcondition included), so an attested status that derivation does not establish is inconsistent; version 5 also treats an attested rejected effect carrying response data, not only a capture, as inconsistent, and records projection_rejected when a proposed projection fails the transport check; version 6 decides an attested measurement_mismatch only by that same derivation (no second rule that could name a status and then refuse it). The initial view also binds the observation contract; earlier experimental format-1 semantic journals with a different initial view cannot be silently replayed by this implementation. Raw receipt recovery remains format-1 compatible.
+For native CAT Cafe dispatch, the claim includes the loaded interpreter source digest and the receipt contains acquired transport evidence. The interpretation decision records the interpreting implementation's source digest (and the dispatching one's, whenever the claim pinned it) and the envelope digest before successor admission. The versioned observation contract decides compatibility: an implementation satisfying the same contract can interpret a pending receipt. The digests are provenance, not a gate; a different contract version leaves the receipt pending. The independent CAT Cafe conformance corpus specifies required observable semantics; a declaration of compatibility is an implementation obligation, not a proof. The contract's version history is kept with the contract, in CAT Cafe's `references/operations.md`.

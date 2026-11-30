@@ -1349,22 +1349,27 @@ class ContractTests(unittest.TestCase):
             self.assertEqual(cli.decode(out.getvalue())["status"], "quiescent")
 
     def test_incompatible_interpreter_keeps_the_receipt_pending(self):
+        # CAT Cafe alone interprets every observation, a failed one included:
+        # without a compatible interpreter none is journaled, and each
+        # interpretation records the implementation that produced it.
         class Older:
             INTERPRETATION_CONTRACT = "cat-cafe.measurement/v1"
-        with tempfile.TemporaryDirectory() as tmp:
-            path = Path(tmp) / "run.sqlite"
-            run = cli.initialize(path, self.cat_program())["run"]
-            self.store(path, START, 0)
-            self.store(path, {"op": "claim", "id": "1.0", "binding": {
-                "effect": "local", "scope": None, "authorization": None}}, 1)
-            receipt = {"op": "cat-observe", "run": run, "id": "1.0", "receipt": "r",
-                       "envelope_json": cli.encode({"operation": "calibrate.binary",
-                                                    "status": "ok", "data": {}})}
-            retained = cli.stored(path, receipt, 2, cat_module=Older())
-            self.assertEqual(retained["status"], "observation_retained")
-            self.assertIn("contract is incompatible", retained["message"])
-            self.assertEqual(cli.stored(path)["status"], "observation_pending")
-            self.assertEqual(cli.assimilate(path, cat_module=self.cat)["status"], "quiescent")
+        for envelope in ({"status": "ok", "data": {}}, {"status": "failed", "error": "boom"}):
+            with self.subTest(status=envelope["status"]), tempfile.TemporaryDirectory() as tmp:
+                path = Path(tmp) / "run.sqlite"
+                run = cli.initialize(path, self.cat_program())["run"]
+                self.store(path, START, 0)
+                self.store(path, {"op": "claim", "id": "1.0", "binding": {
+                    "effect": "local", "scope": None, "authorization": None}}, 1)
+                receipt = {"op": "cat-observe", "run": run, "id": "1.0", "receipt": "r",
+                           "envelope_json": cli.encode({"operation": "calibrate.binary", **envelope})}
+                retained = cli.stored(path, receipt, 2, cat_module=Older())
+                self.assertEqual(retained["status"], "observation_retained")
+                self.assertIn("contract is incompatible", retained["message"])
+                self.assertEqual(cli.stored(path)["status"], "observation_pending")
+                self.assertEqual(cli.assimilate(path, cat_module=self.cat)["status"], "quiescent")
+                interpretation = cli.show(path, "1.0")["result"]["interpretation"]
+                self.assertEqual(interpretation["interpreter_sha256"], self.cat.__gamelan_source_sha256__)
 
     def test_run_store_format_is_two_and_others_are_refused(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -1372,19 +1377,13 @@ class ContractTests(unittest.TestCase):
             cli.initialize(path, self.program)
             with contextlib.closing(sqlite3.connect(path)) as db:
                 self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0], 2)
-            # Format 1's digests cover the contract: refused for replay, but
-            # its unchanged receipt table stays readable.
-            with contextlib.closing(sqlite3.connect(path)) as db, db:
-                db.execute("PRAGMA user_version = 1")
-            with self.assertRaisesRegex(ValueError, "unsupported run store version"):
-                cli.stored(path)
-            self.assertEqual(cli.receipts(path), {"receipts": []})
-            with contextlib.closing(sqlite3.connect(path)) as db, db:
-                db.execute("PRAGMA user_version = 8")
-            with self.assertRaisesRegex(ValueError, "unsupported run store version"):
-                cli.stored(path)
-            with self.assertRaisesRegex(ValueError, "unsupported raw receipt store format"):
-                cli.receipts(path)
+            for other in (1, 8):  # format 1 came only from pre-release builds
+                with contextlib.closing(sqlite3.connect(path)) as db, db:
+                    db.execute(f"PRAGMA user_version = {other}")
+                with self.assertRaisesRegex(ValueError, "unsupported run store version"):
+                    cli.stored(path)
+                with self.assertRaisesRegex(ValueError, "unsupported raw receipt store format"):
+                    cli.receipts(path)
 
     def test_native_acquisition_is_retained_before_interpreter_and_pinned(self):
         raw = b'{"trace_id":"t","all_nodes":[]}'
@@ -1720,6 +1719,19 @@ class ContractTests(unittest.TestCase):
         # interpreter is unavailable is not this call's failure.
         class Older:
             INTERPRETATION_CONTRACT = "cat-cafe.observation/v2"
+        cat = self.cat
+
+        class Picky:
+            # Compatible, but cannot interpret the later receipt (CAT Cafe
+            # interprets every observation, ours failed one included).
+            INTERPRETATION_CONTRACT = cat.INTERPRETATION_CONTRACT
+            __gamelan_source_sha256__ = cat.__gamelan_source_sha256__
+
+            @staticmethod
+            def admit_observation(envelope, arguments, effect):
+                if envelope.get("note") == "later":
+                    raise RuntimeError("interpreter unavailable")
+                return cat.admit_observation(envelope, arguments, effect)
         raw = b'{"trace_id":"t","all_nodes":[]}'
         scope = {"workspace": "w", "project": "p"}
         acquired = {"operation": "traces.get", "scope": scope, "status": "acquired", "capture": {
@@ -1745,7 +1757,7 @@ class ContractTests(unittest.TestCase):
                     if retain:
                         view = cli.assimilate_db(db, "interpreter unavailable", mine, cat_module=Older())
                     else:
-                        view = cli.assimilate_db(db, cat_module=Older(), through=mine)
+                        view = cli.assimilate_db(db, cat_module=Picky, through=mine)
                 self.assertEqual(view["completed"][0]["receipt"], "ours")
                 self.assertEqual(view["status"], "observation_pending")
                 self.assertEqual([r["id"] for r in view["unassimilated"]], [theirs])
@@ -1753,7 +1765,7 @@ class ContractTests(unittest.TestCase):
                     # Ours already journaled by another caller's pass: what
                     # remains (and fails) is not ours either.
                     with contextlib.closing(cli.open_run(path)) as db:
-                        view = cli.assimilate_db(db, cat_module=Older(), through=mine)
+                        view = cli.assimilate_db(db, cat_module=Picky, through=mine)
                     self.assertEqual([r["id"] for r in view["unassimilated"]], [theirs])
 
     def test_claim_effect_class_is_the_operations(self):

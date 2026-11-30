@@ -962,7 +962,7 @@ def derive_status(name, value, arguments):
     expected = arguments["expected_revision_id"]  # null included: present, of another type
     if name not in REVISION_POSTCONDITION or not isinstance(expected, str) or not expected:
         # Arguments claimed by hand need not have met the operation schema.
-        raise TypeError("expected_revision_id is a nonblank string postcondition of "
+        raise TypeError("expected_revision_id is a non-empty string postcondition of "
                         "jobs.submit and jobs.get only")
     return "measurement_mismatch" if value.get("revision_id") != expected else status
 

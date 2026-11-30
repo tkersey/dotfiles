@@ -24,10 +24,9 @@ CAT_FORMS = ({"type", "key", "operation", "arguments"},
              {"type", "key", "operation", "arguments_json"})
 EFFECTS = ("paid_or_compute", "write", "ongoing")
 RECEIPTS = {"resolve", "cat-observe", "abandon", "decline"}
-# Format 2: journal digests omit the view's observation contract (format 1's
-# cover it). The raw receipt table is unchanged, so custody reads both.
+# Format 2: journal digests omit the view's observation contract. Format 1
+# came only from pre-release builds; it is refused, never reinterpreted.
 STORE_VERSION = 2
-RAW_RECEIPT_FORMATS = (1, 2)
 INTERPRETATION_CONTRACT = "cat-cafe.observation/v7"
 # Statuses CAT Cafe derives from a response; its interpreter checks each.
 INTERPRETED = ("ok", "partial", "pending", "unverified_measurement", "inconclusive",
@@ -296,42 +295,40 @@ def derive_interpretation(operation, item, cat_module=None, retain_reason=None):
     decision = {"contract": INTERPRETATION_CONTRACT}
     measurement = (envelope["status"] in ("unverified_measurement", "inconclusive") or
                    "measurement_projection" in envelope or "measurement_withhold" in envelope)
-    # Every status CAT Cafe derives from a response (coverage, job progress,
-    # measurement) is checked by its interpreter, not only measurements.
+    # CAT Cafe alone interprets every observation, whatever its status; Gamelan
+    # decides only custody (a capture failing its digest) and explicit retention.
     pinned = item["binding"].get("interpreter_sha256")
     if pinned is not None:
         decision["expected_interpreter_sha256"] = pinned
-    if (envelope["status"] in (*INTERPRETED, "acquired", "measurement_mismatch") or measurement or
-            (envelope["status"] == "rejected" and ("capture" in envelope or "data" in envelope))):
-        if retain_reason is not None:
-            decision["retained"] = "interpretation retained without evaluation: " + retain_reason
-            if measurement:
-                decision["projection_rejected"] = decision["retained"]
-        elif "capture" in envelope and not capture_integrity(envelope):
-            # The observation itself fails on custody; record why no
-            # measurement was interpreted.
-            if measurement:
-                decision["projection_rejected"] = "capture integrity mismatch"
+    if retain_reason is not None:
+        decision["retained"] = "interpretation retained without evaluation: " + retain_reason
+        if measurement:
+            decision["projection_rejected"] = decision["retained"]
+    elif "capture" in envelope and not capture_integrity(envelope):
+        # The observation itself fails on custody; record why no
+        # measurement was interpreted.
+        if measurement:
+            decision["projection_rejected"] = "capture integrity mismatch"
+    else:
+        # Resolve an explicitly supplied directory only after custody.
+        # The automatic dispatch path already holds the loaded module.
+        if cat_module is None:
+            module = load_cat_cafe(Path(__file__).resolve().parents[2] / "cat-cafe")
+        elif isinstance(cat_module, (str, Path)):
+            module = load_cat_cafe(cat_module)
         else:
-            # Resolve an explicitly supplied directory only after custody.
-            # The automatic dispatch path already holds the loaded module.
-            if cat_module is None:
-                module = load_cat_cafe(Path(__file__).resolve().parents[2] / "cat-cafe")
-            elif isinstance(cat_module, (str, Path)):
-                module = load_cat_cafe(cat_module)
-            else:
-                module = cat_module
-            require(getattr(module, "INTERPRETATION_CONTRACT", None) == INTERPRETATION_CONTRACT,
-                    "CAT Cafe interpretation contract is incompatible; receipt remains retained")
-            actual = getattr(module, "__gamelan_source_sha256__", None)
-            require(hex_digest(actual), "interpreter implementation identity is unavailable")
-            decision = decode(encode(module.admit_observation(
-                envelope, cat_arguments(item["request"]), item["binding"]["effect"])))
-            require(isinstance(decision, dict) and decision.get("contract") == INTERPRETATION_CONTRACT,
-                    "CAT Cafe did not return the required interpretation contract")
-            decision["interpreter_sha256"] = actual
-            if pinned is not None:
-                decision["expected_interpreter_sha256"] = pinned
+            module = cat_module
+        require(getattr(module, "INTERPRETATION_CONTRACT", None) == INTERPRETATION_CONTRACT,
+                "CAT Cafe interpretation contract is incompatible; receipt remains retained")
+        actual = getattr(module, "__gamelan_source_sha256__", None)
+        require(hex_digest(actual), "interpreter implementation identity is unavailable")
+        decision = decode(encode(module.admit_observation(
+            envelope, cat_arguments(item["request"]), item["binding"]["effect"])))
+        require(isinstance(decision, dict) and decision.get("contract") == INTERPRETATION_CONTRACT,
+                "CAT Cafe did not return the required interpretation contract")
+        decision["interpreter_sha256"] = actual
+        if pinned is not None:
+            decision["expected_interpreter_sha256"] = pinned
     return {**decision, "envelope_sha256": evidence_ref(text)["sha256"]}
 
 
@@ -969,7 +966,7 @@ def checked_receipt(body, expected_digest):
 
 def receipt_store(db):
     # Recovery must not need a compatible kernel or a replayable journal.
-    require(db.execute("PRAGMA user_version").fetchone()[0] in RAW_RECEIPT_FORMATS,
+    require(db.execute("PRAGMA user_version").fetchone()[0] == STORE_VERSION,
             "unsupported raw receipt store format")
 
 

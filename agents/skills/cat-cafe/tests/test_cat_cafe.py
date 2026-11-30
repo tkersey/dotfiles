@@ -658,7 +658,7 @@ class Tests(unittest.TestCase):
                 self.assertEqual(decision["contract"], "cat-cafe.observation/v7")
                 self.assertEqual(decision.get("status_inconsistent", False), not consistent)
         # Contract v7: only the job operations take the postcondition, and
-        # only as a nonblank string; elsewhere no status is derived.
+        # only as a non-empty string; elsewhere no status is derived.
         for name, arguments, data in (
                 ("traces.get", {"trace_id": "t", "expected_revision_id": "r"}, {"trace_id": "t"}),
                 ("jobs.get", {"job_id": "j", "expected_revision_id": 5}, {"id": "j", "status": "pending"}),
