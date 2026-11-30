@@ -560,10 +560,12 @@ def alive(pid):
 
 
 def linux_stat(pid):
-    text = (Path("/proc") / str(pid) / "stat").read_text()
-    prefix, sep, suffix = text.rpartition(")")
-    fields = suffix.split()
-    if not sep or int(prefix.split(" ", 1)[0]) != pid or len(fields) < 20:
+    """The fields after the command name, parsed from bytes: a process may name
+    itself anything, so the name is never decoded."""
+    raw = (Path("/proc") / str(pid) / "stat").read_bytes()
+    prefix, sep, suffix = raw.rpartition(b")")
+    fields = suffix.decode("ascii").split()
+    if not sep or int(prefix.split(b" ", 1)[0]) != pid or len(fields) < 20:
         raise ValueError("invalid procfs process observation")
     return {"state": fields[0], "pgid": int(fields[2]), "start_ticks": str(int(fields[19]))}
 
@@ -993,10 +995,9 @@ def start_locked(data, ports, archive, timeout, providers):
             return {**describe(state), "already_running": True}
         if observed != "stopped":
             raise ServerError("server ownership is unknown; do not overwrite the launch record")
-        settled = end_launch_group(state)  # its plugins may outlive a leader that died on its own
-        reap_launched(state.get("pid"))
-        release_endpoints(state)
-        settle_record(data, state, settled)
+        predecessor = retire_launch(data, state)  # its plugins may outlive a leader that died on its own
+    else:
+        predecessor = {}
     binary = install(archive).resolve()
     identity = store_identity(data, create=True)
     env = local_environment(data, binary, ports, providers)
@@ -1073,7 +1074,7 @@ def start_locked(data, ports, archive, timeout, providers):
             if healthy(state) and ours(state):
                 state["phase"] = "running"
                 atomic_json(data / "server.json", state)
-                return describe(state)
+                return {**describe(state), **({"predecessor": predecessor} if predecessor else {})}
             time.sleep(0.25)
         raise ServerError(f"CAT Cafe did not become healthy within {timeout}s:\n" + tail(log_path))
     except BaseException as failure:
@@ -1085,7 +1086,6 @@ def start_locked(data, ports, archive, timeout, providers):
             # uncertain, so keep it and the reservation for reconciliation.
             raise ServerError("launch interrupted while spawning; a server may be running: launch "
                               f"record and reservation retained ({type(failure).__name__})") from failure
-        settled = True
         try:
             if process is not None:
                 if process.poll() is None:
@@ -1101,15 +1101,16 @@ def start_locked(data, ports, archive, timeout, providers):
                 # never vouch for a later holder of the PID. Unreaped (cleanup
                 # failed), it stays, so a later stop here still reaps it.
                 LAUNCHED.pop(process.pid, None)
-                # Whatever survives the leader (it may have crashed after
-                # spawning a plugin), where the group is provably the launch's.
-                settled = end_launch_group(state)
-            if not refused:
-                release_endpoints(state)
+            # Whatever survives the leader (it may have crashed after spawning
+            # a plugin), where the group is provably the launch's.
+            report = retire_launch(data, state, release=not refused)
         except Exception as cleanup:
             raise ServerError(f"launch cleanup failed ({cleanup}); launch record retained; "
                               f"launch failed first: {failure}") from failure
-        settle_record(data, state, settled)
+        unsettled = [f"{name} launch group unsettled; record archived at {r['record']}"
+                     for name, r in (("this", report), ("predecessor", predecessor)) if r]
+        if unsettled and isinstance(failure, Exception):
+            raise ServerError(f"{failure}; " + "; ".join(unsettled)) from failure
         raise
 
 
@@ -1198,8 +1199,10 @@ def end_launch_group(state):
     instead of deleting it: the generation is never lost, and nothing blocks.
     """
     pgid, generation = state.get("pid"), state.get("generation")
-    if not valid_pid(pgid) or not isinstance(generation, str) or not same_domain(state):
-        return True  # nothing here could prove or end a group
+    if not valid_pid(pgid) or not isinstance(generation, str):
+        return True  # no launched group, or nothing that could ever prove one
+    if not same_domain(state):
+        return False  # unobservable here: keep the generation
     try:
         if superseded(state):
             return True
@@ -1225,6 +1228,17 @@ def end_launch_group(state):
 def live_members(pgid):
     """The group's members that have not exited (an unreaped zombie has)."""
     return [member for member in group_members(pgid) if process_liveness(member) != "stopped"]
+
+
+def retire_launch(data, state, *, release=True):
+    """The one retirement of an exited launch: end what remains of its group
+    where provable, reap it, release its endpoints, settle its record. Returns
+    the settlement report ({} when settled), which every caller surfaces."""
+    settled = end_launch_group(state)
+    reap_launched(state.get("pid"))
+    if release:
+        release_endpoints(state)
+    return settle_record(data, state, settled)
 
 
 def settle_record(data, state, settled):
@@ -1368,10 +1382,7 @@ def stop(data, timeout=15, *, admission_timeout=ADMISSION_TIMEOUT):
                     raise ServerError("server shutdown not established; retain record")
         # A plugin may outlive its leader (exited on SIGTERM, killed, or dead
         # on its own before this stop).
-        settled = end_launch_group(state)
-        reap_launched(state.get("pid"))
-        release_endpoints(state)
-        return {"status": "stopped", "data_dir": str(data), **settle_record(data, state, settled)}
+        return {"status": "stopped", "data_dir": str(data), **retire_launch(data, state)}
 
 
 def retirement_archive(directory, prefix, record, reason, target, kind="reconciled"):
@@ -1539,6 +1550,9 @@ def env_boundary(raw):
         exported = code == 0
     except SystemExit as exc:
         code, exported = (exc.code if isinstance(exc.code, int) else 0 if exc.code is None else 2), False
+    except BaseException as exc:  # interrupted (KeyboardInterrupt) or unexpected: eval must fail
+        captured.write(f"\n{type(exc).__name__}: {exc}")
+        code, exported = 130 if isinstance(exc, KeyboardInterrupt) else 1, False
     if exported:
         # The output is env's product: losing it is a failure.
         return emit(captured.getvalue().rstrip("\n"), 0, lost=1)

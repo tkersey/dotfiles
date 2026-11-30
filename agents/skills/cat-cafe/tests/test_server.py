@@ -928,6 +928,53 @@ class ServerTests(unittest.TestCase):
         self.assertEqual(archived["generation"], generation)
         self.assertIn("unsettled", archived)
 
+    def test_every_retirement_reports_an_unsettled_group(self):
+        # One retirement for stop, a replacing start and failed-start cleanup;
+        # each says when it archived instead of deleting.
+        started = server.start(self.data, free_ports(), self.archive)
+        os.kill(started["pid"], signal.SIGKILL)
+        self.assertTrue(self.gone(started["pid"]))
+        unproven = server.ServerError("process group inspection failed")
+        with patch.object(server, "group_members", side_effect=unproven):
+            again = server.start(self.data, free_ports(), self.archive)
+        self.assertEqual(again["predecessor"]["launch_group"], "unsettled")
+        self.assertTrue(Path(again["predecessor"]["record"]).exists())
+        self.assertEqual(server.stop(self.data), {"status": "stopped", "data_dir": str(self.data)})
+        (self.data / "spawn-plugin").touch()
+        (self.data / "crash-after-plugin").touch()
+        with patch.object(server, "end_launch_group", return_value=False):
+            with self.assertRaisesRegex(server.ServerError,
+                                        r"(?s)exited with status 3.*this launch group unsettled; record archived at"):
+                server.start(self.data, free_ports(), self.archive)
+        self.written_pid(self.data / "plugin.pid")  # registers the stand-in's cleanup
+        self.assertIsNone(server.read_state(self.data))
+        # An archive that cannot be written keeps the record and reports both failures.
+        with patch.object(server, "end_launch_group", return_value=False), \
+                patch.object(server, "retirement_archive", side_effect=OSError("disk full")):
+            with self.assertRaisesRegex(server.ServerError, r"launch cleanup failed \(disk full\).*launch failed first"):
+                server.start(self.data, free_ports(), self.archive)
+        self.written_pid(self.data / "plugin.pid")
+        self.assertIsNotNone(server.read_state(self.data))
+
+    def test_procfs_stat_parses_any_process_name(self):
+        # A process may name itself anything, a ")" or undecodable bytes included.
+        line = b"4242 (we) \xff) S 1 4242 4242 0 -1 0 0 0 0 0 0 0 0 0 20 0 1 0 12345 0 0\n"
+        with patch.object(server.Path, "read_bytes", return_value=line):
+            self.assertEqual(server.linux_stat(4242), {"state": "S", "pgid": 4242, "start_ticks": "12345"})
+
+    def test_an_unobservable_domain_is_not_a_settled_group(self):
+        with patch.object(server, "same_domain", return_value=False):
+            self.assertFalse(server.end_launch_group({"pid": 4242, "generation": "g"}))
+        self.assertTrue(server.end_launch_group({"pid": None, "generation": "g"}))
+
+    def test_env_stdout_is_false_when_interrupted(self):
+        out, err = io.StringIO(), io.StringIO()
+        with patch.object(server, "run", side_effect=KeyboardInterrupt), \
+                contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            self.assertEqual(server.main(["env", "--data-dir", str(self.data)]), 130)
+        self.assertEqual(out.getvalue(), "false\n")
+        self.assertIn("KeyboardInterrupt", err.getvalue())
+
     def test_group_settlement_decides_delete_or_archive(self):
         state = {"pid": 4242, "generation": "g"}
         with patch.object(server, "same_domain", return_value=True):
