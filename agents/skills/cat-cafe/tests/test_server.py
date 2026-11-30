@@ -1145,6 +1145,26 @@ class ServerTests(unittest.TestCase):
             self.assertEqual(server.stop(self.data, timeout=5)["status"], "stopped")
         self.assertEqual((misses[0], delivered), (0, [signal.SIGTERM]))
 
+    def test_ps_escape_spells_a_path_as_ps_does(self):
+        # Witnessed on macOS: vis(3) under LC_ALL=C.
+        for raw, shown in ((b"caf\xc3\xa9", "cafM-CM-)"), (b"\xc3\x84", "M-CM^D"), (b"x\x01\x7fz", "x^A^?z"),
+                           (b"a\nb\tc", "a\\012b\\011c"), (b"\xc2\xa0", "M-B\\240"), (b"\\w ~", "\\w ~")):
+            with self.subTest(raw=raw):
+                self.assertEqual(server.ps_escape(os.fsdecode(raw)), shown)
+
+    def test_an_interrupted_launch_is_re_derived_from_a_non_ascii_install_path(self):
+        # macOS compares ps's escaped argv with the recorded binary path.
+        cache = Path(self.tmp.name).resolve() / "cach\u00e9 \u4e2d \u00c4"
+        with patch.dict(os.environ, {"XDG_CACHE_HOME": str(cache)}):
+            ports = free_ports()
+            started = server.start(self.data, ports, self.archive)
+            state = server.read_state(self.data)
+            self.assertIn("\u4e2d", state["binary"])
+            server.atomic_json(self.data / "server.json", {
+                **{k: v for k, v in state.items() if k != "process"}, "phase": "starting", "pid": None})
+            again = server.start(self.data, ports, self.archive)
+            self.assertEqual((again["already_running"], again["pid"]), (True, started["pid"]))
+
     def test_start_completes_a_healthy_interrupted_launch(self):
         ports = free_ports()
         started = server.start(self.data, ports, self.archive)

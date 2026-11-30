@@ -1233,8 +1233,7 @@ def prepare_cat_cafe(module, run, oid, request, authorization):
         # CAT Cafe's own callback compares the effective arguments it will
         # send (e.g. the dry_run flag forced for backfill), not an inferred grant.
         admitted = module.authorized(prepared, lambda actual_operation, actual_scope, actual_args: (
-            actual_operation == operation and
-            actual_scope == {k: v for k, v in scope.items() if k != "origin"} and
+            actual_operation == operation and actual_scope == scope and
             encode(actual_args) == encode(authorization["arguments"])))
         grant = digest(authorization)
     else:

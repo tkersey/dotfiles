@@ -874,11 +874,14 @@ def plan(name, args, client=None):
 
 
 def authorized(prepared, authorize):
-    """Return an immutable snapshot of the exact operation admitted by the host."""
+    """Return an immutable snapshot of the exact operation admitted by the host.
+
+    The host's authorize(operation, scope, effective) sees the whole scope,
+    origin included (scope_of): the target server is part of what it admits."""
     snapshot = canonical(prepared)
     fixed = decode(snapshot)
     if fixed["effect"] not in {"local", "read"}:
-        if authorize is None or authorize(fixed["operation"], fixed["scope"],
+        if authorize is None or authorize(fixed["operation"], {"origin": fixed["origin"], **fixed["scope"]},
                                           fixed["effective"]) is not True:
             raise ContractError("operation requires explicit effect authorization")
         if canonical(fixed) != snapshot:

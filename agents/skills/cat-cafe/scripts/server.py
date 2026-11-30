@@ -529,6 +529,24 @@ def run_ps(args):
     return subprocess.run(["ps", *args], capture_output=True, text=True, errors="surrogateescape", env=env)
 
 
+def ps_escape(text):
+    """A path as ps (LC_ALL=C) prints it, by vis(3) as witnessed on macOS:
+    graphic ASCII, space and backslash raw; tab, newline and meta-space as
+    \\ooo; other control bytes as ^X; a high byte as "M-" or "M^" and its low
+    seven bits (0xa9 is "M-)", 0x84 is "M^D", 0xff is "M^?")."""
+    out = []
+    for byte in os.fsencode(text):
+        if 0x20 <= byte <= 0x7e:
+            out.append(chr(byte))
+        elif byte in (0x09, 0x0a) or byte & 0x7f == 0x20:
+            out.append(f"\\{byte:03o}")
+        else:
+            low = byte & 0x7f
+            glyph = "^" + ("?" if low == 0x7f else chr(low + 0x40)) if low < 0x20 or low == 0x7f else "-" + chr(low)
+            out.append(("M" if byte & 0x80 else "") + glyph)
+    return "".join(out)
+
+
 def ps(pid, *columns):
     return run_ps(["-ww"] + [arg for column in columns for arg in ("-o", column + "=")] + ["-p", str(pid)])
 
@@ -769,7 +787,7 @@ def interrupted_launch_witness(state):
         if not complete_process_witness(trial, current):
             continue  # also requires a session leader (pgid == pid)
         command = current["command"]
-        if not (command[-1] == binary if isinstance(command, list) else command.endswith(binary)):
+        if not (command[-1] == binary if isinstance(command, list) else command.endswith(ps_escape(binary))):
             continue
         recorded = recorded_generation(state)
         if sys.platform == "linux" and recorded is not None and recorded_generation(trial, current) != recorded:

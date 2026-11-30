@@ -84,9 +84,13 @@ class Tests(unittest.TestCase):
         with self.assertRaises(ContractError):
             execute("jobs.submit", args, client)
         self.assertFalse(client.calls)
-        result = execute("jobs.submit", args, client, lambda name, scope, payload:
-                         name == "jobs.submit" and scope["project"] == "p" and payload == args)
+        seen = []
+        result = execute("jobs.submit", args, client, lambda name, scope, payload: seen.append(scope) or (
+                         name == "jobs.submit" and scope["project"] == "p" and payload == args))
         self.assertEqual(result["status"], "effect_unknown")
+        # The host admits the target server too: the whole scope, origin included.
+        self.assertEqual(seen, [{"origin": client.url.rstrip("/"), "workspace": client.workspace,
+                                 "project": client.project}])
         self.assertEqual(len(client.calls), 1)
 
     def test_preview_cannot_mutate(self):
