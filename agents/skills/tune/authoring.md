@@ -148,12 +148,17 @@ Structural validation proves shape, not correctness, usefulness, or authority.
 - Default frontmatter to `name` and `description`.
 - Use a hyphen-case name of at most 64 characters matching the folder.
 - Keep the description under 1024 characters.
-- Put the purpose and the highest-yield observable cues in the first ~200
-  characters. Codex trims every description evenly to fit its skills context
-  budget, so the width shrinks as more skills are enabled (observed in November
-  2026: 212–216 characters with 68 catalog skills, 412–416 with 46). Later text
-  reaches Claude Code and the loaded skill but not Codex's skill list. A current
-  Codex session file shows the live width.
+- Author progressively informative description prefixes: put purpose, complete
+  discriminating cues, and consequential authority/non-trigger restrictions
+  before examples. Keep a trigger and its indispensable qualifier together;
+  prefer a compact qualified clause to a list whose guard is cut off. Aim for
+  a useful self-contained opening around 200 characters under tight budgets,
+  not a universal cutoff or a limit on total description length. Codex can
+  allocate varying prefix widths, select a short description, remove
+  descriptions, or omit entries depending on the actual rendering policy,
+  catalog and budget. Inspect the actual model-visible representation for
+  intended consumers, not just metadata returned by a discovery API. Preserve
+  the full operative contract; selection does not grant effect authority.
 - Use standalone opening and closing frontmatter delimiter lines. Keep the raw
   `---` sequence out of the interior, including comments, keys, and values:
   Claude Code has been observed to terminate extraction at an embedded delimiter
@@ -164,10 +169,16 @@ Structural validation proves shape, not correctness, usefulness, or authority.
   uv run --no-project python -m unittest discover -s agents/skills/tune/tests -p test_frontmatter.py
   ```
 
-  The check rejects embedded delimiters, non-key lines before the closing
-  delimiter (a missing boundary), and frontmatter without `name` and
-  `description`, across tracked and new skills but not ignored installs. It
-  supplements YAML validation; neither proves complete native catalog rendering.
+  The check enforces this collection's plain top-level metadata-key convention,
+  detects embedded delimiters and typical missing-boundary/prose cases, and
+  requires top-level `name` and `description` keys. It is not a general YAML
+  parser. Git selects tracked and new, non-ignored entrypoints; failed Git
+  discovery leaves the check incomplete, not broadened to ignored installs.
+  For an explicitly selected source-only snapshot without Git metadata, set
+  `TUNE_FRONTMATTER_SOURCE=snapshot` for the same command only when all immediate
+  child entrypoints belong to that snapshot. Do not substitute snapshot mode
+  after a failed Git observation. Supplement the check with YAML validation
+  and relevant native catalog observation.
 - Do not add README, INSTALL, or CHANGELOG files inside a skill package.
 - Do not add scripts that merely grade prose.
 - Do not add network dependencies, secrets, hidden global state, or

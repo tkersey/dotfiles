@@ -1,16 +1,16 @@
 ---
 name: actuating
 description: >-
-  Implement accepted changes and analyze counterexamples: fix bugs, failing
-  tests, regressions, incidents, or review findings by constructing the required
-  behavior, preserving valid cases, and excluding the implicated failure family.
-  Use when asked to implement, fix, resolve, address, or close out changes with
-  correctness stakes, or when a repair keeps failing or reviewers find recurring
-  problems. A direct local correction suffices when it establishes the complete
-  required relationship.
-  Implicit use preserves the requested scope (a local fix stays local); bare
-  $actuating runs through PR and review. Plain review, audit, or analysis stays
-  read-only ($actuating analyze).
+  Implement accepted fixes or changes; analyze counterexamples. Implicit use
+  keeps requested scope; plain review, audit or analysis is read-only.
+  Explicit bare $actuating runs through PR and review.
+  Fix bugs, failing tests, regressions, incidents, or review findings by
+  constructing the required behavior, preserving valid cases, and excluding
+  the implicated failure family. Use when asked to implement, fix, resolve,
+  address, or close out changes with correctness stakes, or when a repair
+  keeps failing or reviewers find recurring problems. A direct local
+  correction suffices when it establishes the complete required relationship.
+  A local fix stays local. Read-only analysis uses $actuating analyze.
 ---
 
 # Actuating

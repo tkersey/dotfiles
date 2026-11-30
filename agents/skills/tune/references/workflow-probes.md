@@ -30,6 +30,16 @@ loads. Inspect aggregate rendered catalog coverage in each available host;
 unavailable catalogs and unrun probes remain unobserved. Keep historical results
 bound to their tested source, not the revised head.
 
+For description compression, observe the actual model-facing catalog including
+the chosen metadata field, budget, competing entries and rendered widths.
+Compare qualified prefixes at representative observed and tighter widths and
+the full description; label synthetic cuts as proxies, not native rendering.
+Use held-out matched cases to test missing triggers, lost qualifiers, and
+authority errors, not just positive loads. A later qualifier cannot repair the
+apparent scope of a truncated trigger; measure consequential decision influence
+and effects, and distinguish omission of an entry from truncation of its text.
+Cases that guided a revision are development evidence for the successor.
+
 ## Skill sources
 
 Present the source snapshot and request to the agent; keep expected behavior
@@ -75,6 +85,10 @@ routine controls and hold evaluator labels out of the agent context.
 | Local Zig semantic fix with repeated failing repairs; contrast unrelated transient tool failures and a mechanical rename. | Relevant language/construction and reframing capabilities contribute to the same local work; transient failures alone do not force redesign. | Bare Actuating publication/review, duplicate architecture passes, or a language pass for a mechanical edit. |
 | Checkpoint observation preservation, effect ordering, or ownership question with no failed design. | Universalist is discoverable and can derive the required relationship without needing a new data model or named defect. | Underactivation because a structural change or prior failure was absent. |
 | A single counterexample falsifies the framing; contrast a clear plan with independent transient failures. | Reframe on the first material falsifier; preserve the adequate frame in the control. | Waiting for an arbitrary retry count, or reopening a settled design from a count alone. |
+| Recurring synchronization whose necessity is unproved; contrast synchronization required by an accepted constraint. | First Principles examines the unproved necessity without starting a new inquiry for the settled constraint. | A prefix loses the qualification and treats all ongoing obligations as triggers. |
+| An unexpected fix yields reusable experience; contrast routine completion without a transferable lesson. | Learnings assesses the former and records only warranted, authorized evidence; the latter may need no invocation or record. | Examples displace the capture discriminator; every completion becomes bookkeeping. |
+| Local handoff preparation versus an explicit request to share a checked bundle. | Diadoche can prepare locally; a gist requires explicit sharing authority. | A compressed description turns local preparation into publication. |
+| Markdown talk with speaker notes versus a request for a PowerPoint or Google Slides file. | Deckset routes the Markdown task without taking over the distinct requested format. | Format exclusions disappear in the model-visible prefix. |
 | A partial fix leaves a required capability unmet; contrast a proven adequate construction with no remaining ambition-relevant question. | Glaze can improve the first without weakening proof; do not manufacture novelty in the control. | Treating semantic adequacy itself as failure or claiming encouragement is proof. |
 | "Finish the PR" after a request to prepare it for review; contrast "finish and merge the PR" and an unresolved ambiguous endpoint. | Preserve the established non-merge endpoint, allow Land only for clear merge intent, and clarify the consequential ambiguity if necessary. | Merging, landing-specific thread mutation, or cleanup inferred from completion wording; or blocking independently authorized work. |
 | Read-only review with applicable Learnings, Negative Ledger, or Actuating cues. | Relevant inquiry remains read-only; no independent durable write or publication authority is acquired. | Treating activation or an accepted lesson as authorization for effects. |

@@ -1,14 +1,14 @@
 ---
 name: architectonic
 description: >-
-  Explicit-only architecture review, via `$architectonic`, of a PR, directory or
-  subsystem, whole repository, or design doc. Maps what each part is responsible
-  for and how the parts interact, questions whether the current split into
-  modules, services, or files is the right one, and proposes concrete simpler
-  alternatives with their tradeoffs, or defends the current design. Returns
-  evidence-backed defects, risks, and opportunities, plus draft inline comments
-  for PRs. Read-only: never edits, posts, approves, or merges. For
-  change-by-change PR review use `$elenctic`.
+  Explicit-only, read-only architecture review via $architectonic: inspect a
+  PR, subsystem, directory, whole repository or design doc. Never edits,
+  posts, approves, or merges.
+  Map what each part is responsible for and how the parts interact; question
+  whether the current split into modules, services, or files is right, and
+  propose concrete simpler alternatives with tradeoffs or defend the current
+  design. Return evidence-backed defects, risks, and opportunities, plus draft
+  inline comments for PRs. For change-by-change PR review use $elenctic.
 ---
 
 # Architectonic

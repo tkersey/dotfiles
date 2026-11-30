@@ -1,12 +1,14 @@
 ---
 name: deckset
 description: >-
-  Write or edit a Deckset presentation when the user mentions Deckset, wants
-  slides or a talk written as markdown, asks to turn this conversation or notes
-  into a markdown deck with speaker notes, or edits an existing Deckset .md
-  deck. One markdown file with three-dash slide breaks, `^` speaker notes, and
-  Deckset commands such as [fit], columns, theme, and footer. Not for PowerPoint
-  (.pptx) or Google Slides.
+  Write or edit Deckset Markdown decks, including talks with speaker notes,
+  slides from conversations or notes, and existing Deckset decks. Not
+  PowerPoint or Google Slides.
+  Use when the user mentions Deckset, wants slides or a talk written as
+  Markdown, asks to turn a conversation or notes into a Markdown deck with
+  speaker notes, or edits a Deckset .md deck. One Markdown file with
+  three-dash slide breaks, ^ speaker notes, and Deckset commands such as
+  [fit], columns, theme, and footer. Not for .pptx.
 ---
 
 # Deckset
