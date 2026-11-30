@@ -1270,14 +1270,33 @@ class ContractTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError,"replay diverged"):
                 cli.stored(path)
             self.assertEqual(cli.show(path,receipt_id=pending["receipt_id"])["operation"],receipt)
-            # Journaled under another observation contract: replay names the cause.
+            # Restored, the run replays. Read by a later contract (as after an
+            # upgrade), replay names both contracts; custody stays readable.
             record["measurement_projection"]["metrics"]["m"]["value"]["text"] = "1"
-            record["contract"] = "cat-cafe.observation/v6"
             with contextlib.closing(sqlite3.connect(path)) as db, db:
                 db.execute("UPDATE journal SET interpretation=? WHERE revision=3",(cli.encode(record),))
-            with self.assertRaisesRegex(ValueError,"interpreted under 'cat-cafe.observation/v6'"):
-                cli.stored(path)
+            self.assertEqual(cli.stored(path),view)
+            with patch.object(cli,"INTERPRETATION_CONTRACT","cat-cafe.observation/v99"):
+                with self.assertRaisesRegex(ValueError,"interpreted under 'cat-cafe.observation/v7'; "
+                                                       "this version replays only cat-cafe.observation/v99"):
+                    cli.stored(path)
             self.assertEqual(cli.receipts(path)["receipts"][0]["id"],pending["receipt_id"])
+
+    def test_journal_digests_bind_the_kernel_but_not_the_observation_contract(self):
+        # A run without CAT Cafe observations replays under a later contract
+        # (nothing in it was interpreted); the kernel is fixed for a run.
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "run.sqlite"
+            cli.initialize(path, self.program)
+            for rev, op in enumerate(self.trace[:2]):
+                view = self.store(path, op, rev)
+            with patch.object(cli, "INTERPRETATION_CONTRACT", "cat-cafe.observation/v99"):
+                later = cli.stored(path)
+            self.assertEqual(later["observation_contract"], "cat-cafe.observation/v99")
+            self.assertEqual({**later, "observation_contract": view["observation_contract"]}, view)
+            with patch.object(cli, "VERSION", "0.0.99"), patch("importlib.metadata.version", return_value="0.0.99"):
+                with self.assertRaisesRegex(ValueError, "another Gamelan kernel than 0.0.99"):
+                    cli.stored(path)
 
     def test_every_derived_status_is_checked_against_the_response(self):
         claim = {"op": "claim", "id": "1.0", "binding": {
@@ -1347,12 +1366,19 @@ class ContractTests(unittest.TestCase):
             self.assertEqual(cli.stored(path)["status"], "observation_pending")
             self.assertEqual(cli.assimilate(path, cat_module=self.cat)["status"], "quiescent")
 
-    def test_run_store_format_is_one_and_others_are_refused(self):
+    def test_run_store_format_is_two_and_others_are_refused(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "run.sqlite"
             cli.initialize(path, self.program)
             with contextlib.closing(sqlite3.connect(path)) as db:
-                self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0], 1)
+                self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0], 2)
+            # Format 1's digests cover the contract: refused for replay, but
+            # its unchanged receipt table stays readable.
+            with contextlib.closing(sqlite3.connect(path)) as db, db:
+                db.execute("PRAGMA user_version = 1")
+            with self.assertRaisesRegex(ValueError, "unsupported run store version"):
+                cli.stored(path)
+            self.assertEqual(cli.receipts(path), {"receipts": []})
             with contextlib.closing(sqlite3.connect(path)) as db, db:
                 db.execute("PRAGMA user_version = 8")
             with self.assertRaisesRegex(ValueError, "unsupported run store version"):

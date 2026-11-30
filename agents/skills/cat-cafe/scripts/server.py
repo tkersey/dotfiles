@@ -447,7 +447,8 @@ def install(archive=None):
 
 def endpoints(state):
     ports = state["ports"]
-    return {"url": f"http://127.0.0.1:{ports['http']}",
+    # The origin's one spelling, which clients require: no default port.
+    return {"url": "http://127.0.0.1" + ("" if ports["http"] == 80 else f":{ports['http']}"),
             "otlp_http": f"http://127.0.0.1:{ports['otlp_http']}",
             "otlp_grpc": f"127.0.0.1:{ports['otlp_grpc']}",
             "health": f"http://127.0.0.1:{ports['health']}/status"}
@@ -1278,13 +1279,17 @@ def shutdown_observation(state):
     """The one observation signalling and waiting share: "owned", "stopped",
     "unwitnessed" (the recorded process remains at its PID with its identity
     unreadable: keep observing, never a signal authority) or "changed". An
-    exit between two observations is re-observed, never assumed."""
-    observed = ownership(state)
-    if observed in ("owned", "stopped"):
-        return observed
-    if recorded_process_running(state):
+    exit between two observations is re-observed, never assumed. An inspection
+    that fails to run (ps cannot fork) establishes nothing: unwitnessed."""
+    try:
+        observed = ownership(state)
+        if observed in ("owned", "stopped"):
+            return observed
+        if recorded_process_running(state):
+            return "unwitnessed"
+        return "stopped" if ownership(state) == "stopped" else "changed"
+    except OSError:
         return "unwitnessed"
-    return "stopped" if ownership(state) == "stopped" else "changed"
 
 
 def stop(data, timeout=15, *, admission_timeout=ADMISSION_TIMEOUT):

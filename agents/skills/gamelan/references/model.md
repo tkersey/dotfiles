@@ -33,7 +33,10 @@ independently before its candidate successor is evaluated; the journal then
 refers to that receipt and records its admitted or rejected disposition.
 Inspection replays only admitted transitions and recorded dispositions and
 checks successor digests. There is no cached
-authoritative projection. Program and SDK version are fixed for a run.
+authoritative projection. Program and SDK version are fixed for a run. The
+observation contract is bound per observation instead (journal digests omit
+the view's contract field): a run without CAT Cafe observations replays under
+a later contract.
 Retain the database and its rollback journal if one is present; use SQLite's
 backup facilities rather than copying a live file. Do not edit journal rows.
 The database is not tamper-proof or a security sandbox.
@@ -49,9 +52,10 @@ uv run --script scripts/gamelan_cli.py inspect run.sqlite
 
 Every run has a random `run` identity, fixed at init and shown in the view.
 It distinguishes runs of the same program, e.g. in effect authorizations and
-receipts. The run store is format 1 (SQLite `user_version`); a store in any
-other format is refused, never reinterpreted. Never rewrite or discard a store
-to make it readable.
+receipts. The run store is format 2 (SQLite `user_version`); a store in any
+other format is refused, never reinterpreted. Format 1, whose journal digests
+cover the observation contract, keeps its receipts readable by the raw custody
+commands. Never rewrite or discard a store to make it readable.
 
 The view summarizes CAT Cafe observations (status, scope, ids, digests,
 error and capture metadata). It avoids reprinting their full retained bodies.

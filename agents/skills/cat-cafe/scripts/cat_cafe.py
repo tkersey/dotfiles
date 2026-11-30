@@ -957,9 +957,9 @@ def derive_status(name, value, arguments):
     otherwise interpretable but for another revision is measurement_mismatch).
     The one derivation for acquired responses and attested envelopes alike."""
     status = interpret(name, value, arguments)
-    expected = (arguments or {}).get("expected_revision_id")
-    if expected is None:
+    if "expected_revision_id" not in (arguments or {}):
         return status
+    expected = arguments["expected_revision_id"]  # null included: present, of another type
     if name not in REVISION_POSTCONDITION or not isinstance(expected, str) or not expected:
         # Arguments claimed by hand need not have met the operation schema.
         raise TypeError("expected_revision_id is a nonblank string postcondition of "
@@ -1067,11 +1067,14 @@ def emit(text, code, lost, context):
         print(text)
         sys.stdout.flush()
     except (OSError, ValueError, AttributeError) as exc:  # closed, or no stdout at all
-        with contextlib.suppress(OSError, ValueError, AttributeError):
-            # The result may be the only record of an effect (a job ID): keep it.
-            print(f"{context}: {exc}; it follows:", file=sys.stderr)
-            print(text, file=sys.stderr)
-            sys.stderr.flush()
+        # The result may be the only record of an effect (a job ID): keep it
+        # on stderr; with stderr closed (None), print(file=None) would write
+        # to stdout.
+        if sys.stderr is not None:
+            with contextlib.suppress(OSError, ValueError, AttributeError):
+                print(f"{context}: {exc}; it follows:", file=sys.stderr)
+                print(text, file=sys.stderr)
+                sys.stderr.flush()
         return lost
     return code
 

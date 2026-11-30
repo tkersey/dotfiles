@@ -906,6 +906,19 @@ class ServerTests(unittest.TestCase):
             with self.assertRaisesRegex(server.ServerError, "SIGTERM not delivered before its deadline"):
                 server.signal_if_owned({"pid": 4242}, signal.SIGTERM, time.monotonic() + 0.3)
 
+    def test_a_failed_inspection_during_shutdown_keeps_observing(self):
+        # ps cannot fork (EAGAIN): nothing is established; observe again.
+        with patch.object(server, "ownership", side_effect=["unknown", "stopped"]), \
+                patch.object(server, "recorded_process_running", side_effect=OSError(errno.EAGAIN, "fork")):
+            self.assertTrue(server.await_shutdown({"pid": 4242}, time.monotonic() + 5))
+
+    def test_the_exported_url_is_the_one_accepted_spelling(self):
+        # The client refuses a default port; the manager must not export one.
+        for port, url in ((80, "http://127.0.0.1"), (8000, "http://127.0.0.1:8000")):
+            state = {"ports": {**free_ports(), "http": port}}
+            self.assertEqual(server.endpoints(state)["url"], url)
+            cat_cafe.Client(url, "w", "p")
+
     def test_stop_never_skips_sigterm_on_a_transient_identity_miss(self):
         # A /proc read or ps fork fails briefly while the server runs: the
         # attempt re-observes and delivers SIGTERM, not SIGKILL after grace.

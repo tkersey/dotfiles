@@ -24,7 +24,10 @@ CAT_FORMS = ({"type", "key", "operation", "arguments"},
              {"type", "key", "operation", "arguments_json"})
 EFFECTS = ("paid_or_compute", "write", "ongoing")
 RECEIPTS = {"resolve", "cat-observe", "abandon", "decline"}
-STORE_VERSION = 1
+# Format 2: journal digests omit the view's observation contract (format 1's
+# cover it). The raw receipt table is unchanged, so custody reads both.
+STORE_VERSION = 2
+RAW_RECEIPT_FORMATS = (1, 2)
 INTERPRETATION_CONTRACT = "cat-cafe.observation/v7"
 # Statuses CAT Cafe derives from a response; its interpreter checks each.
 INTERPRETED = ("ok", "partial", "pending", "unverified_measurement", "inconclusive",
@@ -208,6 +211,15 @@ def conforms(actual, expected):
     return type(actual) is type(expected) and actual == expected
 
 
+def state_digest(view):
+    """A journal digest attests the run's state. The observation contract is
+    bound per observation instead (each retained interpretation records its
+    own, and replay refuses another), so a run without CAT Cafe observations
+    replays under a later contract. The kernel stays bound: it is fixed for a
+    run."""
+    return digest({k: v for k, v in view.items() if k != "observation_contract"})
+
+
 def hex_digest(value, length=64):
     return isinstance(value, str) and len(value) == length and set(value) <= set("0123456789abcdef")
 
@@ -326,9 +338,9 @@ def derive_interpretation(operation, item, cat_module=None, retain_reason=None):
 def cat_observation(item, envelope_json, interpretation):
     envelope = cat_attribution(item, envelope_json)
     recorded = interpretation.get("contract") if isinstance(interpretation, dict) else None
-    require(not isinstance(recorded, str) or recorded == INTERPRETATION_CONTRACT,
-            f"observation interpreted under {recorded[:64]!r}; this version replays only "
-            f"{INTERPRETATION_CONTRACT}: preserve the run (receipts still reads its custody)")
+    if isinstance(recorded, str) and recorded != INTERPRETATION_CONTRACT:
+        raise ValueError(f"observation interpreted under {recorded[:64]!r}; this version replays only "
+                         f"{INTERPRETATION_CONTRACT}: preserve the run (receipts still reads its custody)")
     require(isinstance(interpretation, dict) and interpretation.get("contract") == INTERPRETATION_CONTRACT and
             interpretation.get("envelope_sha256") == evidence_ref(envelope_json)["sha256"],
             "recorded interpretation does not identify the receipt")
@@ -930,7 +942,7 @@ def initialize_db(db, machine):
             CHECK ((operation IS NULL) != (receipt_id IS NULL)),
             CHECK (rejection IS NULL OR receipt_id IS NOT NULL))""")
         db.execute("INSERT INTO program VALUES (?, ?, ?)",
-                   (encode(machine.program), machine.run, digest(initial)))
+                   (encode(machine.program), machine.run, state_digest(initial)))
     return {**initial, "unassimilated": []}
 
 
@@ -957,7 +969,7 @@ def checked_receipt(body, expected_digest):
 
 def receipt_store(db):
     # Recovery must not need a compatible kernel or a replayable journal.
-    require(db.execute("PRAGMA user_version").fetchone()[0] == STORE_VERSION,
+    require(db.execute("PRAGMA user_version").fetchone()[0] in RAW_RECEIPT_FORMATS,
             "unsupported raw receipt store format")
 
 
@@ -968,7 +980,8 @@ def reconstruct(db):
     require(len(rows) == 1, "invalid run program")
     program, run, initial = rows[0]
     machine = Machine(decode(program), run)
-    require(digest(machine.view()) == initial, "initial state no longer matches")
+    require(state_digest(machine.view()) == initial,
+            f"initial state no longer matches: another program, or a run of another Gamelan kernel than {VERSION}")
     for rev, operation, successor, rejection, receipt_id, checksum, interpretation in db.execute("""
             SELECT j.revision, COALESCE(j.operation, r.body), j.successor, j.rejection,
                    j.receipt_id, r.digest, j.interpretation
@@ -977,7 +990,7 @@ def reconstruct(db):
         require(rev == machine.revision + 1 and operation is not None, "journal revision gap")
         parsed = checked_receipt(operation, checksum) if receipt_id is not None else decode(operation)
         recorded = decode(interpretation) if interpretation is not None else None
-        require(digest(machine.apply(parsed, rejection, recorded)) == successor,
+        require(state_digest(machine.apply(parsed, rejection, recorded)) == successor,
                 "replay diverged at revision " + str(rev))
     return machine
 
@@ -1105,7 +1118,7 @@ def assimilate_db(db, retain_reason=None, receipt_id=None, *, cat_module=None, t
                 raise ValueError(f"receipt {entry['id']} remains pending: {exc}") from exc
             if rejection is None:
                 try:
-                    successor = digest(machine.apply(operation, interpretation=interpretation))
+                    successor = state_digest(machine.apply(operation, interpretation=interpretation))
                 except Exception as exc:
                     rejection = str(exc) or type(exc).__name__
             if rejection is not None:
@@ -1113,7 +1126,7 @@ def assimilate_db(db, retain_reason=None, receipt_id=None, *, cat_module=None, t
                 # disposition against the last admitted projection.
                 machine = reconstruct(db)
                 try:
-                    successor = digest(machine.apply(operation, rejection, interpretation))
+                    successor = state_digest(machine.apply(operation, rejection, interpretation))
                 except Exception as exc:
                     raise ValueError(f"receipt {entry['id']} remains pending: {exc}") from exc
             db.execute("""INSERT INTO journal(revision, successor, receipt_id, rejection, interpretation)
@@ -1145,7 +1158,7 @@ def execute_db(db, operation=None, revision=None, *, correlated=False, expected_
         require(not pending_receipts(db), "assimilate retained receipts before new work")
         view = machine.apply(operation)
         db.execute("INSERT INTO journal(revision, operation, successor) VALUES (?, ?, ?)",
-                   (machine.revision, encode(operation), digest(view)))
+                   (machine.revision, encode(operation), state_digest(view)))
         return inspect_db(db, machine)
 
 
@@ -1389,13 +1402,15 @@ def emit(text, code, keep=False):
         sys.stdout.flush()
     except (OSError, ValueError, AttributeError):
         # A closed pipe (or no stdout at all): the operation's outcome stands.
-        with contextlib.suppress(OSError, ValueError, AttributeError):
-            if keep:
-                print("result could not be written to stdout; it follows:", file=sys.stderr)
-                print(text, file=sys.stderr)
-            else:
-                print("result could not be written to stdout; inspect the run", file=sys.stderr)
-            sys.stderr.flush()
+        # With stderr closed (None), print(file=None) would write to stdout.
+        if sys.stderr is not None:
+            with contextlib.suppress(OSError, ValueError, AttributeError):
+                if keep:
+                    print("result could not be written to stdout; it follows:", file=sys.stderr)
+                    print(text, file=sys.stderr)
+                else:
+                    print("result could not be written to stdout; inspect the run", file=sys.stderr)
+                sys.stderr.flush()
     return code
 
 

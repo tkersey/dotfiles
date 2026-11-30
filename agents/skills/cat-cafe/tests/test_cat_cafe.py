@@ -591,6 +591,16 @@ class Tests(unittest.TestCase):
         for url in ("http://localhost:8000", "http://[::1]:8000", "https://example.com:8443", "http://localhost/"):
             Client(url, "w", "p")
 
+    def test_lost_result_never_falls_back_to_stdout(self):
+        # With stderr closed (None), print(file=sys.stderr) writes to stdout:
+        # the fallback must not add a non-JSON line where the result failed.
+        ascii_out = io.TextIOWrapper(io.BytesIO(), encoding="ascii")
+        args = json.dumps({"cases": [{"id": "café", "reference": "pass", "candidate": "fail"}]})
+        with redirect_stdout(ascii_out), patch("sys.stderr", None):
+            self.assertEqual(main(["calibrate.binary", "--args", args]), 1)
+        ascii_out.flush()
+        self.assertEqual(ascii_out.buffer.getvalue(), b"")
+
     def test_loopback_is_one_predicate_for_validation_and_bypass(self):
         import cat_cafe
         for host in ("localhost", "cat.localhost", "127.0.0.1", "127.8.9.10", "::1"):
@@ -657,6 +667,11 @@ class Tests(unittest.TestCase):
                 decision = cat_cafe.admit_observation(
                     {"operation": name, "status": "measurement_mismatch", "data": data}, arguments, "read")
                 self.assertTrue(decision["status_inconsistent"])
+        # A null postcondition is present, of another type: not absent.
+        decision = cat_cafe.admit_observation(
+            {"operation": "jobs.get", "status": "pending", "data": {"id": "j", "status": "pending"}},
+            {"job_id": "j", "expected_revision_id": None}, "read")
+        self.assertTrue(decision["status_inconsistent"])
 
     def test_deeply_nested_arguments_are_a_local_rejection(self):
         out = io.StringIO()
