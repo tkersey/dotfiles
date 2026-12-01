@@ -79,6 +79,18 @@ For Tambara/contextual-morphism claims distinguish literal Tambara structure, ef
 
 The term **Tambara** is overloaded. Distinguish profunctor/module-category Tambara modules from equivariant Tambara functors and Tambara-Yamagami categories.
 
+For [residuated composition](mechanics/residuated-composition.md), see
+Soichiro Fujii, [*Enriched Categories and Tropical Mathematics*](https://arxiv.org/abs/1909.07620)
+(matrix composition, right extension, right lifting, Isbell hull);
+Isar Stubbe, [*Categorical Structures Enriched in a Quantaloid: Categories, Distributors and Functors*](https://doi.org/10.70930/tac/3d34lf7w);
+Cheng, Gurski and Riehl, [*Multivariable Adjunctions and Mates*](https://arxiv.org/abs/1208.4520);
+and Cruttwell and Shulman, [*A Unified Framework for Generalized Multicategories*](https://doi.org/10.70930/tac/mxocppsl).
+Distinguish right adjoints to composition, exact factorization, and
+effective realization. Local-contract derivation, native lowering, and
+continuation obligations are engineering applications under the stated
+hypotheses. A relational model does not establish totality, progress,
+or resource guarantees.
+
 ## Codex workflow sources
 
 - OpenAI Codex Subagents: https://developers.openai.com/codex/subagents

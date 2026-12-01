@@ -108,8 +108,9 @@ workflow's evidence and experiment authority.
 Use whichever constructive move advances the problem: change a carrier to preserve
 necessary distinctions and remove accidental ones; derive an orthogonal operation
 basis; change the unit of composition; reify, interpret, specialize, or fuse behavior;
-derive a sufficient observation with residual state; or replace repeated checking
-with a preservation argument. Let contradictions revise candidate laws or the
+derive a sufficient observation with residual state; derive an admissible local
+contract from a required composite and its known context when a universal solution
+exists; or replace repeated checking with a preservation argument. Let contradictions revise candidate laws or the
 formulation, never silently weaken accepted requirements. These are available moves,
 not a checklist, a separate pass, or a candidate quota.
 
@@ -187,6 +188,7 @@ Do not load the whole corpus or every linked method at entry.
 |---|---|---|
 | What mathematical structure is present, or what formulation could simplify the required behavior or proof? (`UNI-RECOGNIZE`) | `references/latent-structure-recognition.md` | establish the correspondence, discriminator, consequences, and limits; require a dividend for a proposed construction and a transition when material |
 | What operations, equations, carrier, or observation should be derived? | `references/domain-algebra/algebra-driven-design.md` | distinguish candidate laws from accepted requirements and preserve required uses |
+| Can a required composite and known context determine admissible missing behavior, or can components constrain each other? | `references/mechanics/residuated-composition.md` | establish the comparison, adjunction or narrower derivation, exactness if required, required-valid behavior, and effective realization |
 | Where could a categorical construction resolve the question? | `advanced-mechanics.md`, relevant selector/registry fragments and exact theory references | actual prerequisites and claim-appropriate witness before retention; no mandatory prior failed ordinary candidate |
 | Plausible candidates materially differ (`UNI-CONSEQUENTIAL`) | `references/consequential-boundary.md` | complete native comparison before recommendation or affected mutation |
 | Which uncertain premise decides the question, or what correspondence transfers a model claim? Representation independence, universality, lawful transformation, or bounded approximation may also be live. | `references/claim-appropriate-proof.md` | use a deciding discriminator or discharge the actual claim's correspondence and proof obligations; no finished proof is required to inquire |

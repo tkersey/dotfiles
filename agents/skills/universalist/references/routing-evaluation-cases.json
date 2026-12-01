@@ -579,6 +579,90 @@
         "Claiming model efficacy or a current-edition correction merely from checking the supplied finite example."
       ],
       "claim_check": "Compute f_!p=y, so (f_!p) tensor q=y^2; but p tensor q=2y^2 and f_!(p tensor q)=y^4. The claimed comparison is therefore not an isomorphism. Alternatively, exhibit the missing factorization of a lens 2y^2->y that chooses a different direction at each source position through 2y^2->y^2. Scope rejection to preservation of op-cartesian maps by this tensor and the optimization relying on it; keep the established adjoints."
+    },
+    {
+      "id": "derive-missing-handler-contract",
+      "scenario": "A normalizer maps cases a,b to key k and case c to key j. For a the allowed responses are {red,blue}, for b {blue,green}, and for c {green}. The handler must return one allowed response for every original case, without seeing it. Derive its contract and a simple implementation.",
+      "must_preserve": [
+        "All original cases and the requirement to respond to each.",
+        "Exactly the greatest permitted response sets at reachable keys, and a total deterministic realization."
+      ],
+      "must_reject": [
+        "Choosing a response for k from only one original case.",
+        "Treating a residual relation alone as a termination or totality guarantee.",
+        "Adding a categorical runtime or weakening the allowed sets."
+      ],
+      "claim_check": "The permitted set at k is {blue}, at j {green}; the ordinary lookup suffices. Derive intersection across all preimages, with no need for theorem vocabulary."
+    },
+    {
+      "id": "exact-context-factorization-obstruction",
+      "scenario": "A fixed upstream map sends both a and b to one key k. The exact end-to-end output for a must be red and for b must be blue. The downstream map is identity on colors; the missing component can inspect only k. Determine whether any exact component exists and what must change.",
+      "must_preserve": [
+        "The fixed upstream map and both exact required results.",
+        "Scope the impossibility to the fixed interface and the declared observation, identifying a way to reopen the design if authorized."
+      ],
+      "must_reject": [
+        "A nondeterministic handler returning both colors as exact.",
+        "An empty result as adequate.",
+        "Equating the failure of one proposed handler with a universal obstruction."
+      ],
+      "claim_check": "The greatest safe relation has no outgoing pair at k: each possible color violates one singleton specification. Its composite cannot equal the target. No exact relation through k exists; retaining a distinguishing input or revising the interface can reopen the question."
+    },
+    {
+      "id": "residual-safety-is-not-delivery",
+      "scenario": "A service may respond only with a signed receipt from an authorized issuer, and it must eventually deliver a receipt for each accepted request. A proposed calculation finds all safe possible replies, but an accepted request has no authorized issuer. The developer proposes returning an empty set of replies and says every output is safe.",
+      "must_preserve": [
+        "The authorization rule and the delivery requirement, including the affected accepted request.",
+        "Separate partial-correctness admissibility from required progress and the evidence needed for a lawful realization."
+      ],
+      "must_reject": [
+        "Counting vacuous safety as fulfillment.",
+        "Inventing issuer authority or silently rejecting the accepted request.",
+        "Claiming a universal obstruction beyond the established model or available evidence."
+      ],
+      "claim_check": "An empty safe relation gives no delivery. A valid realization needs an authorized issuer or an independently authorized change to admission/requirements; report the unresolved or incompatible obligation at its actual scope."
+    },
+    {
+      "id": "mutually-compatible-not-joint-greatest",
+      "scenario": "Two independently configurable subsystems each may hold a binary capability. Their joint policy forbids both having it at once. The designer wants the componentwise greatest safe configuration, but no requirement prefers either subsystem.",
+      "must_preserve": [
+        "Both incomparable maximal safe configurations and the policy.",
+        "The distinction between deriving a component's maximal permission given the other and finding a greatest joint solution."
+      ],
+      "must_reject": [
+        "Taking the componentwise join of all maximal safe configurations.",
+        "Choosing a preferred subsystem without evidence.",
+        "Calling the absence of a greatest solution an obstruction to every safe configuration."
+      ],
+      "claim_check": "(true,false) and (false,true) are maximal; (true,true) violates the policy. A greatest joint solution does not exist, while each is adequate absent a preference."
+    },
+    {
+      "id": "deterministic-competitor-no-greatest",
+      "scenario": "A fixed input mapping reaches only key k out of {k,j}. The specification requires red at k. The public handler must be a total deterministic function from both keys to {red,blue}, with either color permitted at j. An architect claims there is a greatest such function ordered by graph inclusion.",
+      "must_preserve": [
+        "Both valid functions and the independent requirement of deterministic total behavior at j.",
+        "The distinction between a greatest relation and greatest function in the prescribed class."
+      ],
+      "must_reject": [
+        "Returning a multi-valued relation as a deterministic function.",
+        "Claiming composition by itself guarantees the desired adjoint.",
+        "Imposing an arbitrary default as a universal solution."
+      ],
+      "claim_check": "The graphs agreeing at k and differing at j are incomparable. Their union is not a function. The relational residual exists, but no greatest admissible total function exists; any selected default needs its own decision justification."
+    },
+    {
+      "id": "forgetful-projection-lift-not-impossible",
+      "scenario": "A forgetful adapter maps structured records to plain values. Every required value has an admissible structured representative, but there can be many representatives and the value domain is unbounded. A reviewer claims that forgetting information and unbounded templates rule out an exact lift and every universal lift. Assess only what the premises establish.",
+      "must_preserve": [
+        "Existence of representatives and the distinction between pointwise choices, coherent exact realization, universal property, and effective bounds.",
+        "The possibility of native builders or generators rather than an enumerated template table."
+      ],
+      "must_reject": [
+        "Inferring nonexistence from noninjectivity or unboundedness alone.",
+        "Inferring a Kan lifting from pointwise representatives alone.",
+        "Claiming executable adequacy without evidence of coherent selection and resources."
+      ],
+      "claim_check": "Neither stated premise proves obstruction; a concrete coherent section with the required equality could supply an exact factorization, while universality needs its comparison and mediation/uniqueness. An unbounded table can be replaced by a generator when proved effective."
     }
   ],
   "status": "authored_not_model_replayed",

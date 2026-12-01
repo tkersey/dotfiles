@@ -46,6 +46,10 @@ Software reading:
 - `?`: implementation realizer or residual obligations.
 
 Use lift language when the question is: what must exist behind this fixed projection?
+For the actual postcomposition adjunctions and distinct failure modes, see
+[Kan lifts](mechanics/kan-lifts.md). For a required composite with a missing
+preceding, subsequent, or contextual component, consult
+[residuated composition](mechanics/residuated-composition.md).
 
 ## Universalist rule
 
