@@ -18,6 +18,7 @@ Mechanics include:
 
 ```text
 Kan extensions and lifts
+Residuated composition, contextual residuals, and mutually determined contracts
 Freyd/AFT boundary diagnostics
 Freyd categories / premonoidal effect geometry
 Operads and typed composition grammars
@@ -35,6 +36,12 @@ possibility sheafification mechanics
 ```
 
 Consult `double-categories.md` when two arrow families and compatibility squares suggest two directions of composition. A claim needs both pastings and interchange/coherence. The equipment section investigates whether strict maps induce companions, conjoints, or restrictions; establish their laws and any claimed effective generation. One commuting square or DPO rewrite alone does not establish a double category.
+
+Use [residuated composition](residuated-composition.md) when a required
+composite and known constituents may determine admissible missing
+behavior, including before a proposed implementation exists. A native
+predicate or calculation may suffice. Do not infer closed structure
+from composition alone or safety from a universal comparison alone.
 
 Use `pullback` for agreement through a shared observation, `pushout` for gluing along explicit overlap, and `double-pushout` for delete-preserve-add graph/model rewriting.
 

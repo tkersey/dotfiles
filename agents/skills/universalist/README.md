@@ -1,4 +1,4 @@
-# Universalist 18.0.8
+# Universalist 18.0.9
 
 Universalist uses algebraic and categorical knowledge to **recognize mathematical
 structure, formulate problems, and derive solutions**. A supported correspondence
@@ -47,6 +47,7 @@ extra review lane, or separate discovery report are introduced.
 |---|---|
 | What law-bearing formulation could simplify the task? | `references/latent-structure-recognition.md` |
 | What carrier, operations, equations, or observation should be derived? | `references/domain-algebra/algebra-driven-design.md` |
+| Can the required composite determine a missing component's admissible behavior? | `references/mechanics/residuated-composition.md` |
 | Which mathematical construction might resolve the question? | `advanced-mechanics.md`, the selector, and relevant registry/theory fragments |
 | Which materially different native realization should be retained? | `references/consequential-boundary.md` |
 | Which premise needs investigation, or what proof/correspondence does the actual claim need? | `references/claim-appropriate-proof.md` |
@@ -74,6 +75,23 @@ double categories, and universal constructions remains available. The ADD refere
 adds an ordered resource-trace derivation: concatenation determines a three-field
 summary and its combination law. This illustrates deriving an algorithm without
 a generic framework; it is not a required architecture for unrelated tasks.
+
+## Compositional constraint solving in 18.0.9
+
+Derive a local contract from a required composite and known context
+when the governing composition admits residuals or another adequate
+universal solution. The focused reference connects right extensions
+and liftings, internal homs, relational calculations, contextual
+exactness, mutually saturated contracts, and multivariable adjunctions.
+It separates admissibility from exactness and effective realization,
+including progress. The Kan lifting reference now distinguishes
+factorization, universal comparison, and implementation obstruction.
+
+The entrypoint adds an optional generative move and retrieval question
+under the existing claim and authority rules. No card, route, trigger,
+receipt, plan schema, runtime script, dependency, or contract fingerprint
+changes. Six evaluator-only artifact cases are authored, not model
+replayed. Existing case attribution is unchanged.
 
 ## Premise-guided derivation in 18.0.2
 
@@ -171,7 +189,7 @@ historical receipts and audit fixtures retain their original attribution.
 
 `references/efficacy-evaluation.md` separates routing, artifact correctness,
 workflow authority, prompt dependence, and incremental reference contribution.
-The routing corpus has 32 routing cases, 25 artifact cases, and nine workflow
+The routing corpus has 32 routing cases, 31 artifact cases, and nine workflow
 cases. Two routing cases are added in 18.0.8: redesigning a checkpoint view
 activates, and writing a routine status summary does not. The representation
 corpus has 20 artifact cases: its original 16 retain

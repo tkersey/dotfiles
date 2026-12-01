@@ -47,6 +47,24 @@ C0
 
 Use `Lft_P F` for realization and `Rft_P F` for residual/sound obligation, with the comparison direction named explicitly.
 
+## Composition and its adjoints
+
+Fix a composable pair `f:A->B`, `g:B->C`. Precomposition fixes the
+first map and varies the second; postcomposition fixes the second and
+varies the first. In Cat, when the adjoints exist:
+
+```text
+Lan_f ⊣ (-) o f ⊣ Ran_f
+Lft_g ⊣ g o (-) ⊣ Rft_g
+```
+
+These are adjoints, not inverses. Right extensions and right liftings
+are the two right adjoints to composition in a suitably closed
+bicategory. Left counterparts need their own existence arguments.
+See [residuated composition](residuated-composition.md) for ordered
+residuals, contextual obligations, and the distinction between exact
+factorization, universal comparison, and effective realization.
+
 ## Yoneda/Coyoneda
 
 Yoneda: represent a subject by sanctioned observations.
