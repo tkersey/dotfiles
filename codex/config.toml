@@ -6,6 +6,7 @@ approvals_reviewer = "auto_review"
 
 model = "gpt-6-astra"
 model_reasoning_effort = "high"
+model_reasoning_summary = "detailed"
 plan_mode_reasoning_effort = "max"
 suppress_unstable_features_warning = true
 web_search = "live"
@@ -53,6 +54,7 @@ extract_model = "gpt-6-luna"
 consolidation_model = "gpt-6.1-sol"
 
 [tui]
+animations = false
 screen_reader_detection_done = true
 fullscreen_transcript = false
 auto_recap = false
