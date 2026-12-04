@@ -1,0 +1,2007 @@
+"""Offline tests of the local server script, using a fake release archive."""
+import contextlib
+import errno
+import fcntl
+from concurrent.futures import ThreadPoolExecutor
+import hashlib
+import io
+import json
+import os
+import re
+import secrets
+import shutil
+import signal
+import socket
+import stat
+import subprocess
+import threading
+import sys
+import tarfile
+import tempfile
+import time
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+import server
+import cat_cafe
+
+# Answers the two health probes on the endpoints the script assigns, and
+# records the environment it was given.
+FAKE_SERVER = """
+import json, os, threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+class Handler(BaseHTTPRequestHandler):
+    def do_GET(self):
+        self.send_response(200 if self.path in ("/status", "/api/info") else 404)
+        self.end_headers()
+        self.wfile.write(b'{"version":"v0.11.0"}' if self.path == "/api/info" else b"{}")
+    def log_message(self, *args):
+        pass
+
+def serve(endpoint):
+    host, port = endpoint.rsplit(":", 1)
+    ThreadingHTTPServer((host, int(port)), Handler).serve_forever()
+
+with open(os.path.join(os.environ["DATA_DIR"], "env.json"), "w") as f:
+    json.dump({k: v for k, v in os.environ.items() if k.startswith(("CAT_", "DATA_DIR", "TRACE_", "DB_", "OPENAI_", "ANTHROPIC_"))}, f)
+# Markers in the data directory (the cwd) make a plugin child that ignores
+# SIGTERM, a leader that ignores it, or a crash right after the plugin.
+if os.path.exists("spawn-plugin"):
+    import signal, subprocess, sys
+    plugin = subprocess.Popen([sys.executable, "-c", "import signal, time; "
+                               "signal.signal(signal.SIGTERM, signal.SIG_IGN); time.sleep(300)"])
+    with open("plugin.pid.tmp", "w") as f:
+        f.write(str(plugin.pid))
+    os.replace("plugin.pid.tmp", "plugin.pid")
+    if os.path.exists("crash-after-plugin"):
+        os._exit(3)
+    if os.path.exists("ignore-term"):
+        signal.signal(signal.SIGTERM, signal.SIG_IGN)
+if os.path.exists("exit-late-on-term"):
+    # Exits on its own a moment after SIGTERM, as a server mid-shutdown does.
+    import signal
+    signal.signal(signal.SIGTERM, lambda *_: threading.Timer(1.2, lambda: os._exit(0)).start())
+threading.Thread(target=serve, args=(os.environ["CAT_HEALTH_ENDPOINT"],), daemon=True).start()
+serve(os.environ["CAT_HTTP_ENDPOINT"])
+"""
+
+
+def free_ports():
+    sockets = [socket.socket() for _ in server.PORTS]
+    try:
+        for s in sockets:
+            s.bind(("127.0.0.1", 0))
+        return {label: s.getsockname()[1] for label, s in zip(server.PORTS, sockets)}
+    finally:
+        for s in sockets:
+            s.close()
+
+
+def fake_archive(path, extra=()):
+    with tarfile.open(path, "w:gz") as tar:
+        members = [("catcafe", f"#!{sys.executable}\n{FAKE_SERVER}".encode()),
+                   ("catcafe-evaluator-python", b"#!/bin/sh\nexit 0\n"), *extra]
+        for name, data in members:
+            info = tarfile.TarInfo(name)
+            info.size, info.mode = len(data), 0o755
+            tar.addfile(info, io.BytesIO(data))
+    return hashlib.sha256(Path(path).read_bytes()).hexdigest()
+
+
+class ServerTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        # The manager canonicalizes data directories; on macOS the temporary
+        # directory sits behind the /var -> /private/var symlink.
+        root = Path(self.tmp.name).resolve()
+        self.archive = root / "release.tar.gz"
+        digest = fake_archive(self.archive, extra=[("../escape", b"no"), ("config/x.yaml", b"")])
+        self.data = root / "data"
+        self.patches = [patch.dict(os.environ, {"XDG_CACHE_HOME": str(root / "cache"),
+                                               "XDG_STATE_HOME": str(root / "state")}),
+                        patch.dict(server.ARCHIVES, {server.target(): digest})]
+        for p in self.patches:
+            p.start()
+
+    def tearDown(self):
+        with contextlib.suppress(Exception):
+            server.stop(self.data)
+        # A failed test must not leak its server, or its handle, into the next
+        # (the unreaped handle pins the group id, so the group signal is safe).
+        for process in list(server.LAUNCHED.values()):
+            with contextlib.suppress(OSError):
+                os.killpg(process.pid, signal.SIGKILL)
+            with contextlib.suppress(Exception):
+                process.wait(timeout=5)
+        server.LAUNCHED.clear()
+        for p in reversed(self.patches):
+            p.stop()
+        self.tmp.cleanup()
+
+    def test_start_status_env_stop(self):
+        ports = free_ports()
+        started = server.start(self.data, ports, self.archive, timeout=20)
+        self.assertEqual(started["status"], "running")
+        self.assertTrue(server.endpoints_reserved(server.read_state(self.data)))
+        self.assertEqual(started["env"]["CAT_CAFE_URL"], f"http://127.0.0.1:{ports['http']}")
+        self.assertEqual(started["env"]["CAT_CAFE_STORE_ID"], started["store_id"])
+        self.assertEqual(started["env"]["CAT_CAFE_MANAGED_DATA"], str(self.data))
+        self.assertEqual(started["env"]["CAT_CAFE_TOKEN"], "")
+        self.assertEqual(started["env"]["OTEL_EXPORTER_OTLP_TRACES_ENDPOINT"],
+                         f"http://127.0.0.1:{ports['otlp_http']}/v1/traces")
+        # The unauthenticated server listens on loopback only.
+        given = json.loads((self.data / "store" / "env.json").read_text())
+        for key in ("CAT_HTTP_ENDPOINT", "CAT_OTLP_GRPC_ENDPOINT", "CAT_OTLP_HTTP_ENDPOINT",
+                    "CAT_HEALTH_ENDPOINT"):
+            self.assertTrue(given[key].startswith("127.0.0.1:"), key)
+        self.assertEqual(given["DATA_DIR"], str(self.data / "store"))
+        self.assertEqual(self.data.stat().st_mode & 0o777, 0o700)
+        again = server.start(self.data, ports, self.archive)
+        self.assertTrue(again["already_running"])
+        self.assertEqual(again["pid"], started["pid"])
+        self.assertEqual(server.status(self.data)["status"], "running")
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            self.assertEqual(server.main(["env", "--data-dir", str(self.data)]), 0)
+        self.assertIn(f"export CAT_CAFE_URL=http://127.0.0.1:{ports['http']}", out.getvalue())
+        # Repeated `eval "$(server.py env)"` does not grow NO_PROXY.
+        with patch.dict(os.environ, {"NO_PROXY": started["env"]["NO_PROXY"]}):
+            self.assertEqual(server.status(self.data)["env"]["NO_PROXY"], started["env"]["NO_PROXY"])
+        # Exclusions set under either spelling reach both.
+        with patch.dict(os.environ, {"no_proxy": "corp.example"}):
+            os.environ.pop("NO_PROXY", None)
+            exported = server.status(self.data)["env"]
+            self.assertIn("corp.example", exported["NO_PROXY"].split(","))
+            self.assertEqual(exported["NO_PROXY"], exported["no_proxy"])
+        state = server.read_state(self.data)
+        self.assertEqual(server.stop(self.data)["status"], "stopped")
+        self.assertFalse(server.endpoints_reserved(state))
+        self.assertFalse(server.alive(started["pid"]))
+        self.assertEqual(server.status(self.data)["status"], "unrecorded")
+        self.assertTrue(server.port_free(ports["http"]))
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(server.main(["env", "--data-dir", str(self.data)]), 1)
+
+    def test_only_named_members_are_installed(self):
+        binary = server.install(self.archive)
+        self.assertEqual(sorted(p.name for p in binary.parent.iterdir()),
+                         ["catcafe", "catcafe-evaluator-python", "release.tar.gz"])
+        self.assertFalse((Path(self.tmp.name) / "escape").exists())
+        # A cached install is reused without the archive.
+        self.assertEqual(server.install(), binary)
+
+    def test_archive_with_another_digest_is_refused(self):
+        other = Path(self.tmp.name) / "other.tar.gz"
+        fake_archive(other, extra=[("README.md", b"changed")])
+        with self.assertRaisesRegex(server.ServerError, "not the pinned"):
+            server.install(other)
+        self.assertFalse(any(p.is_dir() for p in (server.cache_home() / server.VERSION).iterdir()))
+
+    def test_busy_port_is_refused_before_starting(self):
+        ports = free_ports()
+        with socket.socket() as held:
+            held.bind(("127.0.0.1", ports["http"]))
+            with self.assertRaisesRegex(server.ServerError, f"http={ports['http']}"):
+                server.start(self.data, ports, self.archive)
+        self.assertIsNone(server.read_state(self.data))
+
+    def test_stale_state_never_signals_another_process(self):
+        self.data.mkdir(mode=0o700)
+        (self.data / "server.json").write_text(json.dumps({
+            "pid": os.getpid(), "binary": "/nonexistent/catcafe", "ports": free_ports(),
+            "version": server.VERSION, "data_dir": str(self.data), "log": "x"}))
+        self.assertEqual(server.status(self.data)["status"], "ownership_unknown")
+        with patch.object(server, "signal_owned", side_effect=AssertionError("wrong process")):
+            with self.assertRaisesRegex(server.ServerError, "ownership is unknown"):
+                server.stop(self.data)
+        self.assertIsNotNone(server.read_state(self.data))
+
+    def test_cache_reuse_verifies_each_executable(self):
+        binary = server.install(self.archive)
+        binary.write_bytes(b"changed")
+        with self.assertRaisesRegex(server.ServerError, "differs from pinned archive"):
+            server.install()
+
+    def test_local_profile_excludes_ambient_database_plugin_and_provider_authority(self):
+        with patch.dict(os.environ, {"DB_DRIVER":"postgres","DB_DSN":"remote",
+                                    "CAT_PLUGIN_DIR":"/unrelated","CAT_WASM_CACHE_DIR":"/unrelated",
+                                    "OPENAI_API_KEY":"dummy","ANTHROPIC_API_KEY":"dummy",
+                                    "CAT_ONLINE_EVALS":"true"}):
+            ports = free_ports()
+            result = server.start(self.data, ports, self.archive)
+            given = json.loads((self.data / "store" / "env.json").read_text())
+            self.assertEqual(given["DB_DRIVER"],"sqlite")
+            self.assertEqual(given["DB_DSN"],str(self.data / "store/cat_cafe.db"))
+            self.assertEqual(given["CAT_ONLINE_EVALS"],"false")
+            self.assertNotIn("OPENAI_API_KEY",given)
+            self.assertNotIn("ANTHROPIC_API_KEY",given)
+            self.assertNotEqual(given["CAT_PLUGIN_DIR"],"/unrelated")
+            self.assertFalse(result["provider_enabled"])
+
+    def test_storage_identity_survives_restart_not_replacement(self):
+        ports = free_ports()
+        a = server.start(self.data, ports, self.archive)
+        server.stop(self.data)
+        b = server.start(self.data, ports, self.archive)
+        self.assertEqual(a["store_id"], b["store_id"])
+        self.assertEqual(server.managed_source(self.data,b["url"],a["store_id"]),a["store_id"])
+        server.stop(self.data)
+        other = self.data.parent / "other"
+        c = server.start(other, ports, self.archive)
+        try:
+            self.assertNotEqual(a["store_id"], c["store_id"])
+            with self.assertRaisesRegex(server.ServerError,"storage identity changed"):
+                server.managed_source(other,c["url"],a["store_id"])
+        finally:
+            server.stop(other)
+
+    def test_invalid_port_and_timeout_are_refused_before_launch(self):
+        ports = free_ports()
+        for bad, timeout in (({**ports,"http":0},60),
+                             ({**ports,"http":ports["health"]},60),(ports,float("nan"))):
+            with self.assertRaises(server.ServerError):
+                server.start(self.data,bad,self.archive,timeout)
+        self.assertFalse(self.data.exists())
+
+    def test_concurrent_starts_share_one_owned_launch(self):
+        ports = free_ports()
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            results = list(pool.map(lambda _: server.start(self.data, ports, self.archive), range(2)))
+        self.assertEqual(results[0]["pid"], results[1]["pid"])
+        self.assertEqual(sum(bool(r.get("already_running")) for r in results), 1)
+        self.assertEqual(server.status(self.data)["status"], "running")
+
+    def test_start_failure_terminates_its_own_child(self):
+        ports = free_ports()
+        with patch.object(server, "healthy", return_value=False):
+            with self.assertRaisesRegex(server.ServerError, "did not become healthy"):
+                server.start(self.data, ports, self.archive, timeout=0.1)
+        self.assertIsNone(server.read_state(self.data))
+        self.assertTrue(server.port_free(ports["http"]))
+
+    def test_concurrent_requests_hold_shared_realization_leases(self):
+        started = server.start(self.data, free_ports(), self.archive)
+        client = cat_cafe.Client(started["url"], "default", "default",
+                                 managed_data=str(self.data), store_id=started["store_id"])
+        entered = threading.Barrier(3)
+        release = threading.Event()
+        stopping = threading.Event()
+
+        def hold(*args):
+            entered.wait(timeout=10)
+            if not release.wait(10):
+                raise AssertionError("test failed to release request")
+            return cat_cafe.Capture(b"{}", True, 200)
+
+        def stop():
+            stopping.set()
+            return server.stop(self.data)
+
+        # Use the actual manager/lock and block only at the HTTP boundary.
+        # A lock held exclusively by either request fails the barrier.
+        with patch.object(cat_cafe, "local_manager", return_value=server), \
+                patch.object(cat_cafe.Client, "_request", side_effect=hold), \
+                ThreadPoolExecutor(max_workers=3) as pool:
+            requests = [pool.submit(client.request, "POST", "/test", {}, {}) for _ in range(2)]
+            try:
+                entered.wait(timeout=10)
+                with open(self.data / ".lifecycle.lock", "rb") as lock:
+                    with self.assertRaises(BlockingIOError):
+                        fcntl.flock(lock.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+                shutdown = pool.submit(stop)
+                self.assertTrue(stopping.wait(5))
+                self.assertFalse(shutdown.done())
+            finally:
+                release.set()
+            for request in requests:
+                self.assertTrue(request.result(timeout=10).complete)
+            self.assertEqual(shutdown.result(timeout=20)["status"], "stopped")
+
+    def test_waiting_stop_is_not_starved_by_later_requests(self):
+        # flock grants new shared locks while an exclusive request waits; the
+        # gate makes a request that arrives after a waiting stop queue behind it.
+        started = server.start(self.data, free_ports(), self.archive)
+        client = cat_cafe.Client(started["url"], "default", "default",
+                                 managed_data=str(self.data), store_id=started["store_id"])
+        entered, release = threading.Event(), threading.Event()
+        later_at_gate = threading.Event()
+        original_locked = server.locked
+        sent = []
+
+        @contextlib.contextmanager
+        def observe_gate(path, **kwargs):
+            if path.name == ".lifecycle.gate" and threading.current_thread().name.startswith("later"):
+                later_at_gate.set()
+            with original_locked(path, **kwargs):
+                yield
+
+        def later_request():
+            threading.current_thread().name = "later-request"
+            return client.request("GET", "/b", {}, None)
+
+        def hold(*args):
+            sent.append(args)
+            entered.set()
+            if not release.wait(10):
+                raise AssertionError("test failed to release request")
+            return cat_cafe.Capture(b"{}", True, 200)
+
+        def gate_held():
+            with open(self.data / ".lifecycle.gate", "rb") as gate:
+                try:
+                    fcntl.flock(gate.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+                except BlockingIOError:
+                    return True
+                fcntl.flock(gate.fileno(), fcntl.LOCK_UN)
+                return False
+
+        with patch.object(cat_cafe, "local_manager", return_value=server), \
+                patch.object(cat_cafe.Client, "_request", side_effect=hold), \
+                patch.object(server, "locked", side_effect=observe_gate), \
+                ThreadPoolExecutor(max_workers=3) as pool:
+            first = pool.submit(client.request, "GET", "/a", {}, None)
+            try:
+                self.assertTrue(entered.wait(10))
+                shutdown = pool.submit(server.stop, self.data)
+                deadline = time.monotonic() + 10
+                while not gate_held():
+                    self.assertLess(time.monotonic(), deadline, "stop never reached the gate")
+                    time.sleep(0.01)
+                later = pool.submit(later_request)
+                self.assertTrue(later_at_gate.wait(5), "later request never attempted admission")
+                self.assertFalse(later.done())
+            finally:
+                release.set()
+            self.assertTrue(first.result(timeout=10).complete)
+            self.assertEqual(shutdown.result(timeout=20)["status"], "stopped")
+            # The later request ran only after the stop, so it was never sent.
+            with self.assertRaises(cat_cafe.NotSent):
+                later.result(timeout=10)
+        self.assertEqual(len(sent), 1)
+
+    def test_linux_identity_ignores_clock_derived_start_time(self):
+        self.data.mkdir(mode=0o700)
+        domain = {"platform": "linux", "boot": "b1", "pid_ns": "p1", "net_ns": "n1"}
+        witness = {"pgid": 4242, "started": "Sun Nov 29 04:09:24 2026", "command": ["catcafe"],
+                   "start_ticks": "33", "boot": "b1", "exe": "/x/catcafe", "cwd": str(self.data)}
+        record = {"pid": 4242, "data_dir": str(self.data), "domain": domain, "process": witness}
+        stepped = {**witness, "started": "Sun Nov 29 05:09:23 2026"}
+        with patch.object(server.sys, "platform", "linux"), \
+                patch.object(server, "observation_domain", return_value=domain), \
+                patch.object(server, "linux_generation", return_value=("b1", "33")), \
+                patch.object(server, "process_liveness", return_value="running"), \
+                patch.object(server, "process_identity", return_value=stepped):
+            self.assertEqual(server.ownership(record), "owned")
+        with patch.object(server.sys, "platform", "darwin"), \
+                patch.object(server, "observation_domain", return_value={"platform": "darwin"}), \
+                patch.object(server, "process_liveness", return_value="running"), \
+                patch.object(server, "process_identity", return_value=stepped):
+            self.assertEqual(server.ownership({**record, "domain": {"platform": "darwin"}}), "unknown")
+
+    def test_linux_reused_pid_is_an_established_exit_without_ownership_evidence(self):
+        self.data.mkdir(mode=0o700)
+        domain = {"platform": "linux", "boot": "b1", "pid_ns": "p1", "net_ns": "n1"}
+        witness = {"pgid": 4242, "command": ["catcafe"], "start_ticks": "33",
+                   "boot": "b1", "exe": "/x/catcafe", "cwd": str(self.data)}
+        record = {"pid": 4242, "data_dir": str(self.data), "domain": domain, "process": witness}
+        server.atomic_json(self.data / "server.json", record)
+        with patch.object(server.sys, "platform", "linux"), \
+                patch.object(server, "observation_domain", return_value=domain), \
+                patch.object(server, "process_liveness", return_value="running"), \
+                patch.object(server, "process_identity", side_effect=PermissionError("exe/cwd inaccessible")) as identity, \
+                patch.object(server, "signal_owned") as signal_:
+            with patch.object(server, "linux_generation", return_value=("b1", "99")):
+                self.assertEqual(server.ownership(record), "stopped")
+                self.assertEqual(server.status(self.data)["status"], "stopped")
+                self.assertEqual(server.stop(self.data)["status"], "stopped")
+            identity.assert_not_called()
+            signal_.assert_not_called()
+            with patch.object(server, "linux_generation", return_value=("b1", "33")):
+                self.assertEqual(server.ownership(record), "unknown")
+        self.assertIsNone(server.read_state(self.data))
+
+    def test_linux_generation_observation_needs_neither_ps_nor_exe_cwd(self):
+        domain = {"platform": "linux", "boot": "b1", "pid_ns": "p1", "net_ns": "n1"}
+        with patch.object(server.sys, "platform", "linux"), \
+                patch.object(server.Path, "read_text", return_value="b1"), \
+                patch.object(server, "linux_stat",
+                             return_value={"state": "S", "pgid": 4242, "start_ticks": "99"}), \
+                patch.object(server, "alive", return_value=True), \
+                patch.object(server.os, "readlink", side_effect=PermissionError("not accessible")), \
+                patch.object(server.subprocess, "run", side_effect=AssertionError("unnecessary ps")):
+            self.assertEqual(server.linux_generation(4242), ("b1", "99"))
+            self.assertEqual(server.process_liveness(4242), "running")
+
+    def test_foreign_pid_domain_does_not_authorize_exit_or_signal(self):
+        self.data.mkdir(mode=0o700)
+        domain = {"platform": "linux", "boot": "b1", "pid_ns": "p1", "net_ns": "n1"}
+        record = {"pid": 4242, "data_dir": str(self.data), "domain": domain,
+                  "process": {"boot": "b1", "start_ticks": "33"}}
+        server.atomic_json(self.data / "server.json", record)
+        with patch.object(server, "observation_domain", return_value={**domain, "pid_ns": "p2"}), \
+                patch.object(server, "process_liveness", side_effect=AssertionError("foreign PID")), \
+                patch.object(server, "signal_owned") as signal_:
+            self.assertEqual(server.status(self.data)["status"], "ownership_unknown")
+            with self.assertRaisesRegex(server.ServerError, "ownership is unknown"):
+                server.stop(self.data)
+            signal_.assert_not_called()
+        self.assertEqual(server.read_state(self.data), record)
+        self.assertEqual(server.endpoint_directory(domain),
+                         server.endpoint_directory({**domain, "pid_ns": "p2"}))
+
+    def test_two_directories_cannot_reserve_one_endpoint(self):
+        ports = free_ports()
+        other = self.data.parent / "other"
+        other_ports = free_ports()
+        # Only the API conflicts; distinct health listeners could otherwise
+        # make the losing launch appear healthy.
+        other_ports["http"] = ports["http"]
+        original_reserve = server.reserve_endpoints
+        together = threading.Barrier(2)
+
+        def reserve(state):
+            together.wait(timeout=10)
+            return original_reserve(state)
+
+        def start_candidate(data, endpoints):
+            try:
+                return server.start(data, endpoints, self.archive)
+            except server.ServerError as exc:
+                return exc
+
+        try:
+            with patch.object(server, "reserve_endpoints", side_effect=reserve), \
+                    ThreadPoolExecutor(max_workers=2) as pool:
+                a = pool.submit(start_candidate, self.data, ports)
+                b = pool.submit(start_candidate, other, other_ports)
+                results = [a.result(timeout=30), b.result(timeout=30)]
+            winners = [r for r in results if isinstance(r, dict)]
+            losers = [r for r in results if isinstance(r, server.ServerError)]
+            self.assertEqual(len(winners), 1, results)
+            self.assertEqual(len(losers), 1, results)
+            self.assertIn("reserved by", str(losers[0]))
+            winner = Path(winners[0]["data_dir"])
+            loser = other if winner == self.data else self.data
+            self.assertIsNone(server.read_state(loser))
+            state = server.read_state(winner)
+            self.assertTrue(server.endpoints_reserved(state))
+            self.assertTrue(server.healthy(state))
+            self.assertEqual(server.stop(winner)["status"], "stopped")
+            self.assertFalse(server.endpoints_reserved(state))
+            self.assertEqual(server.start(loser, ports, self.archive)["status"], "running")
+        finally:
+            server.stop(self.data)
+            server.stop(other)
+
+    def test_reservation_survives_listener_loss_and_failed_readiness(self):
+        started = server.start(self.data, free_ports(), self.archive)
+        state = server.read_state(self.data)
+        other = self.data.parent / "other"
+        # Even if a listener has disappeared, a live launch owns its
+        # reservation. A successful preflight must not supersede it.
+        with patch.object(server, "port_free", return_value=True), \
+                patch.object(server.subprocess, "Popen") as spawn:
+            with self.assertRaisesRegex(server.ServerError, "reserved by"):
+                server.start(other, state["ports"], self.archive)
+            spawn.assert_not_called()
+        self.assertTrue(server.endpoints_reserved(state))
+        impostor = {**state, "data_dir": str(other), "generation": "different"}
+        with patch.object(server, "build_opener") as opener:
+            self.assertFalse(server.healthy(impostor))
+            opener.assert_not_called()
+        server.release_endpoints(impostor)
+        self.assertTrue(server.endpoints_reserved(state))
+        self.assertEqual(server.status(self.data)["store_id"], started["store_id"])
+
+    def test_interrupted_reservation_is_recoverable_but_launch_intent_is_unknown(self):
+        self.data.mkdir(mode=0o700)
+        domain = server.observation_domain()
+        state = {"pid": None, "phase": "reserving", "domain": domain,
+                 "data_dir": str(self.data), "ports": free_ports(), "generation": "g",
+                 "store_id": "s", "endpoint_directory": str(server.endpoint_directory(domain))}
+        server.atomic_json(self.data / "server.json", state)
+        server.reserve_endpoints(state)
+        self.assertEqual(server.status(self.data)["status"], "stopped")
+        server.atomic_json(self.data / "server.json", {**state, "phase": "starting"})
+        with self.assertRaisesRegex(server.ServerError, "ownership is unknown"):
+            server.stop(self.data)
+        self.assertTrue(server.endpoints_reserved(state))
+        # The preceding reserving state establishes non-launch.
+        server.atomic_json(self.data / "server.json", state)
+        self.assertEqual(server.stop(self.data)["status"], "stopped")
+        self.assertFalse(server.endpoints_reserved(state))
+
+    def test_busy_admission_does_not_signal_or_erase_and_gate_is_released(self):
+        started = server.start(self.data, free_ports(), self.archive)
+        record = server.read_state(self.data)
+        with server.lifecycle_lock(self.data, shared=True):
+            with patch.object(server, "signal_owned") as signal_, \
+                    contextlib.redirect_stdout(io.StringIO()) as output:
+                result = server.main(["stop", "--data-dir", str(self.data), "--admission-timeout", "0"])
+                self.assertEqual(result, 1)
+                self.assertEqual(json.loads(output.getvalue())["status"], "busy")
+                signal_.assert_not_called()
+            self.assertEqual(server.read_state(self.data), record)
+            self.assertTrue(server.endpoints_reserved(record))
+            # The timed-out mutation must release the gate, not impede
+            # another shared admission.
+            with server.lifecycle_lock(self.data, shared=True, timeout=0):
+                pass
+        self.assertEqual(server.stop(self.data)["status"], "stopped")
+        self.assertEqual(started["status"], "running")
+
+    def test_reservation_lock_timeout_is_busy_and_leaves_no_record(self):
+        # Nothing was reserved: no second wait on the same lock, no record.
+        with patch.object(server, "reserve_endpoints", side_effect=server.Busy("endpoint registry busy")), \
+                patch.object(server, "release_endpoints") as release:
+            with self.assertRaises(server.Busy):
+                server.start(self.data, free_ports(), self.archive)
+        release.assert_not_called()
+        self.assertIsNone(server.read_state(self.data))
+
+    def test_cleanup_failure_still_reports_the_launch_failure(self):
+        cleanup = server.ServerError("endpoint reservation cleanup unavailable; retain launch record")
+        with patch.object(server, "port_free", return_value=False), \
+                patch.object(server, "release_endpoints", side_effect=cleanup):
+            with self.assertRaises(server.ServerError) as caught:
+                server.start(self.data, free_ports(), self.archive)
+        self.assertIn("cleanup unavailable", str(caught.exception))
+        self.assertIn("ports in use", str(caught.exception))
+        self.assertIsNotNone(server.read_state(self.data))  # retained for reconciliation
+
+    def test_lost_result_keeps_the_commands_exit_status(self):
+        read_end, write_end = os.pipe()
+        os.close(read_end)
+        try:
+            done = subprocess.run([sys.executable, str(Path(server.__file__)), "status",
+                                   "--data-dir", str(self.data)],
+                                  stdout=write_end, stderr=subprocess.PIPE, text=True, timeout=60)
+            # stdout and stderr both a closed pipe (`2>&1 | head`): exit's
+            # flush of either must not replace the status with 120.
+            both = subprocess.run([sys.executable, str(Path(server.__file__)), "status",
+                                   "--data-dir", str(self.data)],
+                                  stdout=write_end, stderr=write_end, timeout=60)
+        finally:
+            os.close(write_end)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual(json.loads(done.stderr.split("it follows:\n", 1)[1])["status"], "unrecorded")
+        self.assertNotIn("Exception ignored", done.stderr)
+        self.assertEqual(both.returncode, 0)
+
+    def test_launch_handles_never_outlive_their_child(self):
+        # A reaped launch's PID may later belong to a host's own child: the
+        # handle is held while the child lives (so subprocess's background
+        # reaping cannot take it unseen) and dropped once it reaps the child.
+        ports = free_ports()
+        started = server.start(self.data, ports, self.archive)
+        self.assertEqual(list(server.LAUNCHED), [started["pid"]])
+        # env's output is its product: losing it is a failure (exports on stderr).
+        read_end, write_end = os.pipe()
+        os.close(read_end)
+        try:
+            done = subprocess.run([sys.executable, str(Path(server.__file__)), "env",
+                                   "--data-dir", str(self.data)],
+                                  stdout=write_end, stderr=subprocess.PIPE, text=True, timeout=60)
+        finally:
+            os.close(write_end)
+        self.assertEqual(done.returncode, 1, done.stderr)
+        self.assertIn("export CAT_CAFE_URL=", done.stderr)
+        self.assertNotIn("Exception ignored", done.stderr)
+        server.stop(self.data)
+        self.assertEqual(server.LAUNCHED, {})
+        with patch.object(server, "healthy", return_value=False), self.assertRaises(server.ServerError):
+            server.start(self.data, ports, self.archive, timeout=0.5)
+        self.assertEqual(server.LAUNCHED, {})
+
+    def test_stop_falls_back_when_the_kernel_refuses_pidfds(self):
+        # Python exposes pidfd calls by build headers; an older kernel (ENOSYS)
+        # or a seccomp profile (EPERM) refuses them at runtime.
+        for code in (errno.ENOSYS, errno.EPERM):
+            with self.subTest(errno=errno.errorcode[code]):
+                server.start(self.data, free_ports(), self.archive)
+                refused = OSError(code, os.strerror(code))
+                with patch.object(os, "pidfd_open", side_effect=refused, create=True), \
+                        patch.object(signal, "pidfd_send_signal", side_effect=refused, create=True):
+                    self.assertEqual(server.stop(self.data)["status"], "stopped")
+                self.assertEqual(server.LAUNCHED, {})
+
+    def test_interrupted_spawn_keeps_the_uncertain_launch(self):
+        # Interrupted inside Popen, a child may run with no recorded PID: the
+        # starting intent and reservation stay for explicit reconciliation.
+        ports = free_ports()
+        with patch.object(server.subprocess, "Popen", side_effect=KeyboardInterrupt):
+            with self.assertRaisesRegex(server.ServerError, "interrupted while spawning"):
+                server.start(self.data, ports, self.archive)
+        state = server.read_state(self.data)
+        self.assertEqual((state["phase"], state["pid"]), ("starting", None))
+        self.assertTrue(server.endpoints_reserved(state))
+        record = server.status(self.data)["record_sha256"]
+        server.reconcile(self.data, "established: the interrupted spawn left no process", expected_record=record)
+        self.assertFalse(server.endpoints_reserved(state))
+        # A failed fork or exec establishes non-launch: nothing is retained.
+        with patch.object(server.subprocess, "Popen", side_effect=OSError(errno.ENOENT, "no binary")):
+            with self.assertRaises(OSError):
+                server.start(self.data, ports, self.archive)
+        self.assertIsNone(server.read_state(self.data))
+        self.assertFalse(server.endpoints_reserved(state))
+
+    def written_pid(self, path, timeout=10):
+        deadline = time.monotonic() + timeout
+        while not path.exists():
+            self.assertLess(time.monotonic(), deadline, f"{path.name} not written")
+            time.sleep(0.02)
+        pid = int(path.read_text())
+
+        def kill_stray():
+            # Only the stand-in plugin itself (it ignores SIGTERM), never a
+            # process that later reused its PID.
+            done = server.ps(pid, "command")
+            if done.returncode == 0 and "time.sleep(300)" in done.stdout:
+                with contextlib.suppress(ProcessLookupError):
+                    os.kill(pid, signal.SIGKILL)
+        self.addCleanup(kill_stray)
+        return pid
+
+    def gone(self, pid, timeout=10):
+        # A killed orphan may linger as a zombie until its new parent reaps it.
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            if server.process_liveness(pid) == "stopped":
+                return True
+            time.sleep(0.05)
+        return False
+
+    def test_stop_ends_the_servers_plugins_too(self):
+        # A plugin ignoring SIGTERM, under a leader that exits on it or holds
+        # out until SIGKILL: stop ends the whole group the launch owns.
+        self.data.mkdir(mode=0o700)
+        (self.data / "spawn-plugin").touch()
+        for leader_ignores_term in (False, True):
+            with self.subTest(leader_ignores_term=leader_ignores_term):
+                if leader_ignores_term:
+                    (self.data / "ignore-term").touch()
+                (self.data / "plugin.pid").unlink(missing_ok=True)
+                server.start(self.data, free_ports(), self.archive)
+                plugin = self.written_pid(self.data / "plugin.pid")
+                self.assertEqual(server.stop(self.data, timeout=1),
+                                 {"status": "stopped", "data_dir": str(self.data)})
+                self.assertTrue(self.gone(plugin), "plugin outlived its stopped server")
+
+    def test_failed_start_ends_a_crashed_servers_plugin(self):
+        self.data.mkdir(mode=0o700)
+        (self.data / "spawn-plugin").touch()
+        (self.data / "crash-after-plugin").touch()
+        with self.assertRaisesRegex(server.ServerError, "exited with status 3"):
+            server.start(self.data, free_ports(), self.archive)
+        self.assertTrue(self.gone(self.written_pid(self.data / "plugin.pid")),
+                        "plugin outlived its crashed server")
+
+    def test_a_crashed_servers_plugin_is_ended_by_stop_and_by_the_next_start(self):
+        # The leader dies on its own: stop, or the next start, still ends the
+        # plugin it left, proven the launch's by its inherited generation.
+        self.data.mkdir(mode=0o700)
+        (self.data / "spawn-plugin").touch()
+        for successor in ("stop", "start"):
+            with self.subTest(successor=successor):
+                (self.data / "plugin.pid").unlink(missing_ok=True)
+                started = server.start(self.data, free_ports(), self.archive)
+                plugin = self.written_pid(self.data / "plugin.pid")
+                os.kill(started["pid"], signal.SIGKILL)
+                # SIGKILL is asynchronous; mid-exit, ownership rightly refuses.
+                self.assertTrue(self.gone(started["pid"]))
+                if successor == "stop":
+                    # Proven and killed, the group settles (its killed members,
+                    # unreaped zombies included, count as exited): no archive.
+                    self.assertEqual(server.stop(self.data), {"status": "stopped", "data_dir": str(self.data)})
+                else:
+                    (self.data / "spawn-plugin").unlink()
+                    self.assertEqual(server.start(self.data, free_ports(), self.archive)["status"], "running")
+                    server.stop(self.data)
+                self.assertTrue(self.gone(plugin), f"plugin outlived its crashed server ({successor})")
+                self.assertEqual(server.LAUNCHED, {})  # the dead leader was reaped too
+
+    def test_a_group_without_the_launch_generation_is_left_alone(self):
+        # Without the proof (the group id may have been reused), never signal.
+        for carries in (False, True):
+            generation = secrets.token_hex(16)
+            env = {**os.environ, **({server.LAUNCH_ENV: generation} if carries else {})}
+            child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"],
+                                     env=env, start_new_session=True)
+            self.addCleanup(child.wait)
+            self.addCleanup(lambda child=child: child.poll() is None and child.kill())
+            time.sleep(0.2)
+            server.end_launch_group({"pid": child.pid, "generation": generation,
+                                     "domain": server.observation_domain()})
+            with self.subTest(carries=carries):
+                if carries:
+                    self.assertEqual(child.wait(timeout=10), -signal.SIGKILL)
+                else:
+                    with self.assertRaises(subprocess.TimeoutExpired):  # it stays alive
+                        child.wait(timeout=0.5)
+
+    @unittest.skipUnless(sys.platform == "linux", "only Linux reads the executable from procfs")
+    def test_stop_survives_a_deleted_cached_binary(self):
+        # The kernel shows a deleted or replaced executable as "<path>
+        # (deleted)" (the fake server is a script, so procfs is made to say so):
+        # the running image and its generation are unchanged, so it is ours.
+        started = server.start(self.data, free_ports(), self.archive)
+        real = os.readlink
+        for shown in ("{} (deleted)", "/moved/aside/catcafe"):
+            def readlink(path, *args, **kwargs):
+                target = real(path, *args, **kwargs)
+                return shown.format(target) if str(path).endswith("/exe") else target
+            with self.subTest(exe=shown), patch.object(server.os, "readlink", side_effect=readlink):
+                self.assertEqual(server.status(self.data)["status"], "running")
+        with patch.object(server.os, "readlink", side_effect=readlink):
+            self.assertEqual(server.stop(self.data)["status"], "stopped")
+        self.assertFalse(server.alive(started["pid"]))
+
+    @unittest.skipUnless(sys.platform == "linux", "only Linux records a generation before the full witness")
+    def test_launch_interrupted_after_its_generation_stays_stoppable(self):
+        # start was killed after recording only the child's generation: the
+        # live process with that generation, this cwd and this command is it.
+        started = server.start(self.data, free_ports(), self.archive)
+        state = server.read_state(self.data)
+        partial = {**state, "phase": "starting",
+                   "process": {k: state["process"][k] for k in ("boot", "start_ticks")}}
+        server.atomic_json(self.data / "server.json", partial)
+        self.assertEqual(server.ownership(server.read_state(self.data)), "owned")
+        self.assertEqual(server.stop(self.data)["status"], "stopped")
+        self.assertFalse(server.alive(started["pid"]))
+
+    def test_every_record_start_writes_resolves_to_its_launch(self):
+        # Wherever start is interrupted after spawning, the record it left is
+        # resolvable: replay each server.json start wrote (after reserving,
+        # which precedes any spawn) against the running server.
+        written = []
+        real = server.atomic_json
+        def capture(path, value):
+            if path.name == "server.json":
+                written.append(json.loads(json.dumps(value)))
+            return real(path, value)
+        with patch.object(server, "atomic_json", side_effect=capture):
+            started = server.start(self.data, free_ports(), self.archive)
+        final = server.read_state(self.data)
+        self.assertEqual(written[0]["phase"], "reserving")
+        self.assertGreaterEqual(len(written), 4)  # starting (no PID), PID, witness, running
+        for record in written[1:]:
+            label = (record["phase"], record["pid"] is not None, tuple(sorted(record.get("process") or ())))
+            with self.subTest(record=label):
+                server.atomic_json(self.data / "server.json", record)
+                state = server.read_state(self.data)
+                self.assertEqual(server.ownership(state), "owned")
+                self.assertEqual(state["pid"], started["pid"])
+        server.atomic_json(self.data / "server.json", final)
+        self.assertEqual(server.stop(self.data)["status"], "stopped")
+
+    def test_a_launch_interrupted_before_its_pid_is_recorded_is_stoppable(self):
+        started = server.start(self.data, free_ports(), self.archive)
+        state = server.read_state(self.data)
+        server.atomic_json(self.data / "server.json", {
+            **{k: v for k, v in state.items() if k != "process"}, "phase": "starting", "pid": None})
+        self.assertEqual(server.stop(self.data)["status"], "stopped")
+        self.assertFalse(server.alive(started["pid"]))
+
+    def test_status_digest_names_the_record_on_disk(self):
+        # status re-derives an interrupted launch's witness, but the digest it
+        # reports is the one reconcile must name: the record's on disk.
+        started = server.start(self.data, free_ports(), self.archive)
+        state = server.read_state(self.data)
+        server.atomic_json(self.data / "server.json", {
+            **{k: v for k, v in state.items() if k != "process"}, "phase": "starting", "pid": None})
+        observed = server.status(self.data)
+        self.assertEqual(observed["pid"], started["pid"])
+        self.assertEqual(observed["record_sha256"], server.record_digest(server.read_state(self.data)))
+        self.assertEqual(server.stop(self.data)["status"], "stopped")
+
+    def test_popen_rejection_before_forking_is_non_launch(self):
+        ports = free_ports()
+        for error in (ValueError("embedded null byte"), TypeError("bad argument"),
+                      subprocess.SubprocessError("rejected")):
+            with self.subTest(error=type(error).__name__):
+                with patch.object(server.subprocess, "Popen", side_effect=error):
+                    with self.assertRaises(type(error)):
+                        server.start(self.data, ports, self.archive)
+                self.assertIsNone(server.read_state(self.data))
+
+    def test_a_process_without_the_launch_token_is_not_the_launch(self):
+        # Same PID, binary and session, but another launch's generation: the
+        # token is the witness, so the record is not this process's.
+        started = server.start(self.data, free_ports(), self.archive)
+        state = server.read_state(self.data)
+        foreign = {**{k: v for k, v in state.items() if k != "process"}, "phase": "starting",
+                   "generation": secrets.token_hex(16)}
+        self.assertNotEqual(server.ownership(foreign), "owned")
+        self.assertEqual(server.stop(self.data)["status"], "stopped")
+        self.assertFalse(server.alive(started["pid"]))
+
+    def test_empty_data_dir_is_refused_not_defaulted(self):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            self.assertEqual(server.main(["stop", "--data-dir", ""]), 1)
+        self.assertIn("--data-dir is empty", json.loads(out.getvalue())["message"])
+
+    def test_shutdown_waits_through_an_unreadable_exit_window(self):
+        # Mid-exit, the process may be visible but its identity unreadable;
+        # the same generation (Linux) or start time (macOS) keeps stop waiting.
+        # The server ignores SIGTERM, and its identity is unreadable for a
+        # moment after the signal; stop then escalates to SIGKILL.
+        self.data.mkdir(mode=0o700)
+        (self.data / "spawn-plugin").touch()
+        (self.data / "ignore-term").touch()
+        server.start(self.data, free_ports(), self.archive)
+        self.written_pid(self.data / "plugin.pid")
+        signalled_at = []
+        real_identity, real_signal = server.process_identity, server.signal_owned
+        def signal_owned(state, sig):
+            real_signal(state, sig)
+            signalled_at.append(time.monotonic())
+        def process_identity(pid):
+            unreadable = signalled_at and time.monotonic() - signalled_at[0] < 0.5
+            return None if unreadable else real_identity(pid)
+        with patch.object(server, "signal_owned", side_effect=signal_owned), \
+                patch.object(server, "process_identity", side_effect=process_identity):
+            self.assertEqual(server.stop(self.data, timeout=1.5)["status"], "stopped")
+
+    def test_escalation_waits_for_a_process_that_is_exiting(self):
+        # SIGTERM's grace ends while the server is still exiting with its
+        # identity unreadable: the SIGKILL attempt keeps observing instead of
+        # aborting stop, and the process finishes exiting by itself.
+        self.data.mkdir(mode=0o700)
+        (self.data / "exit-late-on-term").touch()
+        server.start(self.data, free_ports(), self.archive)
+        signalled_at = []
+        real_identity, real_signal = server.process_identity, server.signal_owned
+        def signal_owned(state, sig):
+            real_signal(state, sig)
+            signalled_at.append(time.monotonic())
+        def process_identity(pid):
+            return None if signalled_at else real_identity(pid)
+        with patch.object(server, "signal_owned", side_effect=signal_owned), \
+                patch.object(server, "process_identity", side_effect=process_identity):
+            self.assertEqual(server.stop(self.data, timeout=0.5)["status"], "stopped")
+
+    def test_shutdown_ends_well_when_the_process_exits_between_observations(self):
+        state = {"pid": 4242}
+        with patch.object(server, "ownership", side_effect=["unknown", "stopped", "stopped"]), \
+                patch.object(server, "recorded_process_running", return_value=False):
+            self.assertTrue(server.await_shutdown(state, time.monotonic() + 5))
+
+    def test_reconcile_refuses_while_the_recorded_process_runs(self):
+        # Ownership unknown (e.g. identity unreadable), but the recorded
+        # generation or start time is still at the PID: no retirement.
+        server.start(self.data, free_ports(), self.archive)
+        record = server.status(self.data)["record_sha256"]
+        with patch.object(server, "ours", return_value=False):
+            with self.assertRaisesRegex(server.ServerError, "still observable"):
+                server.reconcile(self.data, "operator believes it stopped", expected_record=record)
+        self.assertIsNotNone(server.read_state(self.data))
+        self.assertEqual(server.stop(self.data)["status"], "stopped")
+
+    def test_env_stdout_carries_only_a_successful_export(self):
+        # Enforced at the output: whatever path runs (a missing value, help,
+        # an unknown flag, a failure with stderr closed), stdout is `false`.
+        for argv in (["env", "--data-dir"], ["env", "--help"], ["env", "--bogus", "--help"],
+                     ["--timeout", "env"], ["env", "--data-dir", str(self.data)]):
+            out, err = io.StringIO(), io.StringIO()
+            with self.subTest(argv=argv), contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                self.assertNotEqual(server.main(argv), 0, argv)
+            self.assertEqual(out.getvalue(), "false\n", argv)
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out), patch.object(sys, "stderr", None):
+            self.assertEqual(server.main(["env", "--data-dir", str(self.data)]), 1)
+        self.assertEqual(out.getvalue(), "false\n")
+
+    def test_escalation_ends_quietly_when_the_process_just_exited(self):
+        with patch.object(server, "signal_owned", side_effect=server.ServerError("ownership changed")), \
+                patch.object(server, "ownership", side_effect=["unknown", "stopped"]), \
+                patch.object(server, "recorded_process_running", return_value=False):
+            server.signal_if_owned({"pid": 4242}, signal.SIGKILL, time.monotonic() + 5)
+
+    def test_a_signal_attempt_never_counts_an_unsent_signal(self):
+        # The recorded process remains with its identity unreadable: keep
+        # observing until the deadline, then fail; never return as if sent.
+        with patch.object(server, "signal_owned", side_effect=server.ServerError("ownership changed")), \
+                patch.object(server, "ownership", return_value="unknown"), \
+                patch.object(server, "recorded_process_running", return_value=True):
+            with self.assertRaisesRegex(server.ServerError, "SIGTERM not delivered before its deadline"):
+                server.signal_if_owned({"pid": 4242}, signal.SIGTERM, time.monotonic() + 0.3)
+
+    def test_an_unsettled_group_keeps_its_record(self):
+        # Termination not established: the record (its generation) and the
+        # reservation stay, marked; stop completes, status reports it, start
+        # refuses a successor, and re-examination or reconcile settles it.
+        ports = free_ports()
+        started = server.start(self.data, ports, self.archive)
+        generation = server.read_state(self.data)["generation"]
+        os.kill(started["pid"], signal.SIGKILL)
+        self.assertTrue(self.gone(started["pid"]))
+        unproven = server.ServerError("process group inspection failed")
+        with patch.object(server, "group_members", side_effect=unproven):
+            result = server.stop(self.data)
+            self.assertEqual((result["status"], result["launch_group"]), ("stopped", "unsettled"))
+            # Marked once: re-examination keeps the record and its digest
+            # (a second later, a rewritten mark would differ).
+            time.sleep(1.1)
+            self.assertEqual(server.stop(self.data)["record_sha256"], result["record_sha256"])
+            kept = server.read_state(self.data)
+            self.assertEqual((kept["generation"], "unsettled" in kept), (generation, True))
+            shown = server.status(self.data)
+            self.assertEqual((shown["status"], shown["launch_group"], shown["record_sha256"]),
+                             ("stopped", "unsettled", result["record_sha256"]))
+            self.assertTrue(any(group["owner"]["generation"] == generation
+                                for group in server.reservations()["reservations"]))
+            with self.assertRaisesRegex(server.ServerError, "reconcile --expected-record " + result["record_sha256"]):
+                server.start(self.data, free_ports(), self.archive)
+            # The operator attests the group ended: reconcile retires record and reservation.
+            server.reconcile(self.data, "group ended", expected_record=result["record_sha256"])
+        self.assertIsNone(server.read_state(self.data))
+        self.assertFalse(any(group["owner"]["generation"] == generation
+                             for group in server.reservations()["reservations"]))
+        self.assertEqual(server.start(self.data, ports, self.archive)["status"], "running")
+
+    def test_a_failed_stop_leaves_the_record_as_found(self):
+        # Exit not established: the record is untouched (a phase-less record
+        # stays phase-less), so status, env and managed clients keep working.
+        server.start(self.data, free_ports(), self.archive)
+        state = server.read_state(self.data)
+        server.atomic_json(self.data / "server.json", {k: v for k, v in state.items() if k != "phase"})
+        found = (self.data / "server.json").read_bytes()
+        with patch.object(server, "signal_if_owned", side_effect=server.ServerError("SIGTERM not delivered")):
+            with self.assertRaisesRegex(server.ServerError, "SIGTERM not delivered"):
+                server.stop(self.data)
+        self.assertEqual((self.data / "server.json").read_bytes(), found)
+        self.assertEqual(server.status(self.data)["status"], "running")
+        self.assertEqual(server.stop(self.data)["status"], "stopped")
+
+    def test_the_mark_is_one_predicate_and_ps_keeps_trailing_spaces(self):
+        # A record whose "unsettled" is not the mark settle_record writes is
+        # not marked, for ownership and status alike.
+        self.assertFalse(server.unsettled_mark({"unsettled": True}))
+        self.assertTrue(server.unsettled_mark({"unsettled": {"reason": "r", "at": "t"}}))
+        # ps prints a command's trailing spaces raw, and the witness keeps them.
+        shown = subprocess.CompletedProcess(["ps"], 0, stdout="  4242 Mon Jan  1 00:00:00 2026 /p/bin  \n", stderr="")
+        with patch.object(server.sys, "platform", "darwin"), patch.object(server, "alive", return_value=True), \
+                patch.object(server, "ps", return_value=shown):
+            self.assertEqual(server.process_identity(4242)["command"], "/p/bin  ")
+
+    def test_a_marked_record_without_its_witness_is_still_re_examined(self):
+        # A start that failed before recording its witness: the mark itself
+        # establishes the leader exited, so status reports it and the next
+        # start re-examines (and here settles) it.
+        started = server.start(self.data, free_ports(), self.archive)
+        state = server.read_state(self.data)
+        os.kill(started["pid"], signal.SIGKILL)
+        self.assertTrue(self.gone(started["pid"]))
+        server.atomic_json(self.data / "server.json", {
+            **{k: v for k, v in state.items() if k != "process"}, "phase": "starting",
+            "unsettled": {"reason": "launch group not established ended", "at": "20260101T000000Z"}})
+        shown = server.status(self.data)
+        self.assertEqual((shown["status"], shown["launch_group"]), ("stopped", "unsettled"))
+        self.assertEqual(server.start(self.data, free_ports(), self.archive)["status"], "running")
+
+    def test_a_failed_start_keeps_an_unsettled_record_until_it_settles(self):
+        # The next start re-examines the kept record: its proven group is
+        # ended then, and the start proceeds.
+        self.data.mkdir(mode=0o700)
+        (self.data / "spawn-plugin").touch()
+        (self.data / "crash-after-plugin").touch()
+        try:
+            with patch.object(server, "end_launch_group", return_value=False):
+                with self.assertRaisesRegex(server.ServerError, r"(?s)exited with status 3.*unsettled.*"
+                                                                r"reconcile --expected-record [0-9a-f]{64}"):
+                    server.start(self.data, free_ports(), self.archive)
+        finally:
+            plugin = self.written_pid(self.data / "plugin.pid")  # registers the stand-in's cleanup
+        shown = server.status(self.data)
+        self.assertEqual((shown["status"], shown["launch_group"]), ("stopped", "unsettled"))
+        (self.data / "spawn-plugin").unlink()
+        (self.data / "crash-after-plugin").unlink()
+        self.assertEqual(server.start(self.data, free_ports(), self.archive)["status"], "running")
+        self.assertTrue(self.gone(plugin), "re-examination did not end the kept launch's plugin")
+        server.stop(self.data)
+        # A mark that cannot be written keeps the record and reports both failures.
+        (self.data / "spawn-plugin").touch()
+        (self.data / "crash-after-plugin").touch()
+        real_atomic_json = server.atomic_json
+        def atomic_json(path, value):
+            if "unsettled" in value:
+                raise OSError("disk full")
+            return real_atomic_json(path, value)
+        try:
+            with patch.object(server, "end_launch_group", return_value=False), \
+                    patch.object(server, "atomic_json", side_effect=atomic_json):
+                with self.assertRaisesRegex(server.ServerError,
+                                            r"(?s)launch cleanup failed \(disk full\).*launch failed first"):
+                    server.start(self.data, free_ports(), self.archive)
+        finally:
+            self.written_pid(self.data / "plugin.pid")
+        self.assertIsNotNone(server.read_state(self.data))
+
+    def test_one_data_directory_identity_however_spelled(self):
+        # Every command and its record name the data directory one way,
+        # whatever spelling --data-dir was given.
+        def cli(*argv):
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                server.main(list(argv))
+            return json.loads(out.getvalue())
+        started = server.start(self.data, free_ports(), self.archive)
+        os.kill(started["pid"], signal.SIGKILL)
+        self.assertTrue(self.gone(started["pid"]))
+        alias = self.data.parent / "alias"
+        os.symlink(self.data.parent, alias)
+        with patch.object(server, "group_members", side_effect=server.ServerError("inspection failed")):
+            stopped = cli("stop", "--data-dir", str(alias / self.data.name))
+        self.assertEqual((stopped["data_dir"], stopped["launch_group"]), (str(self.data), "unsettled"))
+        # A ".." through a missing component names the same directory and record.
+        shown = cli("status", "--data-dir", str(self.data.parent / "missing" / ".." / self.data.name))
+        self.assertEqual((shown["data_dir"], shown["record_sha256"]), (str(self.data), stopped["record_sha256"]))
+
+    def test_no_process_name_or_environment_breaks_an_observation(self):
+        # This process's own name may be anything too (a host process loads
+        # this module, or renames itself): the domain reads /proc/self/stat as bytes.
+        stat = f"{os.getpid()} (we) \xff) S 1 1 1 0 -1 0 0 0 0 0 0 0 0 0 20 0 1 0 7 0 0\n".encode("latin-1")
+        def read_bytes(path):
+            return stat if path.name == "stat" else b""
+        def read_text(path):
+            return stat.decode() if path.name == "stat" else "b1\n"  # strict, like the real one
+        with patch.object(server.sys, "platform", "linux"), \
+                patch.object(server.Path, "read_bytes", read_bytes), \
+                patch.object(server.Path, "read_text", read_text), \
+                patch.object(server.os, "readlink", return_value="pid:[1]"):
+            self.assertEqual(server.observation_domain()["boot"], "b1")
+        # Another process's arguments or environment may hold any bytes: ps
+        # (LC_ALL=C) escapes them, so a process and the host-wide scan still read.
+        generation = "g" + os.urandom(8).hex()
+        child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"],
+                                 env={**os.environ, server.LAUNCH_ENV: generation,
+                                      "CAT_CAFE_TEST_BYTES": os.fsdecode(b"\xff\xfe")})
+        self.addCleanup(child.wait)
+        self.addCleanup(child.kill)
+        deadline = time.monotonic() + 10
+        while not server.carries_launch(child.pid, generation):
+            self.assertLess(time.monotonic(), deadline, "child environment never observed")
+            time.sleep(0.05)
+        self.assertIn(child.pid, server.launch_token_carriers(generation))
+
+    def test_procfs_stat_parses_any_process_name(self):
+        # A process may name itself anything, a ")" or undecodable bytes included.
+        line = b"4242 (we) \xff) S 1 4242 4242 0 -1 0 0 0 0 0 0 0 0 0 20 0 1 0 12345 0 0\n"
+        with patch.object(server.Path, "read_bytes", return_value=line):
+            self.assertEqual(server.linux_stat(4242), {"state": "S", "pgid": 4242, "start_ticks": "12345"})
+
+    def test_an_unobservable_domain_is_not_a_settled_group(self):
+        with patch.object(server, "same_domain", return_value=False):
+            self.assertFalse(server.end_launch_group({"pid": 4242, "generation": "g"}))
+        self.assertTrue(server.end_launch_group({"pid": None, "generation": "g"}))
+
+    def test_env_stdout_is_false_when_interrupted(self):
+        out, err = io.StringIO(), io.StringIO()
+        with patch.object(server, "run", side_effect=KeyboardInterrupt), \
+                contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            self.assertEqual(server.main(["env", "--data-dir", str(self.data)]), 130)
+        self.assertEqual(out.getvalue(), "false\n")
+        self.assertIn("KeyboardInterrupt", err.getvalue())
+
+    def test_group_settlement_decides_delete_or_archive(self):
+        state = {"pid": 4242, "generation": "g"}
+        with patch.object(server, "same_domain", return_value=True):
+            # Another process holds the recorded PID: settled, members unread.
+            with patch.object(server, "superseded", return_value=True), \
+                    patch.object(server, "group_members", side_effect=AssertionError("inspected members")):
+                self.assertTrue(server.end_launch_group(state))
+            with patch.object(server, "superseded", return_value=False), \
+                    patch.object(server, "signal_group") as killed:
+                with patch.object(server, "live_members", return_value=[]):
+                    self.assertTrue(server.end_launch_group(state))  # the group ended
+                with patch.object(server, "live_members", return_value=[1, 2]), \
+                        patch.object(server, "carries_launch", return_value=False):
+                    self.assertFalse(server.end_launch_group(state))  # unproven members remain
+                with patch.object(server, "live_members", side_effect=server.ServerError("failed")):
+                    self.assertFalse(server.end_launch_group(state))  # inspection failed
+                with patch.object(server, "live_members", side_effect=[[1, 2], []]), \
+                        patch.object(server, "carries_launch", return_value=False):
+                    self.assertTrue(server.end_launch_group(state))  # exited while being read
+                killed.assert_not_called()
+                with patch.object(server, "live_members", side_effect=[[1, 2], []]), \
+                        patch.object(server, "carries_launch", return_value=True):
+                    self.assertTrue(server.end_launch_group(state))  # proven, emptied after SIGKILL
+                killed.assert_called_once_with(4242, signal.SIGKILL)
+                with patch.object(server, "live_members", return_value=[1]), \
+                        patch.object(server, "carries_launch", return_value=True):
+                    self.assertFalse(server.end_launch_group(state))  # outlived SIGKILL
+        # Proof is positive only: an environment that cannot be read proves nothing.
+        failed = subprocess.CompletedProcess(["ps"], 1, stdout="", stderr="denied")
+        with patch.object(server.sys, "platform", "darwin"), \
+                patch.object(server.subprocess, "run", return_value=failed):
+            self.assertFalse(server.carries_launch(4242, "g"))
+        with patch.object(server.sys, "platform", "linux"), \
+                patch.object(server.Path, "read_bytes", side_effect=PermissionError(errno.EACCES, "denied")):
+            self.assertFalse(server.carries_launch(4242, "g"))
+        # A failed enumeration is not an empty group.
+        with patch.object(server.sys, "platform", "darwin"), \
+                patch.object(server.subprocess, "run", return_value=failed):
+            with self.assertRaisesRegex(server.ServerError, "group inspection failed"):
+                server.group_members(4242)
+        with patch.object(server.sys, "platform", "linux"), \
+                patch.object(server.Path, "iterdir", return_value=[Path("/proc/4242"), Path("/proc/4243")]):
+            for error, skipped in ((FileNotFoundError(errno.ENOENT, "gone"), True),
+                                   (PermissionError(errno.EACCES, "hidepid"), True),
+                                   (OSError(errno.EIO, "io"), False)):
+                with self.subTest(error=error), patch.object(server, "linux_stat", side_effect=error):
+                    if skipped:
+                        self.assertEqual(server.group_members(4242), [])
+                    else:
+                        with self.assertRaisesRegex(server.ServerError, "group inspection failed"):
+                            server.group_members(4242)
+
+    def test_a_failed_inspection_during_shutdown_keeps_observing(self):
+        # ps cannot fork (EAGAIN): nothing is established; observe again.
+        with patch.object(server, "ownership", side_effect=["unknown", "stopped"]), \
+                patch.object(server, "recorded_process_running", side_effect=OSError(errno.EAGAIN, "fork")):
+            self.assertTrue(server.await_shutdown({"pid": 4242}, time.monotonic() + 5))
+
+    def test_the_exported_url_is_the_one_accepted_spelling(self):
+        # The client refuses a default port; the manager must not export one.
+        for port, url in ((80, "http://127.0.0.1"), (8000, "http://127.0.0.1:8000")):
+            state = {"ports": {**free_ports(), "http": port}}
+            self.assertEqual(server.endpoints(state)["url"], url)
+            cat_cafe.Client(url, "w", "p")
+
+    def test_stop_never_skips_sigterm_on_a_transient_identity_miss(self):
+        # A /proc read or ps fork fails briefly while the server runs: the
+        # attempt re-observes and delivers SIGTERM, not SIGKILL after grace.
+        server.start(self.data, free_ports(), self.archive)
+        real_ours, real_signal = server.ours, server.signal_owned
+        calls, delivered = [0], []
+        def ours(state):
+            # stop's ownership check reads it; the first signal attempt and
+            # its re-observation miss it.
+            calls[0] += 1
+            return False if calls[0] in (2, 3) else real_ours(state)
+        def signal_owned(state, sig):
+            real_signal(state, sig)
+            delivered.append(sig)
+        with patch.object(server, "ours", side_effect=ours), \
+                patch.object(server, "signal_owned", side_effect=signal_owned):
+            self.assertEqual(server.stop(self.data, timeout=5)["status"], "stopped")
+        self.assertEqual((calls[0] >= 3, delivered), (True, [signal.SIGTERM]))
+
+    def test_ps_escape_spells_a_path_as_ps_does(self):
+        # Witnessed on macOS: vis(3) under LC_ALL=C.
+        for raw, shown in ((b"caf\xc3\xa9", "cafM-CM-)"), (b"\xc3\x84", "M-CM^D"), (b"x\x01\x7fz", "x^A^?z"),
+                           (b"a\nb\tc", "a\\012b\\011c"), (b"\xc2\xa0", "M-B\\240"), (b"\\w ~", "\\w ~")):
+            with self.subTest(raw=raw):
+                self.assertEqual(server.ps_escape(os.fsdecode(raw)), shown)
+
+    def test_an_interrupted_launch_is_re_derived_from_a_non_ascii_install_path(self):
+        # macOS compares ps's escaped argv with the recorded binary path.
+        cache = Path(self.tmp.name).resolve() / "cach\u00e9 \u4e2d \u00c4"
+        with patch.dict(os.environ, {"XDG_CACHE_HOME": str(cache)}):
+            ports = free_ports()
+            started = server.start(self.data, ports, self.archive)
+            state = server.read_state(self.data)
+            self.assertIn("\u4e2d", state["binary"])
+            server.atomic_json(self.data / "server.json", {
+                **{k: v for k, v in state.items() if k != "process"}, "phase": "starting", "pid": None})
+            again = server.start(self.data, ports, self.archive)
+            self.assertEqual((again["already_running"], again["pid"]), (True, started["pid"]))
+
+    def test_start_completes_a_healthy_interrupted_launch(self):
+        ports = free_ports()
+        started = server.start(self.data, ports, self.archive)
+        state = server.read_state(self.data)
+        server.atomic_json(self.data / "server.json", {
+            **{k: v for k, v in state.items() if k != "process"}, "phase": "starting", "pid": None})
+        # Without the environment proof there is no witness: ownership unknown.
+        with patch.object(server, "carries_launch", return_value=False):
+            self.assertEqual(server.status(self.data)["status"], "ownership_unknown")
+        again = server.start(self.data, ports, self.archive)
+        self.assertTrue(again["already_running"])
+        self.assertEqual(again["pid"], started["pid"])
+        recorded = server.read_state(self.data)
+        self.assertEqual((recorded["phase"], recorded["pid"]), ("running", started["pid"]))
+        self.assertEqual(server.status(self.data)["status"], "running")
+
+    def test_env_usage_errors_are_found_by_argparse_itself(self):
+        for argv in (["--bogus", "env"], ["env", "--bogus"], ["--data-d", str(self.data), "env", "x"]):
+            out = io.StringIO()
+            with self.subTest(argv=argv), contextlib.redirect_stdout(out), \
+                    contextlib.redirect_stderr(io.StringIO()):
+                self.assertEqual(server.main(argv), 2)
+            self.assertEqual(out.getvalue(), "false\n")
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(io.StringIO()):
+            with self.assertRaises(SystemExit):
+                server.main(["status", "--bogus"])
+        self.assertEqual(out.getvalue(), "")
+
+    def test_invoked_command_uses_argparse_grammar(self):
+        # Abbreviations, "--" and option values resolve as argparse resolves
+        # them, even when another argument's value is invalid.
+        for raw, command in ((["--data-dir", "env", "start", "--http-port", "abc"], "start"),
+                             (["--enable", "env", "--http-port", "abc"], "env"),
+                             (["--enable-p", "env", "--http-port", "abc"], "env"),
+                             (["--data-dir=env", "status"], "status"),
+                             (["--http-port", "abc", "--", "env"], "env")):
+            with self.subTest(raw=raw):
+                self.assertEqual(server.invoked_command(raw), command)
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(server.main(["--enable-p", "env", "--http-port", "abc"]), 2)
+        self.assertEqual(out.getvalue(), "false\n")
+
+    @unittest.skipUnless(sys.platform == "darwin", "macOS identifies the process by its start time")
+    def test_another_start_time_for_the_recorded_pid_means_stopped(self):
+        server.start(self.data, free_ports(), self.archive)
+        state = server.read_state(self.data)
+        other = {**state, "process": {**state["process"], "started": "Thu Jan  1 00:00:00 1970"}}
+        self.assertEqual(server.ownership(other), "stopped")
+        self.assertEqual(server.ownership(state), "owned")
+        self.assertEqual(server.stop(self.data)["status"], "stopped")
+
+    def test_failed_cleanup_never_keeps_a_reaped_handle(self):
+        # The leader crashed (reaped), then cleanup failed: its handle must not
+        # remain to vouch for a later holder of the PID.
+        self.data.mkdir(mode=0o700)
+        (self.data / "spawn-plugin").touch()
+        (self.data / "crash-after-plugin").touch()
+        with patch.object(server, "end_launch_group", side_effect=RuntimeError("group probe failed")):
+            with self.assertRaisesRegex(server.ServerError, "launch cleanup failed"):
+                server.start(self.data, free_ports(), self.archive)
+        self.assertEqual(server.LAUNCHED, {})
+        self.written_pid(self.data / "plugin.pid")  # registers the stand-in's cleanup
+
+    def test_env_usage_errors_still_fail_the_eval(self):
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            self.assertEqual(server.main(["env", "--data-dir", str(self.data), "--bogus"]), 2)
+        self.assertEqual(out.getvalue(), "false\n")
+        self.assertIn("unrecognized arguments", err.getvalue())
+        # An option value "env" is not the env command: argparse's own exit.
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(io.StringIO()):
+            with self.assertRaises(SystemExit):
+                server.main(["start", "--data-dir", "env", "--http-port", "abc"])
+        self.assertEqual(out.getvalue(), "")
+
+    def test_log_tail_reads_only_the_end(self):
+        log = self.data.parent / "big.log"
+        log.write_text("".join(f"line {i}\n" for i in range(50000)))
+        self.assertEqual(server.tail(log, 3), "line 49997\nline 49998\nline 49999")
+
+    def test_malformed_ports_reserve_nothing(self):
+        server.start(self.data, free_ports(), self.archive)
+        state = server.read_state(self.data)
+        self.assertTrue(server.endpoints_reserved(state))
+        for ports in (list(state["ports"].values()), "8000", None):
+            with self.subTest(ports=ports):
+                self.assertFalse(server.endpoints_reserved({**state, "ports": ports}))
+
+    def test_stop_timeout_is_the_sigterm_grace(self):
+        with patch.object(server, "stop", return_value={"status": "stopped"}) as stop, \
+                contextlib.redirect_stdout(io.StringIO()):
+            server.main(["stop", "--data-dir", str(self.data), "--timeout", "40"])
+            server.main(["stop", "--data-dir", str(self.data)])
+        self.assertEqual([c.args[1] for c in stop.call_args_list], [40, 15])
+        with self.assertRaisesRegex(server.ServerError, "stop timeout"):
+            server.stop(self.data, timeout=0)
+
+    def test_records_are_published_durably(self):
+        # A rename is durable only once its directory is fsynced.
+        synced = []
+        real = os.fsync
+        def fsync(fd):
+            synced.append(stat.S_ISDIR(os.fstat(fd).st_mode))
+            return real(fd)
+        self.data.mkdir(mode=0o700)
+        with patch.object(server.os, "fsync", side_effect=fsync):
+            server.atomic_json(self.data / "record.json", {"a": 1})
+        self.assertEqual(synced, [False, True])
+
+    def test_exited_launch_is_never_alive_again(self):
+        # Reaped earlier by its own handle, the child is gone: a process that
+        # later holds its PID is not the launch.
+        child = subprocess.Popen(["sh", "-c", "exit 0"])
+        child.wait()
+        server.LAUNCHED[child.pid] = child
+        self.addCleanup(server.LAUNCHED.pop, child.pid, None)
+        with patch.object(server.os, "kill"):  # the PID now belongs to someone else
+            self.assertFalse(server.alive(child.pid))
+        self.assertNotIn(child.pid, server.LAUNCHED)
+
+    def test_failed_start_signals_the_servers_process_group(self):
+        # The server runs in its own session: cleanup signals the group, so a
+        # plugin it spawned is not orphaned (the unreaped leader holds the pgid).
+        signalled = []
+        real = os.killpg
+        def killpg(pgid, sig):
+            signalled.append((pgid, sig))
+            return real(pgid, sig)
+        with patch.object(server, "healthy", return_value=False), \
+                patch.object(server.os, "killpg", side_effect=killpg):
+            with self.assertRaises(server.ServerError):
+                server.start(self.data, free_ports(), self.archive, timeout=0.5)
+        self.assertEqual(signalled[0][1], signal.SIGTERM)
+        self.assertEqual(server.LAUNCHED, {})
+
+    def test_malformed_endpoint_directory_is_not_this_domain(self):
+        state = {"domain": server.observation_domain(), "endpoint_directory": 7}
+        self.assertFalse(server.same_domain(state))
+
+    def test_results_survive_an_absent_stdout(self):
+        # stdout is None when fd 1 was closed at interpreter start.
+        for emit, args in ((server.emit, ("{}", 0)), (cat_cafe.emit, ("{}", 0, 1, "ran"))):
+            err = io.StringIO()
+            with patch.object(sys, "stdout", None), patch.object(sys, "stderr", err):
+                code = emit(*args)
+            self.assertEqual(code, args[1] if emit is server.emit else 1)
+            self.assertEqual(err.getvalue().splitlines()[-1], "{}")
+
+    def test_unreapable_child_still_reports_the_launch_failure(self):
+        # The child ignores SIGKILL past the wait (e.g. uninterruptible I/O):
+        # cleanup fails, the record stays, and the original cause is kept.
+        waits = patch.object(subprocess.Popen, "wait", side_effect=subprocess.TimeoutExpired("server", 10))
+        def unhealthy(state):
+            waits.start()  # only the cleanup's waits time out
+            raise RuntimeError("health probe failed")
+        try:
+            with patch.object(server, "healthy", side_effect=unhealthy):
+                with self.assertRaises(server.ServerError) as caught:
+                    server.start(self.data, free_ports(), self.archive)
+        finally:
+            waits.stop()
+        self.assertIn("launch cleanup failed", str(caught.exception))
+        self.assertIn("health probe failed", str(caught.exception))
+        record = server.read_state(self.data)
+        self.assertIsNotNone(record)
+        # The unreaped child keeps its handle, so stop here still reaps it,
+        # once its death (SIGKILL is asynchronous) can be established.
+        self.assertIn(record["pid"], server.LAUNCHED)
+        self.assertTrue(self.gone(record["pid"]))
+        self.assertEqual(server.stop(self.data)["status"], "stopped")
+        self.assertEqual(server.LAUNCHED, {})
+
+    def test_existing_shared_data_directory_is_refused_unchanged(self):
+        self.data.mkdir(mode=0o700)
+        os.chmod(self.data, 0o755)
+        with self.assertRaisesRegex(server.ServerError, "accessible to other users"):
+            server.start(self.data, free_ports(), self.archive)
+        self.assertEqual(self.data.stat().st_mode & 0o777, 0o755)
+        self.assertEqual(list(self.data.iterdir()), [])
+
+    def test_shutdown_waits_through_linux_exit_window(self):
+        # A signalled Linux process drops exe/cmdline while procfs still says
+        # running: the same generation is exiting, not an ownership change.
+        state = {"pid": 4242, "domain": {"platform":"linux","boot":"b1"},
+                 "process": {"boot": "b1", "start_ticks": "33"}}
+        with patch.object(server.sys, "platform", "linux"), \
+                patch.object(server, "same_domain", return_value=True), \
+                patch.object(server, "ownership", side_effect=["owned", "unknown", "unknown", "stopped"]), \
+                patch.object(server, "linux_generation", return_value=("b1", "33")):
+            self.assertTrue(server.await_shutdown(state, time.monotonic() + 5))
+        with patch.object(server.sys, "platform", "linux"), \
+                patch.object(server, "same_domain", return_value=True), \
+                patch.object(server, "ownership", return_value="unknown"), \
+                patch.object(server, "linux_generation", return_value=None):
+            with self.assertRaisesRegex(server.ServerError, "unknown during shutdown"):
+                server.await_shutdown(state, time.monotonic() + 5)
+
+    def test_orphan_reservation_requires_exact_retirement_decision(self):
+        ports = free_ports()
+        started = server.start(self.data, ports, self.archive)
+        os.kill(started["pid"], signal.SIGKILL)
+        deadline = time.monotonic() + 10
+        while server.alive(started["pid"]):
+            self.assertLess(time.monotonic(), deadline, "server did not exit")
+            time.sleep(0.05)
+        # A missing directory is not proof of retirement. The operator
+        # knows this particular launch exited, and must name its reservation.
+        group, = server.reservations()["reservations"]
+        shutil.rmtree(self.data)
+        self.assertEqual(server.status(self.data)["status"], "unrecorded")
+        with self.assertRaisesRegex(server.ServerError, "reserved by"):
+            server.start(self.data, ports, self.archive)
+        self.assertEqual(server.reservations()["reservations"], [group])
+        self.assertIsNone(server.read_state(self.data))
+        with patch.object(server, "signal_owned") as signal_:
+            with self.assertRaisesRegex(server.ServerError, "reservation changed"):
+                server.reconcile(self.data, "old process exited", expected_reservation="0"*64)
+            result = server.reconcile(self.data, "verified original process exited",
+                                      expected_reservation=group["reservation_sha256"])
+            signal_.assert_not_called()
+        archived = json.loads(Path(result["record"]).read_text())
+        self.assertEqual(archived["owner"], group["owner"])
+        self.assertEqual(archived["ports"], group["ports"])
+        self.assertEqual(archived["reconciled"]["reservation_sha256"], group["reservation_sha256"])
+        self.assertEqual(server.reservations()["reservations"], [])
+        self.assertEqual(server.start(self.data, ports, self.archive)["status"], "running")
+        # A stale decision may not retire the replacement or its reservation.
+        with self.assertRaisesRegex(server.ServerError, "launch record exists"):
+            server.reconcile(self.data, "old process exited",
+                             expected_reservation=group["reservation_sha256"])
+        self.assertEqual(server.status(self.data)["status"], "running")
+
+    def test_invalid_record_representation_never_releases_reservation(self):
+        domain = server.observation_domain()
+        self.data.mkdir(mode=0o700)
+        record = {"pid": None, "phase": "starting", "domain": domain, "data_dir": str(self.data),
+                  "ports": free_ports(), "generation": "g", "store_id": "s",
+                  "endpoint_directory": str(server.endpoint_directory(domain))}
+        server.atomic_json(self.data / "server.json", record)
+        server.reserve_endpoints(record)
+        path = self.data / "server.json"
+        group, = server.reservations()["reservations"]
+        other = self.data.parent / "other"
+        try:
+            for case in ("symlink", "directory", "invalid-json", "missing-generation"):
+                path.unlink(missing_ok=True)
+                if case == "symlink":
+                    path.symlink_to(self.data / "absent")
+                elif case == "directory":
+                    path.mkdir()
+                elif case == "invalid-json":
+                    path.write_text('{"data_dir":')
+                else:
+                    server.atomic_json(path, {k:v for k,v in record.items() if k != "generation"})
+                try:
+                    with self.assertRaises((OSError, ValueError, server.ServerError)):
+                        server.reconcile(self.data, "not an absence",
+                                         expected_reservation=group["reservation_sha256"])
+                    with self.assertRaisesRegex(server.ServerError, "reserved by"):
+                        server.start(other, record["ports"], self.archive)
+                    self.assertEqual(server.reservations()["reservations"], [group])
+                finally:
+                    if case == "directory":
+                        path.rmdir()
+                    else:
+                        path.unlink()
+        finally:
+            server.atomic_json(path, record)
+            server.reconcile(self.data, "synthetic launch never spawned",
+                             expected_record=server.record_digest(record))
+
+    def test_invalid_reservation_registry_is_not_an_empty_registry(self):
+        directory = server.endpoint_directory(server.observation_domain())
+        directory.mkdir(parents=True)
+        path = directory / "owners.json"
+        for case in ("symlink", "directory", "null", "malformed-owner"):
+            if case == "symlink":
+                path.symlink_to(directory / "missing")
+            elif case == "directory":
+                path.mkdir()
+            elif case == "null":
+                path.write_text("null")
+            else:
+                server.atomic_json(path, {"8000":{"data_dir":str(self.data)}})
+            try:
+                with self.assertRaises((OSError, ValueError, server.ServerError)):
+                    server.reservations()
+            finally:
+                if case == "directory":
+                    path.rmdir()
+                else:
+                    path.unlink()
+
+    def test_shutdown_generation_check_never_inspects_foreign_pid(self):
+        state = {"pid":4242, "process":{"boot":"b1","start_ticks":"33"}}
+        with patch.object(server.sys, "platform", "linux"), \
+                patch.object(server, "same_domain", return_value=False), \
+                patch.object(server, "ownership", return_value="unknown"), \
+                patch.object(server, "linux_generation") as generation:
+            with self.assertRaisesRegex(server.ServerError, "unknown during shutdown"):
+                server.await_shutdown(state, time.monotonic() + 5)
+            generation.assert_not_called()
+
+    def test_launch_is_recognized_from_another_state_root(self):
+        started = server.start(self.data, free_ports(), self.archive)
+        state = server.read_state(self.data)
+        # The record names its reservation root; the environment need not.
+        with patch.dict(os.environ, {"XDG_STATE_HOME": str(self.data.parent / "elsewhere")}):
+            self.assertEqual(server.status(self.data)["status"], "running")
+            cat_cafe.Client(started["url"], "default", "default",
+                            managed_data=str(self.data), store_id=started["store_id"])
+            self.assertEqual(server.stop(self.data)["status"], "stopped")
+        self.assertFalse(server.endpoints_reserved(state))
+        with self.assertRaisesRegex(server.ServerError, "reservation root changed"):
+            server.reservation_directory({**state, "endpoint_directory": str(self.data.parent / "x")})
+
+    def test_reconcile_retires_an_uncertain_record_with_a_reason(self):
+        ports = free_ports()
+        server.start(self.data, ports, self.archive)
+        with self.assertRaisesRegex(server.ServerError, "owned and running"):
+            server.reconcile(self.data, "should refuse",
+                             expected_record=server.status(self.data)["record_sha256"])
+        self.assertEqual(server.status(self.data)["status"], "running")
+        server.stop(self.data)
+        # An interrupted launch (like an earlier boot's record) stays
+        # uncertain and keeps its reservation until someone decides.
+        domain = server.observation_domain()
+        uncertain = {"pid": None, "phase": "starting", "domain": domain, "data_dir": str(self.data),
+                     "ports": ports, "generation": "g", "store_id": "s",
+                     "endpoint_directory": str(server.endpoint_directory(domain))}
+        server.atomic_json(self.data / "server.json", uncertain)
+        server.reserve_endpoints(uncertain)
+        self.assertEqual(server.status(self.data)["status"], "ownership_unknown")
+        with self.assertRaisesRegex(server.ServerError, "ownership is unknown"):
+            server.start(self.data, ports, self.archive)
+        with self.assertRaisesRegex(server.ServerError, "requires a reason"):
+            server.reconcile(self.data, "  ")
+        expected = server.status(self.data)["record_sha256"]
+        with patch.object(server, "signal_owned") as signal_, \
+                contextlib.redirect_stdout(io.StringIO()) as out:
+            self.assertEqual(server.main(["reconcile", "--data-dir", str(self.data),
+                                          "--expected-record", expected,
+                                          "--reason", "host rebooted"]), 0)
+            signal_.assert_not_called()
+        result = json.loads(out.getvalue())
+        self.assertEqual(result["status"], "reconciled")
+        archived = json.loads(Path(result["record"]).read_text())
+        self.assertEqual((archived["generation"], archived["reconciled"]["reason"]),
+                         ("g", "host rebooted"))
+        self.assertIsNone(server.read_state(self.data))
+        self.assertEqual(archived["reconciled"]["record_sha256"], expected)
+        self.assertEqual(server.reservations()["reservations"], [])
+        self.assertEqual(server.start(self.data, ports, self.archive)["status"], "running")
+
+    def test_reconcile_rejects_stale_record_and_known_generation(self):
+        self.data.mkdir(mode=0o700)
+        domain = server.observation_domain()
+        a = {"pid":None,"phase":"starting","data_dir":str(self.data),
+             "domain":domain,"generation":"a","store_id":"s"}
+        server.atomic_json(self.data / "server.json", a)
+        expected = server.status(self.data)["record_sha256"]
+        b = {**a, "generation":"b","pid":4242,
+             "domain":{"platform":"linux","boot":"b1","pid_ns":"p1","net_ns":"n1"},
+             "process":{"boot":"b1","start_ticks":"33"}}
+        server.atomic_json(self.data / "server.json", b)
+        with patch.object(server, "ownership", return_value="unknown"), \
+                patch.object(server.sys, "platform", "linux"), \
+                patch.object(server, "same_domain", return_value=True), \
+                patch.object(server, "linux_generation", return_value=("b1","33")), \
+                patch.object(server, "signal_owned") as signal_:
+            with self.assertRaisesRegex(server.ServerError, "record changed"):
+                server.reconcile(self.data, "A exited", expected_record=expected)
+            with self.assertRaisesRegex(server.ServerError, "generation still observable"):
+                server.reconcile(self.data, "B exited", expected_record=server.record_digest(b))
+            signal_.assert_not_called()
+        self.assertEqual(server.read_state(self.data), b)
+        self.assertEqual(list(self.data.glob("server.json.reconciled-*")), [])
+
+    def test_incomplete_record_reconciliation_does_not_infer_reservation_owner(self):
+        domain = server.observation_domain()
+        self.data.mkdir(mode=0o700)
+        state = {"pid": None, "phase":"starting", "domain":domain,
+                 "data_dir":str(self.data), "ports":free_ports(), "generation":"g", "store_id":"s",
+                 "endpoint_directory":str(server.endpoint_directory(domain))}
+        server.atomic_json(self.data / "server.json", state)
+        server.reserve_endpoints(state)
+        incomplete = {k:v for k,v in state.items() if k != "generation"}
+        server.atomic_json(self.data / "server.json", incomplete)
+        result = server.reconcile(self.data, "verified launch ended, record damaged",
+                                  expected_record=server.status(self.data)["record_sha256"])
+        self.assertTrue(result["reservations_retained"])
+        self.assertTrue(server.endpoints_reserved(state))
+        self.assertEqual(server.status(self.data)["status"], "unrecorded")
+        group, = server.reservations()["reservations"]
+        server.reconcile(self.data, "verified original reservation retired",
+                         expected_reservation=group["reservation_sha256"])
+        self.assertFalse(server.endpoints_reserved(state))
+
+    def test_launch_retries_a_transiently_missing_witness(self):
+        # Popen can return before Linux publishes the new argv; an empty first
+        # read must not abort a healthy launch.
+        original, calls = server.process_identity, []
+
+        def flaky(pid):
+            calls.append(pid)
+            if len(calls) <= 2:
+                retained = server.read_state(self.data)
+                self.assertEqual(retained["pid"], pid)
+                self.assertEqual(retained["phase"], "starting")
+                self.assertFalse(server.complete_process_witness(retained, retained.get("process")))
+                self.assertFalse(server.ours(retained))
+                if sys.platform == "linux" and "process" in retained:
+                    self.assertEqual(server.generation_relation(retained), "same")
+                self.assertTrue(server.endpoints_reserved(retained))
+                return None
+            return original(pid)
+
+        with patch.object(server, "process_identity", side_effect=flaky):
+            started = server.start(self.data, free_ports(), self.archive)
+        self.assertEqual(started["status"], "running")
+        self.assertGreaterEqual(len(calls), 3)
+        self.assertEqual(server.status(self.data)["status"], "running")
+
+    def test_launch_without_a_witness_fails_within_its_budget(self):
+        ports = free_ports()
+        began = time.monotonic()
+        with patch.object(server, "process_identity", return_value=None), \
+                patch.object(server, "healthy", side_effect=AssertionError("unpublished launch")):
+            with self.assertRaisesRegex(server.ServerError, "cannot establish identity"):
+                server.start(self.data, ports, self.archive, timeout=0.5)
+        self.assertLess(time.monotonic() - began, 10)
+        self.assertIsNone(server.read_state(self.data))
+        self.assertTrue(server.port_free(ports["http"]))
+        self.assertEqual(server.reservations()["reservations"], [])
+
+    def test_orphan_reconcile_for_unknown_path_creates_nothing(self):
+        typo = self.data.parent / "typo" / "deeper"
+        with self.assertRaisesRegex(server.ServerError, "reservation changed or unavailable"):
+            server.reconcile(typo, "mistyped path", expected_reservation="0" * 64)
+        self.assertFalse((self.data.parent / "typo").exists())
+
+    def test_damaged_records_name_their_file(self):
+        self.data.mkdir(mode=0o700)
+        record = self.data / "server.json"
+        for invalid in ('{"data_dir":', '{"value":1e400}', '{"value":0.5}',
+                        '{"value":NaN}', '{"value":1,"value":2}'):
+            record.write_text(invalid)
+            for operation in (lambda: server.status(self.data), lambda: server.stop(self.data),
+                              lambda: server.start(self.data, free_ports(), self.archive)):
+                with self.assertRaisesRegex(server.ServerError, re.escape(str(record))):
+                    operation()
+        record.unlink()
+        registry = server.endpoint_directory(server.observation_domain()) / "owners.json"
+        registry.parent.mkdir(parents=True)
+        registry.write_text('{"8000": {"data_dir": "/x"}}')
+        with self.assertRaisesRegex(server.ServerError, re.escape(str(registry))):
+            server.reservations()
+        registry.unlink()
+
+    def test_process_witness_ignores_caller_timezone_and_locale(self):
+        # macOS ps prints lstart in the caller's TZ and locale; the witness
+        # must have one spelling or a later command cannot recognize it.
+        child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"])
+        try:
+            witnesses = []
+            for extra in ({}, {"TZ": "America/New_York"}, {"TZ": "Asia/Tokyo", "LC_ALL": "ja_JP.UTF-8"},
+                          {"LC_ALL": "fr_FR.UTF-8"}):
+                with patch.dict(os.environ, extra):
+                    witnesses.append(server.process_identity(child.pid))
+            self.assertIsNotNone(witnesses[0])
+            self.assertEqual(witnesses, [witnesses[0]] * len(witnesses))
+        finally:
+            child.kill()
+            child.wait()
+        server.start(self.data, free_ports(), self.archive)
+        with patch.dict(os.environ, {"TZ": "Pacific/Auckland", "LC_ALL": "fr_FR.UTF-8"}):
+            self.assertEqual(server.status(self.data)["status"], "running")
+            self.assertEqual(server.stop(self.data)["status"], "stopped")
+
+    def test_alive_keeps_our_childs_exit_status(self):
+        # alive() reaps our own exited child (its Popen then sees ECHILD and
+        # reports 0); the real code must survive for the launcher to report.
+        child = subprocess.Popen(["sh", "-c", "exit 3"])
+        server.LAUNCHED[child.pid] = child  # as start_locked registers its spawn
+        self.addCleanup(server.LAUNCHED.pop, child.pid, None)
+        deadline = time.monotonic() + 10
+        while server.alive(child.pid):
+            self.assertLess(time.monotonic(), deadline, "child did not exit")
+            time.sleep(0.01)
+        self.assertEqual(server.process_liveness(child.pid), "stopped")
+        self.assertIsNotNone(child.poll())
+        self.assertEqual(child.returncode, 3)
+
+    def test_alive_never_reaps_a_host_processes_own_child(self):
+        # server.py runs inside host processes (CAT Cafe clients, Gamelan); a
+        # stale record PID equal to a host child must not consume its status.
+        read_end, write_end = os.pipe()
+        child = subprocess.Popen(["sh", "-c", "exit 3"], stdout=write_end)
+        os.close(write_end)
+        os.read(read_end, 1)  # EOF: the child has exited (a zombie until reaped)
+        os.close(read_end)
+        time.sleep(0.1)
+        server.alive(child.pid)
+        self.assertEqual(child.wait(timeout=10), 3)
+
+    def test_port_probe_uses_the_conclusive_evidence_per_platform(self):
+        outcomes = []
+
+        class Probe:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *exc):
+                return False
+
+            def setsockopt(self, *args):
+                pass
+
+            def settimeout(self, *args):
+                pass
+
+            def bind(self, address):
+                pass
+
+            def connect(self, address):
+                outcome = outcomes.pop(0)
+                if outcome is not None:
+                    raise outcome
+
+        with patch.object(server.socket, "socket", side_effect=lambda *a: Probe()):
+            # Linux: the SO_REUSEADDR bind is conclusive; a connect probe could
+            # self-connect and leave TIME_WAIT that blocks the port.
+            with patch.object(server.sys, "platform", "linux"):
+                outcomes[:] = [AssertionError("no connect probe on Linux")]
+                self.assertTrue(server.port_free(46882))
+            with patch.object(server.sys, "platform", "darwin"):
+                # macOS declines a self-connection with EINVAL: probe again.
+                outcomes[:] = [OSError(errno.EINVAL, "Invalid argument"), ConnectionRefusedError()]
+                self.assertTrue(server.port_free(57000))
+                outcomes[:] = [None]  # something accepted the connection
+                self.assertFalse(server.port_free(57000))
+                outcomes[:] = [OSError(errno.EINVAL, "Invalid argument")] * 5
+                self.assertFalse(server.port_free(57000))
+
+    def test_port_held_by_a_wildcard_listener_is_not_free(self):
+        # macOS lets an SO_REUSEADDR bind of 127.0.0.1 succeed beside 0.0.0.0.
+        with socket.socket() as listener:
+            listener.bind(("0.0.0.0", 0))
+            listener.listen()
+            port = listener.getsockname()[1]
+            self.assertFalse(server.port_free(port))
+        self.assertTrue(server.port_free(port))
+
+    def test_startup_crash_reports_the_real_exit_status(self):
+        crashing = self.archive.with_name("crashing.tar.gz")
+        with tarfile.open(crashing, "w:gz") as tar:
+            for name, body in (("catcafe", b"#!/bin/sh\nexit 3\n"),
+                               ("catcafe-evaluator-python", b"#!/bin/sh\nexit 0\n")):
+                info = tarfile.TarInfo(name)
+                info.size, info.mode = len(body), 0o755
+                tar.addfile(info, io.BytesIO(body))
+        digest = hashlib.sha256(crashing.read_bytes()).hexdigest()
+        original = server.process_identity
+
+        def after_exit(pid):
+            # Make the identity read meet a child that liveness observation has
+            # already reaped: the path on which the exit status used to be lost.
+            while server.alive(pid):
+                time.sleep(0.01)
+            return original(pid)
+
+        with patch.dict(server.ARCHIVES, {server.target(): digest}), \
+                patch.object(server, "process_identity", side_effect=after_exit):
+            with self.assertRaisesRegex(server.ServerError, "exited with status 3"):
+                server.start(self.data, free_ports(), crashing, timeout=10)
+        self.assertIsNone(server.read_state(self.data))
+        self.assertEqual(server.reservations()["reservations"], [])
+
+    def test_env_failure_is_not_shell_code(self):
+        absent = self.data.parent / "absent $(touch pwned)"
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            self.assertEqual(server.main(["env", "--data-dir", str(absent)]), 1)
+        self.assertEqual(out.getvalue(), "false\n")
+        failure = json.loads(err.getvalue())
+        self.assertEqual(failure["status"], "error")
+        self.assertIn("no running CAT Cafe server", failure["message"])
+        # The documented recipe: the eval fails and executes none of the message.
+        script = Path(server.__file__).resolve()
+        recipe = f'eval "$("{sys.executable}" "{script}" env --data-dir "$1")"; echo "rc=$?"'
+        done = subprocess.run(["bash", "-c", recipe, "bash", str(absent)], capture_output=True,
+                              text=True, cwd=self.data.parent)
+        self.assertEqual(done.stdout.strip().splitlines()[-1], "rc=1")
+        self.assertFalse((self.data.parent / "pwned").exists())
+
+    def test_damaged_store_identity_fails_closed_before_any_request(self):
+        started = server.start(self.data, free_ports(), self.archive)
+        client = cat_cafe.Client(started["url"], "default", "default",
+                                 managed_data=str(self.data), store_id=started["store_id"])
+        identity = self.data / "store" / "identity.json"
+        original = identity.read_bytes()
+        try:
+            identity.write_text("[]")
+            with self.assertRaisesRegex(server.ServerError, re.escape(str(identity))):
+                server.status(self.data)
+            identity.unlink()  # missing, not only malformed: the error names it too
+            with self.assertRaisesRegex(server.ServerError, re.escape(str(identity))):
+                server.status(self.data)
+            identity.write_text('{"store_id": "not-hex"}')
+            with self.assertRaisesRegex(server.ServerError, re.escape(str(identity))):
+                server.status(self.data)
+            identity.write_text("[]")
+            with patch.object(cat_cafe, "local_manager", return_value=server):
+                with self.assertRaises(cat_cafe.ContractError):
+                    cat_cafe.Client(started["url"], "default", "default",
+                                    managed_data=str(self.data), store_id=started["store_id"])
+                prepared = cat_cafe.authorized(cat_cafe.plan("evaluators.publish", {"body": {}}, client),
+                                               lambda *_: True)
+                with patch.object(cat_cafe.Client, "_request") as send:
+                    self.assertEqual(cat_cafe.acquire(prepared, client)["status"], "rejected")
+                    send.assert_not_called()
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(io.StringIO()):
+                self.assertEqual(server.main(["env", "--data-dir", str(self.data)]), 1)
+            self.assertEqual(out.getvalue(), "false\n")
+        finally:
+            identity.write_bytes(original)
+        self.assertEqual(server.stop(self.data)["status"], "stopped")
+
+    def test_env_reports_unexpected_failures_as_false(self):
+        out, err = io.StringIO(), io.StringIO()
+        with patch.object(server, "status", side_effect=AttributeError("boom")), \
+                contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            self.assertEqual(server.main(["env", "--data-dir", str(self.data)]), 1)
+        self.assertEqual(out.getvalue(), "false\n")
+        self.assertIn("AttributeError: boom", json.loads(err.getvalue())["message"])
+        # Every other command reports it as JSON on stdout, never a traceback.
+        for command, target in (("status", "status"), ("stop", "stop"), ("start", "start"),
+                                ("reconcile", "reconcile"), ("reservations", "reservations")):
+            out = io.StringIO()
+            with patch.object(server, target, side_effect=AttributeError("boom")), \
+                    contextlib.redirect_stdout(out):
+                self.assertEqual(server.main([command, "--data-dir", str(self.data)]), 1, command)
+            self.assertEqual(json.loads(out.getvalue()),
+                             {"status": "error", "message": "unexpected AttributeError: boom"}, command)
+
+    def test_reconcile_retires_records_with_malformed_domain_once(self):
+        self.data.mkdir(mode=0o700)
+        domain = server.observation_domain()
+        valid = {"pid": None, "phase": "starting", "domain": domain, "data_dir": str(self.data),
+                 "ports": free_ports(), "generation": "g", "store_id": "s",
+                 "endpoint_directory": str(server.endpoint_directory(domain))}
+        server.reserve_endpoints(valid)
+        for damaged in ({k: v for k, v in valid.items() if k != "domain"}, {**valid, "domain": "x"},
+                        {**valid, "domain": {"platform": "elsewhere"}}):
+            with self.subTest(domain=damaged.get("domain", "<missing>")):
+                server.atomic_json(self.data / "server.json", damaged)
+                before = set(self.data.glob("server.json.reconciled-*"))
+                result = server.reconcile(self.data, "verified launch ended, record damaged",
+                                          expected_record=server.record_digest(damaged))
+                self.assertEqual(result["status"], "reconciled")
+                self.assertTrue(result["reservations_retained"])
+                self.assertEqual(len(set(self.data.glob("server.json.reconciled-*")) - before), 1)
+                self.assertIsNone(server.read_state(self.data))
+                self.assertTrue(server.endpoints_reserved(valid))
+        group, = server.reservations()["reservations"]
+        server.reconcile(self.data, "verified original reservation retired",
+                         expected_reservation=group["reservation_sha256"])
+        self.assertFalse(server.endpoints_reserved(valid))
+
+    def test_stale_client_cannot_send_to_replacement_store(self):
+        ports = free_ports()
+        old = server.start(self.data, ports, self.archive)
+        client = cat_cafe.Client(old["url"], "default", "default",
+                                 managed_data=str(self.data), store_id=old["store_id"])
+        prepared = cat_cafe.authorized(cat_cafe.plan("evaluators.publish", {"body":{}}, client),
+                                       lambda *_: True)
+        server.stop(self.data)
+        other = self.data.parent / "other"
+        replacement = server.start(other, ports, self.archive)
+        try:
+            self.assertNotEqual(old["store_id"], replacement["store_id"])
+            with patch.object(cat_cafe.Client, "_request") as send:
+                result = cat_cafe.acquire(prepared, client)
+                self.assertEqual(result["status"], "rejected")
+                send.assert_not_called()
+        finally:
+            server.stop(other)
+
+    def test_unknown_process_observation_cannot_erase_record(self):
+        self.data.mkdir(mode=0o700)
+        record = {"pid": os.getpid(), "data_dir": str(self.data), "domain": server.observation_domain()}
+        server.atomic_json(self.data / "server.json", record)
+        with patch.object(server, "alive", return_value=True), \
+                patch.object(server, "linux_stat", side_effect=PermissionError("unavailable")), \
+                patch.object(server.subprocess, "run",
+                             return_value=subprocess.CompletedProcess([], 1, "", "unavailable")), \
+                patch.object(server, "signal_owned") as signal_:
+            self.assertEqual(server.process_liveness(record["pid"]), "unknown")
+            self.assertEqual(server.status(self.data)["status"], "ownership_unknown")
+            with self.assertRaisesRegex(server.ServerError, "ownership is unknown"):
+                server.stop(self.data)
+            signal_.assert_not_called()
+        self.assertEqual(server.read_state(self.data), record)
+
+    def test_zombie_and_exit_during_identity_are_stopped_not_unknown(self):
+        self.data.mkdir(mode=0o700)
+        domain = server.observation_domain()
+        pid = os.getpid()
+        if sys.platform == "linux":
+            witness = {"boot":domain["boot"], "start_ticks":server.linux_generation(pid)[1]}
+        else:
+            witness = {"pgid":pid,"started":"recorded start","command":"catcafe"}
+        record = {"pid":pid,"data_dir":str(self.data),"domain":domain,"process":witness}
+        server.atomic_json(self.data / "server.json", record)
+        with patch.object(server, "alive", return_value=True), \
+                patch.object(server, "linux_stat", return_value={"state": "Z"}), \
+                patch.object(server.subprocess, "run",
+                             return_value=subprocess.CompletedProcess([], 0, "Z", "")), \
+                patch.object(server, "signal_owned") as signal_:
+            self.assertEqual(server.status(self.data)["status"], "stopped")
+            self.assertEqual(server.stop(self.data)["status"], "stopped")
+            signal_.assert_not_called()
+        self.assertIsNone(server.read_state(self.data))
+        with patch.object(server, "process_liveness", side_effect=["running", "stopped"]), \
+                patch.object(server, "ours", return_value=False):
+            self.assertEqual(server.ownership(record), "stopped")
+
+    def test_generation_relation_rejects_inadmissible_witnesses_before_inference(self):
+        self.data.mkdir(mode=0o700)
+        domain = {"platform":"linux","boot":"b1","pid_ns":"p1","net_ns":"n1"}
+        record = {"pid":4242, "phase":"starting", "data_dir":str(self.data),
+                  "domain":domain,"generation":"launch","store_id":"store",
+                  "ports":free_ports(),"endpoint_directory":str(server.endpoint_directory(domain))}
+        valid = {"boot":"b1","start_ticks":"33"}
+        server.atomic_json(self.data / "server.json", record)
+        server.reserve_endpoints(record)
+        try:
+            with patch.object(server.sys, "platform", "linux"), \
+                    patch.object(server, "observation_domain", return_value=domain), \
+                    patch.object(server, "linux_generation", return_value=("b1","33")) as observe, \
+                    patch.object(server, "process_liveness", return_value="running"), \
+                    patch.object(server, "signal_owned") as signal_:
+                for invalid in (None, {}, {"boot":None,"start_ticks":"33"},
+                                {"boot":"b1","start_ticks":None}, {"boot":"b1","start_ticks":33},
+                                {"boot":"b1","start_ticks":True}, {"boot":"b1","start_ticks":"-1"},
+                                {"boot":"b1","start_ticks":"033"}, {"boot":"b1","start_ticks":"1e2"},
+                                {"boot":"b1","start_ticks":"٣٣"}, {"boot":"b2","start_ticks":"33"},
+                                {"boot":"b1","start_ticks":str(2**64)}):
+                    bad = {**record,"process":invalid}
+                    server.atomic_json(self.data / "server.json", bad)
+                    self.assertEqual(server.generation_relation(bad), "unknown", invalid)
+                    self.assertFalse(server.superseded(bad))
+                    self.assertFalse(server.same_linux_generation(bad))
+                    self.assertEqual(server.status(self.data)["status"],"ownership_unknown")
+                    with self.assertRaisesRegex(server.ServerError,"ownership is unknown"):
+                        server.stop(self.data)
+                    self.assertEqual(server.read_state(self.data),bad)
+                    self.assertTrue(server.endpoints_reserved(record))
+                observe.assert_not_called()
+                signal_.assert_not_called()
+                good = {**record,"process":valid}
+                self.assertEqual(server.generation_relation(good),"same")
+                self.assertFalse(server.superseded(good))
+                self.assertTrue(server.same_linux_generation(good))
+                self.assertEqual(server.ownership(good),"unknown")  # no signalling witness
+                for invalid in (None, ("b1",33), ("b1","033"), ("b2","99")):
+                    observe.return_value = invalid
+                    self.assertEqual(server.generation_relation(good),"unknown")
+                observe.return_value = ("b1","99")
+                self.assertEqual(server.generation_relation(good),"different")
+                self.assertTrue(server.superseded(good))
+                self.assertFalse(server.same_linux_generation(good))
+                self.assertEqual(server.ownership(good),"stopped")
+        finally:
+            # These are synthetic records: no child has ever been spawned.
+            server.release_endpoints(record)
+            (self.data / "server.json").unlink(missing_ok=True)
+
+    def test_bare_spawn_pid_never_authorizes_exit_or_signal(self):
+        self.data.mkdir(mode=0o700)
+        domain = server.observation_domain()
+        state = {"pid":4242, "phase":"starting", "data_dir":str(self.data),
+                 "domain":domain, "generation":"g","store_id":"s",
+                 "ports":free_ports(),"endpoint_directory":str(server.endpoint_directory(domain))}
+        server.atomic_json(self.data / "server.json", state)
+        server.reserve_endpoints(state)
+        try:
+            with patch.object(server, "process_liveness", return_value="stopped") as inspect, \
+                    patch.object(server, "signal_owned") as signal_:
+                self.assertEqual(server.status(self.data)["status"],"ownership_unknown")
+                self.assertFalse(server.ours(state))
+                with self.assertRaisesRegex(server.ServerError,"ownership is unknown"):
+                    server.stop(self.data)
+                with self.assertRaisesRegex(server.ServerError,"ownership is unknown"):
+                    server.start(self.data,state["ports"],self.archive)
+                inspect.assert_not_called()
+                signal_.assert_not_called()
+            self.assertTrue(server.endpoints_reserved(state))
+            self.assertEqual(server.read_state(self.data),state)
+        finally:
+            server.reconcile(self.data,"synthetic spawn record; no child exists",
+                             expected_record=server.record_digest(state))
+
+    def test_unsupported_platform_is_reported(self):
+        with patch.object(server.sys, "platform", "win32"):
+            with self.assertRaisesRegex(server.ServerError, "no pinned CAT Cafe release"):
+                server.target()
+
+
+if __name__ == "__main__":
+    unittest.main()

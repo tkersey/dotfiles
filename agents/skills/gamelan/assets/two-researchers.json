@@ -1,0 +1,191 @@
+{
+  "version": 1,
+  "stimuli": [
+    "Start"
+  ],
+  "routes": {
+    "Research": "ResearchResult"
+  },
+  "complete": "done",
+  "transducers": [
+    {
+      "name": "research",
+      "slots": [
+        {
+          "name": "successes",
+          "initial": {
+            "type": "Int",
+            "value": 0
+          }
+        },
+        {
+          "name": "done",
+          "initial": {
+            "type": "Bool",
+            "value": false
+          }
+        }
+      ],
+      "rules": [
+        {
+          "on": "Start",
+          "guard": {
+            "op": "Lit",
+            "value": {
+              "type": "Bool",
+              "value": true
+            }
+          },
+          "updates": [
+            {
+              "slot": "successes",
+              "expr": {
+                "op": "Lit",
+                "value": {
+                  "type": "Int",
+                  "value": 0
+                }
+              }
+            },
+            {
+              "slot": "done",
+              "expr": {
+                "op": "Lit",
+                "value": {
+                  "type": "Bool",
+                  "value": false
+                }
+              }
+            }
+          ],
+          "emits": [
+            {
+              "op": "Rec",
+              "fields": [
+                {
+                  "key": "type",
+                  "val_expr": {
+                    "op": "Lit",
+                    "value": {
+                      "type": "Str",
+                      "value": "Research"
+                    }
+                  }
+                },
+                {
+                  "key": "key",
+                  "val_expr": {
+                    "op": "Lit",
+                    "value": {
+                      "type": "Str",
+                      "value": "Research:left"
+                    }
+                  }
+                },
+                {
+                  "key": "objective",
+                  "val_expr": {
+                    "op": "Lit",
+                    "value": {
+                      "type": "Str",
+                      "value": "Develop an explanation from primary evidence"
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "op": "Rec",
+              "fields": [
+                {
+                  "key": "type",
+                  "val_expr": {
+                    "op": "Lit",
+                    "value": {
+                      "type": "Str",
+                      "value": "Research"
+                    }
+                  }
+                },
+                {
+                  "key": "key",
+                  "val_expr": {
+                    "op": "Lit",
+                    "value": {
+                      "type": "Str",
+                      "value": "Research:right"
+                    }
+                  }
+                },
+                {
+                  "key": "objective",
+                  "val_expr": {
+                    "op": "Lit",
+                    "value": {
+                      "type": "Str",
+                      "value": "Independently challenge the proposed explanation"
+                    }
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "on": "ResearchResult",
+          "guard": {
+            "op": "Eq",
+            "left": {
+              "op": "Ref",
+              "name": "outcome"
+            },
+            "right": {
+              "op": "Lit",
+              "value": {
+                "type": "Str",
+                "value": "succeeded"
+              }
+            }
+          },
+          "updates": [
+            {
+              "slot": "successes",
+              "expr": {
+                "op": "Add",
+                "left": {
+                  "op": "Ref",
+                  "name": "successes"
+                },
+                "right": {
+                  "op": "Lit",
+                  "value": {
+                    "type": "Int",
+                    "value": 1
+                  }
+                }
+              }
+            },
+            {
+              "slot": "done",
+              "expr": {
+                "op": "Eq",
+                "left": {
+                  "op": "Ref",
+                  "name": "successes"
+                },
+                "right": {
+                  "op": "Lit",
+                  "value": {
+                    "type": "Int",
+                    "value": 2
+                  }
+                }
+              }
+            }
+          ],
+          "emits": []
+        }
+      ]
+    }
+  ]
+}

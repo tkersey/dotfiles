@@ -1,0 +1,7 @@
+{
+  "op": "event",
+  "tag": "Start",
+  "data": {
+    "cases_json": "{\"cases\":[{\"id\":\"synthetic-positive\",\"reference\":\"pass\",\"candidate\":\"pass\"},{\"id\":\"synthetic-negative\",\"reference\":\"fail\",\"candidate\":\"pass\"},{\"id\":\"synthetic-missing\",\"reference\":\"fail\",\"candidate\":\"inconclusive\"}]}"
+  }
+}

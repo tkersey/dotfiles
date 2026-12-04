@@ -1,0 +1,1107 @@
+#!/usr/bin/env python3
+# /// script
+# requires-python = ">=3.11"
+# ///
+"""Bounded CAT Cafe domain operations, shared by CLI and Gamelan."""
+import argparse
+import base64
+import contextlib
+import importlib.util
+from fractions import Fraction
+import hashlib
+import http.client
+import ipaddress
+import json
+import math
+import os
+from pathlib import Path
+import re
+import socket
+import ssl
+import sys
+from dataclasses import dataclass
+from urllib.error import HTTPError, URLError
+from urllib.parse import quote, urlencode, urlsplit
+from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
+
+MAX_BYTES = 16 * 1024 * 1024
+CHUNK = 64 * 1024
+# A remote HTTP error alone does not establish rollback or non-execution.
+# Only an established pre-send failure is classified as rejected.
+
+
+class ContractError(ValueError):
+    pass
+
+
+class RemoteError(Exception):
+    pass
+
+
+class NotSent(RemoteError):
+    """No request bytes reached the server: the connection was never established."""
+
+
+def canonical(value):
+    return json.dumps(value, sort_keys=True, separators=(",", ":"),
+                      ensure_ascii=False, allow_nan=False)
+
+
+def decode(value):
+    if isinstance(value, (bytes, bytearray)):
+        # JSON is UTF-8: never sniff UTF-16/32 or skip a BOM (Gamelan's rule
+        # too; Gamelan additionally bounds nesting and integer length).
+        value = bytes(value).decode("utf-8")
+    def reject_constant(name):
+        raise ContractError("nonfinite JSON number")
+    def finite(text):
+        number = float(text)
+        if not math.isfinite(number):
+            reject_constant(text)
+        return number
+    def unique(pairs):
+        result = {}
+        for key, item in pairs:
+            if key in result:
+                raise ContractError("duplicate JSON member: " + key)
+            result[key] = item
+        return result
+    return json.loads(value, parse_constant=reject_constant, parse_float=finite,
+                      object_pairs_hook=unique)
+
+
+def body_bytes(body):
+    if body is None:
+        return None
+    raw = canonical(body).encode("utf-8")
+    if len(raw) > MAX_BYTES:
+        raise ContractError("request exceeds byte budget")
+    return raw
+
+
+@dataclass(frozen=True)
+class Capture:
+    raw: bytes
+    complete: bool = True
+    http_status: int | None = None
+
+    def evidence(self):
+        return {"encoding": "base64", "bytes": len(self.raw),
+                "sha256": hashlib.sha256(self.raw).hexdigest(),
+                "complete": self.complete, "http_status": self.http_status,
+                "body": base64.b64encode(self.raw).decode("ascii")}
+
+
+@dataclass(frozen=True)
+class Admitted:
+    # Supported callers cannot change the planned operation between
+    # authorization and send. This is not a sandbox against Python code.
+    snapshot: str
+
+
+@dataclass(frozen=True)
+class Operation:
+    path: str
+    fields: str = ""
+    query: str = ""
+    method: str = "GET"
+    effect: str = "read"
+    body: bool = False
+    global_route: bool = False
+    required: str = ""  # required query parameters
+    collection: str = ""  # array, nullable_array, or a named array field
+
+    def schema(self):
+        properties = {}
+        for name in self.fields.split():
+            properties[name] = {"type": "string", "minLength": 1}
+        for name in self.query.split():
+            properties[name] = ({"type": "integer", "minimum": 0}
+                                if name in {"limit", "offset"}
+                                else {"type": "string", "minLength": 1}
+                                if name in self.required.split()
+                                else {"type": "string"})
+        required = self.fields.split() + self.required.split()
+        if self.body:
+            properties["body"] = {"type": "object"}
+            required.append("body")
+        return {"type": "object", "properties": properties,
+                "required": required, "additionalProperties": False}
+
+
+OPERATIONS = {
+    "server.info": Operation("/api/info", global_route=True),
+    "projects.list": Operation("/api/projects", global_route=True, collection="array"),
+    "traces.search": Operation("/traces", query="start end limit cursor service_name service_namespace"),
+    "traces.get": Operation("/traces/{trace_id}/tree", "trace_id"),
+    "traces.node": Operation("/traces/{trace_id}/nodes/{node_id}", "trace_id node_id"),
+    "scores.list": Operation("/traces/{trace_id}/scores", "trace_id", "limit", collection="array"),
+    "scores.record": Operation("/scores", method="POST", effect="write", body=True),
+    "evaluators.kinds": Operation("/api/evaluator-kinds", global_route=True),
+    "evaluators.list": Operation("/evaluator-templates", collection="nullable_array"),
+    "evaluators.get": Operation("/evaluator-templates/{template_id}", "template_id"),
+    "evaluators.test": Operation("/evaluator-templates/test", method="POST", effect="paid_or_compute", body=True),
+    "evaluators.publish": Operation("/evaluator-templates", method="POST", effect="write", body=True),
+    "evaluators.revise": Operation("/evaluator-templates/{template_id}", "template_id", method="PUT", effect="write", body=True),
+    "jobs.submit": Operation("/eval-jobs", method="POST", effect="paid_or_compute", body=True),
+    "jobs.get": Operation("/eval-jobs/{job_id}", "job_id"),
+    "jobs.list": Operation("/traces/{trace_id}/eval-jobs", "trace_id", "limit", collection="array"),
+    "jobs.replay": Operation("/eval-jobs/{job_id}/replay", "job_id", method="POST", effect="paid_or_compute"),
+    "datasets.list": Operation("/datasets", collection="array"),
+    "datasets.get": Operation("/datasets/{dataset_id}", "dataset_id"),
+    "datasets.examples": Operation("/datasets/{dataset_id}/examples", "dataset_id", "limit offset", collection="array"),
+    "datasets.import": Operation("/datasets/import", method="POST", effect="write", body=True),
+    "datasets.add": Operation("/datasets/{dataset_id}/examples", "dataset_id", method="POST", effect="write", body=True),
+    "experiments.list": Operation("/experiments", collection="experiments"),
+    "experiments.get": Operation("/experiments/{experiment_id}", "experiment_id"),
+    "experiments.runs": Operation("/experiments/{experiment_id}/runs", "experiment_id", collection="runs"),
+    "experiments.evaluations": Operation("/experiments/{experiment_id}/runs/{run_id}/evaluations", "experiment_id run_id", collection="nullable_array"),
+    "experiments.compare": Operation("/experiments/compare", query="experiment_a experiment_b", required="experiment_a experiment_b"),
+    "rules.list": Operation("/online-eval-rules", collection="array"),
+    "rules.get": Operation("/online-eval-rules/{rule_id}", "rule_id"),
+    "rules.create": Operation("/online-eval-rules", method="POST", effect="ongoing", body=True),
+    "rules.update": Operation("/online-eval-rules/{rule_id}", "rule_id", method="PATCH", effect="ongoing", body=True),
+    "rules.preview": Operation("/online-eval-rules/{rule_id}/backfill", "rule_id", method="POST", body=True),
+    "rules.backfill": Operation("/online-eval-rules/{rule_id}/backfill", "rule_id", method="POST", effect="paid_or_compute", body=True),
+}
+MEASUREMENT = {
+    "type": "object",
+    "properties": {
+        "status": {"enum": ["observed", "missing", "inconclusive", "failed", "withheld"]},
+        "measurement_id": {"type": "string", "minLength": 1},
+        "score": {"type": "string", "minLength": 1},
+    },
+    "required": ["status"], "additionalProperties": False,
+}
+LOCAL = {
+    "compare.paired": {
+        "type": "object",
+        "properties": {
+            "measurement_id": {"type": "string", "minLength": 1},
+            "direction": {"enum": ["higher", "lower"]},
+            "cases": {"type": "array", "items": {
+                "type": "object",
+                "properties": {"id": {"type": "string", "minLength": 1},
+                               "baseline": MEASUREMENT, "candidate": MEASUREMENT},
+                "required": ["id", "baseline", "candidate"],
+                "additionalProperties": False,
+            }},
+        },
+        "required": ["measurement_id", "direction", "cases"],
+        "additionalProperties": False,
+    },
+    "datasets.fingerprint": {"type": "object", "properties": {"examples": {"type": "array", "items": {"type": "object"}}}, "required": ["examples"], "additionalProperties": False},
+    "calibrate.binary": {"type": "object", "properties": {"cases": {"type": "array", "items": {"type": "object", "properties": {"id": {"type": "string"}, "reference": {"enum": ["pass", "fail"]}, "candidate": {"enum": ["pass", "fail", "inconclusive"]}}, "required": ["id", "reference", "candidate"], "additionalProperties": False}}}, "required": ["cases"], "additionalProperties": False},
+}
+
+
+# The operations whose responses carry the job's evaluator revision: the
+# only ones taking expected_revision_id.
+REVISION_POSTCONDITION = frozenset({"jobs.submit", "jobs.get"})
+
+
+def describe(name):
+    if name in LOCAL:
+        return {"operation": name, "effect": "local", "arguments": LOCAL[name]}
+    if name not in OPERATIONS:
+        raise ContractError("unknown operation")
+    op = OPERATIONS[name]
+    schema = op.schema()
+    if name in REVISION_POSTCONDITION:
+        # Client-side postcondition, not a server-side revision selector.
+        schema["properties"]["expected_revision_id"] = {"type": "string", "minLength": 1}
+    return {"operation": name, "effect": op.effect, "arguments": schema}
+
+
+def validate(value, schema):
+    if "enum" in schema and value not in schema["enum"]:
+        raise ContractError("unexpected enum value")
+    kind = schema.get("type")
+    if kind == "object":
+        if not isinstance(value, dict):
+            raise ContractError("expected object")
+        props = schema.get("properties", {})
+        if any(k not in value for k in schema.get("required", [])):
+            raise ContractError("missing required argument")
+        if schema.get("additionalProperties") is False and value.keys() - props.keys():
+            raise ContractError("unknown argument")
+        for key, item in value.items():
+            if key in props:
+                validate(item, props[key])
+    elif kind == "array":
+        if not isinstance(value, list):
+            raise ContractError("expected array")
+        for item in value:
+            validate(item, schema["items"])
+    elif kind == "string":
+        if not isinstance(value, str) or len(value) < schema.get("minLength", 0):
+            raise ContractError("expected string")
+    elif kind == "integer":
+        if type(value) is not int or value < schema.get("minimum", 0):
+            raise ContractError("expected nonnegative integer")
+
+
+def segment(value):
+    if not isinstance(value, str) or not value or value in {".", ".."} or any(c in value for c in "/\\\r\n"):
+        raise ContractError("invalid path segment")
+    return quote(value, safe="")
+
+
+class NoRedirect(HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+def scope_of(client):
+    scope = {"origin": client.url.rstrip("/"), "workspace": client.workspace,
+             "project": client.project}
+    if getattr(client, "store_id", ""):
+        scope["store_id"] = client.store_id
+    return scope
+
+
+_LOCAL_MANAGER = None
+
+
+def local_manager():
+    """The local server manager, loaded once per process (each client and
+    request uses it)."""
+    global _LOCAL_MANAGER
+    if _LOCAL_MANAGER is None:
+        path = Path(__file__).resolve().with_name("server.py")
+        spec = importlib.util.spec_from_file_location("_cat_cafe_local_manager", path)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        _LOCAL_MANAGER = module
+    return _LOCAL_MANAGER
+
+
+def loopback_host(host):
+    """Whether an accepted origin host names this machine's loopback, for the
+    proxy bypass. Origin validation refuses the literal spellings this would
+    not recognize (IPv4-mapped, non-canonical numeric, trailing dot); a DNS
+    name that merely resolves to loopback is not loopback here."""
+    if host == "localhost" or host.endswith(".localhost"):
+        return True
+    try:
+        return ipaddress.ip_address(host).is_loopback
+    except ValueError:
+        return False
+
+
+@dataclass(frozen=True)
+class Client:
+    url: str
+    workspace: str
+    project: str
+    token: str = ""
+    timeout: float = 30
+    managed_data: str = ""
+    store_id: str = ""
+
+    def __post_init__(self):
+        # urlsplit normalizes away certain controls, while urllib sends
+        # the original URL. Reject ambiguous spellings before parsing.
+        if not isinstance(self.url, str) or any(
+                ord(ch) <= 0x20 or ord(ch) == 0x7f or ch.isspace() for ch in self.url):
+            raise ContractError("CAT_CAFE_URL must not contain whitespace or controls")
+        u = urlsplit(self.url)
+        if (u.scheme not in {"http", "https"} or not u.hostname or
+                u.username is not None or u.password is not None or
+                u.query or u.fragment or u.path not in {"", "/"}):
+            raise ContractError("CAT_CAFE_URL must be an HTTP(S) origin")
+        try:
+            # urlsplit defers port parsing, and an unencodable host fails at
+            # name lookup: both are local errors, never ambiguous effects.
+            u.port
+            ascii_host = u.hostname.encode("idna").decode("ascii")
+        except ValueError as exc:
+            raise ContractError("CAT_CAFE_URL must be an HTTP(S) origin") from exc
+        if not u.hostname.isascii():
+            # Through a proxy the whole URL is the ASCII request line, so a
+            # Unicode host fails before connecting. Require the IDNA form
+            # rather than rewriting the origin that grants must name.
+            raise ContractError("CAT_CAFE_URL host must use its ASCII (IDNA) form: " + ascii_host)
+        if not self.url.startswith(u.scheme + "://"):
+            # urlsplit lowercases the scheme; the origin identity keeps the
+            # original spelling, so require the canonical one.
+            raise ContractError("CAT_CAFE_URL scheme must be lowercase http or https")
+        if self.url not in (u.scheme + "://" + u.netloc, u.scheme + "://" + u.netloc + "/"):
+            raise ContractError("CAT_CAFE_URL must be an unambiguous origin without query or fragment")
+        host = u.hostname
+        # Accept DNS names and literal IP addresses, not percent escapes,
+        # backslashes, or other characters with conflicting URL semantics.
+        try:
+            if ":" in host:
+                if "%" in host or not u.netloc.startswith("["):
+                    raise ValueError("ambiguous IPv6 literal")
+                if ipaddress.IPv6Address(host).ipv4_mapped is not None:
+                    # A second spelling of an IPv4 origin (and not loopback
+                    # to ipaddress before Python 3.13): one spelling only.
+                    raise ValueError("IPv4-mapped IPv6 literal")
+            else:
+                # One spelling per origin, and every accepted loopback host
+                # recognized as loopback (proxy bypass): a trailing dot leaves
+                # an empty label, which fails the label check below, and a
+                # numeric host must be a canonical dotted-quad literal.
+                labels = host.split(".")
+                if all(re.fullmatch(r"[0-9]+|0[xX][0-9a-fA-F]*", label) for label in labels):
+                    ipaddress.IPv4Address(host)
+                # Underscores are valid in DNS names and common in container
+                # service names (cat_cafe); urllib and resolvers accept them.
+                if any(not re.fullmatch(r"[A-Za-z0-9_](?:[A-Za-z0-9_-]{0,61}[A-Za-z0-9_])?", label)
+                       for label in labels) or len(host.rstrip(".")) > 253 or host.endswith(".."):
+                    raise ValueError("invalid hostname")
+            # Validate the original authority spelling; use it unchanged
+            # in the request and in every scope/authorization identity.
+            authority = r"\[[0-9A-Fa-f:.]+\]" if ":" in host else r"[A-Za-z0-9_.-]+"
+            if not re.fullmatch(authority + r"(?::[0-9]+)?", u.netloc):
+                raise ValueError("invalid authority")
+        except ValueError as exc:
+            raise ContractError("CAT_CAFE_URL must have an unambiguous ASCII authority") from exc
+        # One spelling per origin: the authority exactly as it serializes
+        # (lowercase host, compressed IPv6, a decimal port without leading
+        # zeros, the scheme's default port omitted).
+        canonical = "[" + ipaddress.IPv6Address(host).compressed + "]" if ":" in host else host
+        if u.port is not None and u.port != {"http": 80, "https": 443}[u.scheme]:
+            canonical += f":{u.port}"
+        if u.netloc != canonical:
+            raise ContractError(f"CAT_CAFE_URL must spell its origin canonically: {u.scheme}://{canonical}")
+        if self.token and u.scheme != "https":
+            raise ContractError("bearer credentials require HTTPS")
+        segment(self.workspace)
+        segment(self.project)
+        # Header values are validated here, not by http.client mid-request,
+        # so a malformed credential is a local rejection rather than an
+        # apparently ambiguous effect.
+        for label, value in (("CAT_CAFE_WORKSPACE", self.workspace),
+                             ("CAT_CAFE_PROJECT", self.project)):
+            # Printable ASCII without edge whitespace: headers (Latin-1,
+            # trimmed) and the path (UTF-8) must name the same scope.
+            if any(not 0x20 <= ord(c) <= 0x7e for c in value) or value != value.strip():
+                raise ContractError(label + " must be printable ASCII without leading or trailing spaces")
+        if any(not 0x21 <= ord(c) <= 0x7e for c in self.token):
+            raise ContractError("CAT_CAFE_TOKEN must be visible ASCII without whitespace")
+        if not 0 < self.timeout <= 120:
+            raise ContractError("timeout must be in (0, 120] seconds")
+        if bool(self.managed_data) != bool(self.store_id):
+            raise ContractError("managed data directory and store identity must be bound together")
+        if self.managed_data:
+            # Preliminary identity check, before a claim is admitted.
+            # Realization rechecks under its own shared lifetime lease. Any
+            # failure here is local: nothing has been sent.
+            try:
+                with local_manager().managed_access(self.managed_data, self.url, self.store_id):
+                    pass
+            except Exception as exc:
+                raise ContractError("managed source not established: " + str(exc)) from exc
+
+    @classmethod
+    def from_env(cls):
+        try:
+            return cls(os.environ["CAT_CAFE_URL"], os.environ["CAT_CAFE_WORKSPACE"],
+                       os.environ["CAT_CAFE_PROJECT"], os.getenv("CAT_CAFE_TOKEN", ""),
+                       float(os.getenv("CAT_CAFE_HTTP_TIMEOUT", "30")),
+                       os.getenv("CAT_CAFE_MANAGED_DATA", ""), os.getenv("CAT_CAFE_STORE_ID", ""))
+        except KeyError as exc:
+            raise ContractError("explicit CAT_CAFE_URL, CAT_CAFE_WORKSPACE and CAT_CAFE_PROJECT required") from exc
+
+    def request(self, method, path, query, body):
+        if not self.managed_data:
+            return self._request(method, path, query, body)
+        with contextlib.ExitStack() as stack:
+            try:
+                stack.enter_context(local_manager().managed_access(self.managed_data, self.url, self.store_id))
+            except Exception as exc:
+                # Every failure here precedes the request, whatever its type:
+                # non-execution is established, never an ambiguous effect.
+                raise NotSent("managed source not established: " + str(exc)) from exc
+            # Shared locks permit overlapping domain requests, including
+            # mutations. Only cooperating lifecycle changes must wait, and a
+            # waiting change holds the gate, so later requests queue behind it.
+            return self._request(method, path, query, body)
+
+    def _request(self, method, path, query, body):
+        headers = {"Accept": "application/json", "x-cat-cafe-workspace": self.workspace,
+                   "x-cat-cafe-project": self.project}
+        if self.token:
+            headers["Authorization"] = "Bearer " + self.token
+        data = body_bytes(body)
+        if data is not None:
+            headers["Content-Type"] = "application/json"
+        url = self.url.rstrip("/") + path
+        if query:
+            url += "?" + urlencode(query)
+        def capture(response, status):
+            # Read in chunks so a body interrupted by a timeout or reset keeps
+            # the bytes already received. read1 returns what has arrived;
+            # read(n) can buffer a partial chunk internally and lose it when
+            # a stalled server times out.
+            read = getattr(response, "read1", None) or response.read
+            chunks, size = [], 0
+            try:
+                while size <= MAX_BYTES:
+                    chunk = read(min(CHUNK, MAX_BYTES + 1 - size))
+                    if not chunk:
+                        break
+                    chunks.append(chunk)
+                    size += len(chunk)
+                raw = b"".join(chunks)
+                remaining = getattr(response, "length", None)
+                complete = len(raw) <= MAX_BYTES and not (
+                    type(remaining) is int and remaining > 0)
+                return Capture(raw[:MAX_BYTES], complete, status)
+            except http.client.IncompleteRead as exc:
+                return Capture((b"".join(chunks) + exc.partial)[:MAX_BYTES], False, status)
+            except (OSError, ValueError, http.client.HTTPException):
+                return Capture(b"".join(chunks)[:MAX_BYTES], False, status)
+        try:
+            handlers = [NoRedirect()]
+            if loopback_host(urlsplit(self.url).hostname):
+                handlers.append(ProxyHandler({}))
+            with build_opener(*handlers).open(Request(url, data=data, headers=headers, method=method),
+                                                 timeout=self.timeout) as response:
+                return capture(response, getattr(response, "status", None))
+        except HTTPError as exc:
+            with exc:
+                return capture(exc, exc.code)
+        except http.client.IncompleteRead as exc:
+            return Capture(exc.partial[:MAX_BYTES], False)
+        except URLError as exc:
+            # Refusal, name resolution and certificate verification all
+            # precede the request line: nothing reached the server.
+            if isinstance(exc.reason, (ConnectionRefusedError, socket.gaierror,
+                                       ssl.SSLCertVerificationError)):
+                raise NotSent("connection was not established") from exc
+            raise RemoteError("transport or response decoding failed") from exc
+        except (OSError, ValueError, http.client.HTTPException) as exc:
+            raise RemoteError("transport or response decoding failed") from exc
+
+
+def decimal_score(text):
+    # Bound both the literal and exponent before constructing the rational.
+    if (not isinstance(text, str) or len(text) > 128 or not re.fullmatch(
+            r"-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?(?:[eE][+-]?[0-9]{1,3})?", text)):
+        raise ContractError("score must be a bounded decimal string")
+    return Fraction(text)
+
+
+INTERPRETATION_CONTRACT = "cat-cafe.observation/v7"
+MEASUREMENT_OPERATIONS = frozenset({"jobs.get", "jobs.submit", "jobs.replay", "evaluators.test"})
+# Statuses interpret() derives from a response: coverage, job progress and
+# measurement. Each is a claim about that response and is checked against it.
+INTERPRETED = frozenset({"ok", "partial", "pending", "unverified_measurement",
+                         "inconclusive", "measurement_failed"})
+
+
+@dataclass(frozen=True)
+class NumericLexeme:
+    text: str
+
+
+def measurement_projection(name, value, capture):
+    """Typed, unadjudicated scores from a completed native evaluator response.
+
+    Retain original numeric kind and text. A string spelling a number is
+    not a numeric measurement. No claim of property adequacy is made.
+    """
+    if name not in MEASUREMENT_OPERATIONS or not isinstance(value, dict):
+        return None
+    if name.startswith("jobs.") and value.get("status") != "completed":
+        return None
+    if name == "evaluators.test" and value.get("error"):
+        return None
+    source = "capture" if capture is not None else "normalized"
+    raw = capture.raw if capture is not None else canonical(value)
+    def unsupported(_):
+        raise ContractError("nonfinite JSON number")
+    # decode() has already rejected duplicate members and nonfinite numbers
+    # on the native HTTP path. This separate parse keeps original lexemes.
+    def unique(pairs):
+        obj = {}
+        for key, item in pairs:
+            if key in obj:
+                raise ContractError("duplicate JSON member: " + key)
+            obj[key] = item
+        return obj
+    text = raw.decode("utf-8") if isinstance(raw, bytes) else raw  # UTF-8 only, as decode()
+    exact = json.loads(text, parse_int=NumericLexeme, parse_float=NumericLexeme,
+                       parse_constant=unsupported, object_pairs_hook=unique)
+    projection = {"contract": INTERPRETATION_CONTRACT, "source": source,
+                  "metrics": {}, "issues": []}
+    if capture is not None:
+        projection["capture_sha256"] = hashlib.sha256(capture.raw).hexdigest()
+    for key in ("id", "trace_id", "span_id", "evaluator_template_id", "revision_id"):
+        if isinstance(exact.get(key), str):
+            projection[key] = exact[key]
+    rows = exact.get("scores")
+    if rows is None:
+        rows = []
+    if not isinstance(rows, list):
+        projection["issues"].append("scores is not an array")
+        rows = []
+    unidentified = 0
+    for index, row in enumerate(rows):
+        if not isinstance(row, dict) or not isinstance(row.get("metric_name"), str) or not row["metric_name"].strip():
+            projection["issues"].append(f"score {index} lacks metric identity")
+            unidentified += 1
+            continue
+        metric = row["metric_name"]
+        if metric in projection["metrics"]:
+            projection["metrics"][metric] = {"status": "invalid", "reason": "duplicate metric identity"}
+            continue
+        kind = row.get("score_type")
+        record = {"status": "invalid"}
+        if isinstance(kind, str):
+            record["score_type"] = kind
+        if isinstance(row.get("score_id"), str):
+            record["score_id"] = row["score_id"]
+        score = row.get("score")
+        if kind == "categorical":
+            if isinstance(row.get("label"), str) and score is None:
+                record.update(status="categorical", label=row["label"])
+            else:
+                record["reason"] = "invalid categorical score"
+        elif kind not in ("binary", "continuous"):
+            record["reason"] = "unknown score type"
+        elif score is None:
+            record["status"] = "missing"
+        elif not isinstance(score, NumericLexeme):
+            record["reason"] = "score is not a JSON number"
+        else:
+            try:
+                numeric = decimal_score(score.text)
+                if kind == "binary" and numeric not in (0, 1):
+                    raise ContractError("binary score is not zero or one")
+                record.update(status="numeric", value={"kind": "decimal", "text": score.text})
+            except ContractError as exc:
+                record["reason"] = str(exc)
+        projection["metrics"][metric] = record
+    projection["coverage"] = {"rows": len(rows), "unidentified_rows": unidentified,
+                              "duplicate_rows": len(rows) - unidentified - len(projection["metrics"])}
+    return measurement_coverage(projection)
+
+
+def measurement_coverage(projection):
+    counts = {k: 0 for k in ("numeric", "categorical", "missing", "invalid", "withheld")}
+    for record in projection["metrics"].values():
+        counts[record["status"]] += 1
+    projection["coverage"] = {**projection["coverage"],
+                              "distinct_metrics": len(projection["metrics"]), "counts": counts}
+    return projection
+
+
+def select_measurements(projection, withheld):
+    """Explicit selection over a complete canonical interpretation."""
+    if not isinstance(withheld, dict):
+        raise ContractError("measurement_withhold must map metric names to reasons")
+    for metric, reason in withheld.items():
+        record = projection["metrics"].get(metric)
+        if (record is None or record["status"] not in ("numeric", "categorical") or
+                not isinstance(reason, str) or not reason.strip()):
+            raise ContractError("withholding requires an observed value and nonblank reason")
+        projection["metrics"][metric] = {
+            **{k: record[k] for k in ("score_type", "score_id") if k in record},
+            "status": "withheld", "original_status": record["status"], "reason": reason,
+        }
+    return measurement_coverage(projection)
+
+
+def admit_measurement(envelope, arguments=None, *, already_interpreted=False):
+    """Canonical versioned interpretation of an attributable envelope.
+
+    Capture custody and invocation correlation are checked by the caller.
+    A supplied projection is only an assertion of the canonical result;
+    never evaluate its arbitrary fields as measurements.
+    """
+    result = {"contract": INTERPRETATION_CONTRACT}
+    status = envelope.get("status")
+    name = envelope.get("operation")
+    proposed = "measurement_projection" in envelope
+    withholding = "measurement_withhold" in envelope
+    if status in (*INTERPRETED, "measurement_mismatch"):
+        # Transport and operation interpretation must agree. HTTP success
+        # is not evidence of complete population coverage.
+        capture = envelope.get("capture")
+        if "capture" in envelope:
+            code = capture.get("http_status") if isinstance(capture, dict) else None
+            if (not isinstance(capture, dict) or capture.get("complete") is not True or
+                    (code is not None and (type(code) is not int or not 200 <= code < 300))):
+                reason = "positive status lacks a complete successful capture"
+                return {**result, "status_inconsistent": True, "status_reason": reason,
+                        **({"projection_rejected": reason} if proposed or withholding else {})}
+        if not already_interpreted:
+            # A caller-attested status must be the one CAT Cafe derives from
+            # the response, by the same derivation acquired responses get.
+            try:
+                derived = derive_status(name, envelope["data"], arguments)
+            except (KeyError, RemoteError, TypeError, AttributeError):
+                derived = None
+            if derived != status:
+                reason = (f"status {status} is not established by the response ({derived})"
+                          if derived else f"status {status} is not established by the response")
+                return {**result, "status_inconsistent": True, "status_reason": reason,
+                        **({"projection_rejected": reason} if proposed or withholding else {})}
+    if status == "ok" and name in OPERATIONS and OPERATIONS[name].collection in (
+            "array", "nullable_array"):
+        # The original data remains untouched. The interpretation establishes
+        # the canonical collection value and its source encoding.
+        result["collection_encoding"] = "null" if envelope["data"] is None else "array"
+    eligible = status in ("unverified_measurement", "inconclusive") and name in MEASUREMENT_OPERATIONS
+    if not eligible:
+        if proposed or withholding:
+            result["projection_rejected"] = "operation or status carries no measurement"
+        return result
+    value = envelope["data"]
+    if name.startswith("jobs.") and value.get("status") != "completed":
+        return {**result, "projection_rejected": "job is not completed",
+                "status_inconsistent": True}
+    captured = envelope.get("capture")
+    try:
+        capture = None
+        if "capture" in envelope:
+            if (not isinstance(captured, dict) or captured.get("complete") is not True or
+                    captured.get("encoding") != "base64" or
+                    not isinstance(captured.get("body"), str)):
+                return {**result, "projection_rejected": "measurement needs a complete capture",
+                        "status_inconsistent": True}
+            raw = base64.b64decode(captured["body"], validate=True)
+            code = captured.get("http_status")
+            if (type(captured.get("bytes")) is not int or len(raw) != captured["bytes"] or
+                    hashlib.sha256(raw).hexdigest() != captured.get("sha256") or
+                    (code is not None and (type(code) is not int or not 200 <= code < 300)) or
+                    canonical(decode(raw)) != canonical(value)):
+                return {**result, "projection_rejected": "measurement capture differs from evidence",
+                        "status_inconsistent": True}
+            capture = Capture(raw, True, code)
+        projection = measurement_projection(name, value, capture)
+        if projection is None:
+            raise ContractError("response does not carry completed measurements")
+        if withholding:
+            projection = select_measurements(projection, envelope["measurement_withhold"])
+        if proposed and canonical(envelope["measurement_projection"]) != canonical(projection):
+            raise ContractError("supplied projection differs from canonical interpretation")
+        return {**result, "measurement_projection": projection}
+    except (ValueError, TypeError, RecursionError, UnicodeError) as exc:
+        return {**result, "projection_rejected": str(exc)[:256] or type(exc).__name__}
+
+
+def paired(args):
+    """Compare one attested measurement identity over an explicit population."""
+    identity = args["measurement_id"]
+    if not identity.strip():
+        raise ContractError("measurement identity must not be blank")
+    seen, rows, deltas = set(), [], []
+    counts = {k: 0 for k in ("better", "worse", "equal", "unavailable", "incomparable")}
+
+    def score(side):
+        if side["status"] != "observed":
+            if set(side) != {"status"}:
+                raise ContractError("unobserved measurement cannot carry a score")
+            return None
+        if set(side) != {"status", "measurement_id", "score"} or not side["measurement_id"].strip():
+            raise ContractError("observed measurement requires identity and score")
+        text = side["score"]
+        return decimal_score(text)
+
+    for case in args["cases"]:
+        cid = case["id"]
+        if not cid.strip() or cid in seen:
+            raise ContractError("case identities must be nonempty and unique")
+        seen.add(cid)
+        a, b = case["baseline"], case["candidate"]
+        av, bv = score(a), score(b)
+        row = {"id": cid, "baseline_status": a["status"], "candidate_status": b["status"]}
+        if av is None or bv is None:
+            disposition = "unavailable"
+        elif a["measurement_id"] != identity or b["measurement_id"] != identity:
+            disposition = "incomparable"
+        else:
+            delta = bv - av
+            deltas.append(delta)
+            row["delta"] = str(delta)
+            directed = delta if args["direction"] == "higher" else -delta
+            disposition = "better" if directed > 0 else "worse" if directed < 0 else "equal"
+        row["disposition"] = disposition
+        counts[disposition] += 1
+        rows.append(row)
+    return {"measurement_id": identity, "direction": args["direction"],
+            "total": len(seen), "comparable": len(deltas), "counts": counts,
+            "mean_delta": str(sum(deltas, Fraction()) / len(deltas)) if deltas else None,
+            "rows": rows, "coverage": "supplied_cases_only", "arithmetic": "exact_rational"}
+
+
+def local(name, args):
+    if name == "compare.paired":
+        return paired(args)
+    if name == "datasets.fingerprint":
+        examples = args["examples"]
+        return {"sha256": hashlib.sha256(canonical(examples).encode("utf-8")).hexdigest(),
+                "records": len(examples), "coverage": "supplied_examples_only",
+                "encoding": "sorted-json-keys-utf8-v1", "order_sensitive": True}
+    counts = {k: 0 for k in ("true_pass", "true_fail", "false_pass", "false_fail", "inconclusive")}
+    seen = set()
+    disagreements = []
+    for case in args["cases"]:
+        identity = case["id"]
+        if not identity.strip() or identity in seen:
+            raise ContractError("case identities must be nonempty and unique")
+        seen.add(identity)
+        ref, result = case["reference"], case["candidate"]
+        if result == "inconclusive":
+            key = "inconclusive"
+        elif ref == result:
+            key = "true_" + result
+        else:
+            key = "false_" + result
+        counts[key] += 1
+        if key.startswith("false_") or key == "inconclusive":
+            disagreements.append({"id": identity, "outcome": key})
+    return {"counts": counts, "total": len(seen), "disagreements": disagreements,
+            "coverage": "supplied_cases_only"}
+
+
+def interpret(name, value, arguments=None):
+    if name not in OPERATIONS and name not in LOCAL:
+        raise RemoteError("unknown operation")
+    collection = OPERATIONS[name].collection if name in OPERATIONS else ""
+    if collection in ("array", "nullable_array"):
+        if isinstance(value, list) or (collection == "nullable_array" and value is None):
+            return "ok"
+        raise RemoteError("unrecognized collection response")
+    if collection:
+        if isinstance(value, dict) and isinstance(value.get(collection), list):
+            return "ok"
+        raise RemoteError("unrecognized wrapped collection response")
+    if value is None:
+        raise RemoteError("response has no data")
+    arguments = arguments or {}
+    if name == "traces.get":
+        if not isinstance(value, dict) or not isinstance(value.get("trace_id"), str):
+            raise RemoteError("unrecognized trace response")
+        if "trace_id" in arguments and value["trace_id"] != arguments["trace_id"]:
+            raise RemoteError("trace response identity differs from request")
+    if name == "traces.node":
+        if not isinstance(value, dict) or not isinstance(value.get("trace_id"), str):
+            raise RemoteError("unrecognized trace node response")
+        if "trace_id" in arguments and value["trace_id"] != arguments["trace_id"]:
+            raise RemoteError("trace response identity differs from request")
+        if "node_id" in arguments and value.get("id") != arguments["node_id"]:
+            raise RemoteError("node response identity differs from request")
+    if name == "traces.search":
+        if not isinstance(value, dict) or not isinstance(value.get("traces"), list) or type(value.get("has_more")) is not bool:
+            raise RemoteError("unrecognized trace search response")
+        more = value["has_more"]
+        cursor = value.get("next_cursor")
+        if (cursor is not None and not isinstance(cursor, str)) or more != bool(cursor):
+            raise RemoteError("inconsistent trace continuation")
+        if any(type(value.get(k, False)) is not bool for k in ("truncated", "incomplete")):
+            raise RemoteError("unrecognized coverage flags")
+        return "partial" if more or value.get("truncated") or value.get("incomplete") else "ok"
+    if name in {"rules.preview", "rules.backfill"}:
+        if not isinstance(value, dict) or any(type(value.get(k)) is not bool for k in ("complete", "incomplete")):
+            raise RemoteError("unrecognized backfill response")
+        return "partial" if not value["complete"] or value["incomplete"] or value.get("traces_unreadable") else "ok"
+    if name == "evaluators.test":
+        if not isinstance(value, dict):
+            raise RemoteError("unrecognized evaluator response")
+        if value.get("error"):
+            return "measurement_failed"
+        scores = value.get("scores")
+        if scores is not None and not isinstance(scores, list):
+            raise RemoteError("unrecognized evaluator scores")
+        return "unverified_measurement" if scores else "inconclusive"
+    if name in {"jobs.submit", "jobs.get", "jobs.replay"}:
+        if not isinstance(value, dict) or not isinstance(value.get("id"), str) or not value["id"]:
+            raise RemoteError("unrecognized job response")
+        if name == "jobs.get" and "job_id" in arguments and value["id"] != arguments["job_id"]:
+            raise RemoteError("job response identity differs from request")
+        status = value.get("status")
+        if not isinstance(status, str):
+            raise RemoteError("unrecognized job status")
+        if status in {"pending", "running"}:
+            return "pending"
+        if status == "completed":
+            scores = value.get("scores")
+            if scores is not None and not isinstance(scores, list):
+                raise RemoteError("unrecognized evaluator scores")
+            return "unverified_measurement" if scores else "inconclusive"
+        if status in {"failed", "skipped"}:
+            return "measurement_failed"
+        raise RemoteError("unrecognized job status")
+    # Generic operations acknowledge a response, not population coverage.
+    if not isinstance(value, (dict, list)):
+        raise RemoteError("unrecognized response shape")
+    return "ok"
+
+
+def plan(name, args, client=None):
+    """Decide everything that does not require I/O. Never contacts the server.
+
+    A ContractError here is a deterministic local rejection: nothing was sent.
+    Local operations are computed here because they are pure.
+    """
+    contract = describe(name)
+    validate(args, contract["arguments"])
+    if name in LOCAL:
+        return {"operation": name, "effect": "local", "data": local(name, args)}
+    op = OPERATIONS[name]
+    if client is None:
+        raise ContractError("remote operation requires an explicit client")
+    path = op.path.format(**{k: segment(args[k]) for k in op.fields.split()})
+    if not op.global_route:
+        path = "/api/projects/" + segment(client.project) + path
+    query = {k: args[k] for k in op.query.split() if k in args}
+    body = dict(args["body"]) if op.body else None
+    if name in {"rules.preview", "rules.backfill"}:
+        if not isinstance(body.get("from"), str) or not isinstance(body.get("to"), str) or type(body.get("limit")) is not int or not 1 <= body["limit"] <= 10000:
+            raise ContractError("backfill requires explicit from, to and limit")
+        forced = name == "rules.preview"
+        if "dry_run" in body and body["dry_run"] is not forced:
+            # Never silently reverse an explicit flag (true would become a
+            # real, paid backfill).
+            raise ContractError("rules.preview is always a dry run and rules.backfill never is; "
+                                "omit dry_run or choose the operation that matches it")
+        body["dry_run"] = forced
+    # Establish deterministic body encodability and the byte bound before
+    # the caller claims anything. The admitted snapshot fixes these values.
+    body_bytes(body)
+    urlencode(query)
+    return {"operation": name, "effect": op.effect, "method": op.method, "path": path,
+            "origin": client.url.rstrip("/"), "query": query, "body": body,
+            "scope": {k: v for k, v in scope_of(client).items() if k != "origin"},
+            "effective": {**args, **({"body": body} if op.body else {})}}
+
+
+def authorized(prepared, authorize):
+    """Return an immutable snapshot of the exact operation admitted by the host.
+
+    The host's authorize(operation, scope, effective) sees the whole scope,
+    origin included (scope_of): the target server is part of what it admits."""
+    snapshot = canonical(prepared)
+    fixed = decode(snapshot)
+    if fixed["effect"] not in {"local", "read"}:
+        if authorize is None or authorize(fixed["operation"], {"origin": fixed["origin"], **fixed["scope"]},
+                                          fixed["effective"]) is not True:
+            raise ContractError("operation requires explicit effect authorization")
+        if canonical(fixed) != snapshot:
+            raise ContractError("authorization callback changed admitted operation")
+    return Admitted(snapshot)
+
+
+def acquire(admitted, client):
+    """Realize the admitted operation; return bounded evidence before interpretation."""
+    if not isinstance(admitted, Admitted):
+        raise ContractError("acquire requires an admitted operation")
+    prepared = decode(admitted.snapshot)
+    name = prepared["operation"]
+    if prepared["effect"] == "local":
+        return {"operation": name, "status": "acquired", "data": prepared["data"]}
+    scope = prepared["scope"]
+    if client is None or scope_of(client) != {"origin": prepared["origin"], **scope}:
+        raise ContractError("client differs from admitted origin or scope")
+    read = prepared["effect"] == "read"
+    unknown = "failed" if read else "effect_unknown"
+    refused = "failed" if read else "rejected"
+    envelope = {"operation": name, "scope": scope}
+    try:
+        received = client.request(prepared["method"], prepared["path"],
+                                  prepared["query"], prepared["body"])
+    except NotSent as exc:
+        return {**envelope, "status": refused, "error": "request not sent: " + str(exc)}
+    except RemoteError as exc:
+        return {**envelope, "status": unknown, "error": str(exc)}
+    if isinstance(received, Capture):
+        return {**envelope, "status": "acquired", "capture": received.evidence()}
+    return {**envelope, "status": "acquired", "data": received}
+
+
+def interpret_acquired(envelope, arguments, effect):
+    """The standalone CLI and Gamelan use the same response interpretation."""
+    if envelope["status"] != "acquired":
+        return dict(envelope)
+    result = dict(envelope)
+    unknown = "effect_unknown" if effect in ("paid_or_compute", "write", "ongoing") else "failed"
+    capture = envelope.get("capture")
+    if "capture" in envelope:
+        try:
+            if not isinstance(capture, dict) or capture.get("encoding") != "base64":
+                raise ContractError("invalid capture encoding")
+            raw = base64.b64decode(capture["body"], validate=True)
+            if (type(capture.get("bytes")) is not int or len(raw) != capture["bytes"] or
+                    hashlib.sha256(raw).hexdigest() != capture.get("sha256")):
+                raise ContractError("capture identity mismatch")
+            code = capture.get("http_status")
+            if code is not None and (type(code) is not int or not 200 <= code < 300):
+                return {**result, "status": unknown, "error": f"HTTP {code}"}
+            if capture.get("complete") is not True:
+                return {**result, "status": unknown, "error": "incomplete response capture"}
+            value = decode(raw)
+            canonical(value).encode("utf-8")
+        except (ValueError, UnicodeError, RecursionError, TypeError, KeyError):
+            return {**result, "status": unknown, "error": "response is not admissible JSON/capture"}
+    else:
+        if "data" not in envelope:
+            return {**result, "status": unknown, "error": "acquired response has no data"}
+        value = envelope["data"]
+    try:
+        status = derive_status(envelope["operation"], value, arguments)
+    except (RemoteError, TypeError, AttributeError) as exc:
+        return {**result, "status": unknown, "error": str(exc), "data": value}
+    if status == "measurement_mismatch":
+        return {**result, "status": status,
+                "error": "expected evaluator revision not established", "data": value}
+    return {**result, "status": status, "data": value}
+
+
+def derive_status(name, value, arguments):
+    """The status CAT Cafe derives from a response: its interpretation, then
+    the expected-revision postcondition (a client-side check, so a response
+    otherwise interpretable but for another revision is measurement_mismatch).
+    The one derivation for acquired responses and attested envelopes alike."""
+    status = interpret(name, value, arguments)
+    if "expected_revision_id" not in (arguments or {}):
+        return status
+    expected = arguments["expected_revision_id"]  # null included: present, of another type
+    if name not in REVISION_POSTCONDITION or not isinstance(expected, str) or not expected:
+        # Arguments claimed by hand need not have met the operation schema.
+        raise TypeError("expected_revision_id is a non-empty string postcondition of "
+                        "jobs.submit and jobs.get only")
+    return "measurement_mismatch" if value.get("revision_id") != expected else status
+
+
+def admit_observation(envelope, arguments, effect):
+    """Canonical decision for acquired evidence or a caller-attested assertion.
+
+    For acquired captures, retain only a decision to decode the captured
+    data, not a second copy of the body. Generic decoding is deterministic.
+    """
+    acquired = envelope.get("status") == "acquired"
+    observed = interpret_acquired(envelope, arguments, effect) if acquired else envelope
+    decision = admit_measurement(observed, arguments, already_interpreted=acquired)
+    if observed.get("status") == "rejected" and effect in ("paid_or_compute", "write", "ongoing") and (
+            "capture" in observed or "data" in observed):
+        # rejected establishes that nothing was sent; any response evidence
+        # (a capture or response data) contradicts it.
+        evidence = "HTTP capture" if "capture" in observed else "response data"
+        decision.update(status_inconsistent=True,
+                        status_reason=f"{evidence} does not establish effect non-execution")
+    if acquired:
+        decision["observed_status"] = observed["status"]
+        if "error" in observed:
+            decision["observed_error"] = observed["error"]
+        if "data" in observed and "data" not in envelope:
+            decision["data_from_capture"] = True
+    return decision
+
+
+def send(admitted, client):
+    """Standalone composition: acquire, interpret, and present."""
+    if not isinstance(admitted, Admitted):
+        raise ContractError("send requires an admitted operation")
+    prepared = decode(admitted.snapshot)
+    acquired = acquire(admitted, client)
+    result = interpret_acquired(acquired, prepared.get("effective", {}), prepared["effect"])
+    decision = admit_measurement(result, prepared.get("effective", {}),
+                                 already_interpreted=acquired["status"] == "acquired")
+    for key in ("measurement_projection", "projection_rejected", "collection_encoding"):
+        if key in decision:
+            result[key] = decision[key]
+    if decision.get("status_inconsistent"):
+        result["status"] = ("effect_unknown" if prepared["effect"] in
+                            ("paid_or_compute", "write", "ongoing") else "failed")
+        result["error"] = decision.get("status_reason", decision.get("projection_rejected",
+                                                                     "inconsistent observation"))
+    return result
+
+
+def execute(name, args, client=None, authorize=None):
+    return send(authorized(plan(name, args, client), authorize), client)
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("operation", choices=["list", "describe", *OPERATIONS, *LOCAL])
+    parser.add_argument("subject", nargs="?", help="operation for describe")
+    group = parser.add_mutually_exclusive_group()
+    group.add_argument("--args", help="JSON argument object")
+    group.add_argument("--args-file", help="JSON argument object in a file")
+    parser.add_argument("--allow-effect", action="store_true", help="authorize this invocation only")
+    ns = parser.parse_args(argv)
+    # Only failures before anything executes are local rejections (exit 2).
+    try:
+        prepared = None
+        if ns.operation == "list":
+            result = [describe(name) for name in (*OPERATIONS, *LOCAL)]
+        elif ns.operation == "describe":
+            result = describe(ns.subject)
+        else:
+            if ns.subject is not None:
+                raise ContractError("unexpected positional argument")
+            if ns.args_file:
+                with open(ns.args_file, "rb") as f:
+                    raw = f.read(MAX_BYTES + 1)
+                if len(raw) > MAX_BYTES:
+                    raise ContractError("argument file exceeds byte budget")
+                args = decode(raw)
+            else:
+                args = decode(ns.args or "{}")
+            client = None if ns.operation in LOCAL else Client.from_env()
+            prepared = authorized(plan(ns.operation, args, client), lambda *_: ns.allow_effect)
+    except (ContractError, OSError, ValueError, RecursionError) as exc:
+        # Nothing executed: exit 2 even if the rejection cannot be written.
+        return emit(canonical({"operation": ns.operation, "status": "rejected", "error": str(exc)}),
+                    2, 2, f"{ns.operation} was rejected before execution; the rejection could not be written")
+    if prepared is not None:
+        result = send(prepared, client)
+    code = 1 if isinstance(result, dict) and result.get("status") in {"failed", "rejected", "effect_unknown", "measurement_failed", "measurement_mismatch"} else 0
+    # The operation already ran: never report it as rejected. A lost result
+    # exits 1; treat a sent effect as ambiguous.
+    return emit(canonical(result), code, 1, f"{ns.operation} ran, but its result could not be written")
+
+
+def emit(text, code, lost, context):
+    """Write one JSON result, returning code, or lost if stdout fails.
+
+    stdout to a pipe is block-buffered: flush here, so a loss is known now;
+    settle_streams keeps interpreter exit from replacing the status.
+    """
+    try:
+        print(text)
+        sys.stdout.flush()
+    except (OSError, ValueError, AttributeError) as exc:  # closed, or no stdout at all
+        # The result may be the only record of an effect (a job ID): keep it
+        # on stderr; with stderr closed (None), print(file=None) would write
+        # to stdout.
+        if sys.stderr is not None:
+            with contextlib.suppress(OSError, ValueError, AttributeError):
+                print(f"{context}: {exc}; it follows:", file=sys.stderr)
+                print(text, file=sys.stderr)
+                sys.stderr.flush()
+        return lost
+    return code
+
+
+def settle_streams():
+    """Interpreter exit flushes stdout and stderr, and a failed flush there
+    replaces the exit status with 120. Flush both now, and point a stream
+    that cannot be written at /dev/null, so the status stands whatever was
+    lost (stdout and stderr may both be a closed pipe: `2>&1 | head`)."""
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.flush()
+        except (OSError, ValueError, AttributeError):  # closed pipe or file, or None
+            with contextlib.suppress(OSError, ValueError, AttributeError):
+                devnull = os.open(os.devnull, os.O_WRONLY)
+                try:
+                    os.dup2(devnull, stream.fileno())
+                finally:
+                    os.close(devnull)
+
+
+if __name__ == "__main__":
+    try:
+        exit_status = main()
+    finally:
+        settle_streams()
+    sys.exit(exit_status)

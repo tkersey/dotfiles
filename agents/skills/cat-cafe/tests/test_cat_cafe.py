@@ -1,0 +1,701 @@
+import base64
+import http.client
+import io
+import json
+import os
+import socket
+import sys
+import threading
+import unittest
+from contextlib import redirect_stdout
+from pathlib import Path
+from unittest.mock import patch
+from urllib.error import HTTPError
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+from cat_cafe import (Client, ContractError, RemoteError, authorized, execute, main, plan,
+                      send)
+
+
+class FakeClient:
+    project = "p"
+    workspace = "w"
+    url = "https://example.invalid"
+
+    def __init__(self, result):
+        self.result = result
+        self.calls = []
+
+    def request(self, *args):
+        self.calls.append(args)
+        if isinstance(self.result, Exception):
+            raise self.result
+        return self.result
+
+
+class Tests(unittest.TestCase):
+    def test_scope_and_coverage(self):
+        client = FakeClient({"traces": [], "has_more": True, "next_cursor": "next"})
+        result = execute("traces.search", {"limit": 10}, client)
+        self.assertEqual(result["status"], "partial")
+        self.assertEqual(client.calls, [("GET", "/api/projects/p/traces", {"limit": 10}, None)])
+        client.result = {"traces": [], "has_more": False, "incomplete": True}
+        self.assertEqual(execute("traces.search", {}, client)["status"], "partial")
+        for args in ({}, {"experiment_a": "", "experiment_b": "b"}):
+            with self.assertRaises(ContractError):
+                execute("experiments.compare", args, client)
+        self.assertEqual(len(client.calls), 2)
+
+    def test_local_rejections_precede_io(self):
+        client = FakeClient({})
+        for name, args in (("rules.backfill", {"rule_id": "r", "body": {"to": "b", "limit": 1}}),
+                           ("calibrate.binary", {"cases": [{"id": "", "reference": "pass",
+                                                            "candidate": "pass"}]})):
+            with self.assertRaises(ContractError):
+                plan(name, args, client)
+        self.assertFalse(client.calls)
+
+    def test_uninterpretable_response_is_retained(self):
+        response = {"id": "job-777", "status": "queued"}
+        effect = execute("jobs.submit", {"body": {"trace_id": "t"}}, FakeClient(response),
+                         lambda *_: True)
+        self.assertEqual((effect["status"], effect["data"]), ("effect_unknown", response))
+        read = execute("jobs.get", {"job_id": "job-777"}, FakeClient(response))
+        self.assertEqual((read["status"], read["data"]), ("failed", response))
+
+    def test_truncated_response_is_a_remote_failure(self):
+        client = Client("https://example.invalid", "w", "p")
+        with patch("urllib.request.OpenerDirector.open",
+                   side_effect=http.client.IncompleteRead(b"{")):
+            self.assertEqual(execute("traces.search", {"limit": 1}, client)["status"], "failed")
+            self.assertEqual(execute("jobs.submit", {"body": {}}, client,
+                                     lambda *_: True)["status"], "effect_unknown")
+
+    def test_refuse_scope_override_and_bad_path(self):
+        client = FakeClient({})
+        for args in ({"trace_id": "../x"}, {"trace_id": ".."}, {"trace_id": "t", "project": "other"}):
+            with self.assertRaises(ContractError):
+                execute("traces.get", args, client)
+        self.assertFalse(client.calls)
+
+    def test_effect_authorization_and_ambiguity(self):
+        client = FakeClient(RemoteError("lost response"))
+        args = {"body": {"trace_id": "t", "evaluator_template_id": "e"}}
+        with self.assertRaises(ContractError):
+            execute("jobs.submit", args, client)
+        self.assertFalse(client.calls)
+        seen = []
+        result = execute("jobs.submit", args, client, lambda name, scope, payload: seen.append(scope) or (
+                         name == "jobs.submit" and scope["project"] == "p" and payload == args))
+        self.assertEqual(result["status"], "effect_unknown")
+        # The host admits the target server too: the whole scope, origin included.
+        self.assertEqual(seen, [{"origin": client.url.rstrip("/"), "workspace": client.workspace,
+                                 "project": client.project}])
+        self.assertEqual(len(client.calls), 1)
+
+    def test_preview_cannot_mutate(self):
+        client = FakeClient({"complete": True, "incomplete": False})
+        args = {"rule_id": "r", "body": {"from": "a", "to": "b", "limit": 1}}
+        execute("rules.preview", args, client)
+        self.assertIs(client.calls[0][3]["dry_run"], True)
+        self.assertNotIn("dry_run", args["body"])
+        execute("rules.preview", {**args, "body": {**args["body"], "dry_run": True}}, client)
+        # A conflicting explicit flag is refused, never reversed: a backfill
+        # asked to be a dry run must not become a real, paid one.
+        for name, flag in (("rules.preview", False), ("rules.backfill", True)):
+            with self.subTest(name=name), self.assertRaisesRegex(ContractError, "always a dry run"):
+                plan(name, {"rule_id": "r", "body": {**args["body"], "dry_run": flag}}, client)
+        with self.assertRaises(ContractError):
+            execute("rules.preview", {"rule_id": "r", "body": {}}, client)
+
+    def test_measurement_is_not_transport_success(self):
+        for payload, status in [
+            ({"id": "j", "status": "pending"}, "pending"),
+            ({"id": "j", "status": "failed"}, "measurement_failed"),
+            ({"id": "j", "status": "completed"}, "inconclusive"),
+            ({"id": "j", "status": "completed", "scores": [{"score": 0}]}, "unverified_measurement"),
+        ]:
+            self.assertEqual(execute("jobs.get", {"job_id": "j"}, FakeClient(payload))["status"], status)
+        result = execute("evaluators.test", {"body": {}}, FakeClient({"error": {"kind": "timeout"}}), lambda *_: True)
+        self.assertEqual(result["status"], "measurement_failed")
+
+    def test_local_calibration_and_fingerprint(self):
+        cases = [{"id": "a", "reference": "fail", "candidate": "pass"},
+                 {"id": "b", "reference": "pass", "candidate": "inconclusive"}]
+        result = execute("calibrate.binary", {"cases": cases})["data"]
+        self.assertEqual(result["counts"]["false_pass"], 1)
+        self.assertEqual(result["counts"]["inconclusive"], 1)
+        with self.assertRaises(ContractError):
+            execute("calibrate.binary", {"cases": cases * 2})
+        with self.assertRaises(ContractError):  # blank, as compare.paired refuses
+            execute("calibrate.binary", {"cases": [{"id": " ", "reference": "pass", "candidate": "fail"}]})
+        a = execute("datasets.fingerprint", {"examples": [{"b": 2, "a": 1}]})["data"]
+        b = execute("datasets.fingerprint", {"examples": [{"a": 1, "b": 2}]})["data"]
+        self.assertEqual(a, b)
+        self.assertEqual(a["coverage"], "supplied_examples_only")
+
+    def test_capture_precedes_json_interpretation(self):
+        client = Client("https://example.invalid", "w", "p")
+        # JSON is UTF-8 only: a BOM or UTF-16 body is not interpreted here,
+        # exactly as Gamelan's admission refuses the same bytes.
+        for raw in (b'{"id":"j","status":"pending","status":"completed"}',
+                    b'{"id":"j","status":[]}', b'{"score":1e400}', b'\xff',
+                    b'\xef\xbb\xbf{"id":"j","status":"pending"}',
+                    '{"id":"j","status":"pending"}'.encode("utf-16")):
+            with patch("urllib.request.OpenerDirector.open", return_value=io.BytesIO(raw)):
+                observed = execute("jobs.get", {"job_id": "j"}, client)
+            self.assertEqual(observed["status"], "failed")
+            self.assertEqual(base64.b64decode(observed["capture"]["body"]), raw)
+            self.assertTrue(observed["capture"]["complete"])
+
+    def test_poll_cannot_return_different_job(self):
+        response = {"id": "wrong", "status": "completed", "scores": [{"score": 1}]}
+        observed = execute("jobs.get", {"job_id": "wanted"}, FakeClient(response))
+        self.assertEqual(observed["status"], "failed")
+        self.assertEqual(observed["data"], response)
+
+    def test_admitted_operation_is_not_mutable_plan(self):
+        client = FakeClient({"id": "j", "status": "pending"})
+        prepared = plan("jobs.submit", {"body": {"trace_id": "a"}}, client)
+        with self.assertRaises(ContractError):
+            send(prepared, client)
+        def mutate(operation, scope, args):
+            args["body"]["trace_id"] = "other"
+            return True
+        with self.assertRaises(ContractError):
+            authorized(prepared, mutate)
+        admitted = authorized(prepared, lambda *_: True)
+        prepared["body"]["trace_id"] = "b"
+        send(admitted, client)
+        self.assertEqual(client.calls[0][3], {"trace_id": "a"})
+
+    def test_oversize_body_rejected_during_planning(self):
+        with patch("cat_cafe.MAX_BYTES", 16):
+            with self.assertRaises(ContractError):
+                plan("jobs.submit", {"body": {"trace_id": "a" * 20}}, FakeClient({}))
+
+    def test_header_values_are_validated_locally(self):
+        for kwargs in ({"token": "secret\r\n"}, {"token": "two words"}, {"token": "é"},
+                       {"workspace": "w\x00"}, {"project": "工"},
+                       {"url": "https://example.invalid:bad"},
+                       {"url": "https://example.invalid:99999"},
+                       {"url": "https://" + "a" * 64 + ".invalid"},
+                       {"url": "http://éxample.invalid"},
+                       {"url": "http://exa\nmple.invalid"}, {"url": "http://exa\tmple.invalid"},
+                       {"url": "http://example.invalid "}, {"url": "http://example.invalid "},
+                       {"url": "http://example .invalid"}, {"url": "http://example%20.invalid"},
+                       {"url": "http://example.invalid?"}, {"url": "http://example.invalid#"},
+                       {"url": "http://example.invalid:"}):
+            values = {"url": "https://example.invalid", "workspace": "w", "project": "p",
+                      **kwargs}
+            with self.assertRaises(ContractError):
+                Client(**values)
+        # Headers (Latin-1, edge-trimmed) and the path (UTF-8) must name one
+        # scope: printable ASCII only, without edge spaces.
+        for workspace in ("équipe", " w", "w "):
+            with self.subTest(workspace=workspace), self.assertRaisesRegex(ContractError, "printable ASCII"):
+                Client("https://example.invalid", workspace, "p", "abc.DEF-123_~+/=")
+        Client("https://example.invalid", "my team", "p", "abc.DEF-123_~+/=")
+        Client("https://example.invalid:8443", "w", "p")
+        # Container service names may contain underscores.
+        Client("http://cat_cafe:8080", "w", "p")
+        with self.assertRaisesRegex(ContractError, "scheme must be lowercase"):
+            Client("HTTP://example.invalid", "w", "p")
+        with self.assertRaisesRegex(ContractError, "xn--xample-9ua.invalid"):
+            Client("http://éxample.invalid", "w", "p")
+        Client("http://xn--xample-9ua.invalid", "w", "p")
+        Client("http://[::1]:8080", "w", "p")
+
+    def test_unsent_request_is_rejected_not_ambiguous(self):
+        listener = socket.socket()
+        listener.bind(("127.0.0.1", 0))
+        port = listener.getsockname()[1]
+        listener.close()
+        client = Client(f"http://127.0.0.1:{port}", "w", "p")
+        effect = execute("jobs.submit", {"body": {}}, client, lambda *_: True)
+        self.assertEqual(effect["status"], "rejected")
+        self.assertTrue(effect["error"].startswith("request not sent"))
+        self.assertEqual(execute("traces.get", {"trace_id": "t"}, client)["status"], "failed")
+        env = {"CAT_CAFE_URL": f"http://127.0.0.1:{port}", "CAT_CAFE_WORKSPACE": "w",
+               "CAT_CAFE_PROJECT": "p"}
+        with patch.dict(os.environ, env, clear=True), redirect_stdout(io.StringIO()):
+            self.assertEqual(main(["jobs.submit", "--args", '{"body":{}}', "--allow-effect"]), 1)
+
+    def test_http_refusal_does_not_establish_effect_non_execution(self):
+        client = Client("https://example.invalid", "w", "p")
+        for code in (400, 401, 403, 422, 429, 409, 503):
+            error = HTTPError("https://example.invalid", code, "x", {}, io.BytesIO(b'{"detail":1}'))
+            with patch("urllib.request.OpenerDirector.open", side_effect=error):
+                observed = execute("jobs.submit", {"body": {}}, client, lambda *_: True)
+            self.assertEqual(observed["status"], "effect_unknown", code)
+            self.assertEqual(observed["capture"]["http_status"], code)
+            self.assertEqual(base64.b64decode(observed["capture"]["body"]), b'{"detail":1}')
+            error = HTTPError("https://example.invalid", code, "x", {}, io.BytesIO(b""))
+            with patch("urllib.request.OpenerDirector.open", side_effect=error):
+                self.assertEqual(execute("jobs.get", {"job_id": "j"}, client)["status"], "failed")
+
+    def test_interrupted_body_keeps_received_prefix(self):
+        class Interrupted:
+            status, length = 200, 100
+
+            def __init__(self):
+                self.chunks = [b'{"id":"j",']
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *exc):
+                return False
+
+            def read(self, size):
+                if self.chunks:
+                    return self.chunks.pop()
+                raise TimeoutError("timed out")
+
+        client = Client("https://example.invalid", "w", "p")
+        with patch("urllib.request.OpenerDirector.open", return_value=Interrupted()):
+            observed = execute("jobs.submit", {"body": {}}, client, lambda *_: True)
+        self.assertEqual(observed["status"], "effect_unknown")
+        self.assertFalse(observed["capture"]["complete"])
+        self.assertEqual(base64.b64decode(observed["capture"]["body"]), b'{"id":"j",')
+
+    def test_paired_comparison_preserves_missingness_and_measurement_identity(self):
+        def observed(value, identity="v1"):
+            return {"status": "observed", "measurement_id": identity, "score": value}
+        args = {"measurement_id": "v1", "direction": "higher", "cases": [
+            {"id": "a", "baseline": observed("0.7"), "candidate": observed("0.9")},
+            {"id": "b", "baseline": {"status": "missing"}, "candidate": observed("0.9")},
+            {"id": "c", "baseline": observed("0.8"), "candidate": observed("0.9", "v2")},
+            {"id": "d", "baseline": observed("0.6"), "candidate": observed("0.8")},
+            {"id": "e", "baseline": observed("0"), "candidate": observed("0")},
+        ]}
+        result = execute("compare.paired", args)["data"]
+        self.assertEqual(result["counts"], {"better": 2, "worse": 0, "equal": 1,
+                                           "unavailable": 1, "incomparable": 1})
+        self.assertEqual((result["total"], result["comparable"], result["mean_delta"]), (5, 3, "2/15"))
+        self.assertNotIn("delta", result["rows"][1])
+        self.assertNotIn("delta", result["rows"][2])
+        lower = execute("compare.paired", {**args, "direction": "lower"})["data"]
+        self.assertEqual(lower["counts"]["worse"], 2)
+        self.assertEqual(lower["mean_delta"], "2/15")
+        absent = execute("compare.paired", {**args, "cases": args["cases"][1:3]})["data"]
+        self.assertIsNone(absent["mean_delta"])
+        for invalid in ([args["cases"][0]] * 2,
+                        [{"id":"z", "baseline":{"status":"missing", "score":"0"},
+                          "candidate":observed("1")}],
+                        [{"id":"z", "baseline":observed("NaN"), "candidate":observed("1")}],
+                        [{"id":"z", "baseline":observed("1e999999"), "candidate":observed("1")}],
+                        [{"id":"z", "baseline":observed("1e1000"), "candidate":observed("1")}],
+                        [{"id":"z", "baseline":observed(".5"), "candidate":observed("1")}]):
+            with self.assertRaises(ContractError):
+                execute("compare.paired", {**args, "cases": invalid})
+        # Encoders emit exponents for small values (Go: 1e-07); exact either way.
+        exponent = execute("compare.paired", {**args, "cases": [
+            {"id": "x", "baseline": observed("1e-07"), "candidate": observed("2E-7")},
+            {"id": "y", "baseline": observed("-2.5e+2"), "candidate": observed("-250")}]})["data"]
+        self.assertEqual([r["delta"] for r in exponent["rows"]], ["1/10000000", "0"])
+
+    def test_typed_measurements_preserve_numeric_kind_and_provenance(self):
+        raw = (b'{"id":"j","status":"completed","revision_id":"r1","scores":['
+               b'{"metric_name":"int","score_type":"binary","score":1},'
+               b'{"metric_name":"decimal","score_type":"continuous","score":0.850},'
+               b'{"metric_name":"exp","score_type":"continuous","score":1e-07},'
+               b'{"metric_name":"text","score_type":"continuous","score":"0.850"},'
+               b'{"metric_name":"bool","score_type":"binary","score":true},'
+               b'{"metric_name":"missing","score_type":"continuous"},'
+               b'{"metric_name":"categorical","score_type":"categorical","label":"ok"},'
+               b'{"metric_name":"invalid_binary","score_type":"binary","score":2},'
+               b'{"metric_name":"duplicate","score_type":"continuous","score":0},'
+               b'{"metric_name":"duplicate","score_type":"continuous","score":1}]}')
+        import cat_cafe
+        result = execute("jobs.get", {"job_id":"j"}, FakeClient(cat_cafe.Capture(raw, True, 200)))
+        projection = result["measurement_projection"]
+        self.assertEqual(projection["source"], "capture")
+        self.assertEqual(projection["capture_sha256"], result["capture"]["sha256"])
+        self.assertEqual(projection["revision_id"], "r1")
+        metrics = projection["metrics"]
+        for name, text in (("int","1"),("decimal","0.850"),("exp","1e-07")):
+            self.assertEqual(metrics[name]["status"], "numeric")
+            self.assertEqual(metrics[name]["value"], {"kind":"decimal","text":text})
+        for name in ("text","bool","invalid_binary","duplicate"):
+            self.assertEqual(metrics[name]["status"], "invalid")
+            self.assertNotIn("value", metrics[name])
+        self.assertEqual(metrics["missing"]["status"], "missing")
+        self.assertEqual(metrics["categorical"]["status"], "categorical")
+        normalized = execute("jobs.get", {"job_id":"j"}, FakeClient(cat_cafe.decode(raw)))
+        self.assertEqual(normalized["measurement_projection"]["source"], "normalized")
+        self.assertEqual(normalized["measurement_projection"]["metrics"]["decimal"]["value"]["text"], "0.85")
+
+    def test_canonical_interpretation_distinguishes_withholding_from_missingness(self):
+        import cat_cafe
+        value = {"id":"j","status":"completed","scores":[
+            {"metric_name":"m","score_type":"continuous","score_id":"s1","score":1},
+            {"metric_name":"n","score_type":"continuous"}]}
+        envelope = {"operation":"jobs.get","status":"unverified_measurement","data":value}
+        full = cat_cafe.admit_measurement(envelope)["measurement_projection"]
+        self.assertEqual(full["coverage"]["counts"]["numeric"], 1)
+        self.assertEqual(full["coverage"]["counts"]["missing"], 1)
+        selected = cat_cafe.admit_measurement({**envelope, "measurement_withhold":{"m":"not suitable for claim"}})
+        record = selected["measurement_projection"]["metrics"]["m"]
+        self.assertEqual(record, {"score_type":"continuous","score_id":"s1","status":"withheld",
+                                  "original_status":"numeric","reason":"not suitable for claim"})
+        self.assertEqual(selected["measurement_projection"]["coverage"]["counts"]["withheld"], 1)
+        self.assertEqual(selected["measurement_projection"]["coverage"]["counts"]["missing"], 1)
+        for bad in ({"unknown":"reason"}, {"m":""}, {"n":"reason"}):
+            self.assertIn("projection_rejected",
+                          cat_cafe.admit_measurement({**envelope,"measurement_withhold":bad}))
+        self.assertIn("projection_rejected", cat_cafe.admit_measurement({
+            **envelope, "measurement_projection":{**full, "metrics":{}}}))
+        args = {"measurement_id":"v1","direction":"higher","cases":[{
+            "id":"a","baseline":{"status":"observed","measurement_id":"v1","score":"1"},
+            "candidate":{"status":"withheld"}}]}
+        paired = execute("compare.paired",args)["data"]
+        self.assertEqual(paired["counts"]["unavailable"],1)
+        self.assertEqual(paired["rows"][0]["candidate_status"],"withheld")
+        self.assertIsNone(paired["mean_delta"])
+
+    def test_empty_collection_encoded_as_null_is_ok(self):
+        import cat_cafe
+        # A fresh server answers evaluators.list with `null` (an empty Go slice).
+        empty = execute("evaluators.list", {}, FakeClient(cat_cafe.Capture(b"null\n", True, 200)))
+        self.assertEqual((empty["status"], empty["data"]), ("ok", None))
+        missing = execute("evaluators.get", {"template_id": "t"},
+                          FakeClient(cat_cafe.Capture(b"null\n", True, 200)))
+        self.assertEqual(missing["status"], "failed")
+
+    def test_derived_statuses_must_match_their_response(self):
+        import cat_cafe
+        page = {"traces": [], "has_more": True, "next_cursor": "c"}
+        failed_job = {"id": "j", "status": "failed"}
+        for operation, status, data, consistent in (
+                ("traces.search", "ok", page, False),
+                ("traces.search", "partial", page, True),
+                ("jobs.get", "pending", failed_job, False),
+                ("traces.search", "ok", None, False),
+                ("traces.search", "failed", page, True),
+                ("jobs.submit", "effect_unknown", None, True)):
+            envelope = {"operation": operation, "status": status}
+            if data is not None:
+                envelope["data"] = data
+            decision = cat_cafe.admit_measurement(envelope)
+            self.assertEqual(decision["contract"], cat_cafe.INTERPRETATION_CONTRACT)
+            self.assertEqual("status_inconsistent" in decision, not consistent, (status, data))
+
+    def test_finite_number_outside_native_decoder_is_retained_not_success(self):
+        import cat_cafe
+        raw = b'{"id":"j","status":"completed","scores":[{"score":1e400}]}'
+        result = execute("jobs.get", {"job_id":"j"}, FakeClient(cat_cafe.Capture(raw, True, 200)))
+        self.assertEqual(result["status"], "failed")
+        self.assertNotIn("measurement_projection", result)
+        self.assertEqual(base64.b64decode(result["capture"]["body"]), raw)
+
+    def test_revision_expectation_is_postcondition_not_server_selector(self):
+        response = {"id": "j", "status": "pending", "revision_id": "v2"}
+        client = FakeClient(response)
+        args = {"body": {"trace_id": "t", "evaluator_template_id": "e"},
+                "expected_revision_id": "v1"}
+        result = execute("jobs.submit", args, client, lambda *_: True)
+        self.assertEqual(result["status"], "measurement_mismatch")
+        self.assertEqual(result["data"], response)
+        self.assertEqual(client.calls[0][3], args["body"])
+        result = execute("jobs.get", {"job_id":"j", "expected_revision_id":"v2"}, client)
+        self.assertEqual(result["status"], "pending")
+        self.assertEqual(client.calls[-1][2], {})
+
+    def test_stalled_socket_keeps_received_prefix(self):
+        listener = socket.socket()
+        listener.bind(("127.0.0.1", 0))
+        listener.listen(1)
+        released = threading.Event()
+
+        def serve():
+            conn, _ = listener.accept()
+            with conn:
+                conn.recv(65536)
+                conn.sendall(b"HTTP/1.1 200 OK\r\nContent-Length: 100\r\n\r\n"
+                             b'{"id":"job-777",')
+                released.wait(5)
+
+        server = threading.Thread(target=serve, daemon=True)
+        server.start()
+        try:
+            client = Client(f"http://127.0.0.1:{listener.getsockname()[1]}", "w", "p",
+                            timeout=0.5)
+            observed = execute("jobs.submit", {"body": {}}, client, lambda *_: True)
+        finally:
+            released.set()
+            server.join(5)
+            listener.close()
+        self.assertEqual(observed["status"], "effect_unknown")
+        self.assertFalse(observed["capture"]["complete"])
+        self.assertEqual(base64.b64decode(observed["capture"]["body"]), b'{"id":"job-777",')
+
+    def test_acquisition_precedes_interpretation_and_rejects_wrong_response(self):
+        import cat_cafe
+        raw = b'{"trace_id":"wrong","all_nodes":[]}'
+        client = FakeClient(cat_cafe.Capture(raw, True, 200))
+        prepared = cat_cafe.authorized(plan("traces.get", {"trace_id":"t"}, client), None)
+        with patch.object(cat_cafe, "interpret", side_effect=AssertionError("interpretation before custody")):
+            evidence = cat_cafe.acquire(prepared, client)
+        self.assertEqual(evidence["status"], "acquired")
+        self.assertNotIn("data", evidence)
+        self.assertEqual(base64.b64decode(evidence["capture"]["body"]), raw)
+        decision = cat_cafe.admit_observation(evidence, {"trace_id":"t"}, "read")
+        self.assertEqual(decision["observed_status"], "failed")
+        self.assertIn("identity differs", decision["observed_error"])
+
+    def test_positive_status_requires_eligible_response_and_successful_transport(self):
+        import cat_cafe
+        for name, data in (("traces.get", None),
+                           ("traces.get", {"trace_id":"wrong"}),
+                           ("unknown.operation", {}),
+                           ("traces.search", {"traces":[],"has_more":True,"next_cursor":7}),
+                           ("jobs.get", {"id":"j","status":"completed","scores":True})):
+            with self.assertRaises(RemoteError):
+                cat_cafe.interpret(name, data, {"trace_id":"t","job_id":"j"})
+        value = {"id":"j","status":"pending"}
+        raw = cat_cafe.canonical(value).encode()
+        envelope = {"operation":"jobs.get","status":"pending","data":value,
+                    "capture":cat_cafe.Capture(raw,True,503).evidence()}
+        self.assertTrue(cat_cafe.admit_observation(envelope,{"job_id":"j"},"read")["status_inconsistent"])
+
+    def test_loopback_ignores_ambient_http_proxy(self):
+        import cat_cafe
+        from urllib.request import ProxyHandler
+        client = Client("http://127.0.0.1:8000", "w", "p")
+        raw = b'{"trace_id":"t"}'
+        with patch.dict(os.environ, {"http_proxy":"http://proxy.invalid:8000","no_proxy":""}), \
+                patch("cat_cafe.build_opener", wraps=cat_cafe.build_opener) as opener, \
+                patch("urllib.request.OpenerDirector.open", return_value=io.BytesIO(raw)):
+            result = execute("traces.get", {"trace_id":"t"}, client)
+        self.assertEqual(result["status"], "ok")
+        self.assertTrue(any(isinstance(h, ProxyHandler) and h.proxies == {}
+                            for h in opener.call_args.args))
+
+    def test_observation_contract_conformance(self):
+        """Independent expected observations, not generated by the interpreter."""
+        import cat_cafe
+        contract = json.loads(Path(__file__).with_name("observation_contract.json").read_text())
+        self.assertEqual(cat_cafe.INTERPRETATION_CONTRACT, contract["contract"])
+
+        def expect(actual, required):
+            if isinstance(required, dict):
+                self.assertIsInstance(actual, dict)
+                for key, value in required.items():
+                    self.assertIn(key, actual)
+                    expect(actual[key], value)
+            elif isinstance(required, list):
+                self.assertIsInstance(actual, list)
+                self.assertEqual(len(actual), len(required))
+                for a, b in zip(actual, required):
+                    expect(a, b)
+            else:
+                self.assertIs(type(actual), type(required))
+                self.assertEqual(actual, required)
+
+        for case in contract["cases"]:
+            with self.subTest(case=case["name"]):
+                capture = cat_cafe.Capture(case["body"].encode(), case.get("complete", True),
+                                           case.get("http_status", 200))
+                arguments = case["arguments"]
+                effect = cat_cafe.describe(case["operation"])["effect"]
+                envelope = {"operation": case["operation"], "status": "acquired",
+                            "capture": capture.evidence()}
+                decision = cat_cafe.admit_observation(envelope, arguments, effect)
+                expect(decision, case["decision"])
+                for field in case.get("absent", []):
+                    self.assertNotIn(field, decision)
+                standalone = execute(case["operation"], arguments, FakeClient(capture),
+                                     lambda *_: True)
+                self.assertEqual(standalone["status"], case["decision"]["observed_status"])
+                for key in ("collection_encoding", "measurement_projection"):
+                    if key in case["decision"]:
+                        expect(standalone[key], case["decision"][key])
+
+    def test_missing_acquisition_is_not_a_nil_collection(self):
+        import cat_cafe
+        for extra in ({}, {"capture": None}):
+            decision = cat_cafe.admit_observation(
+                {"operation":"evaluators.list","status":"acquired",**extra}, {}, "read")
+            self.assertEqual(decision["observed_status"], "failed")
+            self.assertNotIn("collection_encoding", decision)
+
+    def test_cli_never_reports_an_executed_operation_as_rejected(self):
+        # The operation ran; failing to write its result (a non-UTF-8 stdout,
+        # a closed pipe) must not tell the caller that nothing happened.
+        ascii_out = io.TextIOWrapper(io.BytesIO(), encoding="ascii")
+        args = json.dumps({"cases": [{"id": "café", "reference": "pass", "candidate": "fail"}]})
+        with redirect_stdout(ascii_out), patch("sys.stderr", io.StringIO()) as err:
+            self.assertEqual(main(["calibrate.binary", "--args", args]), 1)
+        ascii_out.flush()
+        self.assertNotIn(b"rejected", ascii_out.buffer.getvalue())
+        self.assertIn("ran, but its result could not be written", err.getvalue())
+
+    def test_closed_pipe_after_execution_exits_1_and_says_so(self):
+        # stdout to a pipe is block-buffered: a closed reader surfaces at
+        # flush, which must happen before main returns, not at exit.
+        script = Path(__file__).resolve().parents[1] / "scripts" / "cat_cafe.py"
+        args = json.dumps({"cases": [{"id": "a", "reference": "pass", "candidate": "fail"}]})
+        read_end, write_end = os.pipe()
+        os.close(read_end)
+        try:
+            done = __import__("subprocess").run([sys.executable, str(script), "calibrate.binary", "--args", args],
+                                                stdout=write_end, stderr=-1, text=True, timeout=60)
+        finally:
+            os.close(write_end)
+        self.assertEqual(done.returncode, 1, done.stderr)
+        self.assertIn("ran, but its result could not be written", done.stderr)
+        self.assertEqual(json.loads(done.stderr.splitlines()[-1])["data"]["counts"]["false_fail"], 1)
+        self.assertNotIn("Exception ignored", done.stderr)
+        # stderr closed too (`2>&1 | head`): exit's flush must not make it 120.
+        read_end, write_end = os.pipe()
+        os.close(read_end)
+        try:
+            both = __import__("subprocess").run([sys.executable, str(script), "calibrate.binary", "--args", args],
+                                                stdout=write_end, stderr=write_end, timeout=60)
+        finally:
+            os.close(write_end)
+        self.assertEqual(both.returncode, 1)
+
+    def test_closed_pipe_keeps_a_rejection_exit_2(self):
+        # Nothing ran: the status must stay 2, not become the interpreter's 120.
+        script = Path(__file__).resolve().parents[1] / "scripts" / "cat_cafe.py"
+        read_end, write_end = os.pipe()
+        os.close(read_end)
+        try:
+            done = __import__("subprocess").run([sys.executable, str(script), "calibrate.binary", "--args", "{"],
+                                                stdout=write_end, stderr=-1, text=True, timeout=60)
+        finally:
+            os.close(write_end)
+        self.assertEqual(done.returncode, 2, done.stderr)
+        self.assertEqual(json.loads(done.stderr.splitlines()[-1])["status"], "rejected")
+        self.assertNotIn("Exception ignored", done.stderr)
+
+    def test_every_accepted_loopback_spelling_bypasses_proxies(self):
+        # Spellings the proxy bypass would not recognize as loopback are
+        # refused: a trailing dot, or a numeric host that is not a canonical
+        # dotted quad (127.1, 2130706433, 0x7f.1).
+        for url in ("http://localhost.:8080", "http://127.1:8080", "http://2130706433:8080",
+                    "http://0x7f.0.0.1:8080", "http://example.com.:8080"):
+            with self.subTest(url=url), self.assertRaises(ContractError):
+                Client(url, "w", "p")
+        for url in ("http://127.0.0.1:8080", "http://localhost:8080", "http://1e100.net"):
+            Client(url, "w", "p")
+
+    def test_an_origin_has_one_spelling(self):
+        # Each spelling would be a separate scope and grant identity.
+        for url, canonical in (("http://LOCALHOST:8000", "http://localhost:8000"),
+                               ("http://localhost:08000", "http://localhost:8000"),
+                               ("http://[0:0::1]:8000", "http://[::1]:8000"),
+                               ("http://[::A]:8000", "http://[::a]:8000"),
+                               ("http://localhost:80", "http://localhost"),
+                               ("https://example.com:443/", "https://example.com")):
+            with self.subTest(url=url), self.assertRaisesRegex(ContractError, __import__("re").escape(canonical) + "$"):
+                Client(url, "w", "p")
+        for url in ("http://localhost:8000", "http://[::1]:8000", "https://example.com:8443", "http://localhost/"):
+            Client(url, "w", "p")
+
+    def test_lost_result_never_falls_back_to_stdout(self):
+        # With stderr closed (None), print(file=sys.stderr) writes to stdout:
+        # the fallback must not add a non-JSON line where the result failed.
+        ascii_out = io.TextIOWrapper(io.BytesIO(), encoding="ascii")
+        args = json.dumps({"cases": [{"id": "café", "reference": "pass", "candidate": "fail"}]})
+        with redirect_stdout(ascii_out), patch("sys.stderr", None):
+            self.assertEqual(main(["calibrate.binary", "--args", args]), 1)
+        ascii_out.flush()
+        self.assertEqual(ascii_out.buffer.getvalue(), b"")
+
+    def test_loopback_is_one_predicate_for_validation_and_bypass(self):
+        import cat_cafe
+        for host in ("localhost", "cat.localhost", "127.0.0.1", "127.8.9.10", "::1"):
+            self.assertTrue(cat_cafe.loopback_host(host), host)
+        for host in ("example.com", "localhost.example", "10.0.0.1"):
+            self.assertFalse(cat_cafe.loopback_host(host), host)
+        with self.assertRaises(ContractError):  # a second spelling of 127.0.0.1
+            Client("http://[::ffff:127.0.0.1]:8080", "w", "p")
+        Client("http://cat.localhost:8080", "w", "p")
+        Client("http://[::1]:8080", "w", "p")
+
+    def test_an_attested_status_is_never_one_its_own_derivation_refuses(self):
+        # One owner of the expected-revision rule: whatever derive_status
+        # names for a response is admissible when attested.
+        import cat_cafe
+        # (An ill-formed postcondition derives no status at all; see
+        # test_attested_status_gets_the_acquired_derivation.)
+        for args, data in (({"job_id": "j", "expected_revision_id": "v1"},
+                            {"id": "j", "status": "pending", "revision_id": "v2"}),
+                           ({"job_id": "j"}, {"id": "j", "status": "pending", "revision_id": "v2"})):
+            with self.subTest(args=args):
+                derived = cat_cafe.derive_status("jobs.get", data, args)
+                decision = cat_cafe.admit_observation(
+                    {"operation": "jobs.get", "status": derived, "data": data}, args, "read")
+                self.assertFalse(decision.get("status_inconsistent", False), derived)
+
+    def test_failed_transport_records_a_proposed_projection_as_rejected(self):
+        import cat_cafe
+        envelope = {"operation": "jobs.get", "status": "unverified_measurement",
+                    "data": {"id": "j", "status": "completed", "scores": []},
+                    "capture": {"complete": False, "http_status": 200},
+                    "measurement_projection": {"metrics": {}}}
+        decision = cat_cafe.admit_measurement(envelope, {"job_id": "j"})
+        self.assertTrue(decision["status_inconsistent"])
+        self.assertEqual(decision["projection_rejected"], decision["status_reason"])
+
+    def test_local_manager_is_loaded_once(self):
+        # Every managed client and request uses it: compile server.py once.
+        import cat_cafe
+        self.assertIs(cat_cafe.local_manager(), cat_cafe.local_manager())
+
+    def test_attested_status_gets_the_acquired_derivation(self):
+        # Contract v4: an attested job status must be the one derived from
+        # its data, revision postcondition included, as for acquired data.
+        import cat_cafe
+        args = {"job_id": "j", "expected_revision_id": "v1"}
+        for status, data, consistent in (
+                ("pending", {"id": "j", "status": "pending", "revision_id": "v2"}, False),
+                ("measurement_mismatch", {"id": "j", "status": "pending", "revision_id": "v2"}, True),
+                ("measurement_mismatch", {"revision_id": "v2"}, False),
+                ("pending", {"id": "j", "status": "pending", "revision_id": "v1"}, True)):
+            with self.subTest(status=status, data=data):
+                decision = cat_cafe.admit_observation(
+                    {"operation": "jobs.get", "status": status, "data": data}, args, "read")
+                self.assertEqual(decision["contract"], "cat-cafe.observation/v7")
+                self.assertEqual(decision.get("status_inconsistent", False), not consistent)
+        # Contract v7: only the job operations take the postcondition, and
+        # only as a non-empty string; elsewhere no status is derived.
+        for name, arguments, data in (
+                ("traces.get", {"trace_id": "t", "expected_revision_id": "r"}, {"trace_id": "t"}),
+                ("jobs.get", {"job_id": "j", "expected_revision_id": 5}, {"id": "j", "status": "pending"}),
+                ("jobs.get", {"job_id": "j", "expected_revision_id": ""}, {"id": "j", "status": "pending"})):
+            with self.subTest(name=name, arguments=arguments):
+                decision = cat_cafe.admit_observation(
+                    {"operation": name, "status": "measurement_mismatch", "data": data}, arguments, "read")
+                self.assertTrue(decision["status_inconsistent"])
+        # A null postcondition is present, of another type: not absent.
+        decision = cat_cafe.admit_observation(
+            {"operation": "jobs.get", "status": "pending", "data": {"id": "j", "status": "pending"}},
+            {"job_id": "j", "expected_revision_id": None}, "read")
+        self.assertTrue(decision["status_inconsistent"])
+
+    def test_deeply_nested_arguments_are_a_local_rejection(self):
+        out = io.StringIO()
+        with redirect_stdout(out):
+            self.assertEqual(main(["calibrate.binary", "--args", "[" * 100000 + "]" * 100000]), 2)
+        self.assertEqual(json.loads(out.getvalue())["status"], "rejected")
+
+    def test_scripts_declare_their_python_floor(self):
+        # uv honors inline script metadata; without it the documented
+        # invocation can pick an older interpreter that cannot import them.
+        scripts = Path(__file__).resolve().parents[1] / "scripts"
+        for name in ("cat_cafe.py", "server.py"):
+            self.assertIn('# requires-python = ">=3.11"', (scripts / name).read_text().splitlines()[:5])
+
+    def test_client_refuses_insecure_credentials(self):
+        with self.assertRaises(ContractError):
+            Client("http://example.com", "w", "p", "token")
+        with self.assertRaises(ContractError):
+            Client("https://example.com/path", "w", "p")
+
+
+if __name__ == "__main__":
+    unittest.main()

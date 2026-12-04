@@ -1,0 +1,1971 @@
+"""Run with the pinned Gamelan SDK: uv run --with gamelan==0.0.11 python -m unittest discover -s tests."""
+import base64
+import contextlib
+import copy
+import hashlib
+import importlib.util
+import io
+import json
+from pathlib import Path
+import sqlite3
+import os
+from unittest.mock import patch
+import subprocess
+import sys
+import tempfile
+import unittest
+
+ROOT = Path(__file__).resolve().parents[1]
+CAT_DIR = ROOT.parent / "cat-cafe"
+spec = importlib.util.spec_from_file_location("gamelan_skill_cli", ROOT / "scripts/gamelan_cli.py")
+cli = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(cli)
+
+ENV = {"CAT_CAFE_URL": "https://example.invalid",
+       "CAT_CAFE_WORKSPACE": "w", "CAT_CAFE_PROJECT": "p"}
+SCOPE = {"origin": ENV["CAT_CAFE_URL"], "workspace": "w", "project": "p"}
+START = {"op": "event", "tag": "Start", "data": {}}
+
+
+def lit(value):
+    kind = {bool: "Bool", int: "Int", str: "Str"}[type(value)]
+    return {"op": "Lit", "value": {"type": kind, "value": value}}
+
+
+def rec(**fields):
+    return {"op": "Rec", "fields": [{"key": k, "val_expr": v} for k, v in fields.items()]}
+
+
+def field(key):
+    return {"op": "MGet", "map": {"op": "Ref", "name": "result"}, "key": lit(key),
+            "type_ann": "TStr"}
+
+
+def grant(run, occurrence, operation, arguments):
+    return {"run": run, "occurrence": occurrence, "operation": operation,
+            "scope": SCOPE, "arguments": arguments}
+
+
+class ContractTests(unittest.TestCase):
+    def setUp(self):
+        self.program = cli.read(ROOT / "assets/two-researchers.json")
+        self.trace = cli.read(ROOT / "assets/two-researchers.trace.json")
+        self.cat = cli.load_cat_cafe(CAT_DIR)
+
+    def store(self, path, operation=None, revision=None):
+        if operation is not None and operation["op"] in cli.RECEIPTS:
+            operation = {**operation, "run": cli.stored(path)["run"]}
+        return cli.stored(path, operation, revision)
+
+    @contextlib.contextmanager
+    def remote(self, **mock):
+        with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, ENV, clear=True), \
+                patch.object(cli, "load_cat_cafe", return_value=self.cat), \
+                patch.object(self.cat.Client, "request", **mock) as request:
+            yield Path(tmp) / "run.sqlite", request
+
+    def test_join_in_reverse_order(self):
+        partial = cli.simulate(self.program, self.trace[:-1])
+        self.assertEqual(partial["status"], "awaiting_effects")
+        self.assertEqual([item["id"] for item in partial["claimed"]], ["1.0"])
+        self.assertFalse(partial["state"]["done"])
+        result = cli.simulate(self.program, self.trace)
+        self.assertEqual(result["status"], "complete")
+        self.assertEqual(result["state"], {"successes": 2, "done": True})
+        self.assertEqual(result["ready"], [])
+        self.assertEqual(result["claimed"], [])
+        self.assertEqual([item["id"] for item in result["completed"]], ["1.1", "1.0"])
+
+    def test_failure_is_not_completion(self):
+        trace = copy.deepcopy(self.trace)
+        trace[-1]["outcome"] = "failed"
+        result = cli.simulate(self.program, trace)
+        self.assertEqual(result["status"], "quiescent")
+        self.assertFalse(result["state"]["done"])
+
+    def test_no_unclaimed_or_duplicate_resolution(self):
+        with self.assertRaises(ValueError):
+            cli.simulate(self.program, [self.trace[0], self.trace[-1]])
+        with self.assertRaises(ValueError):
+            cli.simulate(self.program, self.trace + [self.trace[-1]])
+
+    def test_invalid_key_and_same_batch_duplicate(self):
+        for key in ("unscoped", "Research:left"):
+            p = copy.deepcopy(self.program)
+            p["transducers"][0]["rules"][0]["emits"][1]["fields"][1]["val_expr"]["value"]["value"] = key
+            with self.assertRaises(ValueError):
+                cli.simulate(p, self.trace[:1])
+
+    def test_shadowing_and_forged_result(self):
+        for event in ({"op":"event","tag":"Start","data":{"successes":99}},
+                      {"op":"event","tag":"Start","data":{"key":"Research:left"}},
+                      {"op":"event","tag":"ResearchResult","data":{}}):
+            with self.assertRaises(ValueError):
+                cli.simulate(self.program, [event])
+
+    def test_durable_replay_and_stale_revision(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "run.sqlite"
+            run = cli.initialize(path, self.program)["run"]
+            for rev, op in enumerate(self.trace):
+                view = self.store(path, op, rev)
+                self.assertEqual(view, cli.stored(path))
+                bound_trace = [{**x, "run": run} if x["op"] in cli.RECEIPTS else x
+                               for x in self.trace[:rev+1]]
+                self.assertEqual(view, cli.simulate(self.program, bound_trace, run))
+                with self.assertRaises(ValueError):
+                    self.store(path, op, rev)
+                self.assertEqual(view, cli.stored(path))
+            with self.assertRaises(FileExistsError):
+                cli.initialize(path, self.program)
+
+    def test_runs_have_distinct_identities(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            a = cli.initialize(Path(tmp) / "a.sqlite", self.program)["run"]
+            b = cli.initialize(Path(tmp) / "b.sqlite", self.program)["run"]
+            self.assertNotEqual(a, b)
+
+    def test_failed_initialization_leaves_no_run_file(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "run.sqlite"
+            with patch.object(cli, "open_run", side_effect=sqlite3.OperationalError("disk")):
+                with self.assertRaises(sqlite3.OperationalError):
+                    cli.initialize(path, self.program)
+            self.assertFalse(path.exists())
+            cli.initialize(path, self.program)
+
+    def test_failed_operation_does_not_publish(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "run.sqlite"
+            cli.initialize(path, self.program)
+            view = self.store(path, self.trace[0], 0)
+            with self.assertRaises(ValueError):
+                self.store(path, self.trace[-1], 1)
+            self.assertEqual(view, cli.stored(path))
+
+    def test_replay_detects_divergence(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "run.sqlite"
+            cli.initialize(path, self.program)
+            self.store(path, self.trace[0], 0)
+            with contextlib.closing(sqlite3.connect(path)) as db, db:
+                db.execute("UPDATE journal SET successor='wrong'")
+            with self.assertRaises(ValueError):
+                cli.stored(path)
+
+    def test_cli_entrypoint_uses_installed_kernel(self):
+        run = subprocess.run(
+            [sys.executable, str(ROOT / "scripts/gamelan_cli.py"), "simulate",
+             str(ROOT / "assets/two-researchers.json"),
+             str(ROOT / "assets/two-researchers.trace.json")],
+            capture_output=True, text=True, check=True,
+        )
+        self.assertEqual(cli.decode(run.stdout)["status"], "complete")
+
+    def test_verify_checks_an_authored_subset(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            expected = Path(tmp) / "expected.json"
+            argv = ["verify", str(ROOT / "assets/two-researchers.json"),
+                    str(ROOT / "assets/two-researchers.trace.json"), str(expected)]
+            for document, code in (
+                    ({"status": "complete", "state": {"done": True},
+                      "completed": [{"outcome": "succeeded"}, {"outcome": "succeeded"}]}, 0),
+                    ({"state": {"done": False}}, 1),
+                    ({"state": {"successes": True}}, 1),
+                    ({"completed": [{"outcome": "succeeded"}]}, 1)):
+                expected.write_text(cli.encode(document), encoding="utf-8")
+                with contextlib.redirect_stdout(io.StringIO()):
+                    self.assertEqual(cli.main(argv), code, document)
+
+    def test_unreactable_result_is_recorded_and_faults_the_run(self):
+        p = copy.deepcopy(self.program)
+        p["transducers"][0]["rules"][1]["emits"] = [
+            rec(type=lit("Research"), key=lit("unscoped"), objective=lit("follow up"))]
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "run.sqlite"
+            cli.initialize(path, p)
+            for rev, op in enumerate(self.trace[:3]):
+                self.store(path, op, rev)
+            view = self.store(path, self.trace[3], 3)
+            self.assertEqual(view["status"], "faulted")
+            self.assertEqual(view["fault"]["id"], "1.1")
+            self.assertEqual(view["completed"][0]["result"], {"finding": "independent challenge"})
+            self.assertFalse(view["completed"][0]["folded"])
+            for op in (START, {"op": "claim", "id": "1.0"}):
+                with self.assertRaises(ValueError):
+                    self.store(path, op, view["revision"])
+            # Work already in flight can still deliver its evidence.
+            view = self.store(path, self.trace[4], view["revision"])
+            self.assertEqual([i["folded"] for i in view["completed"]], [False, False])
+            self.assertEqual(view["status"], "faulted")
+            self.assertEqual(view, cli.stored(path))
+
+    def cat_program(self, operation="calibrate.binary", args=None, record=None):
+        p = copy.deepcopy(self.program)
+        if args is None:
+            args = {"cases": [{"id": "a", "reference": "pass", "candidate": "fail"}]}
+        emit = p["transducers"][0]["rules"][0]["emits"][0]
+        emit["fields"] = emit["fields"][:2] + [
+            {"key": "operation", "val_expr": lit(operation)},
+            {"key": "arguments", "val_expr": record} if record is not None else
+            {"key": "arguments_json", "val_expr": lit(cli.encode(args))},
+        ]
+        p["transducers"][0]["rules"][0]["emits"] = [emit]
+        return p
+
+    def test_cat_request_requires_exactly_one_argument_form(self):
+        p = self.cat_program()
+        emit = p["transducers"][0]["rules"][0]["emits"][0]
+        emit["fields"].append({"key": "arguments", "val_expr": rec()})
+        with self.assertRaises(ValueError):
+            cli.simulate(p, [START])
+        with self.assertRaises(ValueError):
+            cli.simulate(self.cat_program(record=lit("not a record")), [START])
+
+    def test_cat_cafe_observation_is_not_success(self):
+        p = self.cat_program()
+        trace = [
+            self.trace[0],
+            {"op": "claim", "id": "1.0", "binding": {"effect": "local", "scope": None,
+                                                      "authorization": None}},
+            {"op": "cat-observe", "run": None, "id": "1.0", "receipt": "simulation",
+             "envelope_json": '{"operation":"calibrate.binary","status":"ok","data":{"score":0.125}}'},
+        ]
+        result = cli.simulate(p, trace)
+        item = result["completed"][0]
+        self.assertEqual(item["outcome"], "observed")
+        self.assertFalse(item["result"]["data_projected"])
+        self.assertEqual(item["result"]["envelope"], cli.evidence_ref(trace[2]["envelope_json"]))
+        self.assertNotIn("envelope_json", item["result"])
+        self.assertEqual(result["status"], "quiescent")
+        self.assertEqual(result["state"]["successes"], 0)
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "run.sqlite"
+            run = cli.initialize(path, p)["run"]
+            for rev, op in enumerate(trace):
+                self.store(path, op, rev)
+            shown = cli.show(path, "1.0")
+            self.assertEqual(shown["result"]["envelope_json"], trace[2]["envelope_json"])
+            self.assertEqual(cli.show(path, receipt_id=1)["operation"],
+                             {**trace[2], "run": run})
+
+    def test_cat_cafe_unknown_stays_claimed_until_abandoned(self):
+        p = self.cat_program("jobs.submit", {"body": {}})
+        claim = {"op": "claim", "id": "1.0", "binding": {
+            "effect": "paid_or_compute", "scope": SCOPE, "authorization": "0" * 64}}
+        observation = {"op": "cat-observe", "run": None, "id": "1.0", "receipt": "simulation",
+                       "envelope_json": cli.encode({"operation": "jobs.submit",
+                           "scope": {"workspace": "w", "project": "p"},
+                           "status": "effect_unknown"})}
+        trace = [self.trace[0], claim, observation]
+        result = cli.simulate(p, trace)
+        self.assertEqual(result["claimed"][0]["observations"][0]["result"]["status"],
+                         "effect_unknown")
+        self.assertEqual(result["status"], "awaiting_effects")
+        self.assertFalse(result["ready"])
+        for bad in (claim, {"op": "resolve", "run": None, "id": "1.0", "outcome": "succeeded",
+                            "result": {}, "receipt": "forged"},
+                    {**observation, "envelope_json": cli.encode({
+                        "operation": "jobs.submit",
+                        "scope": {"workspace": "w", "project": "other"}, "status": "ok"})},
+                    {"op": "claim", "id": "1.0", "binding": {
+                        "effect": "paid_or_compute", "scope": SCOPE, "authorization": None}},
+                    {"op": "abandon", "run": None, "id": "1.0", "reason": "", "receipt": "r"}):
+            with self.assertRaises(ValueError):
+                cli.simulate(p, trace + [bad])
+        abandoned = cli.simulate(p, trace + [{
+            "op": "abandon", "run": None, "id": "1.0", "reason": "no durable job record found",
+            "receipt": "jobs.list:empty"}])
+        item = abandoned["completed"][0]
+        self.assertEqual(item["outcome"], "unresolved")
+        self.assertEqual(item["result"]["observations"][0]["result"]["status"],
+                         "effect_unknown")
+        self.assertEqual(abandoned["status"], "quiescent")
+        self.assertEqual(abandoned["state"]["successes"], 0)
+        with self.assertRaises(ValueError):
+            cli.simulate(p, [self.trace[0], {"op": "abandon", "run": None, "id": "1.0",
+                                             "reason": "never claimed", "receipt": "r"}])
+
+    def test_cat_cafe_local_integration(self):
+        self.assertTrue((CAT_DIR / "scripts/cat_cafe.py").is_file(),
+                        "install CAT Cafe alongside Gamelan to run integration tests")
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "run.sqlite"
+            cli.initialize(path, self.cat_program())
+            self.store(path, self.trace[0], 0)
+            result = cli.dispatch_cat_cafe(path, 1, "1.0", CAT_DIR)
+            self.assertEqual(result["completed"][0]["outcome"], "observed")
+            data = cli.show(path, "1.0")["result"]["data_exact"]["value"]
+            self.assertEqual(data["counts"]["false_fail"], 1)
+            self.assertEqual(result, cli.stored(path))
+            with self.assertRaises(ValueError):
+                cli.dispatch_cat_cafe(path, result["revision"], "1.0", CAT_DIR)
+
+    def test_local_rejection_leaves_obligation_ready(self):
+        duplicate = {"cases": [{"id": "a", "reference": "pass", "candidate": "pass"}] * 2}
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "run.sqlite"
+            cli.initialize(path, self.cat_program(args=duplicate))
+            ready = self.store(path, self.trace[0], 0)
+            with self.assertRaises(ValueError):
+                cli.dispatch_cat_cafe(path, 1, "1.0", CAT_DIR)
+            self.assertEqual(cli.stored(path), ready)
+
+    def test_read_rejection_leaves_obligation_ready(self):
+        with self.remote() as (path, remote):
+            cli.initialize(path, self.cat_program("rules.preview", {"rule_id": "r", "body": {}}))
+            ready = self.store(path, self.trace[0], 0)
+            with self.assertRaises(ValueError):
+                cli.dispatch_cat_cafe(path, 1, "1.0", CAT_DIR)
+            self.assertEqual(cli.stored(path), ready)
+            remote.assert_not_called()
+
+    def test_failed_read_is_terminal(self):
+        with self.remote(side_effect=self.cat.RemoteError("HTTP 503")) as (path, remote):
+            cli.initialize(path, self.cat_program("traces.get", {"trace_id": "t"}))
+            self.store(path, self.trace[0], 0)
+            result = cli.dispatch_cat_cafe(path, 1, "1.0", CAT_DIR)
+            self.assertEqual(result["completed"][0]["result"]["status"], "failed")
+            self.assertEqual(result["status"], "quiescent")
+            remote.assert_called_once()
+
+    def test_native_cat_cafe_effect_authorization_and_pending_job(self):
+        args = {"body": {"trace_id": "t", "evaluator_template_id": "e"}}
+        with self.remote(return_value={"id": "job-1", "status": "pending"}) as (path, remote):
+            run = cli.initialize(path, self.cat_program("jobs.submit", args))["run"]
+            ready = self.store(path, self.trace[0], 0)
+            good = grant(run, "1.0", "jobs.submit", args)
+            for bad in (None, {**good, "scope": {**SCOPE, "project": "wrong"}},
+                        {**good, "arguments": {"body": {"trace_id": "wrong"}}},
+                        {**good, "run": "another-run"}, {**good, "occurrence": "1.1"},
+                        {k: v for k, v in good.items() if k != "run"}):
+                with self.assertRaises(ValueError):
+                    cli.dispatch_cat_cafe(path, 1, "1.0", CAT_DIR, bad)
+                self.assertEqual(cli.stored(path), ready)
+                remote.assert_not_called()
+            result = cli.dispatch_cat_cafe(path, 1, "1.0", CAT_DIR, good)
+            remote.assert_called_once_with("POST", "/api/projects/p/eval-jobs", {},
+                                           args["body"])
+            item = result["completed"][0]
+            self.assertEqual(item["binding"]["authorization"], cli.digest(good))
+            self.assertEqual(item["result"]["status"], "pending")
+            self.assertEqual(item["result"]["id"], "job-1")
+            self.assertEqual(result["status"], "quiescent")
+            self.assertFalse(result["state"]["done"])
+
+    def test_grant_authorizes_one_occurrence_only(self):
+        args = {"body": {"trace_id": "t", "evaluator_template_id": "e"}}
+        p = self.cat_program("jobs.submit", args)
+        emits = p["transducers"][0]["rules"][0]["emits"]
+        second = copy.deepcopy(emits[0])
+        second["fields"][1]["val_expr"] = lit("Research:second")
+        emits.append(second)
+        with self.remote(return_value={"id": "job-1", "status": "pending"}) as (path, remote):
+            run = cli.initialize(path, p)["run"]
+            self.store(path, self.trace[0], 0)
+            first = grant(run, "1.0", "jobs.submit", args)
+            view = cli.dispatch_cat_cafe(path, 1, "1.0", CAT_DIR, first)
+            with self.assertRaises(ValueError):
+                cli.dispatch_cat_cafe(path, view["revision"], "1.1", CAT_DIR, first)
+            self.assertEqual(remote.call_count, 1)
+
+    def test_backfill_grant_names_native_effective_arguments(self):
+        args = {"rule_id": "r", "body": {"from": "a", "to": "b", "limit": 5}}
+        with self.remote(return_value={"complete": True, "incomplete": False}) as (path, remote):
+            run = cli.initialize(path, self.cat_program("rules.backfill", args))["run"]
+            self.store(path, self.trace[0], 0)
+            with self.assertRaises(ValueError):
+                cli.dispatch_cat_cafe(path, 1, "1.0", CAT_DIR,
+                                      grant(run, "1.0", "rules.backfill", args))
+            effective = {**args, "body": {**args["body"], "dry_run": False}}
+            result = cli.dispatch_cat_cafe(path, 1, "1.0", CAT_DIR,
+                                           grant(run, "1.0", "rules.backfill", effective))
+            self.assertEqual(result["completed"][0]["result"]["status"], "ok")
+            self.assertIs(remote.call_args.args[3]["dry_run"], False)
+
+    def test_native_cat_cafe_ambiguous_effect_is_not_reissued(self):
+        args = {"body": {"trace_id": "t"}}
+        with self.remote(side_effect=self.cat.RemoteError("simulated connection loss")) as (path, remote):
+            run = cli.initialize(path, self.cat_program("jobs.submit", args))["run"]
+            self.store(path, self.trace[0], 0)
+            good = grant(run, "1.0", "jobs.submit", args)
+            result = cli.dispatch_cat_cafe(path, 1, "1.0", CAT_DIR, good)
+            self.assertEqual(result["claimed"][0]["observations"][0]["result"]["status"],
+                             "effect_unknown")
+            with self.assertRaises(ValueError):
+                cli.dispatch_cat_cafe(path, result["revision"], "1.0", CAT_DIR, good)
+            remote.assert_called_once()
+            self.assertEqual(cli.stored(path), result)
+
+    def test_uninterpretable_effect_response_is_retained(self):
+        args = {"body": {"trace_id": "t"}}
+        with self.remote(return_value={"id": "job-777", "status": "queued"}) as (path, remote):
+            run = cli.initialize(path, self.cat_program("jobs.submit", args))["run"]
+            self.store(path, self.trace[0], 0)
+            result = cli.dispatch_cat_cafe(path, 1, "1.0", CAT_DIR,
+                                           grant(run, "1.0", "jobs.submit", args))
+            observed = result["claimed"][0]["observations"][0]["result"]
+            self.assertEqual(observed["status"], "effect_unknown")
+            self.assertEqual(observed["id"], "job-777")
+            remote.assert_called_once()
+
+    def test_arguments_record_composes_a_job_poll(self):
+        poll = rec(type=lit("Poll"), key=lit("Poll:job"), operation=lit("jobs.get"),
+                   arguments=rec(job_id=field("id")),
+                   scope={**field("scope"), "type_ann": "TMap"})
+        status_is = lambda value: {"op": "Eq", "left": field("status"), "right": lit(value)}
+        program = {
+            "version": 1, "stimuli": ["Start"], "complete": "done",
+            "routes": {"Submit": "Submitted", "Poll": "Polled"},
+            "transducers": [{"name": "job", "slots": [
+                {"name": "done", "initial": {"type": "Bool", "value": False}}], "rules": [
+                {"on": "Start", "guard": lit(True), "updates": [], "emits": [
+                    rec(type=lit("Submit"), key=lit("Submit:job"), operation=lit("jobs.submit"),
+                        arguments=rec(body=rec(trace_id=lit("t"),
+                                               evaluator_template_id=lit("e"))))]},
+                {"on": "Submitted", "guard": status_is("pending"), "updates": [],
+                 "emits": [poll]},
+                {"on": "Polled", "guard": status_is("pending"), "updates": [],
+                 "emits": [poll]},
+                {"on": "Polled", "guard": status_is("unverified_measurement"),
+                 "updates": [{"slot": "done", "expr": lit(True)}], "emits": []}]}]}
+        job = 'job"1'  # quotes compose safely in a record
+        responses = [{"id": job, "status": "pending"}, {"id": job, "status": "running"},
+                     {"id": job, "status": "completed", "scores": [{"score": 1}]}]
+        with self.remote(side_effect=responses) as (path, remote):
+            run = cli.initialize(path, program)["run"]
+            view = self.store(path, START, 0)
+            body = {"trace_id": "t", "evaluator_template_id": "e"}
+            view = cli.dispatch_cat_cafe(path, view["revision"], "1.0", CAT_DIR,
+                                         grant(run, "1.0", "jobs.submit", {"body": body}))
+            self.assertEqual(view["ready"][0]["request"]["scope"], SCOPE)
+            other = {**SCOPE, "project": "other"}
+            view = cli.stored(path, {"op": "admit-scope", "scope": other}, view["revision"])
+            with patch.dict(os.environ, {"CAT_CAFE_PROJECT": "other"}):
+                with self.assertRaises(ValueError):
+                    cli.dispatch_cat_cafe(path, view["revision"], view["ready"][0]["id"], CAT_DIR)
+            self.assertEqual(remote.call_count, 1)
+            while view["ready"]:
+                view = cli.dispatch_cat_cafe(path, view["revision"], view["ready"][0]["id"],
+                                             CAT_DIR)
+            self.assertEqual(view["status"], "complete")
+            self.assertEqual([c.args[:2] for c in remote.call_args_list], [
+                ("POST", "/api/projects/p/eval-jobs"),
+                ("GET", "/api/projects/p/eval-jobs/job%221"),
+                ("GET", "/api/projects/p/eval-jobs/job%221")])
+            self.assertEqual(view, cli.stored(path))
+
+    def test_invalid_successor_preserves_receipt_and_last_admitted_state(self):
+        p = copy.deepcopy(self.program)
+        p["transducers"][0]["rules"][1]["updates"][1]["expr"] = lit(42)
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "run.sqlite"
+            cli.initialize(path, p)
+            for rev, op in enumerate(self.trace[:3]):
+                view = self.store(path, op, rev)
+            before = view["state"]
+            result = self.store(path, self.trace[3], 3)
+            self.assertEqual(result["status"], "faulted")
+            self.assertEqual(result["state"], before)
+            self.assertEqual(result["completed"][0]["result"], self.trace[3]["result"])
+            self.assertFalse(result["completed"][0]["folded"])
+            self.assertEqual(result, cli.stored(path))
+            original_fold = cli.Machine.fold
+
+            def forbid(machine, tag, data):
+                if tag == "ResearchResult":
+                    self.fail("replay attempted a rejected result transition")
+                return original_fold(machine, tag, data)
+
+            with patch.object(cli.Machine, "fold", forbid):
+                self.assertEqual(cli.stored(path), result)
+
+    def test_receipt_is_committed_before_candidate_and_resumes_after_interruption(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "run.sqlite"
+            run = cli.initialize(path, self.program)["run"]
+            for rev, op in enumerate(self.trace[:3]):
+                self.store(path, op, rev)
+            receipt = {**self.trace[3], "run": run}
+            original_fold = cli.Machine.fold
+
+            def interrupt(machine, tag, data):
+                if tag == "ResearchResult":
+                    with contextlib.closing(sqlite3.connect(path)) as reader:
+                        self.assertEqual(reader.execute("SELECT COUNT(*) FROM receipts").fetchone()[0], 1)
+                    raise KeyboardInterrupt()
+                return original_fold(machine, tag, data)
+
+            with patch.object(cli.Machine, "fold", interrupt):
+                with self.assertRaises(KeyboardInterrupt):
+                    cli.stored(path, receipt, 3)
+            pending = cli.stored(path)
+            self.assertEqual(pending["status"], "observation_pending")
+            self.assertEqual(pending["revision"], 3)
+            self.assertEqual(pending["unassimilated"][0]["operation"], receipt)
+            with self.assertRaises(ValueError):
+                cli.stored(path, START, 3)
+            result = cli.assimilate(path)
+            self.assertEqual(result["revision"], 4)
+            self.assertEqual(result["unassimilated"], [])
+            self.assertEqual(result["completed"][0]["result"], receipt["result"])
+            self.assertEqual(result, cli.stored(path))
+
+    def test_retention_without_evaluation_after_interruption(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "run.sqlite"
+            run = cli.initialize(path, self.program)["run"]
+            for rev, op in enumerate(self.trace[:3]):
+                self.store(path, op, rev)
+            with contextlib.closing(cli.open_run(path)) as db:
+                receipt_id = cli.stage(db, {**self.trace[3], "run": run}, 3)
+            with self.assertRaises(ValueError):
+                cli.assimilate(path, "wrong receipt", receipt_id + 1)
+            result = cli.assimilate(path, "candidate exceeded the host resource budget", receipt_id)
+            self.assertEqual(result["status"], "faulted")
+            self.assertEqual(result["state"], {"successes": 0, "done": False})
+            self.assertFalse(result["completed"][0]["folded"])
+            self.assertEqual(result["unassimilated"], [])
+            self.assertEqual(result, cli.stored(path))
+
+    def test_concurrent_receipts_are_retained_before_assimilation(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "run.sqlite"
+            run = cli.initialize(path, self.program)["run"]
+            for rev, op in enumerate(self.trace[:3]):
+                self.store(path, op, rev)
+            with contextlib.closing(cli.open_run(path)) as db:
+                first = cli.stage(db, {**self.trace[3], "run": run}, 3)
+                second = cli.stage(db, {**self.trace[4], "run": run}, 3)
+            view = cli.stored(path)
+            self.assertEqual([x["id"] for x in view["unassimilated"]], [first, second])
+            result = cli.assimilate(path)
+            self.assertEqual(result["state"], {"successes": 2, "done": True})
+            self.assertEqual(result["status"], "complete")
+            self.assertEqual(result, cli.stored(path))
+
+    def test_cross_run_receipt_rejected_and_late_evidence_retained(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            a, b = Path(tmp) / "a.sqlite", Path(tmp) / "b.sqlite"
+            run_a = cli.initialize(a, self.program)["run"]
+            cli.initialize(b, self.program)
+            for path in (a, b):
+                for rev, op in enumerate(self.trace[:3]):
+                    self.store(path, op, rev)
+            receipt = {**self.trace[3], "run": run_a}
+            with self.assertRaises(ValueError):
+                cli.stored(b, receipt, 3)
+            self.assertEqual(cli.stored(b)["revision"], 3)
+            abandoned = cli.stored(a, {"op": "abandon", "run": run_a, "id": "1.1",
+                                       "reason": "outcome unknown", "receipt": "caller"}, 3)
+            late = cli.stored(a, receipt, 4)
+            self.assertEqual(late["state"], abandoned["state"])
+            item = late["completed"][0]
+            self.assertEqual(item["outcome"], "unresolved")
+            self.assertEqual(item["late_observations"][0]["result"], receipt["result"])
+            self.assertEqual(item["late_observations"][0]["class"], "after_abandonment")
+            self.assertEqual(late["late_evidence"], [{"id": "1.1", "class": "after_abandonment",
+                                                      "revision": 5, "requires_review": True,
+                                                      "outcome": "succeeded",
+                                                      "receipt": receipt["receipt"]}])
+            self.assertEqual(late["status"], "disputed")
+            self.assertEqual(late, cli.stored(a))
+
+    def test_remote_scope_is_bound_across_occurrences(self):
+        p = self.cat_program("traces.get", {"trace_id": "t"})
+        emits = p["transducers"][0]["rules"][0]["emits"]
+        second = copy.deepcopy(emits[0])
+        second["fields"][1]["val_expr"] = lit("Research:second")
+        other = {**SCOPE, "project": "different"}
+        third = copy.deepcopy(second)
+        third["fields"][1]["val_expr"] = lit("Research:third")
+        third["fields"].append({"key": "scope", "val_expr": rec(**{k: lit(v) for k, v in other.items()})})
+        emits.extend([second, third])
+        with self.remote(return_value={"trace_id": "t"}) as (path, remote):
+            cli.initialize(path, p)
+            view = self.store(path, START, 0)
+            # Neither ordering of the first remote claim may choose the
+            # default in a batch with explicitly scoped work.
+            with self.assertRaisesRegex(ValueError, "admit the default"):
+                cli.dispatch_cat_cafe(path, view["revision"], "1.0", CAT_DIR)
+            with patch.dict(os.environ, {"CAT_CAFE_PROJECT": "different"}):
+                with self.assertRaisesRegex(ValueError, "admit the default"):
+                    cli.dispatch_cat_cafe(path, view["revision"], "1.2", CAT_DIR)
+            remote.assert_not_called()
+            view = cli.stored(path, {"op": "admit-scope", "scope": SCOPE}, view["revision"])
+            view = cli.dispatch_cat_cafe(path, view["revision"], "1.0", CAT_DIR)
+            self.assertEqual(view["cat_scopes"], [SCOPE])
+            with patch.dict(os.environ, {"CAT_CAFE_PROJECT": "different"}):
+                with self.assertRaises(ValueError):
+                    cli.dispatch_cat_cafe(path, view["revision"], "1.1", CAT_DIR)
+            self.assertEqual(remote.call_count, 1)
+            self.assertEqual(view, cli.stored(path))
+            # A second project is admitted deliberately, never by ambient drift.
+            view = cli.stored(path, {"op": "admit-scope", "scope": other}, view["revision"])
+            with self.assertRaises(ValueError):
+                cli.stored(path, {"op": "admit-scope", "scope": other}, view["revision"])
+            with patch.dict(os.environ, {"CAT_CAFE_PROJECT": "different"}):
+                with self.assertRaises(ValueError):
+                    cli.dispatch_cat_cafe(path, view["revision"], "1.1", CAT_DIR)
+                view = cli.dispatch_cat_cafe(path, view["revision"], "1.2", CAT_DIR)
+            self.assertEqual(view["cat_scopes"], [SCOPE, other])
+            self.assertEqual(view["completed"][1]["binding"]["scope"], other)
+            self.assertEqual(view["completed"][1]["result"]["scope"], other)
+            self.assertEqual(remote.call_count, 2)
+
+    def test_view_summarizes_evidence_and_show_returns_it(self):
+        p = self.cat_program("traces.get", {"trace_id": "t"})
+        emits = p["transducers"][0]["rules"][0]["emits"]
+        second = copy.deepcopy(emits[0])
+        second["fields"][1]["val_expr"] = lit("Research:second")
+        emits.append(second)
+        payload = cli.encode({"trace_id": "t", "spans": ["x" * 100] * 2000}).encode()
+        with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, ENV, clear=True), \
+                patch.object(cli, "load_cat_cafe", return_value=self.cat), \
+                patch("urllib.request.OpenerDirector.open",
+                      side_effect=lambda *a, **k: io.BytesIO(payload)):
+            path = Path(tmp) / "run.sqlite"
+            cli.initialize(path, p)
+            view = self.store(path, START, 0)
+            for oid in ("1.0", "1.1"):
+                view = cli.dispatch_cat_cafe(path, view["revision"], oid, CAT_DIR)
+            # Two ~200 KB responses; the view stays a small fraction of one.
+            self.assertLess(len(cli.encode(view)), len(payload) // 20)
+            summary = view["completed"][0]["result"]
+            self.assertEqual(summary["status"], "ok")
+            self.assertEqual(summary["capture"]["sha256"], hashlib.sha256(payload).hexdigest())
+            self.assertNotIn("data", summary)
+            shown = cli.show(path, "1.0")
+            envelope = cli.external_json(shown["result"]["envelope_json"])
+            self.assertEqual(base64.b64decode(envelope["capture"]["body"]), payload)
+            self.assertEqual(shown["result"]["data_exact"]["value"], cli.decode(payload))
+            self.assertNotIn("data", shown["result"])
+            self.assertEqual(shown["result"]["data_exact"]["numbers"], [])
+            self.assertEqual(cli.evidence_ref(shown["result"]["envelope_json"]), summary["envelope"])
+            out = Path(tmp) / "evidence.json"
+            with contextlib.redirect_stdout(io.StringIO()) as printed:
+                self.assertEqual(cli.main(["show", str(path), "--id", "1.0", "--out", str(out)]), 0)
+            self.assertEqual(cli.decode(printed.getvalue())["path"], str(out.absolute()))
+            self.assertEqual(out.stat().st_mode & 0o777, 0o600)
+            self.assertEqual(cli.decode(out.read_text()), shown)
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(cli.main(["show", str(path), "--id", "1.0", "--out", str(out)]), 1)
+
+    def test_pending_receipts_are_summarized(self):
+        p = self.cat_program()
+        claim = {"op": "claim", "id": "1.0", "binding": {"effect": "local", "scope": None,
+                                                          "authorization": None}}
+        envelope_json = cli.encode({"operation": "calibrate.binary", "status": "ok", "data": {}})
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "run.sqlite"
+            run = cli.initialize(path, p)["run"]
+            self.store(path, START, 0)
+            self.store(path, claim, 1)
+            observation = {"op": "cat-observe", "run": run, "id": "1.0", "receipt": "r",
+                           "envelope_json": envelope_json}
+            with contextlib.closing(cli.open_run(path)) as db:
+                receipt_id = cli.stage(db, observation, 2)
+            pending = cli.stored(path)["unassimilated"][0]["operation"]
+            self.assertNotIn("envelope_json", pending)
+            self.assertEqual(pending["envelope"], cli.evidence_ref(envelope_json))
+            self.assertEqual(cli.show(path, receipt_id=receipt_id)["operation"], observation)
+
+    def test_late_evidence_blocks_new_work_until_explicit_affirmation(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "run.sqlite"
+            run = cli.initialize(path, self.program)["run"]
+            # Leave one ready occurrence after a prior result was folded.
+            for rev, op in enumerate([START, self.trace[1], self.trace[4]]):
+                view = self.store(path, op, rev)
+            self.assertEqual([i["id"] for i in view["ready"]], ["1.1"])
+            old = {**self.trace[4], "run": run}
+            with self.assertRaises(ValueError):
+                cli.stored(path, old, view["revision"])
+            # A different receipt with the same outcome/data is still
+            # distinguishable to the program, which can read receipt.
+            view = cli.stored(path, {**old, "receipt": "new provenance"}, view["revision"])
+            self.assertEqual(view["status"], "disputed")
+            self.assertEqual(view["ready"], [])
+            self.assertEqual([i["id"] for i in view["blocked"]], ["1.1"])
+            self.assertEqual(view["late_evidence"][0]["class"], "additional")
+            for operation in (START, {"op": "claim", "id": "1.1"},
+                              {"op": "admit-scope", "scope": SCOPE},
+                              {"op": "decline", "run": run, "id": "1.1",
+                               "reason": "decision under dispute", "receipt": "caller"}):
+                with self.assertRaises(ValueError):
+                    cli.stored(path, operation, view["revision"])
+            affirmation = {"op": "affirm", "run": run, "late_revisions": view["disputes"],
+                           "reason": "adjudication establishes unchanged continuation",
+                           "receipt": "adjudication-record"}
+            with self.assertRaises(ValueError):
+                cli.stored(path, {**affirmation, "late_revisions": [999]}, view["revision"])
+            view = cli.stored(path, affirmation, view["revision"])
+            self.assertFalse(view["disputes"])
+            self.assertEqual([i["id"] for i in view["ready"]], ["1.1"])
+            view = cli.stored(path, self.trace[2], view["revision"])
+            # A new distinct receipt reestablishes the barrier.
+            view = cli.stored(path, {**old, "outcome": "failed", "receipt": "contrary"},
+                              view["revision"])
+            self.assertEqual(view["status"], "disputed")
+            self.assertEqual([i["id"] for i in view["claimed"]], ["1.1"])
+            # Already claimed work may return, but not release the barrier.
+            view = self.store(path, self.trace[3], view["revision"])
+            self.assertEqual(view["state"], {"successes": 2, "done": True})
+            self.assertEqual(view["status"], "disputed")
+            self.assertEqual(view, cli.stored(path))
+
+    def test_disputed_premise_blocks_its_emitted_effect(self):
+        p = copy.deepcopy(self.program)
+        p["transducers"][0]["rules"][0]["emits"] = p["transducers"][0]["rules"][0]["emits"][:1]
+        p["routes"]["Publish"] = "Published"
+        p["transducers"][0]["rules"][1]["emits"] = [
+            rec(type=lit("Publish"), key=lit("Publish:evaluator"),
+                operation=lit("evaluators.publish"), arguments=rec(body=rec(name=lit("candidate"))))]
+        with self.remote(return_value={"id": "published"}) as (path, remote):
+            run = cli.initialize(path, p)["run"]
+            for rev, operation in enumerate([START, self.trace[1], self.trace[4]]):
+                view = self.store(path, operation, rev)
+            successor = view["ready"][0]["id"]
+            self.assertEqual(view["ready"][0]["request"]["operation"], "evaluators.publish")
+            late = {**self.trace[4], "run": run, "outcome": "failed", "receipt": "contrary"}
+            view = cli.stored(path, late, view["revision"])
+            self.assertEqual(view["status"], "disputed")
+            self.assertEqual([x["id"] for x in view["blocked"]], [successor])
+            grant_ = grant(run, successor, "evaluators.publish", {"body": {"name": "candidate"}})
+            with self.assertRaises(ValueError):
+                cli.dispatch_cat_cafe(path, view["revision"], successor, CAT_DIR, grant_)
+            remote.assert_not_called()
+            self.assertEqual(cli.stored(path), view)
+
+    def test_raw_receipt_recovery_does_not_require_replay_or_kernel(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "run.sqlite"
+            run = cli.initialize(path, self.program)["run"]
+            for rev, op in enumerate(self.trace[:3]):
+                self.store(path, op, rev)
+            operation = {**self.trace[3], "run": run}
+            with contextlib.closing(cli.open_run(path)) as db:
+                receipt_id = cli.stage(db, operation, 3)
+            with patch.object(cli, "kernel", side_effect=AssertionError("no kernel")):
+                self.assertEqual(cli.show(path, receipt_id=receipt_id)["operation"], operation)
+                self.assertEqual(cli.receipts(path)["receipts"], [
+                    {"id": receipt_id, "digest": cli.digest(operation), "revision": None}])
+            with contextlib.closing(sqlite3.connect(path)) as db, db:
+                db.execute("UPDATE journal SET successor='wrong'")
+            self.assertEqual(cli.show(path, receipt_id=receipt_id)["operation"], operation)
+            with self.assertRaises(ValueError):
+                cli.stored(path)
+            with contextlib.closing(sqlite3.connect(path)) as db, db:
+                db.execute("UPDATE receipts SET body='{}' WHERE id=?", (receipt_id,))
+            with self.assertRaisesRegex(ValueError, "receipt body digest mismatch"):
+                cli.show(path, receipt_id=receipt_id)
+
+    def test_different_captures_are_not_equivalent_despite_equal_data_digest(self):
+        p = self.cat_program("traces.get", {"trace_id": "t"})
+        claim = {"op": "claim", "id": "1.0", "binding": {
+            "effect": "read", "scope": SCOPE, "authorization": None}}
+        def observe(code):
+            return {"op": "cat-observe", "run": None, "id": "1.0",
+                    "receipt": str(code), "envelope_json": cli.encode({
+                        "operation": "traces.get", "scope": {"workspace": "w", "project": "p"},
+                        "status": "failed", "capture": {"http_status": code}})}
+        view = cli.simulate(p, [START, claim, observe(404), observe(503)])
+        self.assertEqual(view["status"], "disputed")
+        self.assertEqual(view["late_evidence"][0]["class"], "additional")
+        self.assertEqual(view["disputes"], [4])
+
+    def test_retention_reason_is_kept_for_late_receipt(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "run.sqlite"
+            run = cli.initialize(path, self.program)["run"]
+            for rev, op in enumerate(self.trace[:3]):
+                self.store(path, op, rev)
+            cli.stored(path, {"op": "abandon", "run": run, "id": "1.1",
+                              "reason": "outcome unknown", "receipt": "caller"}, 3)
+            with contextlib.closing(cli.open_run(path)) as db:
+                receipt_id = cli.stage(db, {**self.trace[3], "run": run}, 4)
+            view = cli.assimilate(path, "result exceeds review budget", receipt_id)
+            late = view["completed"][0]["late_observations"][0]
+            self.assertEqual(late["retained"], "result exceeds review budget")
+            self.assertEqual(late["class"], "after_abandonment")
+            self.assertEqual(view, cli.stored(path))
+
+    def test_established_non_execution_is_terminal(self):
+        args = {"body": {"trace_id": "t"}}
+        for response, status in (
+                ({"side_effect": self.cat.NotSent("connection refused")}, "rejected"),
+                ({"return_value": self.cat.Capture(b'{"detail":"denied"}', True, 401)}, "effect_unknown"),
+                ({"return_value": self.cat.Capture(b"upstream", True, 503)}, "effect_unknown")):
+            with self.remote(**response) as (path, remote):
+                run = cli.initialize(path, self.cat_program("jobs.submit", args))["run"]
+                self.store(path, START, 0)
+                view = cli.dispatch_cat_cafe(path, 1, "1.0", CAT_DIR,
+                                             grant(run, "1.0", "jobs.submit", args))
+                if status == "rejected":
+                    self.assertEqual(view["completed"][0]["result"]["status"], "rejected")
+                    self.assertEqual(view["status"], "quiescent")
+                else:
+                    self.assertEqual(view["claimed"][0]["observations"][0]["result"]["status"],
+                                     status)
+                    self.assertEqual(view["claimed"][0]["observations"][0]["result"]
+                                     ["capture"]["http_status"], response["return_value"].http_status)
+                remote.assert_called_once()
+
+    def test_measurement_revision_mismatch_is_retained_not_success(self):
+        args = {"body":{"trace_id":"t", "evaluator_template_id":"e"},
+                "expected_revision_id":"v1"}
+        with self.remote(return_value={"id":"job-1", "status":"pending",
+                                       "revision_id":"v2"}) as (path, remote):
+            run = cli.initialize(path, self.cat_program("jobs.submit", args))["run"]
+            self.store(path, START, 0)
+            view = cli.dispatch_cat_cafe(path, 1, "1.0", CAT_DIR,
+                                         grant(run, "1.0", "jobs.submit", args))
+            self.assertEqual(view["completed"][0]["result"]["status"], "measurement_mismatch")
+            self.assertEqual(view["completed"][0]["result"]["revision_id"], "v2")
+            self.assertEqual(view["status"], "quiescent")
+            self.assertEqual(view["state"]["successes"], 0)
+            self.assertEqual(remote.call_count, 1)
+
+    def test_malformed_configuration_is_rejected_before_claim(self):
+        args = {"body": {"trace_id": "t"}}
+        for env in ({"CAT_CAFE_TOKEN": "secret\r\n"},
+                    {"CAT_CAFE_URL": "https://example.invalid:bad"}):
+            with self.remote() as (path, remote), patch.dict(os.environ, env):
+                run = cli.initialize(path, self.cat_program("jobs.submit", args))["run"]
+                ready = self.store(path, START, 0)
+                with self.assertRaises(ValueError):
+                    cli.dispatch_cat_cafe(path, 1, "1.0", CAT_DIR,
+                                          grant(run, "1.0", "jobs.submit", args))
+                self.assertEqual(cli.stored(path), ready)
+                remote.assert_not_called()
+
+    def test_oversize_cat_effect_rejected_before_claim(self):
+        args = {"body": {"trace_id": "a" * 30}}
+        with self.remote(return_value={}) as (path, remote):
+            run = cli.initialize(path, self.cat_program("jobs.submit", args))["run"]
+            ready = self.store(path, START, 0)
+            with patch.object(self.cat, "MAX_BYTES", 16):
+                with self.assertRaises(ValueError):
+                    cli.dispatch_cat_cafe(path, 1, "1.0", CAT_DIR,
+                                          grant(run, "1.0", "jobs.submit", args))
+            remote.assert_not_called()
+            self.assertEqual(ready, cli.stored(path))
+
+    def two_reads(self):
+        p = self.cat_program("traces.get", {"trace_id": "t"})
+        emits = p["transducers"][0]["rules"][0]["emits"]
+        second = copy.deepcopy(emits[0])
+        second["fields"][1]["val_expr"] = lit("Research:second")
+        emits.append(second)
+        return p
+
+    def test_admitting_a_scope_does_not_strand_earlier_requests(self):
+        with self.remote(return_value={"trace_id": "t"}) as (path, remote):
+            cli.initialize(path, self.two_reads())
+            view = self.store(path, START, 0)
+            view = cli.dispatch_cat_cafe(path, view["revision"], "1.0", CAT_DIR)
+            other = {**SCOPE, "project": "other"}
+            view = cli.stored(path, {"op": "admit-scope", "scope": other}, view["revision"])
+            # The scope-less request still targets the first admitted scope:
+            # not the environment's choice, and not stranded.
+            with patch.dict(os.environ, {"CAT_CAFE_PROJECT": "other"}):
+                with self.assertRaisesRegex(ValueError, "first admitted scope"):
+                    cli.dispatch_cat_cafe(path, view["revision"], "1.1", CAT_DIR)
+            view = cli.dispatch_cat_cafe(path, view["revision"], "1.1", CAT_DIR)
+            self.assertEqual(view["completed"][1]["binding"]["scope"], SCOPE)
+            self.assertEqual((view["status"], view["ready"]), ("quiescent", []))
+            self.assertEqual(remote.call_count, 2)
+
+    def test_decline_closes_work_that_will_never_be_realized(self):
+        duplicate = {"cases": [{"id": "a", "reference": "pass", "candidate": "pass"}] * 2}
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "run.sqlite"
+            run = cli.initialize(path, self.cat_program(args=duplicate))["run"]
+            self.store(path, START, 0)
+            with self.assertRaisesRegex(ValueError, "decline the occurrence"):
+                cli.dispatch_cat_cafe(path, 1, "1.0", CAT_DIR)
+            decline = {"op": "decline", "run": run, "id": "1.0",
+                       "reason": "calibration cases are not unique", "receipt": "plan rejection"}
+            for bad in ({**decline, "reason": ""}, {**decline, "id": "9.9"}):
+                with self.assertRaises(ValueError):
+                    cli.stored(path, bad, 1)
+            view = cli.stored(path, decline, 1)
+            item = view["completed"][0]
+            self.assertEqual((item["outcome"], item["result"]),
+                             ("declined", {"reason": decline["reason"]}))
+            self.assertNotIn("binding", item)
+            self.assertEqual(view["status"], "quiescent")
+            for late in ({**decline, "receipt": "again"},
+                         {"op": "cat-observe", "run": run, "id": "1.0", "receipt": "late",
+                          "envelope_json": cli.encode({"operation": "calibrate.binary",
+                                                       "status": "ok", "data": {}})}):
+                with self.assertRaises(ValueError):
+                    cli.stored(path, late, view["revision"])
+            self.assertEqual(view, cli.stored(path))
+        # Ordinary reasoning work can be declined without a claim, and a
+        # claimed occurrence cannot be declined.
+        result = cli.simulate(self.program, [START, self.trace[1], {
+            "op": "decline", "run": None, "id": "1.1", "reason": "out of scope",
+            "receipt": "caller"}])
+        self.assertEqual(result["completed"][0]["outcome"], "declined")
+        with self.assertRaises(ValueError):
+            cli.simulate(self.program, [START, self.trace[1], {
+                "op": "decline", "run": None, "id": "1.0", "reason": "late", "receipt": "c"}])
+
+    def test_pending_decline_serializes_decisions_without_blocking_receipt_custody(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "run.sqlite"
+            run = cli.initialize(path, self.program)["run"]
+            self.store(path, START, 0)
+            first = {"op":"decline", "run":run, "id":"1.0",
+                     "reason":"out of scope", "receipt":"decision a"}
+            other = {**first, "id":"1.1", "receipt":"decision b"}
+            with contextlib.closing(cli.open_run(path)) as db:
+                seq = cli.stage(db, first, 1)
+                # A competing decision, including one for another occurrence,
+                # cannot be staged against a predecessor it will not consume.
+                for competing in ({**first, "receipt":"competing decision"}, other):
+                    with self.assertRaisesRegex(ValueError, "before decisions"):
+                        cli.stage(db, competing, 1)
+            self.assertEqual(cli.receipts(path)["receipts"], [
+                {"id":seq, "digest":cli.digest(first), "revision":None}])
+            view = cli.assimilate(path)
+            self.assertEqual([i["id"] for i in view["ready"]], ["1.1"])
+            view = cli.stored(path, other, view["revision"])
+            self.assertEqual([i["outcome"] for i in view["completed"]], ["declined", "declined"])
+            self.assertEqual(view["unassimilated"], [])
+            self.assertEqual(view, cli.stored(path))
+
+    def test_decline_can_be_followed_by_already_claimed_evidence(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "run.sqlite"
+            run = cli.initialize(path, self.program)["run"]
+            self.store(path, START, 0)
+            self.store(path, self.trace[1], 1)
+            decline = {"op":"decline", "run":run, "id":"1.1",
+                       "reason":"out of scope", "receipt":"decision"}
+            with contextlib.closing(cli.open_run(path)) as db:
+                cli.stage(db, decline, 2)
+                cli.stage(db, {**self.trace[4], "run":run}, 2)
+            view = cli.assimilate(path)
+            self.assertEqual([i["outcome"] for i in view["completed"]], ["declined", "succeeded"])
+            self.assertEqual(view["unassimilated"], [])
+            self.assertEqual(view, cli.stored(path))
+
+    def test_local_operation_naming_a_scope_can_be_declined(self):
+        p = self.cat_program("datasets.fingerprint", record=rec(
+            examples={"op": "Lit", "value": {"type": "List", "value": []}}))
+        p["transducers"][0]["rules"][0]["emits"][0]["fields"].append(
+            {"key": "scope", "val_expr": rec(**{k: lit(v) for k, v in SCOPE.items()})})
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "run.sqlite"
+            run = cli.initialize(path, p)["run"]
+            self.store(path, START, 0)
+            with self.assertRaisesRegex(ValueError, "decline the occurrence"):
+                cli.dispatch_cat_cafe(path, 1, "1.0", CAT_DIR)
+            view = cli.stored(path, {"op": "decline", "run": run, "id": "1.0",
+                                     "reason": "local operation names a remote scope",
+                                     "receipt": "dispatch rejection"}, 1)
+            self.assertEqual(view["completed"][0]["outcome"], "declined")
+
+    def test_native_measurement_projection_composes_actual_paired_request(self):
+        # The only bridge is the native VM: no Python-side conversion of
+        # the returned score or manual construction of the comparison.
+        def get(map_, key, kind):
+            return {"op":"MGet", "map":map_, "key":lit(key), "type_ann":kind}
+        metric = get(get({**field("measurement_projection"), "type_ann":"TMap"},
+                         "metrics", "TMap"), "m", "TMap")
+        numeric = {"op":"Eq", "left":get(metric, "status", "TStr"), "right":lit("numeric")}
+        text = get(get(metric, "value", "TMap"), "text", "TStr")
+        measured = lambda score: rec(status=lit("observed"), measurement_id=lit("attested-m-v1"),
+                                     score=score)
+        cases = {"op":"LAppend", "list":{"op":"Lit", "value":{"type":"List", "value":[]}},
+                 "item":rec(id=lit("case-1"), baseline=measured(lit("0.5")),
+                            candidate=measured(text))}
+        program = {
+            "version":1, "stimuli":["Start"], "complete":"done",
+            "routes":{"Poll":"Polled", "Compare":"Compared"},
+            "transducers":[{"name":"measure", "slots":[
+                {"name":"done","initial":{"type":"Bool","value":False}}], "rules":[
+                {"on":"Start","guard":lit(True),"updates":[],"emits":[
+                    rec(type=lit("Poll"), key=lit("Poll:job"), operation=lit("jobs.get"),
+                        arguments=rec(job_id=lit("j"), expected_revision_id=lit("r1")))]},
+                {"on":"Polled","guard":numeric,"updates":[],"emits":[
+                    rec(type=lit("Compare"), key=lit("Compare:case"), operation=lit("compare.paired"),
+                        arguments=rec(measurement_id=lit("attested-m-v1"), direction=lit("higher"),
+                                      cases=cases))]},
+                {"on":"Compared","guard":{"op":"Eq","left":field("status"),"right":lit("ok")},
+                 "updates":[{"slot":"done","expr":lit(True)}],"emits":[]}]}]}
+        for token, extra, expected in [
+                (b'1', b'', "1"),
+                (b'0.850', b'', "0.850"),
+                (b'1', b',{"metric_name":"n","score_type":"continuous","score":1e-07}', "1"),
+                (b'"0.850"', b'', None),
+                (b'true', b'', None)]:
+            raw = (b'{"id":"j","status":"completed","revision_id":"r1","scores":['
+                   b'{"metric_name":"m","score_type":"continuous","score":' + token +
+                   b'}' + extra + b']}')
+            with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, ENV, clear=True), \
+                    patch.object(cli, "load_cat_cafe", return_value=self.cat), \
+                    patch("urllib.request.OpenerDirector.open",
+                          side_effect=lambda *a, **k: io.BytesIO(raw)):
+                path = Path(tmp) / "run.sqlite"
+                cli.initialize(path, program)
+                self.store(path, START, 0)
+                view = cli.dispatch_cat_cafe(path, 1, "1.0", CAT_DIR)
+                result = cli.show(path, "1.0")["result"]
+                projection = result["measurement_projection"]
+                self.assertEqual(projection["source"], "capture")
+                self.assertEqual(projection["capture_sha256"], hashlib.sha256(raw).hexdigest())
+                self.assertTrue(result["capture_verified"])
+                if expected is None:
+                    self.assertEqual(projection["metrics"]["m"]["status"], "invalid")
+                    self.assertEqual(view["status"], "quiescent")
+                    self.assertFalse(view["ready"])
+                else:
+                    self.assertEqual(projection["metrics"]["m"]["value"], {"kind":"decimal","text":expected})
+                    if extra:
+                        self.assertEqual(projection["metrics"]["n"]["value"]["text"], "1e-07")
+                    self.assertEqual(len(view["ready"]), 1)
+                    request = view["ready"][0]
+                    self.assertEqual(request["request"]["arguments"]["cases"][0]["candidate"]["score"],
+                                     expected)
+                    view = cli.dispatch_cat_cafe(path, view["revision"], request["id"], CAT_DIR)
+                    self.assertEqual(view["status"], "complete")
+                    compared = cli.show(path, request["id"])["result"]["data_exact"]["value"]
+                    self.assertEqual(compared["counts"]["better"], 1)
+                self.assertEqual(view, cli.stored(path))
+
+    def test_bad_capture_is_retained_without_positive_measurement_projection(self):
+        p = self.cat_program("jobs.get", {"job_id":"j"})
+        claim = {"op":"claim", "id":"1.0", "binding":{
+            "effect":"read", "scope":SCOPE, "authorization":None}}
+        raw = b'{"id":"j","status":"completed","scores":[{"metric_name":"m","score_type":"binary","score":1}]}'
+        data = cli.external_json(raw)
+        capture = self.cat.Capture(raw, True, 200).evidence()
+        for bad_capture, bad_data in (({**capture, "sha256":"0"*64}, data),
+                                      ({**capture, "bytes":1}, data),
+                                      (capture, {**data, "scores":[{**data["scores"][0], "score":True}]})):
+            envelope = {"operation":"jobs.get", "scope":{"workspace":"w","project":"p"},
+                        "status":"unverified_measurement", "data":bad_data, "capture":bad_capture}
+            observation = {"op":"cat-observe", "run":None, "id":"1.0", "receipt":"manual",
+                           "envelope_json":cli.encode(envelope)}
+            view = cli.simulate(p, [START, claim, observation])
+            result = view["completed"][0]["result"]
+            self.assertEqual(result["status"], "failed")
+            self.assertFalse(result["capture_verified"])
+            self.assertFalse(result["data_projected"])
+            self.assertNotIn("measurement_projection", result)
+            self.assertEqual(result["envelope"], cli.evidence_ref(observation["envelope_json"]))
+
+    def test_late_unknown_evidence_after_abandonment_requires_review(self):
+        p = self.cat_program("jobs.submit", {"body": {}})
+        claim = {"op": "claim", "id": "1.0", "binding": {
+            "effect": "paid_or_compute", "scope": SCOPE, "authorization": "0" * 64}}
+        def envelope(status, receipt):
+            return {"op": "cat-observe", "run": None, "id": "1.0", "receipt": receipt,
+                    "envelope_json": cli.encode({"operation": "jobs.submit",
+                        "scope": {"workspace": "w", "project": "p"}, "status": status,
+                        **({"data": {"id": "job-1", "status": "pending"}}
+                           if status == "pending" else {})})}
+        abandoned = [START, claim, envelope("effect_unknown", "first"),
+                     {"op": "abandon", "run": None, "id": "1.0", "reason": "unknown",
+                      "receipt": "caller"}]
+        recovered = envelope("effect_unknown", "job identity recovered")
+        decoded = cli.external_json(recovered["envelope_json"])
+        decoded["data"] = {"id":"job-777", "status":"queued"}
+        recovered["envelope_json"] = cli.encode(decoded)
+        view = cli.simulate(p, abandoned + [recovered])
+        self.assertEqual(view["status"], "disputed")
+        self.assertTrue(view["late_evidence"][0]["requires_review"])
+        self.assertEqual(view["completed"][0]["late_observations"][0]["result"]["id"], "job-777")
+        self.assertEqual(cli.simulate(p, abandoned + [envelope("effect_unknown", "second")])["status"],
+                         "disputed")
+        view = cli.simulate(p, abandoned + [envelope("pending", "job found")])
+        self.assertEqual(view["status"], "disputed")
+
+    def test_fractional_attribute_does_not_hide_the_trace_structure(self):
+        program = {
+            "version": 1, "stimuli": ["Start"], "complete": "done",
+            "routes": {"Read": "Read_", "Review": "Reviewed"},
+            "transducers": [{"name": "trace", "slots": [
+                {"name": "done", "initial": {"type": "Bool", "value": False}}], "rules": [
+                {"on": "Start", "guard": lit(True), "updates": [], "emits": [
+                    rec(type=lit("Read"), key=lit("Read:trace"), operation=lit("traces.get"),
+                        arguments=rec(trace_id=lit("t")))]},
+                {"on": "Read_", "guard": lit(True), "updates": [], "emits": [
+                    rec(type=lit("Review"), key=lit("Review:trace"), objective=lit("walk"),
+                        input={**field("data_exact"), "type_ann": "TMap"})]}]}]}
+        raw = (b'{"trace_id":"t","total_nodes":1,"all_nodes":[{"id":"n1","children":["n2"],'
+               b'"status_message":null,"raw_attributes":{"gen_ai.request.temperature":0.70,'
+               b'"gen_ai.request.model":"m"}}]}')
+        with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, ENV, clear=True), \
+                patch.object(cli, "load_cat_cafe", return_value=self.cat), \
+                patch("urllib.request.OpenerDirector.open",
+                      side_effect=lambda *a, **k: io.BytesIO(raw)):
+            path = Path(tmp) / "run.sqlite"
+            cli.initialize(path, program)
+            view = self.store(path, START, 0)
+            view = cli.dispatch_cat_cafe(path, view["revision"], "1.0", CAT_DIR)
+            summary = view["completed"][0]["result"]
+            self.assertFalse(summary["data_projected"])
+            exact = view["ready"][0]["request"]["input"]  # what the program received
+            self.assertEqual(summary["data_exact"],
+                             {"source":"capture","numbers":1,"sha256":cli.digest(exact)})
+            node = exact["value"]["all_nodes"][0]
+            self.assertEqual((node["id"], node["children"]), ("n1", ["n2"]))
+            self.assertIsNone(node["raw_attributes"]["gen_ai.request.temperature"])
+            self.assertEqual(node["raw_attributes"]["gen_ai.request.model"], "m")
+            # Original nulls are not numbers; numbers keep the server's digits.
+            self.assertIsNone(node["status_message"])
+            self.assertEqual(exact["numbers"], [{
+                "path": ["all_nodes", 0, "raw_attributes", "gen_ai.request.temperature"],
+                "text": "0.70"}])
+        # The identical VM program also sees the identical shape when all
+        # numbers are native integers.
+        integer_raw = raw.replace(b'0.70', b'0')
+        with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, ENV, clear=True), \
+                patch.object(cli, "load_cat_cafe", return_value=self.cat), \
+                patch("urllib.request.OpenerDirector.open",
+                      side_effect=lambda *a, **k: io.BytesIO(integer_raw)):
+            path = Path(tmp) / "run.sqlite"
+            cli.initialize(path, program)
+            self.store(path, START, 0)
+            view = cli.dispatch_cat_cafe(path, 1, "1.0", CAT_DIR)
+            self.assertTrue(view["completed"][0]["result"]["data_projected"])
+            exact = view["ready"][0]["request"]["input"]
+            self.assertEqual(exact["numbers"], [])
+            self.assertEqual(exact["value"]["all_nodes"][0]["raw_attributes"]
+                             ["gen_ai.request.temperature"], 0)
+        with self.remote(return_value={"trace_id": "t", "cost": 0.25}) as (path, remote):
+            cli.initialize(path, self.cat_program("traces.get", {"trace_id": "t"}))
+            self.store(path, START, 0)
+            cli.dispatch_cat_cafe(path, 1, "1.0", CAT_DIR)
+            exact = cli.show(path, "1.0")["result"]["data_exact"]
+            self.assertEqual((exact["source"], exact["value"], exact["numbers"]),
+                             ("envelope", {"trace_id": "t", "cost": None},
+                              [{"path": ["cost"], "text": "0.25"}]))
+
+    def measured(self, projection, raw=None, status="unverified_measurement", data=None,
+                 operation="jobs.get", withheld=None):
+        claim = {"op":"claim", "id":"1.0", "binding":{
+            "effect":"read", "scope":SCOPE, "authorization":None}}
+        envelope = {"operation":operation,"scope":{"workspace":"w","project":"p"},
+                    "status":status,"data":data if data is not None else cli.external_json(raw)}
+        if projection is not None:
+            envelope["measurement_projection"] = projection
+        if withheld is not None:
+            envelope["measurement_withhold"] = withheld
+        if raw is not None:
+            envelope["capture"] = self.cat.Capture(raw, True, 200).evidence()
+        arguments = {"job_id":"j"} if operation == "jobs.get" else {"trace_id":"t"}
+        view = cli.simulate(self.cat_program(operation, arguments), [START, claim, {
+            "op":"cat-observe","run":None,"id":"1.0","receipt":"manual",
+            "envelope_json":cli.encode(envelope)}])
+        return view["completed"][0]["result"]
+
+    def test_projection_must_equal_canonical_interpretation(self):
+        raw = (b'{"id":"j","status":"completed","revision_id":"r1","scores":['
+               b'{"metric_name":"m","score_type":"continuous","score_id":"s1","score":0.10},'
+               b'{"metric_name":"b","score_type":"binary","score":1},'
+               b'{"metric_name":"s","score_type":"continuous","score":"0.99"},'
+               b'{"metric_name":"two","score_type":"binary","score":2},'
+               b'{"metric_name":"c","score_type":"categorical","label":"ok"},'
+               b'{"metric_name":"d","score_type":"continuous","score":0},'
+               b'{"metric_name":"d","score_type":"continuous","score":1},'
+               b'{"metric_name":"u","score_type":"unknown","score":1},'
+               b'{"metric_name":"bool","score_type":"categorical","label":true},'
+               b'{"metric_name":"absent","score_type":"categorical"}]}')
+        honest = self.cat.measurement_projection("jobs.get",self.cat.decode(raw),
+                                                 self.cat.Capture(raw,True,200))
+        self.assertIn("measurement_projection",self.measured(honest,raw))
+        self.assertIn("measurement_projection",self.measured(None,raw))
+
+        def forged(**metrics):
+            p = copy.deepcopy(honest)
+            p["metrics"].update(metrics)
+            return p
+        numeric = lambda text, kind="continuous": {
+            "status":"numeric","score_type":kind,"value":{"kind":"decimal","text":text}}
+        categorical = lambda label, kind="categorical": {
+            "status":"categorical","score_type":kind,"label":label}
+        omitted = copy.deepcopy(honest)
+        del omitted["metrics"]["m"]
+        for projection in (
+                forged(m=numeric("0.99")),
+                forged(s=numeric("0.99")),
+                forged(d=numeric("0")),
+                forged(two=numeric("2","binary")),
+                forged(c=categorical("bad")),
+                forged(c={**categorical("ok"),"value":{"kind":"decimal","text":"999"}}),
+                forged(m=categorical(None,"continuous")),
+                forged(m=numeric("0.10","binary")),
+                forged(u=numeric("1","unknown")),
+                forged(u=numeric("1","categorical")),
+                forged(bool=categorical(True)),
+                forged(absent={"status":"categorical","score_type":"categorical"}),
+                forged(m={**honest["metrics"]["m"],"score_id":"invented"}),
+                forged(ghost={"status":"missing","score_type":"continuous"}),
+                forged(m={"status":"missing","score_type":"continuous"}),
+                {**honest,"revision_id":"r2"},
+                {**honest,"coverage":{"counts":{"numeric":100}}},
+                omitted):
+            result = self.measured(projection,raw)
+            self.assertNotIn("measurement_projection",result)
+            self.assertEqual(result["projection_rejected"],
+                             "supplied projection differs from canonical interpretation")
+        # Selection is permitted only through its own explicit operation.
+        selected = self.measured(None,raw,withheld={"m":"not comparable"})
+        self.assertIn("measurement_projection",selected)
+        self.assertIn("projection_rejected",self.measured(None,raw,withheld={"ghost":"reason"}))
+        normalized = self.cat.measurement_projection("jobs.get",self.cat.decode(raw),None)
+        self.assertIn("measurement_projection",self.measured(normalized,data=self.cat.decode(raw)))
+
+    def test_measurement_eligibility_and_rejection_are_explicit(self):
+        raw = b'{"id":"j","status":"completed","scores":[{"metric_name":"m","score_type":"binary","score":1}]}'
+        normalized = self.cat.measurement_projection("jobs.get",self.cat.decode(raw),None)
+        result = self.measured(normalized,raw)
+        self.assertEqual(result["projection_rejected"],
+                         "supplied projection differs from canonical interpretation")
+        mismatch = self.measured(normalized,data=self.cat.decode(raw),status="measurement_mismatch")
+        # A claimed mismatch the response does not establish (no expected
+        # revision was requested) is rejected by the same derivation.
+        self.assertTrue(mismatch["projection_rejected"].startswith(
+            "status measurement_mismatch is not established by the response"))
+        unrelated = self.measured(normalized,raw,operation="traces.get")
+        self.assertEqual(unrelated["status"],"failed")
+        self.assertNotIn("measurement_projection",unrelated)
+        pending = self.measured(normalized,data={**self.cat.decode(raw),"status":"pending"})
+        self.assertEqual(pending["status"],"failed")
+        self.assertNotIn("measurement_projection",pending)
+
+    def test_interpretation_is_retained_and_replay_needs_no_cat_cafe(self):
+        raw = b'{"id":"j","status":"completed","scores":[{"metric_name":"m","score_type":"binary","score":1}]}'
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "run.sqlite"
+            run = cli.initialize(path,self.cat_program("jobs.get",{"job_id":"j"}))["run"]
+            self.store(path,START,0)
+            self.store(path,{"op":"claim","id":"1.0","binding":{
+                "effect":"read","scope":SCOPE,"authorization":None}},1)
+            envelope = {"operation":"jobs.get","scope":{"workspace":"w","project":"p"},
+                        "status":"unverified_measurement","data":cli.external_json(raw),
+                        "capture":self.cat.Capture(raw,True,200).evidence()}
+            receipt = {"op":"cat-observe","run":run,"id":"1.0","receipt":"manual",
+                       "envelope_json":cli.encode(envelope)}
+            with patch.object(cli,"load_cat_cafe",side_effect=RuntimeError("interpreter unavailable")):
+                pending = cli.stored(path,receipt,2,cat_module=Path(tmp) / "missing")
+                self.assertEqual(pending["status"],"observation_retained")
+                self.assertEqual(cli.show(path,receipt_id=pending["receipt_id"])["operation"],receipt)
+                self.assertEqual(cli.stored(path)["status"],"observation_pending")
+            view = cli.assimilate(path,cat_module=self.cat)
+            shown = cli.show(path,"1.0")
+            self.assertEqual(shown["result"]["measurement_projection"]["metrics"]["m"]["value"]["text"],"1")
+            with patch.object(cli,"load_cat_cafe",side_effect=AssertionError("replay imported CAT Cafe")):
+                self.assertEqual(cli.stored(path),view)
+                self.assertEqual(cli.show(path,"1.0"),shown)
+            with contextlib.closing(sqlite3.connect(path)) as db, db:
+                record = cli.decode(db.execute("SELECT interpretation FROM journal WHERE revision=3").fetchone()[0])
+                record["measurement_projection"]["metrics"]["m"]["value"]["text"] = "999"
+                db.execute("UPDATE journal SET interpretation=? WHERE revision=3",(cli.encode(record),))
+            with self.assertRaisesRegex(ValueError,"replay diverged"):
+                cli.stored(path)
+            self.assertEqual(cli.show(path,receipt_id=pending["receipt_id"])["operation"],receipt)
+            # Restored, the run replays. Read by a later contract (as after an
+            # upgrade), replay names both contracts; custody stays readable.
+            record["measurement_projection"]["metrics"]["m"]["value"]["text"] = "1"
+            with contextlib.closing(sqlite3.connect(path)) as db, db:
+                db.execute("UPDATE journal SET interpretation=? WHERE revision=3",(cli.encode(record),))
+            self.assertEqual(cli.stored(path),view)
+            with patch.object(cli,"INTERPRETATION_CONTRACT","cat-cafe.observation/v99"):
+                with self.assertRaisesRegex(ValueError,"interpreted under 'cat-cafe.observation/v7'; "
+                                                       "this version replays only cat-cafe.observation/v99"):
+                    cli.stored(path)
+            self.assertEqual(cli.receipts(path)["receipts"][0]["id"],pending["receipt_id"])
+
+    def test_journal_digests_bind_the_kernel_but_not_the_observation_contract(self):
+        # A run without CAT Cafe observations replays under a later contract
+        # (nothing in it was interpreted); the kernel is fixed for a run.
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "run.sqlite"
+            cli.initialize(path, self.program)
+            for rev, op in enumerate(self.trace[:2]):
+                view = self.store(path, op, rev)
+            with patch.object(cli, "INTERPRETATION_CONTRACT", "cat-cafe.observation/v99"):
+                later = cli.stored(path)
+            self.assertEqual(later["observation_contract"], "cat-cafe.observation/v99")
+            self.assertEqual({**later, "observation_contract": view["observation_contract"]}, view)
+            with patch.object(cli, "VERSION", "0.0.99"), patch("importlib.metadata.version", return_value="0.0.99"):
+                with self.assertRaisesRegex(ValueError, "another Gamelan kernel than 0.0.99"):
+                    cli.stored(path)
+
+    def test_every_derived_status_is_checked_against_the_response(self):
+        claim = {"op": "claim", "id": "1.0", "binding": {
+            "effect": "read", "scope": SCOPE, "authorization": None}}
+
+        def observed(operation, arguments, envelope):
+            view = cli.simulate(self.cat_program(operation, arguments), [START, claim, {
+                "op": "cat-observe", "run": None, "id": "1.0", "receipt": "manual",
+                "envelope_json": cli.encode({"operation": operation,
+                                             "scope": {"workspace": "w", "project": "p"},
+                                             **envelope})}])
+            return view["completed"][0]["result"]
+
+        page = {"traces": [{"trace_id": "t1"}], "has_more": True, "next_cursor": "c2"}
+        search = ("traces.search", {"limit": 1})
+        claimed_complete = observed(*search, {"status": "ok", "data": page})
+        self.assertEqual(claimed_complete["status"], "failed")
+        self.assertIn("status ok is not established by the response (partial)",
+                      claimed_complete["error"])
+        self.assertEqual(observed(*search, {"status": "partial", "data": page})["status"], "partial")
+        failed_job = {"id": "j", "status": "failed"}
+        claimed_pending = observed("jobs.get", {"job_id": "j"},
+                                   {"status": "pending", "data": failed_job})
+        self.assertEqual(claimed_pending["status"], "failed")
+        self.assertIn("(measurement_failed)", claimed_pending["error"])
+        unsupported = observed("traces.get", {"trace_id": "t"}, {"status": "ok"})
+        self.assertEqual(unsupported["status"], "failed")
+        self.assertIn("not established by the response", unsupported["error"])
+
+    def test_simulation_interprets_with_an_explicit_or_installed_cat_cafe(self):
+        trace = [START, {"op": "claim", "id": "1.0", "binding": {
+            "effect": "local", "scope": None, "authorization": None}},
+            {"op": "cat-observe", "run": None, "id": "1.0", "receipt": "simulation",
+             "envelope_json": cli.encode({"operation": "calibrate.binary", "status": "ok",
+                                          "data": {"counts": {}}})}]
+        with patch.object(cli, "load_cat_cafe", side_effect=RuntimeError("not installed")):
+            with self.assertRaises(ValueError):
+                cli.simulate(self.cat_program(), trace)
+            self.assertEqual(cli.simulate(self.cat_program(), trace, cat_module=self.cat)["status"],
+                             "quiescent")
+            # Programs without CAT Cafe observations never load it.
+            self.assertEqual(cli.simulate(self.program, self.trace)["status"], "complete")
+        with tempfile.TemporaryDirectory() as tmp:
+            program, trace_file = Path(tmp) / "p.json", Path(tmp) / "t.json"
+            program.write_text(cli.encode(self.cat_program()))
+            trace_file.write_text(cli.encode(trace))
+            with contextlib.redirect_stdout(io.StringIO()) as out:
+                self.assertEqual(cli.main(["simulate", str(program), str(trace_file),
+                                           "--cat-cafe-dir", str(CAT_DIR)]), 0)
+            self.assertEqual(cli.decode(out.getvalue())["status"], "quiescent")
+
+    def test_incompatible_interpreter_keeps_the_receipt_pending(self):
+        # CAT Cafe alone interprets every observation, a failed one included:
+        # without a compatible interpreter none is journaled, and each
+        # interpretation records the implementation that produced it.
+        class Older:
+            INTERPRETATION_CONTRACT = "cat-cafe.measurement/v1"
+        for envelope in ({"status": "ok", "data": {}}, {"status": "failed", "error": "boom"}):
+            with self.subTest(status=envelope["status"]), tempfile.TemporaryDirectory() as tmp:
+                path = Path(tmp) / "run.sqlite"
+                run = cli.initialize(path, self.cat_program())["run"]
+                self.store(path, START, 0)
+                self.store(path, {"op": "claim", "id": "1.0", "binding": {
+                    "effect": "local", "scope": None, "authorization": None}}, 1)
+                receipt = {"op": "cat-observe", "run": run, "id": "1.0", "receipt": "r",
+                           "envelope_json": cli.encode({"operation": "calibrate.binary", **envelope})}
+                retained = cli.stored(path, receipt, 2, cat_module=Older())
+                self.assertEqual(retained["status"], "observation_retained")
+                self.assertIn("contract is incompatible", retained["message"])
+                self.assertEqual(cli.stored(path)["status"], "observation_pending")
+                self.assertEqual(cli.assimilate(path, cat_module=self.cat)["status"], "quiescent")
+                interpretation = cli.show(path, "1.0")["result"]["interpretation"]
+                self.assertEqual(interpretation["interpreter_sha256"], self.cat.__gamelan_source_sha256__)
+
+    def test_run_store_format_is_two_and_others_are_refused(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "run.sqlite"
+            cli.initialize(path, self.program)
+            with contextlib.closing(sqlite3.connect(path)) as db:
+                self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0], 2)
+            for other in (1, 8):  # format 1 came only from pre-release builds
+                with contextlib.closing(sqlite3.connect(path)) as db, db:
+                    db.execute(f"PRAGMA user_version = {other}")
+                with self.assertRaisesRegex(ValueError, "unsupported run store version"):
+                    cli.stored(path)
+                with self.assertRaisesRegex(ValueError, "unsupported raw receipt store format"):
+                    cli.receipts(path)
+
+    def test_native_acquisition_is_retained_before_interpreter_and_pinned(self):
+        raw = b'{"trace_id":"t","all_nodes":[]}'
+        with self.remote(return_value=self.cat.Capture(raw, True, 200)) as (path, remote):
+            cli.initialize(path, self.cat_program("traces.get", {"trace_id":"t"}))
+            self.store(path, START, 0)
+            original = self.cat.admit_observation
+            with patch.object(self.cat, "admit_observation",
+                              side_effect=RuntimeError("interpreter stopped")):
+                pending = cli.dispatch_cat_cafe(path, 1, "1.0", CAT_DIR)
+            self.assertEqual(pending["status"], "observation_retained")
+            operation = cli.show(path, receipt_id=pending["receipt_id"])["operation"]
+            evidence = cli.external_json(operation["envelope_json"])
+            self.assertEqual(evidence["status"], "acquired")
+            self.assertNotIn("data", evidence)
+            self.assertEqual(base64.b64decode(evidence["capture"]["body"]), raw)
+            class Compatible:
+                INTERPRETATION_CONTRACT = self.cat.INTERPRETATION_CONTRACT
+                __gamelan_source_sha256__ = "0" * 64
+                admit_observation = staticmethod(original)
+            # The contract decides compatibility: a different implementation
+            # of the same contract recovers the receipt, and both source
+            # digests stay on record as provenance.
+            view = cli.assimilate(path, cat_module=Compatible())
+            self.assertEqual(view["completed"][0]["result"]["status"], "ok")
+            decision = view["completed"][0]["result"]["interpretation"]
+            self.assertEqual(decision["interpreter_sha256"], "0"*64)
+            self.assertEqual(decision["expected_interpreter_sha256"], self.cat.__gamelan_source_sha256__)
+            remote.assert_called_once()
+            self.assertEqual(view, cli.stored(path))
+
+    def test_managed_store_identity_is_part_of_scope(self):
+        with self.remote(return_value={"trace_id":"t"}) as (path, remote):
+            cli.initialize(path, self.two_reads())
+            self.store(path, START, 0)
+            original = self.cat.Client.from_env()
+            from dataclasses import replace
+            # Mock only the managed-source witness; scope checking is real.
+            class Manager:
+                class ServerError(Exception):
+                    pass
+                @staticmethod
+                @contextlib.contextmanager
+                def managed_access(*args):
+                    yield
+            with patch.object(self.cat, "local_manager", return_value=Manager):
+                a = replace(original, managed_data="/local/a", store_id="a"*32)
+                b = replace(original, managed_data="/local/b", store_id="b"*32)
+                with patch.object(self.cat.Client, "from_env", return_value=a):
+                    view = cli.dispatch_cat_cafe(path, 1, "1.0", CAT_DIR)
+                self.assertEqual(view["cat_scopes"][0]["store_id"], "a"*32)
+                with patch.object(self.cat.Client, "from_env", return_value=b):
+                    with self.assertRaises(ValueError):
+                        cli.dispatch_cat_cafe(path, view["revision"], "1.1", CAT_DIR)
+            remote.assert_called_once()
+
+    def test_native_collection_composition_preserves_source_encoding(self):
+        # The same transducer consumes both native empty-list encodings.
+        # Its input is the canonical list, not the original representation.
+        program = {
+            "version":1, "stimuli":["Start"], "complete":"done",
+            "routes":{"Read":"Read_", "Review":"Reviewed"},
+            "transducers":[{"name":"collection", "slots":[
+                {"name":"done","initial":{"type":"Bool","value":False}}], "rules":[
+                {"on":"Start","guard":lit(True),"updates":[],"emits":[
+                    rec(type=lit("Read"),key=lit("Read:evaluators"),operation=lit("evaluators.list"),
+                        arguments=rec())]},
+                {"on":"Read_","guard":lit(True),"updates":[],"emits":[
+                    rec(type=lit("Review"),key=lit("Review:list"),objective=lit("review"),
+                        input={"op":"MGet","map":{**field("data_exact"),"type_ann":"TMap"},
+                               "key":lit("value"),"type_ann":"TList"})]}]}]}
+        for raw, encoding in ((b"null", "null"), (b"[]", "array")):
+            with self.remote(return_value=self.cat.Capture(raw, True, 200)) as (path, remote):
+                cli.initialize(path, program)
+                self.store(path, START, 0)
+                view = cli.dispatch_cat_cafe(path, 1, "1.0", CAT_DIR)
+                self.assertEqual(view["ready"][0]["request"]["input"], [])
+                shown = cli.show(path, "1.0")["result"]
+                self.assertEqual(shown["data_exact"], {
+                    "source":"capture","value":[],"numbers":[],"collection_encoding":encoding})
+                self.assertEqual(view["completed"][0]["result"]["data_exact"]["collection_encoding"], encoding)
+                envelope = cli.external_json(shown["envelope_json"])
+                self.assertEqual(base64.b64decode(envelope["capture"]["body"]), raw)
+                self.assertEqual(view, cli.stored(path))
+
+    def test_deeply_nested_cat_data_replays_identically_from_any_stack(self):
+        # Recursive parsing succeeds or fails by interpreter and current stack
+        # depth; the recorded projection, and so replay, must not depend on it.
+        depth = 800
+        raw = ('{"c":' * depth + "1" + "}" * depth).encode()
+        with self.remote(return_value=self.cat.Capture(raw, True, 200)) as (path, remote):
+            cli.initialize(path, self.cat_program("evaluators.get", {"template_id":"t"}))
+            self.store(path, START, 0)
+            view = cli.dispatch_cat_cafe(path, 1, "1.0", CAT_DIR)
+
+            def replay_deeper(frames):
+                return cli.stored(path) if frames == 0 else replay_deeper(frames - 1)
+
+            self.assertEqual(replay_deeper(300), view)
+            result = cli.show(path, "1.0")["result"]
+            self.assertEqual(result["status"], "failed")
+            self.assertNotIn("data_exact", result)
+        # The bound is the only decider: a document at MAX_NESTING projects even
+        # from a deep stack, and one level more never does.
+        levels = cli.MAX_NESTING - 1  # the envelope adds one level
+        envelope = {"operation":"evaluators.get", "status":"ok"}
+
+        def text(data_levels):
+            data = '{"c":' * data_levels + "1" + "}" * data_levels
+            return '{"operation":"evaluators.get","status":"ok","data":' + data + "}"
+
+        def project_deeper(frames, document):
+            if frames == 0:
+                return cli.exact_projection(envelope, document, False)
+            return project_deeper(frames - 1, document)
+
+        self.assertIsNotNone(project_deeper(400, text(levels)))
+        self.assertIsNone(cli.exact_projection(envelope, text(levels + 1), False))
+        with self.assertRaisesRegex(ValueError, "nested deeper"):
+            cli.external_json(text(levels + 1))
+
+    def test_every_admitted_json_document_parses_the_same_everywhere(self):
+        nested = "[" * (cli.MAX_NESTING + 1) + "]" * (cli.MAX_NESTING + 1)
+        for parse in (cli.decode, cli.external_json, cli.lexical_json):
+            with self.subTest(parser=parse.__name__):
+                with self.assertRaisesRegex(ValueError, "nested deeper"):
+                    parse(nested)
+                parse("[" * cli.MAX_NESTING + "]" * cli.MAX_NESTING)
+        with tempfile.TemporaryDirectory() as tmp:  # apply operations are read with decode
+            operation = Path(tmp) / "op.json"
+            operation.write_text('{"op":"event","tag":"Start","data":' + nested + "}")
+            with self.assertRaisesRegex(ValueError, "nested deeper"):
+                cli.read(operation)
+        # int() of a long literal succeeds or fails by int_max_str_digits; the
+        # admitted bound is accepted under every setting Python permits.
+        original = sys.get_int_max_str_digits()
+        try:
+            for limit in (0, 640, 4300):
+                sys.set_int_max_str_digits(limit)
+                with self.assertRaisesRegex(ValueError, "longer than 640 digits"):
+                    cli.external_json("[" + "7" * 641 + "]")
+                self.assertEqual(cli.external_json("[" + "7" * 640 + "]"), [int("7" * 640)])
+                self.assertEqual(cli.lexical_json("[" + "7" * 900 + "]")[0].text, "7" * 900)
+        finally:
+            sys.set_int_max_str_digits(original)
+        # Only UTF-8: json.loads(bytes) would otherwise sniff UTF-16, where an
+        # escaped quote read as UTF-8 hides real brackets from the bound.
+        hidden = '["\\"", ' + nested + ', "x"]'
+        for encoding in ("utf-16", "utf-16-le", "utf-32"):
+            with self.subTest(encoding=encoding):
+                with self.assertRaises(ValueError):
+                    cli.external_json(hidden.encode(encoding))
+        self.assertEqual(cli.external_json('["\\"", 1]'.encode()), ['"', 1])
+
+    def test_admitted_strings_are_unicode_text(self):
+        # A lone surrogate decodes but can never be encoded: a receipt holding
+        # one could neither be assimilated nor retained.
+        for text in ('{"x":"\\ud800"}', '{"x":"\\udfff"}', '{"x":"\\ud83d"}', '{"\\ud800":1}',
+                     '{"x":"\ud800"}'):
+            with self.subTest(text=text):
+                for parse in (cli.decode, cli.external_json):
+                    with self.assertRaises(ValueError):
+                        parse(text)
+        self.assertEqual(cli.decode('{"x":"\\ud83d\\ude00"}'), {"x": "\U0001F600"})
+        self.assertEqual(cli.decode('{"x":"\\\\ud800"}'), {"x": "\\ud800"})  # escaped backslash
+        with tempfile.TemporaryDirectory() as tmp:
+            operation = Path(tmp) / "op.json"
+            operation.write_text('{"op":"event","tag":"Start","data":{"x":"\\ud800"}}')
+            with self.assertRaises(ValueError):
+                cli.read(operation)
+
+    def test_nesting_scan_is_constant_memory_on_large_strings(self):
+        # Replay scans every receipt; a backtracking string pattern took GiBs
+        # of memory on a 20 MiB capture.
+        probe = ("import importlib.util, resource, sys\n"
+                 f"spec = importlib.util.spec_from_file_location('g', {str(ROOT / 'scripts/gamelan_cli.py')!r})\n"
+                 "g = importlib.util.module_from_spec(spec); spec.loader.exec_module(g)\n"
+                 "text = '{\"body\":\"' + 'QUJD' * (5 * 1024 * 1024) + '\"}'\n"
+                 "before = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss\n"
+                 "g.check_nesting(text)\n"
+                 "grown = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss - before\n"
+                 "print(grown // (1024 * 1024 if sys.platform == 'darwin' else 1024))\n")
+        done = subprocess.run([sys.executable, "-c", probe], capture_output=True, text=True, timeout=120)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertLess(int(done.stdout.strip()), 200, "MiB of peak memory growth")
+
+    def test_capture_at_the_nesting_bound_is_projected(self):
+        raw = ('{"c":' * cli.MAX_NESTING + "1" + "}" * cli.MAX_NESTING).encode()  # exactly the bound
+        envelope = {"operation":"evaluators.get", "status":"ok", "capture":{
+            "encoding":"base64", "body":base64.b64encode(raw).decode(), "bytes":len(raw),
+            "sha256":hashlib.sha256(raw).hexdigest(), "complete":True, "http_status":200}}
+        self.assertIsNotNone(cli.exact_projection(envelope, json.dumps(envelope), True))
+
+    def test_lost_result_keeps_the_operations_exit_status(self):
+        # Nonzero exit means the operation was not established; a closed pipe
+        # after an established init must not turn it into a failure.
+        with tempfile.TemporaryDirectory() as tmp:
+            run = Path(tmp) / "run.sqlite"
+            read_end, write_end = os.pipe()
+            os.close(read_end)
+            try:
+                done = subprocess.run([sys.executable, str(ROOT / "scripts/gamelan_cli.py"), "init", str(run),
+                                       str(ROOT / "assets/two-researchers.json")],
+                                      stdout=write_end, stderr=subprocess.PIPE, text=True, timeout=120)
+                # stdout and stderr both a closed pipe (`2>&1 | head`): exit's
+                # flush of either must not replace the status with 120.
+                both = subprocess.run([sys.executable, str(ROOT / "scripts/gamelan_cli.py"), "init",
+                                       str(Path(tmp) / "both.sqlite"), str(ROOT / "assets/two-researchers.json")],
+                                      stdout=write_end, stderr=write_end, timeout=120)
+            finally:
+                os.close(write_end)
+            self.assertEqual(done.returncode, 0, done.stderr)
+            self.assertEqual(both.returncode, 0)
+            self.assertEqual(cli.stored(Path(tmp) / "both.sqlite")["revision"], 0)
+            # The run holds this result: stderr points there instead of
+            # copying it (a `show` result may be large or confidential).
+            self.assertIn("result could not be written to stdout; inspect the run", done.stderr)
+            self.assertNotIn('"revision"', done.stderr)
+            self.assertNotIn("Exception ignored", done.stderr)
+            self.assertEqual(cli.stored(run)["revision"], 0)
+
+    def test_lost_uncommitted_observation_survives_on_stderr(self):
+        # An uncommitted observation exists nowhere else, so it alone is
+        # written to stderr whole when stdout is closed (or absent).
+        class Closed(io.StringIO):
+            def write(self, _):
+                raise BrokenPipeError(32, "Broken pipe")
+        uncommitted = {"status": "observation_not_committed", "message": "database is locked",
+                       "observation": {"op": "cat-observe", "receipt": "cat-cafe-response:x"}}
+        argv = ["cat-cafe", "run.sqlite", "--revision", "1", "--id", "1.0", "--cat-cafe-dir", str(CAT_DIR)]
+        for stdout in (Closed(), None):
+            err = io.StringIO()
+            with self.subTest(stdout=type(stdout).__name__), \
+                    patch.object(cli, "dispatch_cat_cafe", return_value=uncommitted), \
+                    patch.object(sys, "stdout", stdout), patch.object(sys, "stderr", err):
+                self.assertEqual(cli.main(argv), 1)
+            self.assertEqual(json.loads(err.getvalue().splitlines()[-1]), uncommitted)
+
+    def test_unterminated_string_scan_is_linear(self):
+        # The pre-parse scan must not be slower than the parser: retrying the
+        # string pattern from every escaped quote is quadratic (hours on 1 MB).
+        probe = ("import importlib.util\n"
+                 f"spec = importlib.util.spec_from_file_location('g', {str(ROOT / 'scripts/gamelan_cli.py')!r})\n"
+                 "g = importlib.util.module_from_spec(spec); spec.loader.exec_module(g)\n"
+                 "text = '{\"a\": [\"' + '\\\\\"' * (512 * 1024)\n"
+                 "try:\n    g.decode(text)\nexcept ValueError as exc:\n    print('rejected', exc)\n")
+        done = subprocess.run([sys.executable, "-c", probe], capture_output=True, text=True, timeout=60)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertTrue(done.stdout.startswith("rejected Unterminated string"), done.stdout)
+        # The bound still applies before an unterminated string.
+        with self.assertRaisesRegex(ValueError, "nested deeper"):
+            cli.decode("[" * (cli.MAX_NESTING + 1) + '"open')
+
+    def test_retained_interpretation_never_trusts_a_claimed_status(self):
+        # Without evaluation, a claimed "rejected" for an effect is unverified:
+        # an HTTP capture does not establish non-execution, so the claim stays.
+        raw = b'{"detail":"denied"}'
+        envelope = {"operation": "jobs.submit", "scope": {"workspace": "w", "project": "p"},
+                    "status": "rejected", "capture": {
+                        "encoding": "base64", "body": base64.b64encode(raw).decode(), "bytes": len(raw),
+                        "sha256": hashlib.sha256(raw).hexdigest(), "complete": True, "http_status": 401}}
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "run.sqlite"
+            run = cli.initialize(path, self.cat_program("jobs.submit", {"body": {}}))["run"]
+            self.store(path, START, 0)
+            self.store(path, {"op": "claim", "id": "1.0", "binding": {
+                "effect": "paid_or_compute", "scope": SCOPE, "authorization": "0" * 64}}, 1)
+            with contextlib.closing(cli.open_run(path)) as db:
+                receipt_id = cli.stage(db, {"op": "cat-observe", "run": run, "id": "1.0",
+                                            "receipt": "manual", "envelope_json": cli.encode(envelope)}, 2)
+            view = cli.assimilate(path, "interpreter unavailable", receipt_id)
+            self.assertEqual([item["id"] for item in view["claimed"]], ["1.0"])
+            observation = view["claimed"][0]["observations"][0]
+            self.assertEqual(observation["result"]["status"], "effect_unknown")
+            self.assertIn("without evaluation", observation["result"]["error"])
+            self.assertEqual(observation["retained"], "interpreter unavailable")
+            self.assertEqual(view["completed"], [])
+            self.assertEqual(view, cli.stored(path))
+
+    def test_cat_cafe_failure_statuses_follow_the_effect_class(self):
+        # CAT Cafe never reports failed for an effect (effect_unknown, or
+        # rejected when nothing was sent), nor effect_unknown for a read. A
+        # manual "failed" would close a possibly realized paid effect.
+        claim = {"op": "claim", "id": "1.0", "binding": {
+            "effect": "paid_or_compute", "scope": SCOPE, "authorization": "0" * 64}}
+        failed = {"op": "cat-observe", "run": None, "id": "1.0", "receipt": "manual",
+                  "envelope_json": cli.encode({"operation": "jobs.submit",
+                      "scope": {"workspace": "w", "project": "p"}, "status": "failed", "error": "timeout"})}
+        with self.assertRaisesRegex(ValueError, "does not report failed for an effectful"):
+            cli.simulate(self.cat_program("jobs.submit", {"body": {}}), [START, claim, failed])
+        # CAT Cafe's own dispatch conforms for both classes: attribution never
+        # has to replace its envelope.
+        cases = (("traces.get", {"trace_id": "t"}, None, {"NotSent": "failed", "RemoteError": "failed"}),
+                 ("jobs.submit", {"body": {"trace_id": "t"}}, "paid",
+                  {"NotSent": "rejected", "RemoteError": "effect_unknown"}))
+        for operation, args, paid, expected in cases:
+            for error in (self.cat.NotSent("refused"), self.cat.RemoteError("reset")):
+                with self.subTest(operation=operation, error=type(error).__name__), \
+                        self.remote(side_effect=error) as (path, remote):
+                    run = cli.initialize(path, self.cat_program(operation, args))["run"]
+                    self.store(path, START, 0)
+                    cli.dispatch_cat_cafe(path, 1, "1.0", CAT_DIR,
+                                          grant(run, "1.0", operation, args) if paid else None)
+                    envelope = cli.external_json(cli.show(path, receipt_id=1)["operation"]["envelope_json"])
+                    self.assertEqual(envelope["status"], expected[type(error).__name__])
+                    self.assertNotIn("uninterpretable_envelope_json", envelope)
+
+    def test_interpreted_status_follows_the_effect_class(self):
+        # Whichever contract-compatible interpreter records the status, the
+        # partition holds, and a sent request never establishes non-execution.
+        raw = b'{"id":"job-1","status":"pending"}'
+        paid_args, read_args = {"body": {"trace_id": "t"}}, {"trace_id": "t"}
+        for operation, args, paid, observed, expected in (
+                ("jobs.submit", paid_args, True, "failed", "effect_unknown"),
+                ("jobs.submit", paid_args, True, "rejected", "effect_unknown"),
+                ("traces.get", read_args, False, "effect_unknown", "failed"),
+                ("traces.get", read_args, False, "rejected", "failed")):
+            decision = {"contract": self.cat.INTERPRETATION_CONTRACT, "observed_status": observed}
+            with self.subTest(operation=operation, observed=observed), \
+                    self.remote(return_value=self.cat.Capture(raw, True, 200)) as (path, remote), \
+                    patch.object(self.cat, "admit_observation", return_value=decision):
+                run = cli.initialize(path, self.cat_program(operation, args))["run"]
+                self.store(path, START, 0)
+                view = cli.dispatch_cat_cafe(path, 1, "1.0", CAT_DIR,
+                                             grant(run, "1.0", operation, args) if paid else None)
+                result = (view["claimed"][0]["observations"][0] if paid else view["completed"][0])["result"]
+                self.assertEqual(result["status"], expected)
+                self.assertIn(f"interpreter reported {observed}", result["error"])
+                self.assertEqual(view, cli.stored(path))
+
+    def test_a_call_reports_its_own_receipt_not_a_later_one(self):
+        # A later receipt (staged concurrently by another caller) whose
+        # interpreter is unavailable is not this call's failure.
+        class Older:
+            INTERPRETATION_CONTRACT = "cat-cafe.observation/v2"
+        cat = self.cat
+
+        class Picky:
+            # Compatible, but cannot interpret the later receipt (CAT Cafe
+            # interprets every observation, ours failed one included).
+            INTERPRETATION_CONTRACT = cat.INTERPRETATION_CONTRACT
+            __gamelan_source_sha256__ = cat.__gamelan_source_sha256__
+
+            @staticmethod
+            def admit_observation(envelope, arguments, effect):
+                if envelope.get("note") == "later":
+                    raise RuntimeError("interpreter unavailable")
+                return cat.admit_observation(envelope, arguments, effect)
+        raw = b'{"trace_id":"t","all_nodes":[]}'
+        scope = {"workspace": "w", "project": "p"}
+        acquired = {"operation": "traces.get", "scope": scope, "status": "acquired", "capture": {
+            "encoding": "base64", "body": base64.b64encode(raw).decode(), "bytes": len(raw),
+            "sha256": hashlib.sha256(raw).hexdigest(), "complete": True, "http_status": 200}}
+        claim = {"op": "claim", "id": "1.0", "binding": {"effect": "read", "scope": SCOPE,
+                                                         "authorization": None}}
+        for retain in (False, True):
+            with self.subTest(retain=retain), tempfile.TemporaryDirectory() as tmp:
+                path = Path(tmp) / "run.sqlite"
+                run = cli.initialize(path, self.cat_program("traces.get", {"trace_id": "t"}))["run"]
+                self.store(path, START, 0)
+                self.store(path, claim, 1)
+                ours = {"op": "cat-observe", "run": run, "id": "1.0", "receipt": "ours",
+                        "envelope_json": cli.encode(acquired if retain else
+                                                    {**{k: acquired[k] for k in ("operation", "scope")},
+                                                     "status": "failed", "error": "HTTP 503"})}
+                later = {"op": "cat-observe", "run": run, "id": "1.0", "receipt": "later",
+                         "envelope_json": cli.encode({**acquired, "note": "later"})}
+                with contextlib.closing(cli.open_run(path)) as db:
+                    mine = cli.stage(db, ours, None, correlated=True)
+                    theirs = cli.stage(db, later, None, correlated=True)
+                    if retain:
+                        view = cli.assimilate_db(db, "interpreter unavailable", mine, cat_module=Older())
+                    else:
+                        view = cli.assimilate_db(db, cat_module=Picky, through=mine)
+                self.assertEqual(view["completed"][0]["receipt"], "ours")
+                self.assertEqual(view["status"], "observation_pending")
+                self.assertEqual([r["id"] for r in view["unassimilated"]], [theirs])
+                if not retain:
+                    # Ours already journaled by another caller's pass: what
+                    # remains (and fails) is not ours either.
+                    with contextlib.closing(cli.open_run(path)) as db:
+                        view = cli.assimilate_db(db, cat_module=Picky, through=mine)
+                    self.assertEqual([r["id"] for r in view["unassimilated"]], [theirs])
+
+    def test_claim_effect_class_is_the_operations(self):
+        # A caller cannot relabel an effect as a read (then close it as
+        # failed): the effect class is the operation's, checked on replay too.
+        with self.assertRaisesRegex(ValueError, "effect class differs"):
+            cli.simulate(self.cat_program("jobs.submit", {"body": {}}), [START, {
+                "op": "claim", "id": "1.0", "binding": {"effect": "read", "scope": SCOPE,
+                                                        "authorization": None}}])
+        # Gamelan's table is CAT Cafe's catalog under this contract.
+        self.assertEqual(cli.CAT_EFFECTS, {name: self.cat.describe(name)["effect"]
+                                           for name in (*self.cat.OPERATIONS, *self.cat.LOCAL)})
+
+    def test_a_read_cannot_be_rejected(self):
+        # rejected establishes that an effect was never sent; a read's
+        # failure (sent or not) is failed, as CAT Cafe's dispatch reports it.
+        claim = {"op": "claim", "id": "1.0", "binding": {"effect": "read", "scope": SCOPE,
+                                                         "authorization": None}}
+        rejected = {"op": "cat-observe", "run": None, "id": "1.0", "receipt": "manual",
+                    "envelope_json": cli.encode({"operation": "traces.get", "status": "rejected",
+                                                 "scope": {"workspace": "w", "project": "p"},
+                                                 "capture": {"http_status": 403}})}
+        with self.assertRaisesRegex(ValueError, "does not report rejected for a read"):
+            cli.simulate(self.cat_program("traces.get", {"trace_id": "t"}), [START, claim, rejected])
+
+    def test_receipt_is_reported_in_the_transaction_that_journals_it(self):
+        # Our receipt committed, a contended confirmation pass must not turn
+        # it into observation_retained; and a stuck earlier receipt is named.
+        class Contended:
+            def __init__(self, db):
+                self.db, self.begins = db, 0
+            def __enter__(self):
+                return self.db.__enter__()
+            def __exit__(self, *exc):
+                return self.db.__exit__(*exc)
+            def execute(self, sql, *args):
+                if sql == "BEGIN IMMEDIATE":
+                    self.begins += 1
+                    if self.begins > 1:
+                        raise sqlite3.OperationalError("database is locked")
+                return self.db.execute(sql, *args)
+            def __getattr__(self, name):
+                return getattr(self.db, name)
+        class Older:
+            INTERPRETATION_CONTRACT = "cat-cafe.observation/v2"
+        raw = b'{"trace_id":"t","all_nodes":[]}'
+        scope = {"workspace": "w", "project": "p"}
+        stuck = {"operation": "traces.get", "scope": scope, "status": "acquired", "capture": {
+            "encoding": "base64", "body": base64.b64encode(raw).decode(), "bytes": len(raw),
+            "sha256": hashlib.sha256(raw).hexdigest(), "complete": True, "http_status": 200}}
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "run.sqlite"
+            run = cli.initialize(path, self.cat_program("traces.get", {"trace_id": "t"}))["run"]
+            self.store(path, START, 0)
+            self.store(path, {"op": "claim", "id": "1.0", "binding": {
+                "effect": "read", "scope": SCOPE, "authorization": None}}, 1)
+            failed = {"op": "cat-observe", "run": run, "id": "1.0", "receipt": "ours",
+                      "envelope_json": cli.encode({"operation": "traces.get", "scope": scope,
+                                                   "status": "failed", "error": "HTTP 503"})}
+            with contextlib.closing(cli.open_run(path)) as db:
+                mine = cli.stage(db, failed, None, correlated=True)
+                view = cli.assimilate_db(Contended(db), through=mine)
+            self.assertEqual(view["completed"][0]["receipt"], "ours")
+            late = {"op": "cat-observe", "run": run, "id": "1.0", "receipt": "stuck",
+                    "envelope_json": cli.encode(stuck)}
+            with contextlib.closing(cli.open_run(path)) as db:
+                blocking = cli.stage(db, late, None, correlated=True)
+                ours = cli.stage(db, {**failed, "receipt": "ours again"}, None, correlated=True)
+                with self.assertRaisesRegex(ValueError, f"receipt {blocking} remains pending"):
+                    cli.assimilate_db(db, cat_module=Older(), through=ours)
+
+    def test_retained_receipt_keeps_its_reason_in_a_faulted_run(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "run.sqlite"
+            run = cli.initialize(path, self.program)["run"]
+            for rev, op in enumerate(self.trace[:3]):
+                self.store(path, op, rev)
+            for reason, operation in (("first exceeds budget", self.trace[3]),
+                                      ("second exceeds budget", self.trace[4])):
+                revision = cli.stored(path)["revision"]
+                with contextlib.closing(cli.open_run(path)) as db:
+                    receipt_id = cli.stage(db, {**operation, "run": run}, revision)
+                view = cli.assimilate(path, reason, receipt_id)
+            self.assertEqual(view["fault"]["error"], "first exceeds budget")
+            self.assertEqual([entry["retained"] for entry in view["completed"]],
+                             ["first exceeds budget", "second exceeds budget"])
+            self.assertEqual(view, cli.stored(path))
+
+    def test_unadmissible_interpretation_names_its_receipt(self):
+        # Both the candidate and its rejected disposition fail on the recorded
+        # interpretation: the receipt stays pending and is named.
+        raw = b'{"trace_id":"t","all_nodes":[]}'
+        decision = {"contract": self.cat.INTERPRETATION_CONTRACT, "observed_status": "bogus"}
+        with self.remote(return_value=self.cat.Capture(raw, True, 200)) as (path, remote), \
+                patch.object(self.cat, "admit_observation", return_value=decision):
+            cli.initialize(path, self.cat_program("traces.get", {"trace_id": "t"}))
+            self.store(path, START, 0)
+            view = cli.dispatch_cat_cafe(path, 1, "1.0", CAT_DIR)
+        self.assertEqual(view["status"], "observation_retained")
+        self.assertIn(f"receipt {view['receipt_id']} remains pending", view["message"])
+
+    def test_attested_job_statuses_follow_the_canonical_derivation(self):
+        # A caller-attested job status must be the one CAT Cafe derives from
+        # the response, revision postcondition included, as for a dispatched
+        # response. Otherwise it closes nothing: a paid claim stays open.
+        args = {"body": {"trace_id": "t"}, "expected_revision_id": "v1"}
+        claim = {"op": "claim", "id": "1.0", "binding": {
+            "effect": "paid_or_compute", "scope": SCOPE, "authorization": "0" * 64}}
+        def observe(status, data):
+            return {"op": "cat-observe", "run": None, "id": "1.0", "receipt": status,
+                    "envelope_json": cli.encode({"operation": "jobs.submit", "status": status, "data": data,
+                                                 "scope": {"workspace": "w", "project": "p"}})}
+        program = self.cat_program("jobs.submit", args)
+        for status, data, expected in (
+                ("pending", {"id": "j", "status": "pending", "revision_id": "v2"}, "effect_unknown"),
+                ("measurement_mismatch", {"revision_id": "v2"}, "effect_unknown"),
+                ("measurement_mismatch", {"id": "j", "status": "pending", "revision_id": "v2"},
+                 "measurement_mismatch"),
+                ("pending", {"id": "j", "status": "pending", "revision_id": "v1"}, "pending")):
+            with self.subTest(status=status, data=data):
+                view = cli.simulate(program, [START, claim, observe(status, data)])
+                if expected == "effect_unknown":
+                    self.assertEqual(view["claimed"][0]["observations"][0]["result"]["status"], expected)
+                else:
+                    self.assertEqual(view["completed"][0]["result"]["status"], expected)
+
+    def test_rejected_effect_with_response_data_stays_open(self):
+        # rejected says nothing was sent; response data says something came
+        # back. A paid claim must not close as never executed on that.
+        claim = {"op": "claim", "id": "1.0", "binding": {
+            "effect": "paid_or_compute", "scope": SCOPE, "authorization": "0" * 64}}
+        observe = {"op": "cat-observe", "run": None, "id": "1.0", "receipt": "manual",
+                   "envelope_json": cli.encode({"operation": "jobs.submit", "status": "rejected",
+                                                "scope": {"workspace": "w", "project": "p"},
+                                                "data": {"id": "job-1", "status": "pending"}})}
+        view = cli.simulate(self.cat_program("jobs.submit", {"body": {}}), [START, claim, observe])
+        result = view["claimed"][0]["observations"][0]["result"]
+        self.assertEqual(result["status"], "effect_unknown")
+        self.assertIn("response data does not establish effect non-execution", result["error"])
+
+    def test_simulation_reports_why_a_receipt_was_not_assimilated(self):
+        class Older:
+            INTERPRETATION_CONTRACT = "cat-cafe.observation/v2"
+        raw = b'{"trace_id":"t","all_nodes":[]}'
+        observe = {"op": "cat-observe", "run": None, "id": "1.0", "receipt": "simulation",
+                   "envelope_json": cli.encode({"operation": "traces.get",
+                       "scope": {"workspace": "w", "project": "p"}, "status": "acquired", "capture": {
+                           "encoding": "base64", "body": base64.b64encode(raw).decode(), "bytes": len(raw),
+                           "sha256": hashlib.sha256(raw).hexdigest(), "complete": True, "http_status": 200}})}
+        claim = {"op": "claim", "id": "1.0", "binding": {"effect": "read", "scope": SCOPE,
+                                                         "authorization": None}}
+        with self.assertRaisesRegex(ValueError, "simulation assimilation failed: .*contract is incompatible"):
+            cli.simulate(self.cat_program("traces.get", {"trace_id": "t"}), [START, claim, observe],
+                         cat_module=Older())
+
+    def test_managed_source_lost_after_claim_is_rejected_without_sending(self):
+        args = {"body":{"name":"candidate"}}
+        scope = {**SCOPE, "store_id":"a"*32}
+
+        class ServerError(Exception):
+            pass
+
+        # Any pre-send failure, including an unexpected exception type from a
+        # damaged store, establishes non-execution rather than an ambiguous effect.
+        for failure in (ServerError("managed source changed"),
+                        AttributeError("'list' object has no attribute 'get'"),
+                        TypeError("unexpected record shape")):
+            checks = []
+
+            class Manager:
+                @staticmethod
+                @contextlib.contextmanager
+                def managed_access(*_, failure=failure, checks=checks):
+                    checks.append(True)
+                    if len(checks) > 1:
+                        raise failure
+                    yield
+
+            env = {**ENV, "CAT_CAFE_MANAGED_DATA":"/local/a", "CAT_CAFE_STORE_ID":"a"*32}
+            with self.subTest(failure=type(failure).__name__), tempfile.TemporaryDirectory() as tmp, \
+                    patch.dict(os.environ, env, clear=True), \
+                    patch.object(cli, "load_cat_cafe", return_value=self.cat), \
+                    patch.object(self.cat, "local_manager", return_value=Manager), \
+                    patch.object(self.cat.Client, "_request") as network:
+                path = Path(tmp) / "run.sqlite"
+                run = cli.initialize(path, self.cat_program("evaluators.publish", args))["run"]
+                self.store(path, START, 0)
+                view = cli.dispatch_cat_cafe(path, 1, "1.0", CAT_DIR,
+                                            {**grant(run, "1.0", "evaluators.publish", args), "scope":scope})
+                network.assert_not_called()
+                self.assertEqual(len(checks), 2)
+                self.assertEqual(view["claimed"], [])
+                self.assertEqual(view["completed"][0]["result"]["status"], "rejected")
+                self.assertEqual(view, cli.stored(path))
+
+    def test_parser(self):
+        for text in ('{"a":1,"a":2}', '{"a":1.0}', '{"a":9223372036854775808}'):
+            with self.assertRaises(ValueError):
+                cli.decode(text)
+
+
+if __name__ == "__main__":
+    unittest.main()
