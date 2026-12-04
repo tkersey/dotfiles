@@ -197,6 +197,30 @@ merely when visible bytes match; otherwise state and assess its observation and
 error contract. Reuse native authority, retrieval and continuation owners; do not
 require a new context plane, store or formalism to make the argument.
 
+#### Residual computation and semantic locality
+
+When a construction repeats work, suspends, resumes, changes representation, or
+acquires new information, derive what remains semantically unresolved.
+
+Distinguish established judgments from their materializations, historical
+validity from current applicability, and unresolved obligations from
+unavailable realizations.
+
+Seek a construction in which completed work remains established under
+preservation of its deciding premises, contingent decisions are resolved at the
+informed boundary, and blocked computation resumes only when a relevant
+condition permits progress. Preserve required independent observations and fresh
+effect occurrences; a retained result does not constitute a new execution.
+
+Determine whether a required computation can be eliminated through reuse,
+lawful transportation, specialization, composition, or residualization before
+improving its execution. Stop when the residual and the relevant preservation
+relation settle the live question; do not reopen an adequate derivation.
+
+Derive the actual dependency and preservation relationship. Do not introduce a
+general dependency framework, proof representation, or obligation machinery
+when an adequate native construction suffices.
+
 ### From construction rules to interpretation
 
 When admission is intended to establish a behavioral guarantee, state the judgment

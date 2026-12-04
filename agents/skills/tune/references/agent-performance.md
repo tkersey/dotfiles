@@ -73,6 +73,30 @@ Batching external inference can trade latency for cost; parallelism can increase
 contention and retries. Neither is universally better. Keep deterministic tool
 correctness separate from stochastic agent-quality evidence.
 
+## Cognitive prescription and deliberative economy
+
+When optimizing an agentic system, distinguish mechanisms that expand available
+capabilities from prescriptions that substitute for model judgment.
+
+Investigate unnecessary model invocations, forced reasoning sequences,
+specialized action vocabularies, premature strategy selection, repeated
+reconstruction of established facts, and polling of unavailable computations
+where traces or a concrete mechanism implicate them.
+
+Compare removing a prescription with improving its implementation. Preserve
+semantic obligations, authority, required verification and task adequacy; do
+not confuse procedural freedom with permission to violate them.
+
+Evaluate interventions against the actual model capability and task distribution.
+Scaffolding that improves one model may impede another. Measure adequate
+outcomes, inference expenditure, unnecessary inference boundaries, and total
+realization cost where relevant to the objective. [Freehand](https://arxiv.org/html/2612.02442v1)
+motivates this comparison, not an unconditional preference for less scaffolding.
+
+Prefer eliminating a deliberative obligation over accelerating its discharge.
+Do not introduce a new optimization workflow merely to assess these
+opportunities.
+
 ## Cache-aware experiments
 
 Treat prefix/KV caching, retrieval caches, and semantic/answer caches as different
