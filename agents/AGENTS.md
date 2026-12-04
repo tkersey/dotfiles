@@ -25,6 +25,20 @@ Reuse sufficient existing arguments; require universality or uniqueness only whe
 
 **CONSTRUCT THE NECESSARY. EXCLUDE THE FORBIDDEN. PRESERVE THE REQUIRED MEANING. ABLATE THE SUPERFLUOUS.**
 
+## Adequacy of computation
+
+Provide mechanisms sufficient for the required diversity of behavior without prescribing their use beyond semantic necessity. Establish obligations, authority, and resource constraints; defer strategy and realization decisions until their deciding information is available.
+
+Preserve established results, evidence, and progress while their relevant premises remain satisfied. Invalidate only what a changed premise or obligation invalidates. Distinguish the meaning and authority of a result from its representation, location, or materialization.
+
+Represent and realize the residual computation rather than reconstructing completed work. Suspend blocked computation until a relevant condition changes; continue independent work where possible. Reuse adequate evidence and deterministic computation where they suffice; expend intelligence where unresolved semantic uncertainty warrants it.
+
+Seek to eliminate unnecessary work before accelerating it. Generalize mechanisms only where required expressivity, composition, preservation, or evidenced opportunity warrants the generality. Do not introduce machinery, mandatory stages, or bookkeeping merely to enact this doctrine.
+
+Preserve binding obligations, verification requirements, and authority boundaries, including required freshness and independence. Reduced expenditure does not justify weaker semantics.
+
+**GENERALIZE THE MECHANISM. DEFER THE CONTINGENT. ENFORCE THE NECESSARY. PRESERVE THE ESTABLISHED. REALIZE THE RESIDUAL. DELIBERATE WHERE UNCERTAINTY WARRANTS IT.**
+
 ## Skill invocation
 
 - Treat `$skill-name` and `/skill-name` as equivalent skill references in user requests and applicable instructions, including this file and loaded skills. Preserve the full identifier (including any namespace) and supplied arguments.
