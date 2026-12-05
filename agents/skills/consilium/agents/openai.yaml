@@ -1,0 +1,6 @@
+policy:
+  allow_implicit_invocation: false
+interface:
+  display_name: "consilium"
+  short_description: "Cross-model PR review and convergence loop"
+  default_prompt: "Use $consilium only when explicitly invoked to run cross-model review and convergence on the selected PR or branch. Follow SKILL.md for authority, modes, quorum, and stopping conditions; never merge."
