@@ -1,12 +1,13 @@
 ---
 name: consilium
 description: >-
-  Explicit-only cross-model review and convergence for a PR or branch via
-  `$consilium`: up to 3 model families (host and/or installed peer CLIs) review
-  one frozen commit in an isolated worktree and, when edits are authorized,
-  rotate fixes until every active seat approves the same validated commit.
-  Discloses degraded 2-seat quorum when a seat is unavailable. Never merges;
-  not for single-model review (`$cas`, `$cc`, `$elenctic`).
+  Explicit-only cross-model review and convergence for a PR, branch, or
+  standalone Git-backed document via `$consilium`: up to 3 model families (host
+  and/or installed peer CLIs) review one frozen commit in an isolated worktree
+  and, when edits are authorized, rotate fixes until every active seat approves
+  the same validated commit. Discloses degraded 2-seat quorum when a seat is
+  unavailable. Never merges; not for single-model review (`$cas`, `$cc`,
+  `$elenctic`).
 ---
 
 # Consilium
@@ -27,13 +28,17 @@ orchestrator** dispatching every voting seat externally through its native CLI
   "fix findings"); anything else is a [review-only run](#review-only-run).
 - **Local mutations:** the parent orchestrator alone owns the isolated
   worktree's lifecycle, validation runs, and local `git commit`s. Seat sessions
-  never commit, push, call `gh`, or touch files outside that worktree.
+  never commit, push, call `gh`, or write outside that worktree (extra
+  read-only reference directories must be bound explicitly per
+  [transports](references/transports.md)).
 - **Publication:** [Ship](../ship/SKILL.md) (resolved through the host, or its
   host-selected alias when `ship` is reserved) is the sole owner of pushes, PR
   creation/updates, managed proof blocks, assignment, and live readback.
   Reviewing a named PR grants no push or PR-update authority: commits stay
-  local unless publication was explicitly requested. Never merge; landing
-  needs explicit merge intent via `$land`.
+  local unless publication was explicitly requested. For non-PR repositories
+  such as GitHub gists, Ship does not apply: keep commits local unless remote
+  push is explicitly authorized. Never merge; landing needs explicit merge
+  intent via `$land`.
 - **Credit boundary:** convergence is cross-family evidence, **not** Actuating
   review credit. Never mint, transfer, or forge Actuating closure receipts or
   bypass `$cas` / `$cc` single-model review rules.
@@ -43,7 +48,12 @@ orchestrator** dispatching every voting seat externally through its native CLI
 Establish these before Round 1:
 1. **Subject:** repository, remote, base ref and immutable `base_sha`, head
    branch and initial `head_sha`; verify
-   `git merge-base --is-ancestor <base_sha> <head_sha>`.
+   `git merge-base --is-ancestor <base_sha> <head_sha>`. For a standalone
+   Git-backed document or gist whose root commit already contains draft 1, keep
+   `base_sha` on an ancestor commit, set `scope: whole-file` in every seat
+   prompt so reviewers audit the entire document at `C` alongside
+   `base_sha..C` history, and list any read-only external reference paths or
+   orchestrator-frozen API snapshots.
 2. **Premise:** the substantive goal, its acceptance criteria, the allowed file
    scope (default: files in the PR/task), and `goal_type` — `preservation`
    (keep existing semantic/behavioral obligations intact), `policy-change`
@@ -59,7 +69,9 @@ Establish these before Round 1:
    requested.
 5. **Edit-round cap:** default **`3` edit commits** (caller-configurable).
 6. **Required validation:** the exact test/lint/build/structural commands that
-   must pass on each commit before reviewers inspect it.
+   must pass on each commit before reviewers inspect it. When a document-only
+   repository has no test suite, use a deterministic structural check
+   (encoding, balanced fences, table column counts, link targets).
 
 Every seat prompt states `base_sha`, the reviewed commit `C`, and the full
 premise. These and the seat's `(model, effort)` form its **verdict key**.
@@ -121,9 +133,9 @@ remaining seats (a returning seat upgrades `2/3` to `3/3`).
   tree or validation repair, require `HEAD == C`. If it moved, restore `C` and
   stop as `HALTED (blocked)`. Inspect `git status --porcelain`, `git diff`,
   `git diff --cached`, and untracked files for scope before using the result.
-- **Seat verdict:** every pass targets `base_sha..C` with the commit log since
-  `base_sha` and returns `APPROVE` (zero `BLOCKING` findings) or
-  `REQUEST_CHANGES`. Findings are **`BLOCKING`** (concrete defect, semantic
+- **Seat verdict:** every pass targets `base_sha..C` (or the whole file at `C`
+  when `scope: whole-file` is set) with the commit log since `base_sha` and
+  returns `APPROVE` (zero `BLOCKING` findings) or `REQUEST_CHANGES`. Findings are **`BLOCKING`** (concrete defect, semantic
   regression, contradiction, broken contract/test, or safety/authority
   violation, with file:line or command evidence) or **`NON-BLOCKING`** (style,
   nuance, optional follow-up; never resets convergence). Accept only a nonblank

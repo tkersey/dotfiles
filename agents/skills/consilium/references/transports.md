@@ -13,7 +13,9 @@ through the [failure table](#failure-classification) before changing quorum.
   hold any seat whose model, effort, or filesystem/hook/MCP boundary cannot be
   established. Never edit shared config or add bypass flags to make a seat fit.
 - Run `xhigh` calls asynchronously with generous notification timeouts
-  (300–480 s), not polling loops. A wait timeout is not a failure.
+  (300–480 s for focused PR diffs; 600–900 s for large multi-document corpus
+  audits, where clean completions of 625–712 s have been observed), not polling
+  loops. A wait timeout is not a failure.
 
 ```bash
 repo=$(cd "$worktree" && pwd -P)   # physical absolute paths
@@ -79,6 +81,15 @@ the edit-pass `denyWrite` and these three lines changed:
 - If a wait timer fires while `$out` is still 0 bytes, check the mtime and size
   of `<config>/projects/*/$sid.jsonl` and keep observing. Never widen the
   envelope after a denial.
+- **External read-only references:** for cross-repo or specification files
+  outside `$repo`, pass each directory via `--add-dir`, list every added path
+  (and its `.git` directory when it is a repo) in `sandbox.filesystem.denyWrite`,
+  and instruct the seat to read by absolute path without `cd` (under `dontAsk`,
+  `cd` into an added directory breaks subsequent Bash calls). Because
+  `read_tools` excludes `git -C`, Claude cannot inspect non-checked-out commits
+  in an added repository's object store (unlike Codex `-s read-only`); export
+  needed commit diffs or `gh` outputs into a read-only scratch directory before
+  dispatch so every seat sees the same facts.
 
 ## Codex CLI (`codex`)
 
@@ -95,8 +106,15 @@ codex exec --cd "$repo" --model "$model" -c "$reasoning_override" \
   `workspace-write` for an authorized edit pass. Shared config may default to
   `danger-full-access`; never inherit it.
 - `-s` governs model-generated shell commands only. Inspect effective config
-  for hooks and MCP servers before dispatch, and hold the seat if its boundary
-  cannot be established.
+  for hooks, plugins, `web_search`, `notify`, and MCP servers before dispatch,
+  and hold the seat if its boundary cannot be established. Passing
+  `-c 'mcp_servers={}'` merges TOML tables and does **not** disable configured
+  user MCP servers; enabled bundled plugins can also expose plugin MCP servers
+  (observed: `cua_repl`). To isolate a pass without editing shared config, pass
+  `--disable plugins --disable remote_plugin --disable hooks --disable memories --disable multi_agent_v2 --ignore-rules -c 'web_search="disabled"' -c 'notify=[]'`
+  plus `-c mcp_servers.<name>.enabled=false` for each enabled server reported by
+  `codex mcp list --json`, and verify with the same disable flags that every
+  entry reports `enabled: false` before dispatch.
 - Encode every dynamic `-c` value with a JSON/TOML encoder as
   [`$cas`](../../cas/reviews.md) does, never by interpolating shell text.
 - `review_model` is inert for plain `codex exec`. Pin it only for
