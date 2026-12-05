@@ -115,6 +115,9 @@ takes the prompt as its **argument**, so every other flag comes first. A bare
   -p "$(cat "$prompt")" </dev/null >"$out" 2>"$diagnostics")
 ```
 
+- Run `agy models` before dispatch: `agy` exposes **effort-suffixed model IDs**
+  (and not every model offers `xhigh`). Pass the verified model ID and omit or
+  match `--effort`; never request an unsupported effort tier.
 - Review uses `--mode plan`; an authorized edit pass uses `--mode accept-edits`.
   Never use `--mode auto`.
 - `--sandbox` can be a silent no-op when OS sandboxing is unavailable, and

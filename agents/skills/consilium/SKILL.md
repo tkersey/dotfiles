@@ -13,8 +13,9 @@ description: >-
 
 Orchestrate independent cross-family review of a branch or PR so distinct model
 families audit the same validated commit SHA before merge. The invoking host
-orchestrates (and normally holds one seat); peer models run through their
-native CLIs (`claude`, `codex`, `agy`).
+orchestrates and may either hold one voting seat or act as a **non-voting
+orchestrator** dispatching every voting seat externally through its native CLI
+(`claude`, `codex`, `agy`).
 
 ## Invocation and authority
 
@@ -49,10 +50,13 @@ Establish these before Round 1:
    (judge against the stated goal, not divergence from base), or `mixed` (name
    which contracts stay frozen and which behavior changes).
 3. **Mode:** `parallel` *(default)* or `serial` *(opt-in)*.
-4. **Seats (`2` or `3`, default `3`):** ordered `(cli, model, effort)` list; by
-   default the invoking host plus the other installed peer CLIs. Pin explicit
-   `model` and `effort` for every external seat before dispatch, labelling any
-   disk default as configured rather than requested.
+4. **Seats (`2` or `3`, default `3`):** ordered `(cli, model, effort)` list (and
+   optional explicit per-seat fallback). By default the invoking host plus the
+   other installed peer CLIs; prefer a **non-voting orchestrator** dispatching
+   all seats as fresh external sessions when the host model is not one of the
+   voting peers. Pin explicit `model` and `effort` for every external seat
+   before dispatch, labelling any disk default as configured rather than
+   requested.
 5. **Edit-round cap:** default **`3` edit commits** (caller-configurable).
 6. **Required validation:** the exact test/lint/build/structural commands that
    must pass on each commit before reviewers inspect it.
@@ -218,9 +222,11 @@ Classify each seat failure with the table in
   terminal failure, never from a non-fatal or recoverable warning or error
   item; then mark the seat `unavailable` without burning retry loops.
 - **No silent downgrade:** never substitute a model or lower effort unless the
-  user named an allowed fallback. Hold as `unavailable` any seat whose model,
-  effort, or filesystem/hook/MCP boundary is lowered by policy or cannot be
-  established.
+  user named an allowed fallback. When a declared fallback activates, record
+  both the failed primary (reason, round, `last_reviewed_sha`) and the active
+  fallback `(model, effort)` in the round table and verdict key. Hold as
+  `unavailable` any seat whose model, effort, or filesystem/hook/MCP boundary
+  is lowered by policy or cannot be established.
 - **Degraded quorum:** with `>= 2` active seats, record `(seat, reason, round,
   last_reviewed_sha)`, disclose the degradation immediately, and continue under
   the convergence rule. Single-seat self-review is never Consilium convergence.
