@@ -32,8 +32,10 @@ orchestrator** dispatching every voting seat externally through its native CLI
   never commit, push, call `gh`, or write outside that worktree (authorize any
   read-only external inputs uniformly across seats per
   [transports](references/transports.md), keep private attempt logs and other
-  seats' outputs outside every granted directory, and check each transport's
-  read-enforcement boundary).
+  seats' outputs outside every granted directory, and enforce each transport's
+  documented read boundary — `:minimal` allowlist on Codex, `read_file`
+  allowlist on `agy`, and `--restricted` native tools plus `denyRead` deny-list
+  on Claude's `$cc`-style read-only Git Bash envelope).
 - **Publication:** [Ship](../ship/SKILL.md) (resolved through the host, or its
   host-selected alias when `ship` is reserved) is the sole owner of pushes, PR
   creation/updates, managed proof blocks, assignment, and live readback.

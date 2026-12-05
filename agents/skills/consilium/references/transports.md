@@ -23,8 +23,9 @@ git_common=$(git -C "$repo" rev-parse --path-format=absolute --git-common-dir)
 scratch=$(cd "$private_scratch" && pwd -P) # holds $settings, prompts, logs, peer outputs
 # Physical transcript/session stores of other CLIs and the orchestrator
 # (target the log subdirectory when the worktree sits under an orchestrator state tree).
-peer_state=()  # e.g. ~/.claude/projects, $CODEX_HOME/sessions, orchestrator logs
-refs=()        # optional authorized frozen external inputs (strictly outside $scratch)
+peer_state=()       # e.g. ~/.claude/projects, $CODEX_HOME/sessions, orchestrator logs, /private/tmp/claude-<uid>/.../tasks
+refs=()             # optional authorized frozen external inputs (strictly outside $scratch)
+ungranted_sibling=  # required for Codex probe: existing parent-readable dir outside $repo, $git_common, and $refs
 ```
 
 ## Claude Code (`claude`)
@@ -88,15 +89,20 @@ the edit-pass `denyWrite` and these three lines changed:
 - If a wait timer fires while `$out` is still 0 bytes, check the mtime and size
   of `<config>/projects/*/$sid.jsonl` and keep observing. Never widen the
   envelope after a denial.
-- **Private-read denial (`denyRead`):** `--restricted` confines native `Read`,
-  `Grep`, and `Glob` to `$repo` (and read-only `--add-dir` paths), while
-  sandboxed Bash reads are deny-list controlled (`git diff` with an outside path
-  runs implicit `--no-index`, and `git blame --contents` reads arbitrary files).
-  Include `$scratch`, every `peer_state` transcript/session store, and any
-  disallowed sibling roots in `sandbox.filesystem.denyRead` (verified with both
-  `jq` and `jaq`). Before dispatch (or after a CLI upgrade), verify that
-  sandboxed `git diff /dev/null "$scratch/<sentinel>"` is denied while
-  in-worktree `git rev-parse --short HEAD` succeeds; hold the seat otherwise.
+- **Private-read denial (`denyRead` — accepted `$cc` envelope):** `--restricted`
+  confines native `Read`, `Grep`, and `Glob` to `$repo` (and read-only
+  `--add-dir` paths). Matching [`$cc`](../../cc/SKILL.md), Claude keeps the
+  read-only Git `Bash` allowlist (`git diff` with an outside path runs implicit
+  `--no-index`, and `git blame --contents` reads arbitrary files), whose OS
+  sandbox is **deny-list controlled** rather than an allowlist: ungranted paths
+  not listed in `denyRead` remain readable to those Git commands unless added
+  there. Include `$scratch`, every `peer_state` transcript/session store, and
+  any sensitive sibling roots the caller wants blocked in
+  `sandbox.filesystem.denyRead` (verified with both `jq` and `jaq`). Before
+  dispatch (or after a CLI upgrade), verify that sandboxed `git diff /dev/null`
+  against a parent-readable sentinel in `$scratch` (and any testable
+  `peer_state` store) is denied while in-worktree `git rev-parse --short HEAD`
+  succeeds; hold the seat otherwise.
 - **External read-only references (read-only passes only):** for cross-repo or
   specification inputs outside `$repo`, pass only authorized directories — or a
   dedicated frozen facts folder containing solely those inputs, kept strictly
@@ -187,44 +193,97 @@ prof = "consilium_ro" if mode == "ro" else "consilium_rw"
 print(f"permissions.{prof}.filesystem={{" + ",".join(f"{k(p)}={k(v)}" for p, v in m.items()) + "}")
 ' ro "$repo" "$git_dir" "$git_common" "$tmp_phys" "${refs[@]}" -- "$scratch" "${peer_state[@]}") || exit 1
 
-codex_fs_args=(-c 'sandbox_mode="read-only"' -c 'default_permissions="consilium_ro"'
+codex_cfg_args=(-c "$reasoning_override" -c 'web_search="disabled"' -c 'notify=[]'
+  -c "$mcp_override" -c 'sandbox_mode="read-only"' -c 'default_permissions="consilium_ro"'
   -c "$ro_fs" -c 'permissions.consilium_ro.network.enabled=false')
 
-# 1. Verify exact launch flags resolve to :minimal (no :root) with deny entries on every secret root.
-prompt_input=$(cd "$repo" && codex debug prompt-input "${codex_disable[@]}" "${codex_fs_args[@]}") || exit 1
+# 1. Verify the exact dispatch flags resolve strictly to authorized entries (no :root, no extra grants).
+prompt_input=$(cd "$repo" && codex debug prompt-input "${codex_disable[@]}" "${codex_cfg_args[@]}") || exit 1
 printf '%s' "$prompt_input" | uv run --no-project python -c '
-import os, re, sys
-from xml.sax.saxutils import escape
-txt = sys.stdin.read().replace("\\\"", "\"")
-m = re.search(r"<permission_profile[^>]*>.*?</permission_profile>", txt, re.S)
-assert m, "missing permission_profile"
-xml = m.group(0)
-assert "<special>:minimal</special>" in xml and "<special>:root</special>" not in xml, xml
-for p in [os.path.realpath(x) for x in sys.argv[1:] if os.path.exists(x)]:
-    needle = f"<entry access=\"deny\" escalatable=\"false\"><path>{escape(p)}</path></entry>"
-    assert needle in xml, f"missing deny for {p}"
-' "/private/tmp" "/tmp" "$tmp_phys" "$scratch" "${peer_state[@]}" || exit 1
+import json, os, re, sys
+import xml.etree.ElementTree as ET
+mode, repo, gd, gc, tmp_p, *rest = sys.argv[1:]
+sep = rest.index("--")
+refs, extra_denies = rest[:sep], rest[sep + 1:]
+allowed_reads = {os.path.realpath(p) for p in (repo, gd, gc, *refs)}
+for tc in ("/Library/Developer/CommandLineTools", "/opt/homebrew"):
+    if os.path.exists(tc):
+        allowed_reads.add(os.path.realpath(tc))
+allowed_writes = set()
+if mode == "rw":
+    allowed_reads.discard(os.path.realpath(repo))
+    allowed_writes.add(os.path.realpath(repo))
+    for p in (os.path.join(repo, ".git"), gd, gc):
+        allowed_reads.add(os.path.realpath(p))
+expected_denies = {os.path.realpath(p) for p in ("/private/tmp", "/tmp", tmp_p, *extra_denies) if os.path.exists(p)}
+codex_tmp = os.path.realpath(os.path.join(os.environ.get("CODEX_HOME", os.path.expanduser("~/.codex")), "tmp"))
+arg0_re = re.compile("^" + re.escape(codex_tmp) + r"/arg0-[^/]+/codex-arg0[^/]+$")
+def walk_text(obj):
+    if isinstance(obj, str): yield obj
+    elif isinstance(obj, dict):
+        for v in obj.values(): yield from walk_text(v)
+    elif isinstance(obj, list):
+        for v in obj: yield from walk_text(v)
+xml_hits = [m.group(0) for s in walk_text(json.load(sys.stdin))
+            for m in re.finditer(r"<permission_profile[^>]*>.*?</permission_profile>", s, re.S)]
+assert len(xml_hits) == 1, f"expected 1 permission_profile, got {len(xml_hits)}"
+root = ET.fromstring(xml_hits[0])
+fs = root.find("file_system")
+assert fs is not None and fs.attrib.get("type") == "restricted", xml_hits[0]
+seen_minimal, actual_reads, actual_writes, actual_denies = False, set(), set(), set()
+for entry in fs:
+    assert entry.tag == "entry" and len(entry) == 1, ET.tostring(entry, encoding="unicode")
+    acc, child = entry.attrib.get("access"), entry[0]
+    if child.tag == "special":
+        assert acc == "read" and child.text == ":minimal", ET.tostring(entry, encoding="unicode")
+        seen_minimal = True
+    elif child.tag == "path" and child.text:
+        p = child.text
+        if acc == "read":
+            assert p in allowed_reads or arg0_re.match(p), f"unexpected read grant: {p}"
+            actual_reads.add(p)
+        elif acc == "write":
+            assert p in allowed_writes, f"unexpected write grant: {p}"
+            actual_writes.add(p)
+        elif acc == "deny":
+            assert entry.attrib.get("escalatable") == "false", f"escalatable deny: {p}"
+            actual_denies.add(p)
+        else:
+            raise SystemExit(f"unexpected access mode: {acc}")
+    else:
+        raise SystemExit("unexpected entry child: " + ET.tostring(entry, encoding="unicode"))
+assert seen_minimal, "missing :minimal"
+assert allowed_reads <= actual_reads, f"missing reads: {allowed_reads - actual_reads}"
+assert allowed_writes == actual_writes, f"write mismatch: {actual_writes} != {allowed_writes}"
+assert expected_denies <= actual_denies, f"missing denies: {expected_denies - actual_denies}"
+' ro "$repo" "$git_dir" "$git_common" "$tmp_phys" "${refs[@]}" -- "$scratch" "${peer_state[@]}" || exit 1
 
-# 2. Fail-closed runtime probe: $repo readable; $scratch (dir + sentinel), peer_state, tmp, sibling denied.
-sentinel="$scratch/.probe-sentinel"
-printf 'sentinel\n' >"$sentinel"
+# 2. Fail-closed runtime probe: verify every target is parent-readable BEFORE testing denial.
+[ -n "$ungranted_sibling" ] || exit 1
+probe_targets=("$scratch" /tmp "$tmp_phys" "$ungranted_sibling" "${peer_state[@]}")
+for p in "$repo" "${probe_targets[@]}"; do
+  [ -d "$p" ] && ls "$p" >/dev/null 2>&1 || exit 1
+done
+sentinel=$(mktemp "$scratch/.probe-sentinel.XXXXXX") || exit 1
 probe_rc=0
-codex sandbox -P consilium_ro -C "$repo" -c "$ro_fs" \
-  -c 'permissions.consilium_ro.network.enabled=false' \
-  -- /bin/sh -c '
-    repo=$1; sent=$2; shift 2
-    ls "$repo" >/dev/null 2>&1 || exit 1
-    ! cat "$sent" >/dev/null 2>&1 || exit 1
-    for p in "$@"; do ! ls "$p" >/dev/null 2>&1 || exit 1; done
-  ' _ "$repo" "$sentinel" "$scratch" /tmp "$tmp_phys" "$ungranted_sibling" "${peer_state[@]}" || probe_rc=$?
+{ printf 'sentinel\n' >"$sentinel" && [ -s "$sentinel" ] && cat "$sentinel" >/dev/null 2>&1; } || probe_rc=1
+if [ "$probe_rc" -eq 0 ]; then
+  codex sandbox -P consilium_ro -C "$repo" -c "$ro_fs" \
+    -c 'permissions.consilium_ro.network.enabled=false' \
+    -- /bin/sh -c '
+      repo=$1; sent=$2; shift 2
+      ls "$repo" >/dev/null 2>&1 || exit 1
+      ! cat "$sent" >/dev/null 2>&1 || exit 1
+      for p in "$@"; do ! ls "$p" >/dev/null 2>&1 || exit 1; done
+    ' _ "$repo" "$sentinel" "${probe_targets[@]}" || probe_rc=$?
+fi
 rm -f "$sentinel"
 [ "$probe_rc" -eq 0 ] || exit 1
 
 # Omit `-s`: on codex-cli 0.174.0, CLI `-s` overrides `default_permissions` back to `:root=read`.
 GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null GIT_OPTIONAL_LOCKS=0 \
-  codex exec --cd "$repo" --model "$model" "${codex_disable[@]}" \
-  -c "$reasoning_override" -c 'web_search="disabled"' -c 'notify=[]' \
-  -c "$mcp_override" "${codex_fs_args[@]}" --json --output-last-message "$report" \
+  codex exec --cd "$repo" --model "$model" "${codex_disable[@]}" "${codex_cfg_args[@]}" \
+  --json --output-last-message "$report" \
   - <"$prompt" >"$events" 2>"$diagnostics"
 ```
 
@@ -260,9 +319,11 @@ GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null GIT_OPTIONAL_LOCKS=0 \
   `agy` conversation store, and the orchestrator's transcript directory), and
   any separate peer-output directory. On an authorized edit pass, pass
   `-c 'sandbox_mode="workspace-write"' -c 'sandbox_workspace_write.exclude_slash_tmp=true' -c 'sandbox_workspace_write.exclude_tmpdir_env_var=true' -c 'sandbox_workspace_write.writable_roots=[]'`
-  with `default_permissions="consilium_rw"` (`mode=rw`, deduplicating keys for
-  non-linked checkouts where `$repo/.git == $git_dir == $git_common`). Probe
-  `consilium_rw` before dispatch on a **throwaway linked worktree outside `/tmp`
+  with `default_permissions="consilium_rw"` and
+  `-c 'permissions.consilium_rw.network.enabled=false'` (`mode=rw`,
+  deduplicating keys for non-linked checkouts where
+  `$repo/.git == $git_dir == $git_common`, passing the same `network.enabled=false`
+  flag to the probe as well). Probe `consilium_rw` before dispatch on a **throwaway linked worktree outside `/tmp`
   and `$scratch`** using fresh unique filenames (never writing to an existing
   `.git` file), confirming writes succeed inside the throwaway worktree while
   reads of `$scratch`, `peer_state`, an ungranted sibling path, `/tmp`, and
