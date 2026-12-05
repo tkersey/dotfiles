@@ -17,9 +17,14 @@ through the [failure table](#failure-classification) before changing quorum.
   audits), not polling loops. A wait timeout is not a failure.
 
 ```bash
-repo=$(cd "$worktree" && pwd -P)   # physical absolute paths
+repo=$(cd "$worktree" && pwd -P)           # physical absolute paths; keep outside denied roots
 git_dir=$(git -C "$repo" rev-parse --absolute-git-dir)
 git_common=$(git -C "$repo" rev-parse --path-format=absolute --git-common-dir)
+scratch=$(cd "$private_scratch" && pwd -P) # holds $settings, prompts, logs, peer outputs
+# Physical transcript/session stores of other CLIs and the orchestrator
+# (target the log subdirectory when the worktree sits under an orchestrator state tree).
+peer_state=()  # e.g. ~/.claude/projects, $CODEX_HOME/sessions, orchestrator logs
+refs=()        # optional authorized frozen external inputs (strictly outside $scratch)
 ```
 
 ## Claude Code (`claude`)
@@ -31,13 +36,16 @@ policy lowers or changes the pinned effort, overrides the sandbox, or cannot be
 established. Generate per-attempt settings with a JSON encoder (`jq` or `jaq`):
 
 ```bash
-jq -n --arg repo "$repo" --arg git_dir "$git_dir" --arg git_common "$git_common" '
+jq -n --arg repo "$repo" --arg git_dir "$git_dir" --arg git_common "$git_common" \
+  --arg scratch "$scratch" '
   {disableAllHooks: true, autoMemoryEnabled: false,
    sandbox: {enabled: true, failIfUnavailable: true,
      autoAllowBashIfSandboxed: false, allowUnsandboxedCommands: false,
      excludedCommands: [],
-     filesystem: {disabled: false, denyWrite: [$repo, $git_dir, $git_common]}}}
-' >"$settings"   # edit pass: denyWrite: [$git_dir, $git_common, ($repo + "/.git")]
+     filesystem: {disabled: false,
+       denyWrite: [$repo, $git_dir, $git_common],
+       denyRead: ([$scratch] + $ARGS.positional)}}}
+' --args "${peer_state[@]}" >"$settings"   # edit pass: denyWrite: [$git_dir, $git_common, ($repo + "/.git")]
 
 sid=$(uuidgen | tr '[:upper:]' '[:lower:]')
 read_tools=(Read Grep Glob
@@ -80,6 +88,15 @@ the edit-pass `denyWrite` and these three lines changed:
 - If a wait timer fires while `$out` is still 0 bytes, check the mtime and size
   of `<config>/projects/*/$sid.jsonl` and keep observing. Never widen the
   envelope after a denial.
+- **Private-read denial (`denyRead`):** `--restricted` confines native `Read`,
+  `Grep`, and `Glob` to `$repo` (and read-only `--add-dir` paths), while
+  sandboxed Bash reads are deny-list controlled (`git diff` with an outside path
+  runs implicit `--no-index`, and `git blame --contents` reads arbitrary files).
+  Include `$scratch`, every `peer_state` transcript/session store, and any
+  disallowed sibling roots in `sandbox.filesystem.denyRead` (verified with both
+  `jq` and `jaq`). Before dispatch (or after a CLI upgrade), verify that
+  sandboxed `git diff /dev/null "$scratch/<sentinel>"` is denied while
+  in-worktree `git rev-parse --short HEAD` succeeds; hold the seat otherwise.
 - **External read-only references (read-only passes only):** for cross-repo or
   specification inputs outside `$repo`, pass only authorized directories — or a
   dedicated frozen facts folder containing solely those inputs, kept strictly
@@ -93,9 +110,11 @@ the edit-pass `denyWrite` and these three lines changed:
   write denial for both native file tools (`Edit`/`Write`) and shell commands is
   verified on the installed CLI: `sandbox.filesystem.denyWrite` bounds sandboxed
   commands only, while `--add-dir` widens `--restricted` native file-tool
-  confinement under `acceptEdits`. Supply needed reference excerpts inline in
-  the writer's prompt instead, and note that reduced input set in the round
-  table. Because `read_tools` excludes `git -C`, Claude
+  confinement under `acceptEdits`. Supply the **complete** frozen external input
+  inline in the writer's prompt — or freeze the same excerpt and content digest
+  in the verdict key for **every** seat before review. If neither is possible
+  without writable `--add-dir`, hold Claude as writer and rotate to another
+  eligible seat. Because `read_tools` excludes `git -C`, Claude
   (like `agy`) cannot inspect non-checked-out commits in a separate repository's
   object store (objects in the subject's own common Git directory remain
   readable); export needed external commit diffs or `gh` outputs into the
@@ -105,8 +124,8 @@ the edit-pass `denyWrite` and these three lines changed:
 ## Codex CLI (`codex`)
 
 ```bash
-# Script context (replace `exit 1` with `return 1` in an interactive shell).
-scratch=$(cd "$private_scratch" && pwd -P)   # physical path; keep authorized facts outside it
+# Run inside a script or shell function (do not paste raw `exit 1` into an interactive shell).
+tmp_phys=$(cd "${TMPDIR:-/tmp}" && pwd -P)
 reasoning_override=$(uv run --no-project python -c \
   'import json,sys; print("model_reasoning_effort=" + json.dumps(sys.argv[1]))' "$effort")
 codex_disable=(--disable plugins --disable remote_plugin --disable hooks
@@ -135,62 +154,121 @@ printf '%s' "$verified_json" | jq -e --argjson orig "$mcp_json" '
   and all(.[]; .enabled == false)
 ' >/dev/null || exit 1
 
-# Build an OS-enforced filesystem profile denying reads of private scratch and peer outputs.
-# Edit pass: name consilium_rw and include ($repo,"write"), ($repo+"/.git","read"),
-# ($git_dir,"read"), ($git_common,"read") ahead of ($scratch,"none").
+# Build a :minimal allowlist profile (deduplicated realpaths; fails closed on grant/deny overlap).
+# Edit pass: pass mode=rw (grants $repo="write", keeps $repo/.git, $git_dir, $git_common="read").
 ro_fs=$(uv run --no-project python -c '
-import json, sys
+import json, os, sys
 def k(s):
     if any(ord(c) < 0x20 or ord(c) == 0x7f or 0xd800 <= ord(c) <= 0xdfff for c in s):
         raise SystemExit(f"unsupported character in path: {s!r}")
     return json.dumps(s, ensure_ascii=False)
-items = [(":root", "read"), (sys.argv[1], "none")]
-print("permissions.consilium_ro.filesystem={" + ",".join(f"{k(p)}={k(m)}" for p, m in items) + "}")
-' "$scratch") || exit 1
+mode, repo, gd, gc, tmp_p, *rest = sys.argv[1:]
+sep = rest.index("--")
+refs, extra_denies = rest[:sep], rest[sep + 1:]
+m = {":minimal": "read"}
+for tc in ("/Library/Developer/CommandLineTools", "/opt/homebrew"):
+    if os.path.exists(tc):
+        m[os.path.realpath(tc)] = "read"
+grants = [os.path.realpath(p) for p in (repo, gd, gc, *refs)]
+for p in grants:
+    m[p] = "read"
+if mode == "rw":
+    m[os.path.realpath(repo)] = "write"
+    for p in (os.path.join(repo, ".git"), gd, gc):
+        m[os.path.realpath(p)] = "read"
+denies = [os.path.realpath(p) for p in ("/private/tmp", "/tmp", tmp_p, *extra_denies) if os.path.exists(p)]
+for g in grants:
+    for d in denies:
+        if os.path.commonpath([g, d]) == d:
+            raise SystemExit(f"granted path {g} sits inside denied root {d}")
+for d in denies:
+    m[d] = "none"
+prof = "consilium_ro" if mode == "ro" else "consilium_rw"
+print(f"permissions.{prof}.filesystem={{" + ",".join(f"{k(p)}={k(v)}" for p, v in m.items()) + "}")
+' ro "$repo" "$git_dir" "$git_common" "$tmp_phys" "${refs[@]}" -- "$scratch" "${peer_state[@]}") || exit 1
 
-# Pre-dispatch probe (fails closed on CLI error): $repo readable and $scratch denied.
+codex_fs_args=(-c 'sandbox_mode="read-only"' -c 'default_permissions="consilium_ro"'
+  -c "$ro_fs" -c 'permissions.consilium_ro.network.enabled=false')
+
+# 1. Verify exact launch flags resolve to :minimal (no :root) with deny entries on every secret root.
+prompt_input=$(cd "$repo" && codex debug prompt-input "${codex_disable[@]}" "${codex_fs_args[@]}") || exit 1
+printf '%s' "$prompt_input" | uv run --no-project python -c '
+import os, re, sys
+from xml.sax.saxutils import escape
+txt = sys.stdin.read().replace("\\\"", "\"")
+m = re.search(r"<permission_profile[^>]*>.*?</permission_profile>", txt, re.S)
+assert m, "missing permission_profile"
+xml = m.group(0)
+assert "<special>:minimal</special>" in xml and "<special>:root</special>" not in xml, xml
+for p in [os.path.realpath(x) for x in sys.argv[1:] if os.path.exists(x)]:
+    needle = f"<entry access=\"deny\" escalatable=\"false\"><path>{escape(p)}</path></entry>"
+    assert needle in xml, f"missing deny for {p}"
+' "/private/tmp" "/tmp" "$tmp_phys" "$scratch" "${peer_state[@]}" || exit 1
+
+# 2. Fail-closed runtime probe: $repo readable; $scratch (dir + sentinel), peer_state, tmp, sibling denied.
+sentinel="$scratch/.probe-sentinel"
+printf 'sentinel\n' >"$sentinel"
+probe_rc=0
 codex sandbox -P consilium_ro -C "$repo" -c "$ro_fs" \
   -c 'permissions.consilium_ro.network.enabled=false' \
-  -- /bin/sh -c 'ls "$1" >/dev/null 2>&1 && ! ls "$2" >/dev/null 2>&1' _ "$repo" "$scratch" || exit 1
+  -- /bin/sh -c '
+    repo=$1; sent=$2; shift 2
+    ls "$repo" >/dev/null 2>&1 || exit 1
+    ! cat "$sent" >/dev/null 2>&1 || exit 1
+    for p in "$@"; do ! ls "$p" >/dev/null 2>&1 || exit 1; done
+  ' _ "$repo" "$sentinel" "$scratch" /tmp "$tmp_phys" "$ungranted_sibling" "${peer_state[@]}" || probe_rc=$?
+rm -f "$sentinel"
+[ "$probe_rc" -eq 0 ] || exit 1
 
-codex exec --cd "$repo" --model "$model" "${codex_disable[@]}" \
+# Omit `-s`: on codex-cli 0.174.0, CLI `-s` overrides `default_permissions` back to `:root=read`.
+GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null GIT_OPTIONAL_LOCKS=0 \
+  codex exec --cd "$repo" --model "$model" "${codex_disable[@]}" \
   -c "$reasoning_override" -c 'web_search="disabled"' -c 'notify=[]' \
-  -c "$mcp_override" -c 'default_permissions="consilium_ro"' -c "$ro_fs" \
-  -c 'permissions.consilium_ro.network.enabled=false' \
-  -s read-only --json --output-last-message "$report" \
+  -c "$mcp_override" "${codex_fs_args[@]}" --json --output-last-message "$report" \
   - <"$prompt" >"$events" 2>"$diagnostics"
 ```
 
-- `-s` is **mandatory** on every pass: `read-only` for review,
-  `workspace-write` for an authorized edit pass. Shared config may default to
-  `danger-full-access`; never inherit it.
-- `-s` governs model-generated shell commands only. Inspect effective config
-  for hooks, plugins, `web_search`, `notify`, `apps`, and MCP servers before
-  dispatch (e.g., `codex features list "${codex_disable[@]}"` from `$repo`), and
-  hold the seat if its boundary cannot be established. Passing
-  `-c 'mcp_servers={}'` merges TOML tables and does **not** disable configured
-  user MCP servers; enabled bundled plugins can also expose plugin MCP servers
-  (observed: `cua_repl`). Encode exact server names as quoted TOML table keys in
-  one `mcp_servers` override (`-c mcp_servers.<name>.enabled=false` splits
-  dotted server names into nested keys). **Do not pass `--ignore-rules`**: it
-  drops user and project execpolicy `.rules` prohibitions, and `codex mcp list`
-  rejects it. After the run, check `$events` for unexpected MCP-tool or hook
-  items.
-- **Filesystem read and write boundary:** `-s read-only` alone permits reading
-  any OS-readable path, and `-s workspace-write` alone allows writes to `/tmp`
-  and `$TMPDIR`. Require an enforced `permissions.<profile>.filesystem` boundary
-  (with canonical `pwd -P` paths and `network.enabled=false`) that denies reads
-  of `$scratch` (and any separate peer-output directory) on every pass. On an
-  authorized edit pass, also pass
-  `-c 'sandbox_workspace_write.exclude_slash_tmp=true' -c 'sandbox_workspace_write.exclude_tmpdir_env_var=true' -c 'sandbox_workspace_write.writable_roots=[]'`,
-  grant `"write"` **only** to `$repo` (with `$repo/.git`, `$git_dir`, and
-  `$git_common` kept `"read"` and `$scratch` set to `"none"`), and verify via
-  `codex sandbox -P consilium_rw` before dispatch that reads of `$scratch` and
-  writes to `/tmp`, `$TMPDIR`, `$git_dir`, `$git_common`, and `$repo/.git` are
-  denied. Verify `codex exec`'s resolved sandbox policy when upgrading; **hold
-  the seat** if the required read or write boundary cannot be enforced (never
-  dispatch with readable peer outputs or writable external roots). Keep any
-  authorized frozen facts folder outside `$scratch`.
+- **Sandbox precedence (omit CLI `-s` when using `default_permissions`):** shared
+  config may default to `danger-full-access`; never inherit it. On `codex-cli
+  0.174.0`, passing `-s` / `--sandbox` on the `codex exec` command line
+  overrides `-c 'default_permissions=...'` and drops custom filesystem rules
+  back to `":root"="read"`. Set `-c 'sandbox_mode="read-only"'` (or
+  `"workspace-write"` on edit passes) alongside `-c 'default_permissions=...'`
+  and verify the resolved `<permission_profile>` with `codex debug prompt-input`
+  using the exact same `-c` and `--disable` flags.
+- The filesystem profile governs model-generated shell commands only. Inspect
+  effective config for hooks, plugins, `web_search`, `notify`, `apps`, and MCP
+  servers before dispatch (e.g., `codex features list "${codex_disable[@]}"`
+  from `$repo`), and hold the seat if its boundary cannot be established.
+  Passing `-c 'mcp_servers={}'` merges TOML tables and does **not** disable
+  configured user MCP servers; enabled bundled plugins can also expose plugin
+  MCP servers (observed: `cua_repl`). Encode exact server names as quoted TOML
+  table keys in one `mcp_servers` override
+  (`-c mcp_servers.<name>.enabled=false` splits dotted server names into nested
+  keys). **Do not pass `--ignore-rules`**: it drops user and project execpolicy
+  `.rules` prohibitions, and `codex mcp list` rejects it. After the run, check
+  `$events` for unexpected MCP-tool or hook items and confirm the session
+  rollout's `<permission_profile>` matches the intended `:minimal` policy.
+- **Filesystem read and write boundary (`:minimal` allowlist):** grant reads
+  only to `:minimal`, minimal existing read-only toolchain roots (add any extra
+  language toolchain explicitly when needed), `$repo`, `$git_dir`,
+  `$git_common`, and authorized `refs` (keep `$repo` and `refs` outside denied
+  roots; pass `GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null` so `git`
+  does not read `~/.gitconfig`). Explicitly set `"none"` on `/private/tmp`,
+  `/tmp`, resolved `$TMPDIR`, `$scratch`, every `peer_state` CLI
+  transcript/session store (Claude `<config>/projects`, `$CODEX_HOME/sessions`,
+  `agy` conversation store, and the orchestrator's transcript directory), and
+  any separate peer-output directory. On an authorized edit pass, pass
+  `-c 'sandbox_mode="workspace-write"' -c 'sandbox_workspace_write.exclude_slash_tmp=true' -c 'sandbox_workspace_write.exclude_tmpdir_env_var=true' -c 'sandbox_workspace_write.writable_roots=[]'`
+  with `default_permissions="consilium_rw"` (`mode=rw`, deduplicating keys for
+  non-linked checkouts where `$repo/.git == $git_dir == $git_common`). Probe
+  `consilium_rw` before dispatch on a **throwaway linked worktree outside `/tmp`
+  and `$scratch`** using fresh unique filenames (never writing to an existing
+  `.git` file), confirming writes succeed inside the throwaway worktree while
+  reads of `$scratch`, `peer_state`, an ungranted sibling path, `/tmp`, and
+  `$TMPDIR` and writes to `/tmp`, `$TMPDIR`, `$git_dir`, `$git_common`, and
+  `$repo/.git` are denied. **Hold the seat** if either check fails or the
+  resolved profile differs.
 - Encode every dynamic `-c` key and value with a JSON/TOML encoder as
   [`$cas`](../../cas/reviews.md) does, never by interpolating shell text.
 - `review_model` is inert for plain `codex exec`. Pin it only for
@@ -242,8 +320,12 @@ Encode each permission rule as a string with its paths expanded.
   only inside the worktree. Allow explicit read-only command prefixes such as
   `command(git status)` and `command(git rev-parse)`.
 - In `permissions.deny`, include `unsandboxed(*)`, `mcp(*)`, `read_url(*)`,
-  `execute_url(*)`, `download_url(*)`, and `command(gh)`. Deny each mutating
-  Git prefix literally, e.g., `command(git add)`, `command(git commit)`,
+  `execute_url(*)`, `download_url(*)`, `command(gh)`, `read_file("$scratch")`,
+  and `read_file("$p")` for each `peer_state` transcript/session store. Verify
+  that allowed terminal-sandbox commands (e.g., `command(git diff)`) cannot read
+  `$scratch`, `peer_state`, or ungranted sibling paths; hold the seat if they
+  can. Deny each mutating Git prefix literally, e.g., `command(git add)`,
+  `command(git commit)`,
   `command(git push)`, `command(git reset)`, `command(git checkout)`,
   `command(git restore)`, `command(git clean)`, and `command(git stash)`.
   `command(regex:...)` matches per whitespace-separated token.
