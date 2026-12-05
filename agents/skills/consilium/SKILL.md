@@ -1,222 +1,252 @@
 ---
 name: consilium
 description: >-
-  Explicit-only cross-model PR review and convergence via `$consilium`: rotate
-  up to 3 model families (host plus installed peer CLIs) in an isolated
-  worktree until active seats approve the same validated commit. Supports
-  parallel read-only review with a rotating writer (default) or serial
-  direct-edit, and continues at disclosed 2/3 quorum if a seat hits quota
-  limits. Never merges; not for single-model review (`$cas`, `$cc`, `$elenctic`).
+  Explicit-only cross-model review and convergence for a PR or branch via
+  `$consilium`: up to 3 model families (host plus installed peer CLIs) review
+  one frozen commit in an isolated worktree and, when edits are authorized,
+  rotate fixes until every active seat approves the same validated commit.
+  Discloses degraded 2-seat quorum when a seat is unavailable. Never merges;
+  not for single-model review (`$cas`, `$cc`, `$elenctic`).
 ---
 
 # Consilium
 
-Orchestrate independent, cross-family review and convergence on a branch or PR
-so distinct model families audit the same validated commit SHA before merge.
-The invoking host acts as orchestrator (and normally holds one seat); peer
-models run through their native CLIs (`claude`, `codex`, `agy`).
+Orchestrate independent cross-family review of a branch or PR so distinct model
+families audit the same validated commit SHA before merge. The invoking host
+orchestrates (and normally holds one seat); peer models run through their
+native CLIs (`claude`, `codex`, `agy`).
 
 ## Invocation and authority
 
-- **Explicit-only:** activate only when explicitly requested (`$consilium` /
-  `/consilium`). Never auto-trigger implicitly; multi-model `xhigh` runs are
-  expensive in time and quota.
-- **Edit authority:** authorize writer/serial edits only when the request grants
-  edit permission (e.g., "converge", "make desired changes", "fix findings").
-  For read-only / review-only requests, run one parallel review round and stop
-  with `REVIEWED (read-only)`.
-- **Single source of mutations:** the parent orchestrator exclusively owns
-  worktree creation/cleanup, `git commit`, validation runs, `git push`, and PR
-  publication. Worker sessions never commit, push, call `gh`, or touch files
-  outside the assigned isolated worktree.
-- **Publication and merge:** delegate PR creation/updates to [Ship](../ship/SKILL.md)
-  (resolved through the host, or its host-selected alias when `ship` is reserved) only when targeting or
-  updating a PR. Never merge; landing requires explicit merge intent via `$land`.
-- **Credit boundary:** Consilium convergence is cross-family evidence, **not**
-  Actuating review credit. Do not mint, transfer, or forge Actuating closure
-  receipts or bypass `$cas` / `$cc` single-model review rules.
+- **Explicit-only:** activate only on an explicit `$consilium` / `/consilium`
+  request; multi-model `xhigh` runs are expensive. Shared frontmatter carries
+  only `name` and `description`, so this relies on host explicit-only
+  conventions (plus `agents/openai.yaml` where supported).
+- **Edit authority:** edit passes need a request that grants edits ("converge",
+  "fix findings"); anything else is a [review-only run](#review-only-run).
+- **Local mutations:** the parent orchestrator alone owns the isolated
+  worktree's lifecycle, validation runs, and local `git commit`s. Seat sessions
+  never commit, push, call `gh`, or touch files outside that worktree.
+- **Publication:** [Ship](../ship/SKILL.md) (resolved through the host, or its
+  host-selected alias when `ship` is reserved) is the sole owner of pushes, PR
+  creation/updates, managed proof blocks, assignment, and live readback.
+  Reviewing a named PR grants no push or PR-update authority: commits stay
+  local unless publication was explicitly requested. Never merge; landing
+  needs explicit merge intent via `$land`.
+- **Credit boundary:** convergence is cross-family evidence, **not** Actuating
+  review credit. Never mint, transfer, or forge Actuating closure receipts or
+  bypass `$cas` / `$cc` single-model review rules.
 
 ## Freeze kickoff parameters
 
 Establish these before Round 1:
-
 1. **Subject:** repository, remote, base ref and immutable `base_sha`, head
-   branch and initial `head_sha`, and allowed file scope (default: files in the
-   PR/task). Verify `git merge-base --is-ancestor <base_sha> <head_sha>`.
-2. **Goal type** *(include explicitly in every seat prompt)*:
-   - `preservation` — keep existing semantic/behavioral obligations intact while
-     refactoring, tightening, or hardening.
-   - `policy-change` — evaluate against the stated PR goal rather than treating
-     intentional divergence from base as a regression.
-   - `mixed` — name which contracts stay frozen and which behavior intentionally changes.
+   branch and initial `head_sha`; verify
+   `git merge-base --is-ancestor <base_sha> <head_sha>`.
+2. **Premise:** the substantive goal, its acceptance criteria, the allowed file
+   scope (default: files in the PR/task), and `goal_type` — `preservation`
+   (keep existing semantic/behavioral obligations intact), `policy-change`
+   (judge against the stated goal, not divergence from base), or `mixed` (name
+   which contracts stay frozen and which behavior changes).
 3. **Mode:** `parallel` *(default)* or `serial` *(opt-in)*.
-4. **Seats (`2` or `3`, default `3`):** ordered list of `(cli, model, effort)`.
-   Default is the invoking host plus the other installed peer CLIs. Resolve and
-   pin explicit `model` and `effort` for every external seat before dispatch;
-   label any non-explicit disk default as configured rather than requested. Never
-   hardcode stale version strings as immutable policy.
+4. **Seats (`2` or `3`, default `3`):** ordered `(cli, model, effort)` list; by
+   default the invoking host plus the other installed peer CLIs. Pin explicit
+   `model` and `effort` for every external seat before dispatch, labelling any
+   disk default as configured rather than requested.
 5. **Edit-round cap:** default **`3` edit commits** (caller-configurable).
 6. **Required validation:** the exact test/lint/build/structural commands that
    must pass on each commit before reviewers inspect it.
 
+Every seat prompt states `base_sha`, `head_sha`, and the full premise. With the
+seat's `(model, effort)` these form its **verdict key**: reuse a verdict (on
+resume or rejoin) only while every part of its key is unchanged.
+
 ## Isolated workspace and logs
 
-- Always operate in a clean **isolated `git worktree`** (critical for repos
-  symlinked into `$HOME`, and keeps the primary working tree untouched).
-- If the target branch is already checked out elsewhere (`git worktree list`),
-  do not touch dirty files; check out a detached worktree at `head_sha` and
-  update the branch ref explicitly only when fast-forward and safe (otherwise
-  report and ask).
-- Store per-round prompts, raw JSON/JSONL outputs, and stderr logs in a private
-  scratch directory. Never commit or publish secrets, tokens, raw transcripts,
-  or private reasoning payloads.
-- Remove the temporary worktree after pushing and PR readback (preserving the
-  branch ref). If stopping with unpushed or unmerged local commits, keep the
-  branch/worktree state intact and report its exact path and SHA.
+- Always work in a clean **isolated `git worktree`** (critical for repos
+  symlinked into `$HOME`; keeps the primary working tree untouched).
+- If the target branch is checked out elsewhere (`git worktree list`), use a
+  detached worktree at `head_sha` and never move that branch ref out from under
+  the other worktree: report the commit SHA for local inspection, or have Ship
+  publish it by explicit refspec `<head_sha>:refs/heads/<branch>`.
+- Keep prompts, settings, raw outputs, and stderr logs in a private scratch
+  directory **outside** the worktree. Never commit or publish secrets, tokens,
+  raw transcripts, or private reasoning payloads.
+- Remove the worktree only once its commits are published and read back by
+  Ship or sit on a preserved ref; otherwise keep it and report path and SHA.
 
-## Dispatching seats
+## Seats, state, and convergence
 
-Read [transports](references/transports.md) before launching external peer CLIs
-for verified flags, effort pinning, read-only vs edit sandboxing, and quota-error
-detection.
+Read [transports](references/transports.md) before launching any peer CLI: it
+owns the verified flags, enforced read-only and edit boundaries, and failure
+classification. Run every external pass in a **fresh session** on the exact
+frozen SHA; the host seat reviews in its own context or, when available,
+through a fresh subagent or CLI pass. Verify reported model metadata wherever
+the CLI exposes it.
 
-Always start each review or edit pass in a **fresh session** so seats evaluate
-the exact frozen SHA without stale anchoring. Verify actual reported model
-metadata in the returned JSON where the CLI exposes it.
+Track for the current head `C`:
+- `active_seats` — configured seats not marked `unavailable`.
+- `approved_on_head` — seats whose `APPROVE` is bound to exact `C`, including
+  the **author-implied** approval of a seat that authored `C`.
+- `pending_seats = active_seats - approved_on_head`.
 
-Initialize `approved_on_head`:
-- If initial `head_sha` was authored by a current active seat in this task, set
-  `approved_on_head = {that_seat}`.
-- Otherwise (pre-existing human or external commit), set `approved_on_head = {}`
-  so every active seat reviews it.
-- On resumption against an **unchanged** `(base_sha, head_sha, goal_type)` tuple,
-  reuse still-valid verdicts from seats matching the same `(model, effort)` — do
-  not re-review an unchanged SHA.
+Recompute `active_seats` and `pending_seats` after **every** availability
+change; halt as `HALTED (insufficient quorum)` once `len(active_seats) < 2`.
+
+**Converged on `C`** only when `len(active_seats) >= 2`, `pending_seats` is
+empty (`active_seats <= approved_on_head`), and no verified `BLOCKING` finding
+is open, including one from a seat that later dropped. Never test
+`approved_on_head == active_seats`: a seat that approved or authored `C` and
+then drops must not block convergence (if `C`'s author drops after two other
+seats approved `C`, the subset test still holds). Only active seats count, so
+an independent approval always backs a converged `C`.
+
+Initialize `approved_on_head` to `{author}` (author-implied) if a current
+active seat authored the initial `head_sha` in this task, else `{}` so every
+seat reviews a pre-existing human or external commit. On resume or rejoin,
+reuse each prior verdict whose verdict key is unchanged and dispatch only the
+remaining seats (a returning seat upgrades `2/3` to `3/3`).
+
+## Shared loop rules
+
+- **Admission check:** `git rev-parse HEAD` equals `C` exactly **and**
+  `git status --porcelain` is empty. Run it before every dispatch and before
+  admitting any result.
+- **Seat verdict:** every pass targets `base_sha..C` with the commit log since
+  `base_sha` and returns `APPROVE` (zero `BLOCKING` findings) or
+  `REQUEST_CHANGES`. Findings are **`BLOCKING`** (concrete defect, semantic
+  regression, contradiction, broken contract/test, or safety/authority
+  violation, with file:line or command evidence) or **`NON-BLOCKING`** (style,
+  nuance, optional follow-up; never resets convergence).
+- **One ask per seat per `C`:** a seat reviews exact `C` once and is asked to
+  resolve a given blocker once. Never repeat an answered ask on unchanged `C`;
+  the single `parallel` rebuttal query is the only repeat contact.
+- **Restore `C`:** never commit a failed or partial pass's unverified edits.
+  Confirm no seat process is still running, save a diagnostic diff to scratch
+  if useful, then recreate the worktree at `C` or run `git reset --hard <C>`
+  and `git clean -fdx` **inside the isolated worktree only**. The next pass
+  (the next active seat after a mid-pass failure) starts from a provably clean
+  tree at `HEAD == C`: no tracked, untracked, or ignored leftovers.
+- **Read-only breach:** if the admission check fails after read-only passes,
+  discard that round's verdicts, restore `C`, and rerun the round once; a
+  second breach is `HALTED (blocked)`.
+- **Oscillation check:** before dispatching a writer and before committing an
+  edit, check whether it would revert or re-flip a clause or design already
+  altered in an earlier round of this campaign. If so, restore `C` and stop as
+  `STOPPED (oscillation / policy-split)` rather than running to the round cap.
+- **Commit path** (every edit pass, once its process has exited):
+  1. Inspect `git status` and `git diff`. If `HEAD` moved, the edit-round cap
+     leaves no room, or out-of-scope edits cannot be discarded or repaired
+     within scope, restore `C` and stop as `HALTED (blocked)`. Apply the
+     oscillation check.
+  2. Run required validation. On failure the same seat may repair once within
+     scope; otherwise restore `C` and stop as `HALTED (validation-failed)`.
+  3. Commit `C+1` with round and author-model attribution. Set
+     `approved_on_head = {author}` **only if** the author reports zero
+     remaining `BLOCKING` findings on `C+1`; otherwise set it to `{}` and carry
+     the open blockers forward as that seat's `REQUEST_CHANGES` on `C+1`.
+- **Declined edit:** a seat has declined a blocker once it had edit access and
+  left it unresolved, whether the blocker was handed to it or its own. Never
+  fabricate a commit: offer open blockers to the next active seat that has not
+  declined them, and when none remains stop as
+  `STOPPED (oscillation / policy-split)` with the blockers open.
+
+## Review-only run
+
+Without edit authority, run exactly one round: admit `C` (`parallel` step 1),
+dispatch `pending_seats` in parallel read-only, wait for every seat, and rerun
+the admission check. Report every seat's verdict and findings. A completed
+round **always** ends as `REVIEWED (read-only)` — never `CONVERGED`, even when
+every seat approves — and never launches rebuttals or edits.
 
 ## Mode 1: `parallel` (default)
 
-Single writer plus parallel read-only review:
-
-1. Verify current `HEAD` (`C`) is clean and passes required validation checks.
-2. Dispatch all active seats **not** in `approved_on_head` **in parallel,
-   read-only** against `base_sha..C` (when the invoking host is a non-author
-   seat, it audits `base_sha..C` under the same `BLOCKING` / `NON-BLOCKING`
-   standard). Include the commit log since `base_sha`,
-   goal type, allowed scope, and require each seat to return:
-   - Verdict: `APPROVE` (zero `BLOCKING` findings) or `REQUEST_CHANGES`.
-   - Findings tagged **`BLOCKING`** (concrete defect, semantic regression,
-     contradiction, broken contract/test, or safety/authority violation, each
-     with file:line or command evidence) vs **`NON-BLOCKING`** (style, nuance,
-     optional follow-up; never resets convergence).
-3. After all active reviewers finish (or are classified unavailable below),
-   confirm the worktree is still clean — read-only reviewers must never mutate
-   tracked files.
-4. Add each reviewer returning `APPROVE` to `approved_on_head`. If
-   `approved_on_head` equals all active seats (with `>= 2` active seats), stop
-   as converged on `C`.
-5. Otherwise, check each `BLOCKING` finding against actual code and contracts:
-   - Separate verified defects from false positives or disputed policy preferences.
-   - Never silently overrule an objecting seat to claim consensus. If no
-     `BLOCKING` finding holds, either send one evidence-backed rebuttal query
-     to the objecting seat on `C` or stop as `STOPPED (oscillation / policy-split)`.
-   - If edit authority is absent, stop as `REVIEWED (read-only)`.
-   - If the edit-round cap is reached, stop as `STOPPED (round-cap)`.
-6. Rotate to the **next active seat** (preferring a seat other than `C`'s author)
-   as the **single writer**. Give it `C`, the consolidated accepted `BLOCKING`
-   findings from all reviewers in the round, and note any contested items.
-7. After the writer finishes:
-   - Inspect `git status` and `git diff` to verify edits stay inside scope.
-   - If the writer exited cleanly without changes, do not fabricate a commit;
-     report the unresolved blocker and stop.
-   - Run required validation checks. If checks fail, let the writer repair once
-     (within scope) or discard/halt as `HALTED (validation-failed)`.
-   - Commit `C+1` with clear round and author-model attribution, set
-     `approved_on_head = {writer}`, and loop to Step 1.
+Parallel read-only review, then a single rotating writer:
+1. **Admit `C`.** Run the admission check; required validation must pass on
+   exact `C`, else stop as `HALTED (validation-failed)` before any dispatch.
+2. **Review.** Dispatch every seat in `pending_seats` that holds no verdict on
+   `C`, in parallel and read-only; a host seat audits under the same standard.
+3. **Admit the round.** Once every dispatched seat has exited or been
+   classified `unavailable`, rerun the admission check and recompute the sets.
+4. **Tally.** Add each `APPROVE` to `approved_on_head`. Check every `BLOCKING`
+   finding against the actual code and contracts, separating verified defects
+   from false positives and policy preferences. Stop if converged.
+5. **Rebut.** Never silently overrule an objecting seat. If no verified blocker
+   remains but a seat still holds `REQUEST_CHANGES`, send it at most one
+   evidence-backed rebuttal query on unchanged `C`. If it withdraws or
+   downgrades to `APPROVE`, add it to `approved_on_head` and recheck
+   convergence; if it maintains `REQUEST_CHANGES` or answers ambiguously,
+   preserve the objection and stop as `STOPPED (oscillation / policy-split)`.
+6. **Write.** With verified blockers open, stop as `STOPPED (round-cap)` if the
+   edit-round cap is reached. Otherwise apply the oscillation check and rotate
+   to the next active seat that has not declined them (preferring one other
+   than `C`'s author) as the **single writer**, giving it `C`, the consolidated
+   verified `BLOCKING` findings, and any contested items labelled as contested.
+7. **Commit.** Take the commit path and loop to step 1; a clean tree is a
+   declined edit.
 
 ## Mode 2: `serial` (opt-in)
 
-Rotating direct-edit passes (one seat reviews and edits at a time):
+One seat at a time reviews and may edit directly:
+1. **Admit `C`** as in `parallel` step 1.
+2. **Pick `S`.** While a blocker is open on `C`, the declined-edit rule picks
+   the seat; otherwise take the next seat in `pending_seats`, round-robin, that
+   holds no verdict on `C`.
+3. **Dispatch `S`.** Below the edit-round cap, grant write access confined to
+   the worktree, with prior round summaries, open blockers, and flagged
+   tradeoffs; `S` edits **only for substantive issues** (no style churn) or
+   leaves the tree clean. At the cap, dispatch read-only so remaining seats
+   can still confirm `APPROVE` without leaving uncommittable edits.
+4. **Admit the pass** once `S`'s process has exited:
+   - **Clean + `APPROVE`:** add `S` to `approved_on_head`; stop if converged.
+   - **Modified files:** take the commit path and continue from step 1 on
+     `C+1` (after a read-only pass this is a read-only breach instead).
+   - **Clean + `REQUEST_CHANGES`:** do **not** add `S` to `approved_on_head`.
+     At the cap, stop as `STOPPED (round-cap)`. Otherwise `S` has declined:
+     route its blockers to the next active seat other than `S` — even one that
+     already approved `C`, since that approval predates the objection — under
+     the declined-edit rule.
 
-1. Verify current `HEAD` (`C`) is clean and passes required validation checks.
-2. Pick the next active seat `S` not in `approved_on_head` in round-robin order.
-3. Dispatch `S` against `base_sha..C`.
-   - While edit commits are **below** the edit-round cap, grant write access
-     confined to the isolated worktree (no `git commit`, `git push`, `gh`, or
-     out-of-scope edits). Pass prior round summaries and flagged tradeoffs,
-     instructing `S` to edit **only for substantive issues** (no pure style
-     churn) or leave the tree clean and return `APPROVE`.
-   - Once the edit-round cap is **reached**, dispatch remaining unapproved seats
-     **read-only** so they can still confirm `APPROVE` without leaving
-     uncommittable edits.
-4. Inspect `git status` and `git diff`:
-   - **Clean + `APPROVE`:** add `S` to `approved_on_head`. If `approved_on_head`
-     equals all active seats (with `>= 2` active seats), stop as converged on `C`.
-   - **Modified files:** verify the edit-round cap allows a new commit (a
-     read-only pass must never mutate files), verify edits stay in scope, run
-     required validation checks, commit `C+1` with round/author attribution,
-     reset `approved_on_head = {S}`, and continue rotating.
-   - **Clean + `REQUEST_CHANGES`:** do not add `S` to `approved_on_head`; if the
-     edit-round cap is reached, stop as `STOPPED (round-cap)`. Otherwise pass
-     its blocking findings to the next seat or escalate if unresolved.
+## Availability and degraded quorum
 
-## Quota limits and degraded quorum
-
-Seats may hit weekly caps, rate limits, or auth/availability failures at kickoff
-or mid-run. Handle unavailability explicitly:
-
-- **Classify the failure:**
-  - *Quota / weekly cap / rate limit:* HTTP 429, usage/credit-exhausted, or
-    weekly-limit error. Mark seat `unavailable` immediately (do not burn retry loops).
-  - *Missing binary / auth / unavailable model:* mark seat `unavailable`.
-  - *Transient error (network blip, crash, timeout without quota message):* allow
-    at most **one** clean retry writing to fresh output files before marking
-    `unavailable`.
-  - *Tool/sandbox permission denial:* not a quota limit; adjust only authorized
-    read/worktree flags or report the blocker.
-- **No silent downgrade:** never substitute a different model or lower reasoning
-  effort unless the user explicitly specified an allowed fallback.
-- **Partial edits on mid-run failure:** if a writer/serial seat fails after
-  modifying files, do not commit unverified partial edits. Save the diff to
-  scratch if useful for diagnostics, reset the isolated worktree to committed
-  `HEAD`, and re-assign the pass to an active seat.
-- **Quorum rules:**
-  - **`>= 2` active seats remain (e.g., 2 of 3):** record `(seat, reason, round,
-    last_reviewed_sha)`, disclose the degradation immediately, and continue
-    converging among the remaining active seats.
-  - **`< 2` active seats remain:** halt immediately (`HALTED (insufficient quorum)`).
-    Single-seat self-review is not Consilium convergence.
-- **Seat rejoin:** on a later run against the same unchanged `(base_sha, head_sha,
-  goal_type)` once limits reset, run only the returning seat and reuse valid
-  verdicts from already-approved seats to upgrade `2/3` to `3/3`.
+Classify each seat failure with the table in
+[transports](references/transports.md#failure-classification), then:
+- **A wait timeout is not a failure:** keep observing the process. Never retry,
+  reset, reassign, or mark a seat `unavailable` while its process may still be
+  alive; first confirm it exited, or terminate it and confirm exit.
+- **Terminal evidence only:** classify quota or weekly-cap exhaustion from a
+  terminal failure, never from a non-fatal or recoverable warning or error
+  item; then mark the seat `unavailable` without burning retry loops.
+- **No silent downgrade:** never substitute a model or lower effort unless the
+  user named an allowed fallback. Hold as `unavailable` any seat whose model,
+  effort, or filesystem/hook/MCP boundary is lowered by policy or cannot be
+  established.
+- **Degraded quorum:** with `>= 2` active seats, record `(seat, reason, round,
+  last_reviewed_sha)`, disclose the degradation immediately, and continue under
+  the convergence rule. Single-seat self-review is never Consilium convergence.
 
 ## Stopping conditions
 
 Always end in one explicit status:
-
-- `CONVERGED (N/N)` — all `N` configured seats (`N >= 2`) approved exact validated `HEAD`.
-- `CONVERGED (degraded quorum K/N)` — all `K` active seats (`K >= 2`) approved
-  exact validated `HEAD`; explicitly name the `N - K` unavailable seat(s) and reason.
-  Never report a degraded quorum as full `N/N` consensus.
+- `CONVERGED (N/N)` — all `N >= 2` configured seats converged on validated `HEAD`.
+- `CONVERGED (degraded quorum K/N)` — `K >= 2` active seats converged; name the
+  `N - K` unavailable seat(s) and reason. Never report it as `N/N` consensus.
 - `REVIEWED (read-only)` — review-only run completed with no edits.
-- `STOPPED (round-cap)` — hit edit-round limit before agreement; list open `BLOCKING` items.
-- `STOPPED (oscillation / policy-split)` — same clause or design flipped twice,
-  or seats disagree on a non-defect policy judgment; present concise Option A vs
-  Option B choices for the user.
-- `HALTED (insufficient quorum | validation-failed | blocked)` — report exact
-  blocker, last validated SHA, completed verdicts, and resume step.
+- `STOPPED (round-cap)` — cap reached first; list open `BLOCKING` items.
+- `STOPPED (oscillation / policy-split)` — an edit would revert or re-flip an
+  earlier round, a seat maintained a contested blocker, or every eligible seat
+  declined an open blocker; present concise Option A vs Option B choices.
+- `HALTED (insufficient quorum | validation-failed | blocked)` — report the
+  exact blocker, last validated SHA, completed verdicts, and resume step.
 
 ## Publication and output
 
-When publishing to a PR, follow [Ship](../ship/SKILL.md) (update only inside
-`<!-- ship-proof:start -->` / `<!-- ship-proof:end -->`, assign new PRs to `@me`,
-and verify live readback). Record degraded quorum and unrun evaluations candidly
-in the proof block.
-
-Report concisely:
-1. Final status (`CONVERGED`, `STOPPED`, `HALTED`, or `REVIEWED`), PR link (if
-   applicable), exact `base_sha` → `head_sha`, and changed files.
-2. Compact round table: round, seat (`model:effort`), session/thread ID, mode
-   (read-only / edit), commit SHA, duration, verdict, and key findings or edits.
+Publish only when explicitly requested, by handing Ship the final validated SHA
+and its facts (verdicts, degraded quorum, unrun evaluations); otherwise report
+the local commit SHA and worktree path. Report concisely:
+1. Final status, PR link (if published), `base_sha` → `head_sha`, changed files.
+2. Round table: round, seat (`model:effort`), session/thread ID, mode, commit
+   SHA, duration, verdict (marking author-implied approvals), key findings.
 3. Unavailable seats (if any) with exact failure reason and last reviewed SHA.
 4. Validation commands run on final `HEAD` (pass/fail/limits) and remaining
    `NON-BLOCKING` notes or escalated tradeoffs.

@@ -1,136 +1,140 @@
 # Consilium CLI Transports
 
-Verified non-interactive invocation patterns for `claude`, `codex`, and `agy`.
-Recheck `<cli> --help` if an installed upgrade changes flag names. Pass exact
-literal paths (no unverified model fallbacks) and write outputs to a fresh file
-per attempt in a private scratch directory.
+Non-interactive invocation patterns, last verified on `claude 2.1.332`,
+`codex-cli 0.174.0`, and `agy 1.5.25`. Recheck `<cli> --help` after an upgrade;
+an unsupported flag or setting is a hold, never a reason to weaken a boundary.
 
-Run external `xhigh` calls asynchronously with generous notification timeouts
-(e.g., 300–480 s) instead of polling loops.
+- Quote every path and value as a shell variable. Write each attempt's
+  `$settings`, `$prompt`, and output files to fresh paths in a private scratch
+  directory **outside** the worktree.
+- A sandbox flag bounds model-run commands only. Hooks, MCP servers, plugins,
+  and managed policy come from effective config: inspect it before dispatch and
+  hold any seat whose model, effort, or filesystem/hook/MCP boundary cannot be
+  established. Never edit shared config or add bypass flags to make a seat fit.
+- Run `xhigh` calls asynchronously with generous notification timeouts
+  (300–480 s), not polling loops. A wait timeout is not a failure.
+
+```bash
+repo=$(cd "$worktree" && pwd -P)   # physical absolute paths
+git_dir=$(git -C "$repo" rev-parse --absolute-git-dir)
+git_common=$(git -C "$repo" rev-parse --path-format=absolute --git-common-dir)
+```
 
 ## Claude Code (`claude`)
 
-Always set:
-- `CLAUDE_CODE_EFFORT_LEVEL=<effort>` (overrides `--effort` and survives `--restricted`)
-- `CLAUDE_CODE_DISABLE_BACKGROUND_TASKS=1` (prevents background subagents from emitting multiple result turns)
-- `GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.fsmonitor GIT_CONFIG_VALUE_0=false` (avoids sandbox fsmonitor IPC warnings and denied `git -c` retries)
+Both passes use the hardened [`$cc`](../../cc/SKILL.md) envelope. Before
+dispatch, inspect effective managed `env`, global and per-model
+`maxEffortLevel` caps, and managed hooks, plugins, and MCP. Hold the seat if
+policy lowers or changes the pinned effort, overrides the sandbox, or cannot be
+established. Generate per-attempt settings with a JSON encoder (`jq` or `jaq`):
 
-Include both `git <subcmd>:*` and `git -C <worktree> <subcmd>:*` (including
-`rev-parse`, `ls-tree`, and `ls-files`) in `--allowed-tools` so read-only Git
-checks and blob SHA verifications are not denied.
+```bash
+jq -n --arg repo "$repo" --arg git_dir "$git_dir" --arg git_common "$git_common" '
+  {disableAllHooks: true, autoMemoryEnabled: false,
+   sandbox: {enabled: true, failIfUnavailable: true,
+     autoAllowBashIfSandboxed: false, allowUnsandboxedCommands: false,
+     excludedCommands: [],
+     filesystem: {disabled: false, denyWrite: [$repo, $git_dir, $git_common]}}}
+' >"$settings"   # edit pass: denyWrite: [$git_dir, $git_common]
 
-### Read-only review
-```sh
-cd <worktree> && \
-CLAUDE_CODE_EFFORT_LEVEL=<effort> \
-CLAUDE_CODE_DISABLE_BACKGROUND_TASKS=1 \
-GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.fsmonitor GIT_CONFIG_VALUE_0=false \
-claude -p \
-  --model <model> \
-  --effort <effort> \
-  --restricted \
-  --permission-mode dontAsk \
-  --tools Read,Grep,Glob,Bash \
-  --allowed-tools 'Read,Grep,Glob,Bash(git diff:*),Bash(git show:*),Bash(git log:*),Bash(git status:*),Bash(git rev-parse:*),Bash(git ls-tree:*),Bash(git ls-files:*),Bash(git -C <worktree> diff:*),Bash(git -C <worktree> show:*),Bash(git -C <worktree> log:*),Bash(git -C <worktree> status:*),Bash(git -C <worktree> rev-parse:*),Bash(git -C <worktree> ls-tree:*),Bash(git -C <worktree> ls-files:*),Bash(wc:*)' \
-  --disallowed-tools 'Bash(gh:*),Bash(git commit:*),Bash(git push:*)' \
-  --output-format json \
-  < <prompt-file> > <out.json> 2> <out.stderr>
+sid=$(uuidgen | tr '[:upper:]' '[:lower:]')
+read_tools=(Read Grep Glob
+  'Bash(git diff:*)' 'Bash(git show:*)' 'Bash(git log:*)' 'Bash(git ls-files:*)'
+  'Bash(git ls-tree:*)' 'Bash(git cat-file:*)' 'Bash(git rev-parse:*)'
+  'Bash(git rev-list:*)' 'Bash(git merge-base:*)' 'Bash(git status:*)'
+  'Bash(git grep:*)' 'Bash(git blame:*)' 'Bash(git check-ignore:*)' 'Bash(wc:*)')
+
+# Read-only review
+(cd "$repo" && GIT_OPTIONAL_LOCKS=0 GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.fsmonitor \
+  GIT_CONFIG_VALUE_0=false CLAUDE_CODE_EFFORT_LEVEL="$effort" \
+  CLAUDE_CODE_DISABLE_BACKGROUND_TASKS=1 claude -p --session-id "$sid" \
+  --model "$model" --effort "$effort" \
+  --restricted --settings "$settings" --tools "Read,Grep,Glob,Bash" \
+  --strict-mcp-config --mcp-config '{"mcpServers":{}}' \
+  --permission-mode dontAsk --permission-prompts none --allowed-tools "${read_tools[@]}" \
+  --disallowed-tools Edit Write NotebookEdit Skill Agent Task Workflow 'mcp__*' \
+  --output-format json <"$prompt" >"$out" 2>"$diagnostics")
 ```
 
-*(For hardened filesystem `denyWrite` + `disableAllHooks` sandbox settings on read-only runs, reuse the per-attempt `--settings` pattern in `$cc`.)*
+**Authorized edit pass** (`parallel` writer or `serial`): the same launch with
+the edit-pass `denyWrite` and these three lines changed:
 
-### Authorized edit pass (`parallel` writer or `serial`)
-```sh
-cd <worktree> && \
-CLAUDE_CODE_EFFORT_LEVEL=<effort> \
-CLAUDE_CODE_DISABLE_BACKGROUND_TASKS=1 \
-GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.fsmonitor GIT_CONFIG_VALUE_0=false \
-claude -p \
-  --model <model> \
-  --effort <effort> \
-  --permission-mode acceptEdits \
-  --tools Read,Edit,Write,Grep,Glob,Bash \
-  --allowed-tools 'Read,Edit,Write,Grep,Glob,Bash(git diff:*),Bash(git show:*),Bash(git log:*),Bash(git status:*),Bash(git rev-parse:*),Bash(git ls-tree:*),Bash(git ls-files:*),Bash(git -C <worktree> diff:*),Bash(git -C <worktree> show:*),Bash(git -C <worktree> log:*),Bash(git -C <worktree> status:*),Bash(git -C <worktree> rev-parse:*),Bash(git -C <worktree> ls-tree:*),Bash(git -C <worktree> ls-files:*),Bash(wc:*)' \
-  --disallowed-tools 'Bash(gh:*),Bash(git commit:*),Bash(git push:*),Bash(git checkout:*),Bash(git reset:*)' \
-  --output-format json \
-  < <prompt-file> > <out.json> 2> <out.stderr>
+```bash
+  --restricted --settings "$settings" --tools "Read,Edit,Write,Grep,Glob,Bash" \
+  --permission-mode acceptEdits --permission-prompts none --allowed-tools "${read_tools[@]}" \
+  --disallowed-tools NotebookEdit Skill Agent Task Workflow 'mcp__*' \
 ```
 
-*(Because edit passes omit `--restricted`, user settings allow rules such as `Bash(gh:*)` can be active; `--disallowed-tools` blocks GitHub/Git mutations explicitly.)*
-
-Notes:
-- `--output-format json` buffers stdout until completion; key fields are
-  `.session_id`, `.is_error`, `.subtype`, `.num_turns`, `.duration_ms`,
-  `keys(.modelUsage)`, `.permission_denials`, and `.result`.
-- If a long `xhigh` call hits a notification timer while `<out.json>` is still
-  0 bytes, check the active session JSONL mtime/size under `~/.claude/projects/`
-  before assuming a hang.
-- Instruct Claude not to run session-rename hooks (e.g., `rex`), `git commit`,
-  `git push`, `gh`, or write flags such as `git diff --output`. Always verify
-  `git status --short` is clean after a read-only pass.
+- `--restricted` stays on edit passes: it confines file tools to the worktree
+  and ignores user and project settings and hooks. The allowlist approves only
+  read-only Git (never `git -C` or `git -c` forms), and the sandbox keeps both
+  Git directories unwritable, so the seat edits files but cannot commit.
+- `CLAUDE_CODE_EFFORT_LEVEL` overrides `--effort` and survives `--restricted`.
+- `--output-format json` buffers stdout until completion. Read `.session_id`,
+  `.is_error`, `.subtype`, `.num_turns`, `.duration_ms`, `.permission_denials`,
+  and `.result`; `keys(.modelUsage)` must name only the pinned model.
+- If a wait timer fires while `$out` is still 0 bytes, check the mtime and size
+  of `<config>/projects/*/$sid.jsonl` and keep observing. Never widen the
+  envelope after a denial.
 
 ## Codex CLI (`codex`)
 
-Always pin both `model_reasoning_effort` and `review_model` as quoted TOML strings.
+```bash
+reasoning_override=$(uv run --no-project python -c \
+  'import json,sys; print("model_reasoning_effort=" + json.dumps(sys.argv[1]))' "$effort")
 
-### Read-only review
-```sh
-codex exec \
-  -C <worktree> \
-  -m <model> \
-  -c 'model_reasoning_effort="<effort>"' \
-  -c 'review_model="<model>"' \
-  -s read-only \
-  --json \
-  -o <last-message.md> \
-  - < <prompt-file> > <events.jsonl> 2> <out.stderr>
+codex exec --cd "$repo" --model "$model" -c "$reasoning_override" \
+  -s read-only --json --output-last-message "$report" \
+  - <"$prompt" >"$events" 2>"$diagnostics"
 ```
 
-*(For uncustomized standard native review of a committed range, `codex exec review --base <base_sha>` follows [cas](../../cas/reviews.md).)*
-
-### Authorized edit pass (`parallel` writer or `serial`)
-Same command with `-s workspace-write` instead of `-s read-only`.
-
-Notes:
-- `--json` streams JSONL live: extract `thread_id` from `thread.started`, token
-  usage from `turn.completed`, and non-fatal notices/errors from `error` items.
-- Final assistant reply is saved to `<last-message.md>` (`-o`).
+- `-s` is **mandatory** on every pass: `read-only` for review,
+  `workspace-write` for an authorized edit pass. Shared config may default to
+  `danger-full-access`; never inherit it.
+- `-s` governs model-generated shell commands only. Inspect effective config
+  for hooks and MCP servers before dispatch, and hold the seat if its boundary
+  cannot be established.
+- Encode every dynamic `-c` value with a JSON/TOML encoder as
+  [`$cas`](../../cas/reviews.md) does, never by interpolating shell text.
+- `review_model` is inert for plain `codex exec`. Pin it only for
+  `codex exec review --base "$base_sha"`, which follows `$cas`.
+- `--json` streams JSONL: `thread_id` from `thread.started`, token usage from
+  `turn.completed`, and possibly non-fatal `error` items. The final reply is in
+  `$report`.
 
 ## Antigravity CLI (`agy`)
 
-`agy` uses the current working directory as the workspace folder (no `-C` flag).
+`agy` uses the current directory as its workspace (no `-C` flag), and `-p`
+takes the prompt as its **argument**, so every other flag comes first. A bare
+`-p` fails with `flag needs an argument: -p`, and `-p --model …` sends
+`--model` as the prompt.
 
-### Read-only review
-```sh
-cd <worktree> && \
-agy -p \
-  --model <model> \
-  --effort <effort> \
-  --mode plan \
-  --sandbox \
-  --disable-slash-commands \
-  --output-format json \
-  < <prompt-file> > <out.json> 2> <out.stderr>
+```bash
+(cd "$repo" && agy --model "$model" --effort "$effort" --mode plan --sandbox \
+  --disable-slash-commands --output-format json \
+  -p "$(cat "$prompt")" </dev/null >"$out" 2>"$diagnostics")
 ```
 
-### Authorized edit pass (`parallel` writer or `serial`)
-Same command with `--mode accept-edits` (or `--mode auto`) and `--sandbox`.
-Add `--print-timeout <duration>` if enforcing a hard per-pass wall-clock limit.
+- Review uses `--mode plan`; an authorized edit pass uses `--mode accept-edits`.
+  Never use `--mode auto`.
+- `--sandbox` can be a silent no-op when OS sandboxing is unavailable, and
+  `--mode plan` is not a filesystem boundary. Hold the seat if the required
+  boundary cannot be established on this host.
+- `--disable-slash-commands` sends prompts beginning with `/` verbatim. Add
+  `--print-timeout <duration>` for a hard per-pass wall-clock limit.
+- Inspect the JSON keys the installed release returns before parsing metadata.
 
-Notes:
-- Use `--disable-slash-commands` so prompts beginning with `/` are sent verbatim.
-- Inspect the returned JSON keys from the installed `agy` release before parsing
-  metadata fields; do not assume undocumented fields.
-- Verify no unintended edits were written when running `--mode plan`.
+## Failure classification
 
-## Quota and failure classification
+Classify a seat only from **terminal** evidence, after its process has exited:
+a nonzero exit, a terminal `is_error` / `terminal_reason` /
+`api_error_status`, or the run's terminal JSONL failure.
 
-Check exit status, stderr, and structured JSON error fields (`is_error`,
-`terminal_reason`, `api_error_status`, JSONL `error` events):
-
-| Signal | Classification | Action |
+| Evidence | Classification | Action |
 | --- | --- | --- |
-| HTTP 429, `rate_limit`, `usage limit`, `weekly limit`, `quota`, `credits exhausted` | Quota / cap reached | Mark seat `unavailable` immediately; continue if `>= 2` active seats remain. |
-| Binary missing, `Not logged in`, auth/token error, `model not found` / unsupported | Unavailable seat | Mark seat `unavailable`; never silently swap models or lower effort. |
-| Transient disconnect, 5xx, process crash, timeout without quota error | Transient failure | Retry at most **once** with fresh output paths; if it fails again, mark `unavailable`. |
-| Sandbox denial, `permission_denials` blocking read-only inspection | Permission blocker | Not a quota limit; fix only authorized flags or report blocker. |
+| Terminal HTTP 429, `rate_limit`, `usage limit`, `weekly limit`, `quota`, `credits exhausted` | Quota / cap reached | Mark `unavailable` immediately; no retry loop. |
+| Binary missing, `Not logged in`, auth/token error, `model not found`, or a model, effort, or boundary that cannot be established | Unavailable seat | Mark `unavailable`; never swap models or lower effort. |
+| Disconnect, 5xx, crash, or enforced hard time limit, without a quota message | Transient failure | Retry at most **once** with fresh output paths, then mark `unavailable`. |
+| Sandbox denial or `permission_denials` blocking a required read | Permission blocker | Not quota. Fix only authorized flags or report the blocker. |
+| Wait or notification timeout while the process may be alive | Not a failure | Keep observing the same process. |
+| Non-fatal or recoverable JSONL `error` / warning item (e.g., unsupported service-tier notice) | Not a failure | Record it; the seat stays active. |
