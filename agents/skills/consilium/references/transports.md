@@ -2,7 +2,8 @@
 
 Non-interactive invocation patterns, last verified on `claude 2.1.332`,
 `codex-cli 0.174.0`, and `agy 1.5.25`. Recheck `<cli> --help` after an upgrade;
-an unsupported flag or setting is a hold, never a reason to weaken a boundary.
+an unsupported flag or setting holds that attempt. Resolve a held primary
+through the [failure table](#failure-classification) before changing quorum.
 
 - Quote every path and value as a shell variable. Write each attempt's
   `$settings`, `$prompt`, and output files to fresh paths in a private scratch
@@ -35,7 +36,7 @@ jq -n --arg repo "$repo" --arg git_dir "$git_dir" --arg git_common "$git_common"
      autoAllowBashIfSandboxed: false, allowUnsandboxedCommands: false,
      excludedCommands: [],
      filesystem: {disabled: false, denyWrite: [$repo, $git_dir, $git_common]}}}
-' >"$settings"   # edit pass: denyWrite: [$git_dir, $git_common]
+' >"$settings"   # edit pass: denyWrite: [$git_dir, $git_common, ($repo + "/.git")]
 
 sid=$(uuidgen | tr '[:upper:]' '[:lower:]')
 read_tools=(Read Grep Glob
@@ -66,9 +67,11 @@ the edit-pass `denyWrite` and these three lines changed:
 ```
 
 - `--restricted` stays on edit passes: it confines file tools to the worktree
-  and ignores user and project settings and hooks. The allowlist approves only
-  read-only Git (never `git -C` or `git -c` forms), and the sandbox keeps both
-  Git directories unwritable, so the seat edits files but cannot commit.
+  and ignores user and project settings and hooks. The read-only Git allowlist
+  (excluding `git -C` and `git -c`) with `--permission-prompts none` blocks
+  mutating Git commands independently of the filesystem sandbox.
+  A linked-worktree runtime may expose a write exception for `$git_dir`.
+  Probe it if strict filesystem enforcement there is required.
 - `CLAUDE_CODE_EFFORT_LEVEL` overrides `--effort` and survives `--restricted`.
 - `--output-format json` buffers stdout until completion. Read `.session_id`,
   `.is_error`, `.subtype`, `.num_turns`, `.duration_ms`, `.permission_denials`,
@@ -110,34 +113,65 @@ takes the prompt as its **argument**, so every other flag comes first. A bare
 `--model` as the prompt.
 
 ```bash
-(cd "$repo" && agy --model "$model" --effort "$effort" --mode plan --sandbox \
-  --disable-slash-commands --output-format json \
+(cd "$repo" && agy --model "$model" --effort "$effort" --sandbox \
+  --disable-slash-commands --settings "$settings" --output-format json \
   -p "$(cat "$prompt")" </dev/null >"$out" 2>"$diagnostics")
 ```
 
 - Run `agy models` before dispatch: `agy` exposes **effort-suffixed model IDs**
   (and not every model offers `xhigh`). Pass the verified model ID and omit or
   match `--effort`; never request an unsupported effort tier.
-- Review uses `--mode plan`; an authorized edit pass uses `--mode accept-edits`.
-  Never use `--mode auto`.
-- `--sandbox` can be a silent no-op when OS sandboxing is unavailable, and
-  `--mode plan` is not a filesystem boundary. Hold the seat if the required
-  boundary cannot be established on this host.
+- Omit `--mode plan` for review. It prepends `/plan ` and injects planning-artifact
+  instructions. With `--disable-slash-commands` it emits
+  `warning: --mode plan has no effect while slash command expansion is disabled.`
+- For an authorized edit, use `--mode accept-edits --sandbox --disable-slash-commands --settings "$settings"`.
+  Never use `--mode auto`. Verify the OS sandbox on this host because
+  `--sandbox` can silently have no effect when OS sandboxing is unavailable.
 - `--disable-slash-commands` sends prompts beginning with `/` verbatim. Add
   `--print-timeout <duration>` for a hard per-pass wall-clock limit.
-- Inspect the JSON keys the installed release returns before parsing metadata.
+
+In each pass's JSON settings, set `enableTerminalSandbox: true`,
+`allowNonWorkspaceAccess: false`, and `toolPermission: "request-review"`.
+Encode each permission rule as a string with its paths expanded.
+
+- **Both passes.** In `permissions.allow`, include `read_file("$repo")` and
+  `read_file("$git_common")`. Allow both logical and physical worktree paths
+  when they differ (e.g., `/tmp/project` and `/private/tmp/project`). Grant
+  read access to external skill directories required by global `AGENTS.md`,
+  or instruct the reviewer to read only inside the worktree. Allow explicit
+  read-only command prefixes such as `command(git status)` and `command(git rev-parse)`.
+- In `permissions.deny`, include `unsandboxed(*)`, `mcp(*)`, `read_url(*)`,
+  `execute_url(*)`, `download_url(*)`, and `command(gh)`. Deny each mutating
+  Git prefix literally, e.g., `command(git add)`, `command(git commit)`,
+  `command(git push)`, `command(git reset)`, `command(git checkout)`,
+  `command(git restore)`, `command(git clean)`, and `command(git stash)`.
+  `command(regex:...)` matches per whitespace-separated token.
+- **Review.** Also deny `write_file(*)` and the literal command prefixes for
+  `rm`, `mv`, `cp`, `tee`, `touch`, `mkdir`, `chmod`, and `sed -i`
+  (e.g., `command(sed -i)`). Read-only Git commands can write via `--output`.
+  Always check `HEAD` and worktree status after the pass.
+- **Edit.** Allow `write_file("$repo")` and deny `write_file("$git_dir")`,
+  `write_file("$git_common")`, and `write_file("$repo/.git")`.
+
+In 1.5.25 the first unmatched tool call aborts headless `agy -p` with exit 0,
+`"status": "SUCCESS"`, an empty `response`, and nonempty `denied_actions`.
+Require null or empty `.denied_actions` and a nonblank `.response` with a usable
+verdict. The other JSON keys are `conversation_id`, `duration_seconds`,
+`num_turns`, and `usage`. Read the resolved `model` from the session transcript.
 
 ## Failure classification
 
-Classify a seat only from **terminal** evidence, after its process has exited:
-a nonzero exit, a terminal `is_error` / `terminal_reason` /
-`api_error_status`, or the run's terminal JSONL failure.
+Use preflight evidence or the exited process's terminal output, including
+`is_error`, `terminal_reason`, `api_error_status`, or a JSONL failure.
+For a terminal availability failure, resolve the seat's caller-named fallback
+before marking it `unavailable` or changing quorum. See [fallback resolution](../SKILL.md#availability-and-degraded-quorum).
 
 | Evidence | Classification | Action |
 | --- | --- | --- |
-| Terminal HTTP 429, `rate_limit`, `usage limit`, `weekly limit`, `quota`, `credits exhausted` | Quota / cap reached | Mark `unavailable` immediately; no retry loop. |
-| Binary missing, `Not logged in`, auth/token error, `model not found`, or a model, effort, or boundary that cannot be established | Unavailable seat | Mark `unavailable`; never swap models or lower effort. |
-| Disconnect, 5xx, crash, or enforced hard time limit, without a quota message | Transient failure | Retry at most **once** with fresh output paths, then mark `unavailable`. |
+| Terminal HTTP 429, `rate_limit`, `usage limit`, `weekly limit`, `quota`, `credits exhausted` | Quota / cap reached | Resolve fallback immediately. |
+| Binary missing, `Not logged in`, auth/token error, `model not found`, or unverified model, effort, or boundary | Ineligible configuration | Resolve fallback. Only the caller may name a substitute. |
+| Disconnect, 5xx, crash, or enforced hard time limit, without a quota message | Transient failure | Retry once with fresh output paths. On exhaustion, resolve fallback. |
+| Exit 0 with missing, blank, or unusable verdict, or nonempty `denied_actions` | Permission blocker if `denied_actions` is nonempty, otherwise invalid output | Preserve other valid verdicts. Retry once only if transient. Without a usable verdict, stop as `HALTED (blocked)`. |
 | Sandbox denial or `permission_denials` blocking a required read | Permission blocker | Not quota. Fix only authorized flags or report the blocker. |
 | Wait or notification timeout while the process may be alive | Not a failure | Keep observing the same process. |
 | Non-fatal or recoverable JSONL `error` / warning item (e.g., unsupported service-tier notice) | Not a failure | Record it; the seat stays active. |
