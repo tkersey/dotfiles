@@ -160,7 +160,15 @@ writer, sibling, or test obligation.
 
 Distinguish model adequacy, required semantic content, and operation coverage.
 When the model erases a distinction required by the law, retain or derive the
-missing distinction. Derive required records from retained obligations, not merely
+missing distinction. When loss of deciding information is a live explanation,
+seek source-permitted cases that collide in the actual information available at
+the deciding boundary but admit no common required-valid decision. Account for
+authorized evidence recovery within the accepted constraints; different histories
+or action sets alone do not establish inadequacy. If the necessary distinction
+cannot be recovered there, a changed rule over the same information cannot
+resolve that conflict. Consider refinement, lawful retrieval, or locating the
+decision with its authoritative owner. Failure to find a collision is not proof
+of sufficiency. Derive required records from retained obligations, not merely
 from supplied members. A checked constructor, shared predicate, exhaustive switch,
 or new type alone establishes neither meaning, required presence, nor coverage.
 
