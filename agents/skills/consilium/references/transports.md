@@ -94,7 +94,8 @@ the edit-pass `denyWrite` and these three lines changed:
   verified on the installed CLI: `sandbox.filesystem.denyWrite` bounds sandboxed
   commands only, while `--add-dir` widens `--restricted` native file-tool
   confinement under `acceptEdits`. Supply needed reference excerpts inline in
-  the writer's prompt instead. Because `read_tools` excludes `git -C`, Claude
+  the writer's prompt instead, and note that reduced input set in the round
+  table. Because `read_tools` excludes `git -C`, Claude
   (like `agy`) cannot inspect non-checked-out commits in a separate repository's
   object store (objects in the subject's own common Git directory remain
   readable); export needed external commit diffs or `gh` outputs into the
@@ -104,10 +105,12 @@ the edit-pass `denyWrite` and these three lines changed:
 ## Codex CLI (`codex`)
 
 ```bash
+# Script context (replace `exit 1` with `return 1` in an interactive shell).
+scratch=$(cd "$private_scratch" && pwd -P)   # physical path; keep authorized facts outside it
 reasoning_override=$(uv run --no-project python -c \
   'import json,sys; print("model_reasoning_effort=" + json.dumps(sys.argv[1]))' "$effort")
 codex_disable=(--disable plugins --disable remote_plugin --disable hooks
-  --disable memories --disable multi_agent_v2)
+  --disable memories --disable multi_agent_v2 --disable apps)
 
 # Run from $repo so project-scoped MCP config matches the seat's effective inventory.
 mcp_json=$(cd "$repo" && codex mcp list --json "${codex_disable[@]}") || exit 1
@@ -132,9 +135,29 @@ printf '%s' "$verified_json" | jq -e --argjson orig "$mcp_json" '
   and all(.[]; .enabled == false)
 ' >/dev/null || exit 1
 
+# Build an OS-enforced filesystem profile denying reads of private scratch and peer outputs.
+# Edit pass: name consilium_rw and include ($repo,"write"), ($repo+"/.git","read"),
+# ($git_dir,"read"), ($git_common,"read") ahead of ($scratch,"none").
+ro_fs=$(uv run --no-project python -c '
+import json, sys
+def k(s):
+    if any(ord(c) < 0x20 or ord(c) == 0x7f or 0xd800 <= ord(c) <= 0xdfff for c in s):
+        raise SystemExit(f"unsupported character in path: {s!r}")
+    return json.dumps(s, ensure_ascii=False)
+items = [(":root", "read"), (sys.argv[1], "none")]
+print("permissions.consilium_ro.filesystem={" + ",".join(f"{k(p)}={k(m)}" for p, m in items) + "}")
+' "$scratch") || exit 1
+
+# Pre-dispatch probe (fails closed on CLI error): $repo readable and $scratch denied.
+codex sandbox -P consilium_ro -C "$repo" -c "$ro_fs" \
+  -c 'permissions.consilium_ro.network.enabled=false' \
+  -- /bin/sh -c 'ls "$1" >/dev/null 2>&1 && ! ls "$2" >/dev/null 2>&1' _ "$repo" "$scratch" || exit 1
+
 codex exec --cd "$repo" --model "$model" "${codex_disable[@]}" \
   -c "$reasoning_override" -c 'web_search="disabled"' -c 'notify=[]' \
-  -c "$mcp_override" -s read-only --json --output-last-message "$report" \
+  -c "$mcp_override" -c 'default_permissions="consilium_ro"' -c "$ro_fs" \
+  -c 'permissions.consilium_ro.network.enabled=false' \
+  -s read-only --json --output-last-message "$report" \
   - <"$prompt" >"$events" 2>"$diagnostics"
 ```
 
@@ -153,12 +176,21 @@ codex exec --cd "$repo" --model "$model" "${codex_disable[@]}" \
   drops user and project execpolicy `.rules` prohibitions, and `codex mcp list`
   rejects it. After the run, check `$events` for unexpected MCP-tool or hook
   items.
-- **External read boundary:** `-s read-only` provides no named-reference read
-  allowlist (it can read any OS-readable path); pass only authorized inputs or a
-  dedicated frozen facts folder in the prompt and keep private attempt logs and
-  other seats' outputs outside it. Under `workspace-write`, `/tmp` and `$TMPDIR`
-  are writable by default, so place frozen external references outside them (or
-  verify afterward that those files are unchanged).
+- **Filesystem read and write boundary:** `-s read-only` alone permits reading
+  any OS-readable path, and `-s workspace-write` alone allows writes to `/tmp`
+  and `$TMPDIR`. Require an enforced `permissions.<profile>.filesystem` boundary
+  (with canonical `pwd -P` paths and `network.enabled=false`) that denies reads
+  of `$scratch` (and any separate peer-output directory) on every pass. On an
+  authorized edit pass, also pass
+  `-c 'sandbox_workspace_write.exclude_slash_tmp=true' -c 'sandbox_workspace_write.exclude_tmpdir_env_var=true' -c 'sandbox_workspace_write.writable_roots=[]'`,
+  grant `"write"` **only** to `$repo` (with `$repo/.git`, `$git_dir`, and
+  `$git_common` kept `"read"` and `$scratch` set to `"none"`), and verify via
+  `codex sandbox -P consilium_rw` before dispatch that reads of `$scratch` and
+  writes to `/tmp`, `$TMPDIR`, `$git_dir`, `$git_common`, and `$repo/.git` are
+  denied. Verify `codex exec`'s resolved sandbox policy when upgrading; **hold
+  the seat** if the required read or write boundary cannot be enforced (never
+  dispatch with readable peer outputs or writable external roots). Keep any
+  authorized frozen facts folder outside `$scratch`.
 - Encode every dynamic `-c` key and value with a JSON/TOML encoder as
   [`$cas`](../../cas/reviews.md) does, never by interpolating shell text.
 - `review_model` is inert for plain `codex exec`. Pin it only for

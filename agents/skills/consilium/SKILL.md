@@ -54,9 +54,10 @@ Establish these before Round 1:
    branch and initial `head_sha`; verify
    `git merge-base --is-ancestor <base_sha> <head_sha>`. For a standalone
    Git-backed document or multi-file gist whose root commit already holds
-   draft 1, set `base_sha` to an ancestor commit — or to the root commit itself
-   (`base_sha == C`, empty history; never the empty-tree object, which fails
-   the ancestry check) — set `scope: whole-file` in every seat prompt so
+   draft 1, set `base_sha` to an ancestor commit — or, when `C` is itself the
+   root commit, to `C` (`base_sha == C`, empty history; never the empty-tree
+   object, which fails the ancestry check) — set `scope: whole-file` in every
+   seat prompt so
    reviewers audit every selected file in full at `C` with `base_sha..C`
    supplying history, and list the immutable identities of any read-only
    external reference paths or orchestrator-frozen API snapshots.
