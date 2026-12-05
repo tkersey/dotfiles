@@ -1,0 +1,6 @@
+policy:
+  allow_implicit_invocation: false
+interface:
+  display_name: "consilium"
+  short_description: "Cross-model PR review and convergence loop"
+  default_prompt: "Use $consilium only when explicitly invoked to coordinate multi-model review and convergence on the selected PR or branch. Follow SKILL.md: default to parallel read-only review with a rotating single writer (or serial direct-edit when requested), operate in an isolated worktree, pin explicit models and effort, degrade explicitly to 2/3 quorum if a seat hits quota limits (halting below 2), delegate PR updates to Ship, and never merge."
