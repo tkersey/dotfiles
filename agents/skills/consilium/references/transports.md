@@ -23,9 +23,9 @@ git_common=$(git -C "$repo" rev-parse --path-format=absolute --git-common-dir)
 scratch=$(cd "$private_scratch" && pwd -P) # holds $settings, prompts, logs, peer outputs
 # Physical transcript/session stores of other CLIs and the orchestrator
 # (target the log subdirectory when the worktree sits under an orchestrator state tree).
-peer_state=()       # e.g. ~/.claude/projects, $CODEX_HOME/sessions, orchestrator logs, /private/tmp/claude-<uid>/.../tasks
+peer_state=()       # existing stores, e.g. ~/.claude/projects, $CODEX_HOME/sessions, orchestrator logs, /private/tmp/claude-<uid>/.../tasks
 refs=()             # optional authorized frozen external inputs (strictly outside $scratch)
-ungranted_sibling=  # required for Codex probe: existing parent-readable dir outside $repo, $git_common, and $refs
+ungranted_sibling=  # required for Codex probe: existing parent-readable dir outside $repo, $git_common, $refs, $scratch, peer_state, and tmp roots
 ```
 
 ## Claude Code (`claude`)
@@ -199,7 +199,7 @@ codex_cfg_args=(-c "$reasoning_override" -c 'web_search="disabled"' -c 'notify=[
 
 # 1. Verify the exact dispatch flags resolve strictly to authorized entries (no :root, no extra grants).
 prompt_input=$(cd "$repo" && codex debug prompt-input "${codex_disable[@]}" "${codex_cfg_args[@]}") || exit 1
-printf '%s' "$prompt_input" | uv run --no-project python -c '
+printf '%s' "$prompt_input" | uv run --no-project python -I -c '
 import json, os, re, sys
 import xml.etree.ElementTree as ET
 mode, repo, gd, gc, tmp_p, *rest = sys.argv[1:]
@@ -230,7 +230,7 @@ assert len(xml_hits) == 1, f"expected 1 permission_profile, got {len(xml_hits)}"
 root = ET.fromstring(xml_hits[0])
 fs = root.find("file_system")
 assert fs is not None and fs.attrib.get("type") == "restricted", xml_hits[0]
-seen_minimal, actual_reads, actual_writes, actual_denies = False, set(), set(), set()
+seen_minimal, actual_reads, actual_writes, actual_denies, arg0_hits = False, set(), set(), set(), set()
 for entry in fs:
     assert entry.tag == "entry" and len(entry) == 1, ET.tostring(entry, encoding="unicode")
     acc, child = entry.attrib.get("access"), entry[0]
@@ -240,8 +240,12 @@ for entry in fs:
     elif child.tag == "path" and child.text:
         p = child.text
         if acc == "read":
-            assert p in allowed_reads or arg0_re.match(p), f"unexpected read grant: {p}"
-            actual_reads.add(p)
+            if p in allowed_reads:
+                actual_reads.add(p)
+            elif arg0_re.match(p):
+                arg0_hits.add(p)
+            else:
+                raise SystemExit(f"unexpected read grant: {p}")
         elif acc == "write":
             assert p in allowed_writes, f"unexpected write grant: {p}"
             actual_writes.add(p)
@@ -253,7 +257,8 @@ for entry in fs:
     else:
         raise SystemExit("unexpected entry child: " + ET.tostring(entry, encoding="unicode"))
 assert seen_minimal, "missing :minimal"
-assert allowed_reads <= actual_reads, f"missing reads: {allowed_reads - actual_reads}"
+assert len(arg0_hits) <= 1, f"multiple arg0 helpers: {sorted(arg0_hits)}"
+assert allowed_reads == actual_reads, f"read mismatch: {actual_reads} != {allowed_reads}"
 assert allowed_writes == actual_writes, f"write mismatch: {actual_writes} != {allowed_writes}"
 assert expected_denies <= actual_denies, f"missing denies: {expected_denies - actual_denies}"
 ' ro "$repo" "$git_dir" "$git_common" "$tmp_phys" "${refs[@]}" -- "$scratch" "${peer_state[@]}" || exit 1
