@@ -60,6 +60,37 @@ failure to revise the candidate, retire its held-out status for that successor.
 Label-only tasks, plausible explanations, and correct initial actions cannot
 qualify a claim about native execution and its downstream consequences.
 
+### Cumulative adaptation
+
+When the accepted question concerns learning, recurring activity, retention, or
+improvement through experience, compare trajectories rather than just isolated
+terminal tasks. Freeze comparable initial state, ordered task exposure, available
+feedback, authority, resource conditions, and the independent evaluation method;
+permit later state and retained capabilities to differ as consequences of the
+intervention. Keep future task cases and oracle answers unavailable until their
+authorized exposure. Use independent future instances, including misleadingly
+similar inapplicable cases when relevant, to distinguish reuse of a capability
+from replay of a prior answer. Report performance on encountered and transfer
+instances separately.
+
+Account for discovery, construction, unsuccessful attempts, retention, retrieval,
+revalidation, execution, and later use, not just marginal execution cost or
+artifact counts. Compare supported outcomes at matched resource exposure or
+compare costs at matched required outcomes. Keep hard guards and accepted
+tradeoffs intact; report unknown costs and incomplete work rather than treating
+them as zero. Use the declared horizon and sampling policy; claim improvement
+only within the tested scope.
+
+When discovery fails or its value is uncertain, consider a supplied adequate
+capability as a discriminating control, or isolate availability, discovery,
+construction, applicability, and subsequent use as the evidence warrants. A
+supplied capability is a distinct treatment, not evidence of independent
+discovery. Artifact creation, memory growth, lower per-use cost, or an improved
+isolated score alone does not establish cumulative improvement. Stop when the
+accepted question is resolved or another comparison cannot change the decision.
+This is a conditional evaluation method, not an extra campaign for unrelated
+prompt or skill changes.
+
 ## Improve the evaluation method
 
 Use the same investigation loop to improve the evaluation method when this can
