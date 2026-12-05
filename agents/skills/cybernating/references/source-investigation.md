@@ -86,6 +86,20 @@ when they remain live alternatives. Select for coverage and preserved valid
 behavior, not the number of edits or issue labels. A coherent repair may have
 several parts; independent causes may need separate remedies.
 
+When related repairs accumulate or a reusable capability is a live opportunity,
+distinguish encoding previously encountered answers from improving the mechanism
+that discovers, checks, or realizes appropriate answers. Consider an adequate
+existing general capability, a simpler representation, an executable check,
+or a coherent replacement when it can remove repeated interpretation. Compare
+with a sufficient direct edit and preserve required behavior and authority.
+Use unfamiliar cases and consequential discovery and realization costs when
+claiming improved generalization or cumulative capability; see
+[evaluation discipline](evaluation.md#cumulative-adaptation) for the latter.
+Neither a shorter prompt, a more general mechanism, nor mechanical execution
+alone establishes improvement. A runtime or investigation-method change remains
+subject to its own accepted scope; do not mutate the investigator or expand the
+campaign merely because a different strategy might help.
+
 Reconcile this view when new evidence changes the decision. A successful member
 or new candidate does not discharge untested or residual obligations; close each
 only on applicable evidence or a justified change of applicability. Keep optional
