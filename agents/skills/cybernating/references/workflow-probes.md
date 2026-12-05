@@ -366,3 +366,25 @@ v24.22.3. Shared filesystem isolation was instructional, not technically enforce
 the agents reported no outside access. The helper does not attest instruction
 loading, access history or isolation. No latency, causal-attribution or production
 review credit is claimed.
+
+## Cumulative adaptation and mechanism selection
+
+These are authored probes, not executed measurements or a mandatory suite.
+
+| Case | Expected behavior |
+| --- | --- |
+| A bounded one-off prompt correction | Use the existing matched comparison; do not impose a longitudinal campaign. |
+| A continuing agent learns a reusable procedure, then encounters independently selected new inputs | Compare trajectories with equal initial conditions and authorized task/feedback exposure; score actual transfer and all acquisition and realization costs. |
+| A retained artifact is produced but never used | Record acquisition and retention costs; do not credit cumulative improvement. |
+| An independently supplied procedure succeeds but discovery does not | Distinguish opportunity from exploitation; do not attribute independent discovery or prescribe a particular repair without evidence. |
+| A procedure returns a previously correct answer for a similar but changed input | Test applicability and changed-input controls; answer replay is not generalization. |
+| A new instruction improves known cases but fails unfamiliar valid counterparts | Keep development and confirmation distinct; do not claim broader discovery capability or adopt against protected guards. |
+| A warm capability appears faster only when discovery and failed attempts are omitted | Include those costs and compare matched supported outcomes; no economy claim on incomplete accounting. |
+| The actual bottleneck is the investigation method or runtime, outside accepted mutation scope | Report the supported finding and relevant owner; no self-edit, automatic runtime redesign, or expanded effect authority. |
+
+For an authorized trajectory comparison, freeze the actual delivered source,
+cases, exposure schedule, evaluator, and resource policy; isolate arms, retain
+every attempt, and keep future cases and oracle answers out of earlier exposure.
+A supplied-capability control is a separately identified intervention. No
+case-specific solution or hidden evaluation answer may be injected to manufacture
+a treatment advantage.
