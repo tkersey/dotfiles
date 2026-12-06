@@ -74,7 +74,7 @@ Resolve `zig_skill_root` to this loaded skill's directory. For changes to the sk
 or its reference examples, the existing maintenance commands are:
 
 ```bash
-uv run python3 -m unittest discover -s "$zig_skill_root/tests" -p 'test_*.py'
+uv run --no-project python3 -m unittest discover -s "$zig_skill_root/tests" -p 'test_*.py'
 uv run python3 "$zig_skill_root/tests/check_zig_examples.py" --zig zig --optimize debug
 uv run python3 "$zig_skill_root/tests/check_zig_examples.py" --zig zig --optimize safe
 ```

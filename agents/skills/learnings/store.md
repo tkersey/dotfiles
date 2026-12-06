@@ -8,10 +8,13 @@ The Ledger skill owns physical location, the personal catalog, initialization,
 and legacy import. Do not derive a store from the current checkout or duplicate
 its lookup/migration policy here.
 
-Set the definition independently of the target workspace:
+Set the definition independently of the target workspace, binding
+`learnings_skill_root` to the loaded Learnings package directory supplied by
+the executing harness (do not infer it from `CODEX_HOME` or a fixed `.codex` or
+`.agents` directory):
 
 ```bash
-learnings_definition="$(realpath "${CODEX_HOME:-$HOME/.codex}/skills/learnings/definitions/ledger/learnings-protocol.json")"
+learnings_definition="$(realpath "${learnings_skill_root:?Bind learnings_skill_root to the loaded Learnings package}/definitions/ledger/learnings-protocol.json")"
 ```
 
 Follow `$ledger`'s [owner access](../ledger/references/canonical-custody.md#owner-access):

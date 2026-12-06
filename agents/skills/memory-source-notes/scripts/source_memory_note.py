@@ -1,4 +1,4 @@
-#!/usr/bin/env -S uv run python
+#!/usr/bin/env -S uv run --no-project python
 """Transport source-approved learning admissions and managed memory updates."""
 
 from __future__ import annotations

@@ -29,7 +29,7 @@ This specialist is read-only. It never captures ledger events, changes statuses,
    component, or invariant:
 
    ```bash
-   negative_ledger_definition="$(realpath "${CODEX_HOME:-$HOME/.codex}/skills/negative-ledger/definitions/ledger/negative-evidence-protocol.json")"
+   negative_ledger_definition="$(realpath "${negative_ledger_skill_root:?Bind negative_ledger_skill_root to the loaded Negative Ledger package}/definitions/ledger/negative-evidence-protocol.json")"
 
    ledger project \
      --definition "$negative_ledger_definition" \

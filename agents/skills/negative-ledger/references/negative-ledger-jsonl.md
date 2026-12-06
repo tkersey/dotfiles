@@ -11,7 +11,7 @@ Use the `ledger` CLI. Do not hand-edit the store and do not treat `.ledger/learn
 The sole structural definition is:
 
 ```text
-${CODEX_HOME:-$HOME/.codex}/skills/negative-ledger/definitions/ledger/negative-evidence-protocol.json
+<negative_ledger_skill_root>/definitions/ledger/negative-evidence-protocol.json
 ```
 
 Resolve the intended personal store through `$ledger` first and retain
@@ -23,7 +23,7 @@ maintenance. The logical JSONL path is relative to the selected personal store.
 ## Generic Operations and Projections
 
 ```bash
-negative_ledger_definition="$(realpath "${CODEX_HOME:-$HOME/.codex}/skills/negative-ledger/definitions/ledger/negative-evidence-protocol.json")"
+negative_ledger_definition="$(realpath "${negative_ledger_skill_root:?Bind negative_ledger_skill_root to the loaded Negative Ledger package}/definitions/ledger/negative-evidence-protocol.json")"
 
 ledger doctor \
   --definition "$negative_ledger_definition" \

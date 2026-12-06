@@ -35,7 +35,7 @@ Complete `$ledger ensure` bootstrap and obtain its managed selector first.
 Inspection performs no custody writes:
 
 ```bash
-uv run "$learnings_skill_root/scripts/import_retired_learnings.py" \
+uv run --no-project "$learnings_skill_root/scripts/import_retired_learnings.py" \
   --source "<original-retired-source>" \
   --store-root "<context.store_root>" --store-id "<context.store_id>"
 ```
@@ -71,7 +71,7 @@ requires owner investigation, not broader repair permissions.
 
 ## Qualification and existing recovered stores
 
-Run `uv run python -m unittest discover -s agents/skills/learnings/tests -p
+Run `uv run --no-project python -m unittest discover -s agents/skills/learnings/tests -p
  'test_retired_import.py' -v` (on one shell line). Set `LEDGER_BIN` to a released
 native binary to run conformance as well as constructor tests. The focused CI
 workflow verifies its pinned native Ledger release checksum before executing

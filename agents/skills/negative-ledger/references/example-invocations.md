@@ -21,7 +21,7 @@ mapped
 Expected flow:
 
 ```bash
-negative_ledger_definition="$(realpath "${CODEX_HOME:-$HOME/.codex}/skills/negative-ledger/definitions/ledger/negative-evidence-protocol.json")"
+negative_ledger_definition="$(realpath "${negative_ledger_skill_root:?Bind negative_ledger_skill_root to the loaded Negative Ledger package}/definitions/ledger/negative-evidence-protocol.json")"
 
 ledger project \
   --definition "$negative_ledger_definition" \
@@ -84,8 +84,8 @@ ledger transact \
   --input capture=capture.json \
   --format json
 
-memory_source_notes_root="$(realpath "${CODEX_HOME:-$HOME/.codex}/skills/memory-source-notes")"
-uv run "$memory_source_notes_root/scripts/negative_ledger_memory_note.py" \
+memory_source_notes_root="$(realpath "${memory_source_notes_skill_root:?Bind memory_source_notes_skill_root to the loaded Memory Source Notes package}")"
+uv run --no-project "$memory_source_notes_root/scripts/negative_ledger_memory_note.py" \
   admit --catalog-root "$ledger_home" \
   --store-id "<context.store_id>" --id NEG-000001 --kind ledger-projection
 ```

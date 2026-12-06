@@ -210,7 +210,7 @@ Run the pure evaluator:
 
 ```bash
 land_skill_root="$(realpath "$HOME/.agents/skills/land")"
-uv run python3 "$land_skill_root/scripts/evaluate_preflight.py" <snapshot.json>
+uv run --no-project python3 -I "$land_skill_root/scripts/evaluate_preflight.py" <snapshot.json>
 ```
 
 Interpret its result:

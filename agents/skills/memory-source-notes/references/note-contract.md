@@ -134,7 +134,7 @@ After the source owner accepts withdrawal, identify the exact prior immutable
 note and the evidence supporting the change:
 
 ```bash
-uv run \
+uv run --no-project \
   "$memory_source_notes_root/scripts/source_memory_note.py" append \
   --source learnings --operation retract \
   --catalog-root "$ledger_home" --store-id "<context.store_id>" \

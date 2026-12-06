@@ -1,4 +1,4 @@
-#!/usr/bin/env -S uv run python
+#!/usr/bin/env -S uv run --no-project python
 """Read-only reconciliation of canonical source records and memory admissions."""
 
 from __future__ import annotations

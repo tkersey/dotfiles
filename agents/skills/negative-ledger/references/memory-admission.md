@@ -53,11 +53,11 @@ its installed root independently of the target repository. Retain `ledger_home`
 selected by `$ledger` for the same context:
 
 ```bash
-memory_source_notes_root="$(realpath "${CODEX_HOME:-$HOME/.codex}/skills/memory-source-notes")"
+memory_source_notes_root="$(realpath "${memory_source_notes_skill_root:?Bind memory_source_notes_skill_root to the loaded Memory Source Notes package}")"
 ```
 
 ```bash
-uv run "$memory_source_notes_root/scripts/negative_ledger_memory_note.py" \
+uv run --no-project "$memory_source_notes_root/scripts/negative_ledger_memory_note.py" \
   admit \
   --catalog-root "$ledger_home" \
   --store-id "<context.store_id>" \
@@ -68,7 +68,7 @@ uv run "$memory_source_notes_root/scripts/negative_ledger_memory_note.py" \
 For a status transition:
 
 ```bash
-uv run "$memory_source_notes_root/scripts/negative_ledger_memory_note.py" \
+uv run --no-project "$memory_source_notes_root/scripts/negative_ledger_memory_note.py" \
   admit \
   --catalog-root "$ledger_home" \
   --store-id "<context.store_id>" \

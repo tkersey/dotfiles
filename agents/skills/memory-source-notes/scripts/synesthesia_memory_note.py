@@ -1,4 +1,4 @@
-#!/usr/bin/env -S uv run python
+#!/usr/bin/env -S uv run --no-project python
 """Validate, persist, synchronize, and diagnose Synesthesia memory-source notes.
 
 This adapter deliberately keeps the live memory extension instruction file as a
@@ -1241,6 +1241,9 @@ def inspect_digest(
     home: Path,
     projection: dict[str, Any],
     path: Path | None = None,
+    *,
+    include_inactive: bool = True,
+    limit: int = 0,
 ) -> dict[str, Any]:
     digest_path = path or default_digest_path(home)
     expected = f"sha256:{projection['source_fingerprint']}"
@@ -1305,10 +1308,15 @@ def inspect_digest(
             "expected_source_fingerprint": expected,
             "metadata": metadata,
         }
-    full_projection = metadata.get("render_mode") == "full" and metadata.get("entry_limit") == "0"
+    expected_mode = "full" if include_inactive else "active-only"
+    expected_limit = str(limit)
+    matches_render = (
+        metadata.get("render_mode") == expected_mode
+        and metadata.get("entry_limit") == expected_limit
+    )
     status = (
         "current"
-        if metadata.get("source_fingerprint") == expected and full_projection
+        if metadata.get("source_fingerprint") == expected and matches_render
         else "stale"
     )
     generated_at = metadata.get("generated_at")
@@ -1318,8 +1326,8 @@ def inspect_digest(
         != render_memory_digest(
             projection,
             generated_at,
-            include_inactive=True,
-            limit=0,
+            include_inactive=include_inactive,
+            limit=limit,
         )
     ):
         status = "invalid"
@@ -1381,6 +1389,48 @@ def now_utc() -> str:
     return datetime.now(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
 
 
+def _validate_digest_destination(
+    home: Path,
+    destination: Path,
+    *,
+    include_inactive: bool,
+    limit: int,
+) -> bool:
+    ensure_no_symlink_components(destination)
+    if destination.is_symlink():
+        raise ValidationError(f"digest destination is a symlink: {destination}")
+    if destination.exists() and destination.is_dir():
+        raise ValidationError(f"digest destination is a directory: {destination}")
+    layout = layout_for(home)
+    dest_real = Path(os.path.realpath(destination))
+    default_real = Path(os.path.realpath(default_digest_path(home)))
+    is_default = dest_real == default_real
+    if is_default and (not include_inactive or limit != 0):
+        raise ValidationError(
+            "partial digest options require a distinct --output path; "
+            "the default latest digest must be complete"
+        )
+    if ".ledger" in dest_real.parts:
+        raise ValidationError(
+            f"digest destination cannot target a canonical .ledger store: {destination}"
+        )
+    codex_real = Path(os.path.realpath(layout.codex_home))
+    resources_real = Path(os.path.realpath(layout.resources_dir))
+    memory_roots = {
+        Path(os.path.realpath(layout.memory_root)),
+        codex_real / "memories",
+        codex_real / "memories_v2",
+    }
+    for mroot in memory_roots:
+        if dest_real == mroot or mroot in dest_real.parents:
+            if resources_real not in dest_real.parents:
+                raise ValidationError(
+                    "digest destination inside memory root must stay under "
+                    f"synesthesia resources ({layout.resources_dir}): {destination}"
+                )
+    return is_default
+
+
 def generate_memory_digest(
     home: Path,
     *,
@@ -1392,14 +1442,23 @@ def generate_memory_digest(
 ) -> dict[str, Any]:
     if limit < 0:
         raise ValidationError("limit: expected zero or a positive integer")
-    destination = output.expanduser().absolute() if output else default_digest_path(home)
-    if output is None and (not include_inactive or limit != 0):
-        raise ValidationError(
-            "partial digest options require --output; the default latest digest must be complete"
-        )
+    raw_dest = output.expanduser().absolute() if output else default_digest_path(home)
+    destination = Path(os.path.normpath(str(raw_dest)))
+    is_default = _validate_digest_destination(
+        home,
+        destination,
+        include_inactive=include_inactive,
+        limit=limit,
+    )
     ledger_bin = _require_synesthesia_validator()
     projection = build_digest_projection(home, ledger_bin=ledger_bin)
-    before = inspect_digest(home, projection, destination)
+    before = inspect_digest(
+        home,
+        projection,
+        destination,
+        include_inactive=include_inactive,
+        limit=limit,
+    )
     if before["status"] == "current" and not force:
         return {
             "status": "current",
@@ -1422,7 +1481,7 @@ def generate_memory_digest(
     _atomic_write_regular(
         destination,
         digest.encode("utf-8"),
-        secure_parent=output is None,
+        secure_parent=is_default,
     )
     return {
         "status": "written",

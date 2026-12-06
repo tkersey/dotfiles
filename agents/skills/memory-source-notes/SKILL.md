@@ -151,7 +151,7 @@ After Synesthesia accepts a canonical event for global memory admission, use
 its exact canonical identity and the same explicit custody root used for capture:
 
 ```bash
-uv run \
+uv run --no-project \
   "$memory_source_notes_root/scripts/synesthesia_memory_note.py" \
   admit \
   --repo "<canonical-custody-root>" \
@@ -216,7 +216,7 @@ After `$negative-ledger` accepts a complete current projection for admission,
 use:
 
 ```bash
-uv run \
+uv run --no-project \
   "$memory_source_notes_root/scripts/negative_ledger_memory_note.py" \
   admit \
   --catalog-root "$ledger_home" \
@@ -240,7 +240,7 @@ The adapter is transport, not admission authority. It must be called only after
 Negative Ledger decides recurrence and utility. Inspect without writing via:
 
 ```bash
-uv run \
+uv run --no-project \
   "$memory_source_notes_root/scripts/negative_ledger_memory_note.py" \
   inspect \
   --catalog-root "$ledger_home" \
@@ -253,7 +253,7 @@ uv run \
 After `$learnings` selects custom admission, use the canonical source identity:
 
 ```bash
-uv run \
+uv run --no-project \
   "$memory_source_notes_root/scripts/source_memory_note.py" append \
   --source learnings --operation admit \
   --catalog-root "$ledger_home" --store-id "<context.store_id>" \
@@ -280,7 +280,7 @@ history or operational exclusions. Use `inspect` for a read-only preview.
 Manual refresh:
 
 ```bash
-uv run \
+uv run --no-project \
   "$memory_source_notes_root/scripts/synesthesia_memory_note.py" \
   memory-digest
 ```
@@ -303,7 +303,7 @@ Synchronize all three controlled extensions from the tracked source files into
 the selected memory root:
 
 ```bash
-uv run \
+uv run --no-project \
   "$memory_source_notes_root/scripts/memory_source_layout.py" \
   sync-instructions
 ```
@@ -326,7 +326,7 @@ The Synesthesia-specific `sync-instructions` command remains supported.
 ## Synesthesia doctor
 
 ```bash
-uv run \
+uv run --no-project \
   "$memory_source_notes_root/scripts/synesthesia_memory_note.py" \
   doctor \
   --repo <repo> \
@@ -415,7 +415,7 @@ Phase 2 provenance without writing or deciding eligibility.
 
 ```bash
 memory_source_notes_root="$(realpath "$HOME/.agents/skills/memory-source-notes")"
-uv run python \
+uv run --no-project python \
   "$memory_source_notes_root/scripts/source-memory-reconcile.py" \
   --catalog-root "$ledger_home" \
   --store-id "<context.store_id>" \

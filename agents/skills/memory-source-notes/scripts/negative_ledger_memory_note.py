@@ -1,4 +1,4 @@
-#!/usr/bin/env -S uv run python
+#!/usr/bin/env -S uv run --no-project python
 """Validate and transport one source-authorized Negative Ledger projection."""
 
 from __future__ import annotations

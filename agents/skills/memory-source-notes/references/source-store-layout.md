@@ -93,7 +93,7 @@ between versions as a substitute for the selected compiler.
 For the three controlled extension instructions, use the pinned native layout:
 
 ```bash
-uv run "$memory_source_notes_skill_root/scripts/memory_source_layout.py" sync-instructions \
+uv run --no-project "$memory_source_notes_skill_root/scripts/memory_source_layout.py" sync-instructions \
   --codex-home "<selected-codex-home>" --memory-version v2
 ```
 

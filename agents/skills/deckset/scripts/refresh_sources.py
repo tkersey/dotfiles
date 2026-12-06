@@ -1,4 +1,4 @@
-#!/usr/bin/env -S uv run python
+#!/usr/bin/env -S uv run --no-project python
 """Refresh Deckset docs and gist examples with cache fallback.
 
 Also generates a small Deckset markdown cheatsheet (`references/deckset-cheatsheet.md`)
@@ -28,6 +28,7 @@ import shutil
 import tempfile
 import uuid
 import urllib.error
+import urllib.parse
 import urllib.request
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -44,6 +45,8 @@ METADATA_FILENAME = "refresh-metadata.json"
 USER_AGENT = "deckset-skill-refresh/1.1"
 GITHUB_ACCEPT = "application/vnd.github+json"
 GITHUB_TOKEN_ENV_VARS = ("GH_TOKEN", "GITHUB_TOKEN")
+GITHUB_API_HOST = "api.github.com"
+ALLOWED_GIST_RAW_HOSTS = frozenset({"gist.githubusercontent.com"})
 
 
 @dataclass
@@ -98,12 +101,56 @@ def header_get(headers: dict[str, str], name: str) -> str | None:
     return None
 
 
+def url_origin(url: str) -> tuple[str, str, int]:
+    parsed = urllib.parse.urlsplit(url)
+    scheme = parsed.scheme.lower()
+    if scheme not in {"http", "https"}:
+        raise ValueError(f"unsupported URL scheme: {parsed.scheme!r}")
+    if not parsed.hostname:
+        raise ValueError(f"URL missing host: {url!r}")
+    if parsed.username is not None or parsed.password is not None:
+        raise ValueError("URL credentials in userinfo are not allowed")
+    port = parsed.port if parsed.port is not None else (443 if scheme == "https" else 80)
+    return scheme, parsed.hostname.lower(), port
+
+
+def validate_gist_raw_url(raw_url: str) -> str:
+    scheme, host, port = url_origin(raw_url)
+    if scheme != "https" or host not in ALLOWED_GIST_RAW_HOSTS or port != 443:
+        raise ValueError(f"disallowed gist raw_url origin: {raw_url!r}")
+    return raw_url
+
+
+def _strip_auth_headers(req: urllib.request.Request) -> None:
+    for mapping in (req.headers, req.unredirected_hdrs):
+        for key in [k for k in mapping if k.lower() == "authorization"]:
+            del mapping[key]
+
+
+class _OriginScopedRedirectHandler(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        old_origin = url_origin(req.full_url)
+        resolved = urllib.parse.urljoin(req.full_url, newurl)
+        new_origin = url_origin(resolved)
+        if old_origin[0] == "https" and new_origin[0] != "https":
+            raise ValueError(f"refused HTTPS downgrade redirect to {resolved!r}")
+        redirected = super().redirect_request(req, fp, code, msg, headers, resolved)
+        if redirected is not None and new_origin != old_origin:
+            _strip_auth_headers(redirected)
+        return redirected
+
+
 def http_get(
     url: str, timeout_sec: int, headers: dict[str, str]
 ) -> tuple[int, bytes, dict[str, str]]:
+    scheme, host, port = url_origin(url)
+    if any(k.lower() == "authorization" for k in headers):
+        if scheme != "https" or host != GITHUB_API_HOST or port != 443:
+            raise ValueError(f"refused to send Authorization header to {url!r}")
     req = urllib.request.Request(url, headers=headers)
+    opener = urllib.request.build_opener(_OriginScopedRedirectHandler())
     try:
-        with urllib.request.urlopen(req, timeout=timeout_sec) as resp:  # nosec B310
+        with opener.open(req, timeout=timeout_sec) as resp:  # nosec B310
             status = int(getattr(resp, "status", 200))
             body = resp.read()
             resp_headers = {k: v for k, v in resp.headers.items()}
@@ -173,19 +220,36 @@ def safe_example_name(name: str) -> bool:
     return name not in {"", ".", "..", "_gist-index.json"} and sanitize_filename(name) == name
 
 
+def _owned_example_names(examples_dir: Path) -> set[str]:
+    prior_index = load_json_dict(examples_dir / "_gist-index.json")
+    prior_files = prior_index.get("files")
+    if isinstance(prior_files, list) and all(
+        isinstance(name, str) and safe_example_name(name) for name in prior_files
+    ):
+        return set(prior_files) | {"_gist-index.json"}
+    return set()
+
+
 def publish_examples(
     examples_dir: Path, files: dict[str, bytes], index: dict[str, Any], errors: list[str]
 ) -> None:
     """Publish a complete fetched bundle; roll back a failed directory install.
 
-    The two renames are not crash-atomic. Never delete an unowned directory or
-    symlink that an older refresh would have left alone.
+    The two renames are not crash-atomic. Never delete an unowned entry
+    (directory, symlink, or regular file outside the prior manifest).
     """
     if examples_dir.is_symlink() or (examples_dir.exists() and (
         not examples_dir.is_dir()
         or any(not p.is_file() or p.is_symlink() for p in examples_dir.iterdir())
     )):
         raise RuntimeError("examples cache contains unmanaged entries")
+    if examples_dir.is_dir():
+        existing_names = {p.name for p in examples_dir.iterdir()}
+        unmanaged = existing_names - _owned_example_names(examples_dir)
+        if unmanaged:
+            raise RuntimeError(
+                f"examples cache contains unmanaged entries: {', '.join(sorted(unmanaged))}"
+            )
     index_data = json.dumps(index, indent=2).encode("utf-8")
     index_path = examples_dir / "_gist-index.json"
     if (examples_dir.is_dir()
@@ -434,7 +498,7 @@ def fetch_gist_examples(
             raise RuntimeError("gist files list missing or empty")
 
         pending: dict[str, bytes] = {}
-        raw_headers = make_headers(token=github_token)
+        raw_headers = make_headers()
 
         for file_info in files.values():
             if not isinstance(file_info, dict):
@@ -454,6 +518,7 @@ def fetch_gist_examples(
                 raw_url = file_info.get("raw_url")
                 if not isinstance(raw_url, str) or not raw_url:
                     raise RuntimeError(f"gist file has no content or raw URL: {filename}")
+                validate_gist_raw_url(raw_url)
                 raw_status, raw_body, _ = http_get(raw_url, timeout_sec, raw_headers)
                 if raw_status < 200 or raw_status >= 300:
                     raise RuntimeError(f"unexpected status {raw_status} for {raw_url}")

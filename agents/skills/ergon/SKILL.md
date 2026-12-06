@@ -32,8 +32,12 @@ unchanged executable/environment. Use its shared runtime baseline. Ergon's
 definition requires reducer v6 and fold v7; check the selected closure before
 first use or after it changes. Do not silently fall back to an older runtime.
 
+Bind `ergon_skill_root` to the directory of this loaded `SKILL.md` supplied by
+the executing harness (never infer it from `CODEX_HOME` or a fixed `.codex` or
+`.agents` path):
+
 ```bash
-ergon_definition="$(realpath "${CODEX_HOME:-$HOME/.codex}/skills/ergon/definitions/ledger/task-protocol.json")"
+ergon_definition="$(realpath "${ergon_skill_root:?Bind ergon_skill_root to the loaded Ergon package}/definitions/ledger/task-protocol.json")"
 ledger definition check --definition "$ergon_definition" --format json
 ```
 

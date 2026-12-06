@@ -12,7 +12,7 @@ Resolve the intended personal store through `$ledger` and retain
 `context.store_root` and `context.store_id` for this managed Learnings history.
 
 ```bash
-learnings_definition="$(realpath "${CODEX_HOME:-$HOME/.codex}/skills/learnings/definitions/ledger/learnings-protocol.json")"
+learnings_definition="$(realpath "${learnings_skill_root:?Bind learnings_skill_root to the loaded Learnings package}/definitions/ledger/learnings-protocol.json")"
 ledger project \
   --definition "$learnings_definition" \
   --projection recall \

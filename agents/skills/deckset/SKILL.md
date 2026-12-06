@@ -15,15 +15,18 @@ description: >-
 
 ## Workflow
 
-1. Refresh/check upstream references first, on every invocation (run from this skill directory):
-   - `uv run scripts/refresh_sources.py`
-   - Optional: set `GH_TOKEN`/`GITHUB_TOKEN` to avoid GitHub API rate limits
-   - Do not pass `--max-age-sec` during normal skill use; the default should check upstream every time.
+1. Use the bundled references by default (zero network calls, no edits to tracked skill files):
+   - preferred: `references/deckset-cheatsheet.md`
+   - fallbacks: `references/deckset-markdownDocumentation.html` and `references/examples/*.md`
+2. Refresh upstream references **only when the user explicitly requests a refresh** (run from this skill directory):
+   - Into an external cache (default for explicit ad-hoc refresh without dirtying tracked dotfiles):
+     `uv run --no-project scripts/refresh_sources.py --refs-dir "${XDG_CACHE_HOME:-$HOME/.cache}/deckset-skill"`
+   - Into the tracked package directory (only when explicitly authorized to update and review the committed references):
+     `uv run --no-project scripts/refresh_sources.py`
+   - Optional: set `GH_TOKEN`/`GITHUB_TOKEN` to avoid GitHub API rate limits (sent only to `https://api.github.com`).
    - `references/refresh-metadata.json` is an ignored local cache for conditional requests and diagnostics. Do not stage, commit, or require it to be clean.
-   - The refresh script must not rewrite tracked reference files for timestamp/provenance-only changes. Treat clean `cache_not_modified` output as a valid refresh.
-2. Use the script's JSON output as the refresh status source:
-   - capture `docs_source`, `gist_source`, `cheatsheet_source`, and `used_cache_fallback`
-   - read `references/refresh-metadata.json` only for local diagnostics if the output indicates fallback or unavailable references
+   - The refresh script preserves existing files when unmanaged entries are present and does not rewrite tracked reference files for timestamp/provenance-only changes. Treat clean `cache_not_modified` output as a valid refresh.
+   - When a refresh ran, use its JSON output as the status source (`docs_source`, `gist_source`, `cheatsheet_source`, `used_cache_fallback`) and read `refresh-metadata.json` only for diagnostics if fallback or unavailability is reported.
 3. Read the conversation and extract:
    - audience
    - objective
@@ -80,4 +83,4 @@ description: >-
 - Local refresh metadata (ignored, operational cache only):
   - `references/refresh-metadata.json`
 
-If `used_cache_fallback` is true, disclose that in the response summary.
+If an explicit refresh ran and `used_cache_fallback` is true, disclose that in the response summary.

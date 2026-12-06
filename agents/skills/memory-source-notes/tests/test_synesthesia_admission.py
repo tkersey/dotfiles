@@ -338,6 +338,59 @@ class AdmissionTests(unittest.TestCase):
             writer.assert_not_called()
             digest.assert_not_called()
 
+    def test_digest_output_rejects_protected_memory_paths_and_partial_default(self):
+        default_path = A.default_digest_path(self.home)
+        forbidden = (
+            self.layout.notes_dir / "MSN-20261001T000000Z-0000000000000001.md",
+            self.layout.resources_dir / ".." / "notes" / "MSN-escape.md",
+            self.layout.memory_root / "memory_summary.md",
+            self.layout.memory_root / "extensions/learnings/notes/MSN-1.md",
+            self.layout.instructions_path,
+            self.home / "memories" / "MEMORY.md",
+            self.repo / ".ledger" / "synesthesia" / "events.jsonl",
+        )
+        for target in forbidden:
+            with self.subTest(target=target), self.assertRaises(A.ValidationError):
+                A.generate_memory_digest(self.home, output=target)
+        for kwargs in ({"include_inactive": False}, {"limit": 1}):
+            with self.subTest(kwargs=kwargs), self.assertRaises(A.ValidationError):
+                A.generate_memory_digest(self.home, output=default_path, **kwargs)
+
+    def test_digest_cache_checks_requested_render_mode_and_limit(self):
+        self.layout.notes_dir.mkdir(parents=True, exist_ok=True)
+        export = Path(self.temp.name) / "export.md"
+        with patch.object(A, "_require_synesthesia_validator", return_value=Path("/test/ledger")):
+            full = A.generate_memory_digest(self.home, output=export, generated_at="2026-10-01T00:00:00Z")
+            self.assertEqual(full["status"], "written")
+            self.assertIn("render_mode: full\n", export.read_text(encoding="utf-8"))
+            same = A.generate_memory_digest(self.home, output=export, generated_at="2026-10-01T00:01:00Z")
+            self.assertEqual(same["status"], "current")
+            partial = A.generate_memory_digest(
+                self.home,
+                output=export,
+                include_inactive=False,
+                generated_at="2026-10-01T00:02:00Z",
+            )
+            self.assertEqual(partial["status"], "written")
+            self.assertIn("render_mode: active-only\n", export.read_text(encoding="utf-8"))
+            limited = A.generate_memory_digest(
+                self.home,
+                output=export,
+                include_inactive=False,
+                limit=5,
+                generated_at="2026-10-01T00:03:00Z",
+            )
+            self.assertEqual(limited["status"], "written")
+            self.assertIn("entry_limit: 5\n", export.read_text(encoding="utf-8"))
+            limited_same = A.generate_memory_digest(
+                self.home,
+                output=export,
+                include_inactive=False,
+                limit=5,
+                generated_at="2026-10-01T00:04:00Z",
+            )
+            self.assertEqual(limited_same["status"], "current")
+
 
 if __name__ == "__main__":
     unittest.main()

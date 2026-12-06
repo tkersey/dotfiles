@@ -49,7 +49,11 @@ class RefreshTests(unittest.TestCase):
     def partial_response(self):
         return self.response({
             "a": {"filename": "a.md", "content": "new A"},
-            "b": {"filename": "b.md", "truncated": True, "raw_url": "https://fixture/b"},
+            "b": {
+                "filename": "b.md",
+                "truncated": True,
+                "raw_url": "https://gist.githubusercontent.com/fixture/raw/b.md",
+            },
         })
 
     def test_failed_second_download_preserves_complete_cache_and_validators(self):
@@ -296,6 +300,91 @@ class RefreshTests(unittest.TestCase):
         for result, meta in ((gist_result, gist_meta), (docs_result, docs_meta)):
             self.assertEqual(result.source, "cache_not_modified")
             self.assertEqual((meta["etag"], meta["last_modified"]), ("old", "old-date"))
+
+    def test_unmanaged_regular_file_is_preserved(self):
+        self.seed()
+        extra = self.examples / "user-notes.md"
+        extra.write_text("keep me")
+        before = self.snapshot()
+        with patch.object(R, "http_get", return_value=self.response({
+            "a": {"filename": "a.md", "content": "new A"},
+        })):
+            result, meta = self.fetch()
+        self.assertEqual(result.source, "cache_fallback")
+        self.assertEqual(meta["etag"], "old")
+        self.assertEqual(extra.read_text(), "keep me")
+        self.assertEqual(self.snapshot(), before)
+
+    def test_unmanaged_regular_file_without_manifest_is_preserved(self):
+        self.examples.mkdir()
+        extra = self.examples / "user-notes.md"
+        extra.write_text("keep me")
+        with patch.object(R, "http_get", return_value=self.response({
+            "a": {"filename": "a.md", "content": "new A"},
+        })):
+            result, _ = self.fetch()
+        self.assertFalse(result.ok)
+        self.assertEqual(extra.read_text(), "keep me")
+
+    def test_raw_url_fetch_omits_github_token_and_rejects_unapproved_origin(self):
+        self.seed()
+        raw_url = "https://gist.githubusercontent.com/owner/fixture/raw/b.md"
+        with patch.object(R, "http_get", side_effect=[
+            self.response({
+                "b": {"filename": "b.md", "truncated": True, "raw_url": raw_url},
+            }),
+            (200, b"raw B", {}),
+        ]) as http:
+            result, _ = R.fetch_gist_examples(
+                "fixture", self.examples, 1, self.errors, self.prior, 0, "secret-token"
+            )
+        self.assertEqual(result.source, "network")
+        api_headers = http.call_args_list[0].args[2]
+        raw_headers = http.call_args_list[1].args[2]
+        self.assertEqual(api_headers.get("Authorization"), "Bearer secret-token")
+        self.assertNotIn("Authorization", {k: v for k, v in raw_headers.items()})
+
+        for bad_url in (
+            "https://evil.example/b.md",
+            "http://gist.githubusercontent.com/owner/raw/b.md",
+            "file:///etc/passwd",
+            "https://user:pass@gist.githubusercontent.com/owner/raw/b.md",
+        ):
+            with self.subTest(bad_url=bad_url), patch.object(R, "http_get", return_value=self.response({
+                "b": {"filename": "b.md", "truncated": True, "raw_url": bad_url},
+            })) as http:
+                result, _ = R.fetch_gist_examples(
+                    "fixture", self.examples, 1, self.errors, self.prior, 0, "secret-token"
+                )
+            self.assertEqual(result.source, "cache_fallback")
+            self.assertEqual(http.call_count, 1)
+
+    def test_http_get_rejects_non_http_and_non_api_authorization(self):
+        with self.assertRaises(ValueError):
+            R.http_get("file:///etc/passwd", 1, {})
+        with self.assertRaises(ValueError):
+            R.http_get("https://evil.example/data", 1, {"Authorization": "Bearer tok"})
+
+    def test_redirect_handler_strips_auth_cross_origin_and_blocks_downgrade(self):
+        handler = R._OriginScopedRedirectHandler()
+        req = R.urllib.request.Request(
+            "https://api.github.com/gists/abc",
+            headers={"Authorization": "Bearer secret", "User-Agent": "test"},
+        )
+        cross = handler.redirect_request(
+            req, None, 302, "Found", {}, "https://other.example/target"
+        )
+        self.assertIsNotNone(cross)
+        self.assertNotIn("Authorization", cross.headers)
+        self.assertNotIn("Authorization", cross.unredirected_hdrs)
+        same = handler.redirect_request(
+            req, None, 302, "Found", {}, "https://api.github.com/gists/def"
+        )
+        self.assertEqual(same.get_header("Authorization"), "Bearer secret")
+        with self.assertRaises(ValueError):
+            handler.redirect_request(
+                req, None, 302, "Found", {}, "http://api.github.com/gists/def"
+            )
 
 
 if __name__ == "__main__":
