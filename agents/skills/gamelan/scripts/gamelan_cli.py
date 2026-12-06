@@ -155,6 +155,13 @@ def decode(text):
     return admit_json(text, parse_int=integer, parse_float=unsupported)
 
 
+def encode_admitted(value):
+    """Serialize only values decode() admits, so every stored row replays."""
+    text = encode(value)
+    decode(text)
+    return text
+
+
 def read(path):
     return decode(Path(path).read_text(encoding="utf-8"))
 
@@ -925,6 +932,7 @@ def open_run(path):
 
 def initialize_db(db, machine):
     initial = machine.view()
+    program_body = encode_admitted(machine.program)
     with db:
         db.execute("BEGIN IMMEDIATE")
         db.execute(f"PRAGMA user_version = {STORE_VERSION}")
@@ -939,7 +947,7 @@ def initialize_db(db, machine):
             CHECK ((operation IS NULL) != (receipt_id IS NULL)),
             CHECK (rejection IS NULL OR receipt_id IS NOT NULL))""")
         db.execute("INSERT INTO program VALUES (?, ?, ?)",
-                   (encode(machine.program), machine.run, state_digest(initial)))
+                   (program_body, machine.run, state_digest(initial)))
     return {**initial, "unassimilated": []}
 
 
@@ -1064,7 +1072,7 @@ def stage(db, operation, revision, correlated=False):
         if operation["op"] in ("abandon", "decline"):
             require(not pending_receipts(db), "assimilate retained receipts before decisions")
         machine.receipt(operation, attribution_only=True)
-        body = encode(operation)
+        body = encode_admitted(operation)
         key = hashlib.sha256(body.encode()).hexdigest()
         require(db.execute("SELECT 1 FROM receipts WHERE digest = ?", (key,)).fetchone() is None,
                 "receipt already retained; inspect instead of resubmitting")
@@ -1129,7 +1137,7 @@ def assimilate_db(db, retain_reason=None, receipt_id=None, *, cat_module=None, t
             db.execute("""INSERT INTO journal(revision, successor, receipt_id, rejection, interpretation)
                           VALUES (?, ?, ?, ?, ?)""",
                        (machine.revision, successor, entry["id"], rejection,
-                        encode(interpretation) if interpretation is not None else None))
+                        encode_admitted(interpretation) if interpretation is not None else None))
             if entry["id"] == through:
                 return inspect_db(db, machine)
 
@@ -1155,7 +1163,7 @@ def execute_db(db, operation=None, revision=None, *, correlated=False, expected_
         require(not pending_receipts(db), "assimilate retained receipts before new work")
         view = machine.apply(operation)
         db.execute("INSERT INTO journal(revision, operation, successor) VALUES (?, ?, ?)",
-                   (machine.revision, encode(operation), state_digest(view)))
+                   (machine.revision, encode_admitted(operation), state_digest(view)))
         return inspect_db(db, machine)
 
 

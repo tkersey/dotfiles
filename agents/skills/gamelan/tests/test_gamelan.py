@@ -2009,6 +2009,72 @@ class ContractTests(unittest.TestCase):
             self.assertEqual(view["revision"], 1)
             self.assertEqual(view["claimed"], [])
 
+    def test_sqlite_writes_reject_undecodable_values(self):
+        prog = cli.read(ROOT / "assets" / "two-researchers.json")
+        deep = 1
+        for _ in range(cli.MAX_NESTING + 2):
+            deep = [deep]
+        for label, bad_result in (
+            ("float", {"score": 0.5}),
+            ("int65", {"n": 2**63}),
+            ("surrogate", {"s": "\ud800"}),
+            ("deep", deep),
+        ):
+            with self.subTest(path="stage", case=label):
+                db = sqlite3.connect(":memory:")
+                try:
+                    run = cli.initialize_db(db, cli.Machine(prog, "run1"))["run"]
+                    cli.execute_db(db, {"op": "event", "tag": "Start", "data": {}}, 0)
+                    cli.execute_db(db, {"op": "claim", "id": "1.0"}, 1)
+                    op = {"op": "resolve", "run": run, "id": "1.0",
+                          "outcome": "succeeded", "result": bad_result, "receipt": "r1"}
+                    with self.assertRaises(ValueError):
+                        cli.execute_db(db, op, 2)
+                    view = cli.execute_db(db)
+                    self.assertEqual(view["revision"], 2)
+                    self.assertEqual(view["unassimilated"], [])
+                finally:
+                    db.close()
+
+        with self.subTest(path="execute_db"):
+            db = sqlite3.connect(":memory:")
+            try:
+                cli.initialize_db(db, cli.Machine(prog, "run1"))
+                with self.assertRaises(ValueError):
+                    cli.execute_db(db, {"op": "admit-scope",
+                                        "scope": {"origin": "https://x", "workspace": "\ud800",
+                                                  "project": "p"}}, 0)
+                self.assertEqual(cli.execute_db(db)["revision"], 0)
+            finally:
+                db.close()
+
+        with self.subTest(path="initialize_db"):
+            db = sqlite3.connect(":memory:")
+            try:
+                machine = cli.Machine(prog, "run1")
+                machine.program = {**prog, "extra": 0.5}
+                with self.assertRaises(ValueError):
+                    cli.initialize_db(db, machine)
+                tables = db.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall()
+                self.assertEqual(tables, [])
+            finally:
+                db.close()
+
+        with self.subTest(path="assimilate_db"):
+            db = sqlite3.connect(":memory:")
+            try:
+                run = cli.initialize_db(db, cli.Machine(prog, "run1"))["run"]
+                cli.execute_db(db, {"op": "event", "tag": "Start", "data": {}}, 0)
+                cli.execute_db(db, {"op": "claim", "id": "1.0"}, 1)
+                rid = cli.stage(db, {"op": "resolve", "run": run, "id": "1.0",
+                                     "outcome": "succeeded", "result": {"ok": True}, "receipt": "r1"}, 2)
+                with patch.object(cli, "derive_interpretation", return_value={"bad": 0.5}):
+                    with self.assertRaises(ValueError):
+                        cli.assimilate_db(db, through=rid)
+                self.assertEqual([e["id"] for e in cli.pending_receipts(db)], [rid])
+            finally:
+                db.close()
+
     def test_parser(self):
         for text in ('{"a":1,"a":2}', '{"a":1.0}', '{"a":9223372036854775808}'):
             with self.assertRaises(ValueError):

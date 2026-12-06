@@ -392,6 +392,8 @@ def endpoints_reserved(state):
 def release_endpoints(state):
     # Caller holds the directory's exclusive lifecycle lease and has
     # established non-launch or termination. Never release another launch.
+    if not isinstance(state, dict):
+        raise ServerError("invalid record server.json: expected object")
     if "endpoint_directory" not in state:
         return
     record = Path(state["data_dir"]) / "server.json" if isinstance(state.get("data_dir"), str) else "server.json"
@@ -502,10 +504,12 @@ def endpoints(state):
 
 def require_launch_metadata(state, data=None):
     """Single structural owner for live/owned lifecycle record fields."""
+    is_dict = isinstance(state, dict)
     record = (data / "server.json" if data is not None else
-              Path(state["data_dir"]) / "server.json" if isinstance(state.get("data_dir"), str) and state["data_dir"].strip()
+              Path(state["data_dir"]) / "server.json"
+              if is_dict and isinstance(state.get("data_dir"), str) and state["data_dir"].strip()
               else "server.json")
-    if (not isinstance(state, dict) or not valid_ports(state.get("ports")) or
+    if (not is_dict or not valid_ports(state.get("ports")) or
             not valid_pid(state.get("pid")) or
             not all(isinstance(state.get(k), str) and state[k].strip()
                     for k in ("version", "store_id", "data_dir", "log")) or
@@ -546,7 +550,7 @@ def healthy(state):
     # Readiness is meaningful only for the launch that reserved all four
     # endpoints before preflight. This excludes cooperating substitutions,
     # not arbitrary processes outside the reservation protocol.
-    version = state.get("version")
+    version = state.get("version") if isinstance(state, dict) else None
     if (not isinstance(version, str) or not version.strip() or
             not same_domain(state) or not endpoints_reserved(state)):
         return False
@@ -614,6 +618,11 @@ def ps(pid, *columns):
 LAUNCHED = {}
 
 
+def forget_launched(pid, handle):
+    if LAUNCHED.get(pid) is handle:
+        del LAUNCHED[pid]
+
+
 def reap_launched(pid, generation=None):
     """Once exit is established, reap our child (if it is one) and forget it.
 
@@ -629,7 +638,7 @@ def reap_launched(pid, generation=None):
         with contextlib.suppress(subprocess.TimeoutExpired):
             launched.wait(timeout=5)
         if launched.returncode is not None:
-            LAUNCHED.pop(pid, None)
+            forget_launched(pid, launched)
 
 
 def alive(pid):
@@ -639,7 +648,7 @@ def alive(pid):
     if launched is not None and launched.poll() is not None:
         # Our child has exited (reaped now or earlier): whatever holds the
         # PID later is not the launch.
-        del LAUNCHED[pid]
+        forget_launched(pid, launched)
         return False
     try:
         os.kill(pid, 0)
@@ -1216,7 +1225,7 @@ def start_locked(data, ports, archive, timeout, providers):
                 # Reaped by its own Popen: drop the handle at once, so it can
                 # never vouch for a later holder of the PID. Unreaped (cleanup
                 # failed), it stays, so a later stop here still reaps it.
-                LAUNCHED.pop(process.pid, None)
+                forget_launched(process.pid, process)
             # Whatever survives the leader (it may have crashed after spawning
             # a plugin), where the group is provably the launch's.
             unsettled = retire_launch(data, state, release=not refused)

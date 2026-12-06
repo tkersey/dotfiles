@@ -339,10 +339,13 @@ class Client:
             if ":" in host:
                 if "%" in host or not u.netloc.startswith("["):
                     raise ValueError("ambiguous IPv6 literal")
-                if ipaddress.IPv6Address(host).ipv4_mapped is not None:
+                addr = ipaddress.IPv6Address(host)
+                if addr.ipv4_mapped is not None:
                     # A second spelling of an IPv4 origin (and not loopback
                     # to ipaddress before Python 3.13): one spelling only.
                     raise ValueError("IPv4-mapped IPv6 literal")
+                if addr.is_unspecified:
+                    raise ValueError("unspecified IPv6 literal")
             else:
                 # One spelling per origin, and every accepted loopback host
                 # recognized as loopback (proxy bypass): a trailing dot leaves
@@ -350,7 +353,8 @@ class Client:
                 # numeric host must be a canonical dotted-quad literal.
                 labels = host.split(".")
                 if all(re.fullmatch(r"[0-9]+|0[xX][0-9a-fA-F]*", label) for label in labels):
-                    ipaddress.IPv4Address(host)
+                    if ipaddress.IPv4Address(host).is_unspecified:
+                        raise ValueError("unspecified IPv4 literal")
                 # Underscores are valid in DNS names and common in container
                 # service names (cat_cafe); urllib and resolvers accept them.
                 if any(not re.fullmatch(r"[A-Za-z0-9_](?:[A-Za-z0-9_-]{0,61}[A-Za-z0-9_])?", label)
@@ -371,6 +375,8 @@ class Client:
             canonical += f":{u.port}"
         if u.netloc != canonical:
             raise ContractError(f"CAT_CAFE_URL must spell its origin canonically: {u.scheme}://{canonical}")
+        if not isinstance(self.token, str) or any(not 0x21 <= ord(c) <= 0x7e for c in self.token):
+            raise ContractError("CAT_CAFE_TOKEN must be visible ASCII without whitespace")
         if self.token and u.scheme != "https":
             raise ContractError("bearer credentials require HTTPS")
         segment(self.workspace)
@@ -384,11 +390,11 @@ class Client:
             # trimmed) and the path (UTF-8) must name the same scope.
             if any(not 0x20 <= ord(c) <= 0x7e for c in value) or value != value.strip():
                 raise ContractError(label + " must be printable ASCII without leading or trailing spaces")
-        if any(not 0x21 <= ord(c) <= 0x7e for c in self.token):
-            raise ContractError("CAT_CAFE_TOKEN must be visible ASCII without whitespace")
         if (type(self.timeout) is bool or not isinstance(self.timeout, (int, float)) or
                 not 0 < self.timeout <= 120):
             raise ContractError("timeout must be in (0, 120] seconds")
+        if not isinstance(self.managed_data, str) or not isinstance(self.store_id, str):
+            raise ContractError("managed data directory and store identity must be strings")
         if bool(self.managed_data) != bool(self.store_id):
             raise ContractError("managed data directory and store identity must be bound together")
         if self.managed_data:
@@ -860,6 +866,8 @@ def plan(name, args, client=None):
         canonical(args).encode("utf-8")
     except UnicodeEncodeError as exc:
         raise ContractError("arguments must be valid Unicode text") from exc
+    except (ValueError, TypeError, RecursionError) as exc:
+        raise ContractError("arguments must be canonical JSON") from exc
     if name in LOCAL:
         return {"operation": name, "effect": "local", "data": local(name, args)}
     op = OPERATIONS[name]

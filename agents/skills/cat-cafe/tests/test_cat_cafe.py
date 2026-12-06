@@ -729,6 +729,48 @@ class Tests(unittest.TestCase):
             with self.subTest(url=url), self.assertRaises(ContractError):
                 Client(url, "w", "p")
 
+    def test_client_rejects_unspecified_ip_literals(self):
+        for url in ("http://0.0.0.0:8000", "https://0.0.0.0", "http://[::]:8000",
+                    "http://[::0]:8000", "https://[0:0:0:0:0:0:0:0]"):
+            with self.subTest(url=url), self.assertRaises(ContractError):
+                Client(url, "w", "p")
+
+    def test_client_rejects_nonstring_token_and_managed_bindings(self):
+        cases = (
+            ("https_token_none", "https://example.invalid", {"token": None}),
+            ("https_token_int", "https://example.invalid", {"token": 123}),
+            ("http_token_none", "http://127.0.0.1:8000", {"token": None}),
+            ("managed_none", "https://example.invalid", {"managed_data": None, "store_id": None}),
+            ("managed_int", "https://example.invalid", {"managed_data": 123, "store_id": "a" * 32}),
+            ("store_id_int", "https://example.invalid", {"managed_data": "/tmp", "store_id": 123}),
+        )
+        for label, url, kw in cases:
+            with self.subTest(label=label), self.assertRaises(ContractError):
+                Client(url, "w", "p", **kw)
+
+    def test_plan_normalizes_non_canonical_json_errors_to_contract_error(self):
+        import cat_cafe
+        client = Client("http://127.0.0.1:8000", "w", "p")
+        cyclic = {}
+        cyclic["self"] = cyclic
+        for label, payload in (
+            ("nan", {"x": float("nan")}),
+            ("inf", {"x": float("inf")}),
+            ("big_int", {"x": 10**5000}),
+            ("set", {"x": {1, 2}}),
+            ("mixed_keys", {1: "a", "b": 2}),
+            ("cyclic", cyclic),
+        ):
+            with self.subTest(op="jobs.submit", label=label), self.assertRaises(ContractError):
+                plan("jobs.submit", {"body": payload}, client)
+            with self.subTest(op="datasets.fingerprint", label=label), self.assertRaises(ContractError):
+                plan("datasets.fingerprint", {"examples": [payload]})
+        with patch.object(cat_cafe, "canonical", side_effect=RecursionError("max depth")):
+            with self.subTest(op="jobs.submit", label="recursion"), self.assertRaises(ContractError):
+                plan("jobs.submit", {"body": {}}, client)
+            with self.subTest(op="datasets.fingerprint", label="recursion"), self.assertRaises(ContractError):
+                plan("datasets.fingerprint", {"examples": [{}]})
+
     def test_empty_args_and_args_file_flags_are_rejected_locally(self):
         env = {"CAT_CAFE_URL": "http://127.0.0.1:8000", "CAT_CAFE_WORKSPACE": "w",
                "CAT_CAFE_PROJECT": "p"}

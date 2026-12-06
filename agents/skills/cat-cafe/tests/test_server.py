@@ -2273,6 +2273,58 @@ class ServerTests(unittest.TestCase):
         finally:
             server.LAUNCHED.pop(4242, None)
 
+    def test_nondict_state_handled_without_attribute_error(self):
+        for bad in (None, [], "x", ["endpoint_directory"]):
+            with self.subTest(bad=bad):
+                with self.assertRaisesRegex(server.ServerError, r"server\.json"):
+                    server.require_launch_metadata(bad)
+                with self.assertRaisesRegex(server.ServerError, r"server\.json"):
+                    server.describe(bad)
+                with self.assertRaisesRegex(server.ServerError, r"server\.json"):
+                    server.release_endpoints(bad)
+                self.assertFalse(server.healthy(bad))
+
+    def test_launched_eviction_preserves_reused_pid_handle(self):
+        replacement = object()
+        class SwapOnWait:
+            returncode = None
+            _cat_cafe_generation = "old-gen"
+            def wait(self, timeout=None):
+                self.returncode = 0
+                server.LAUNCHED[4242] = replacement
+        class SwapOnPoll:
+            def poll(self):
+                server.LAUNCHED[4242] = replacement
+                return 0
+        try:
+            server.LAUNCHED[4242] = SwapOnWait()
+            server.reap_launched(4242, "old-gen")
+            self.assertIs(server.LAUNCHED.get(4242), replacement)
+
+            server.LAUNCHED[4242] = SwapOnPoll()
+            self.assertFalse(server.alive(4242))
+            self.assertIs(server.LAUNCHED.get(4242), replacement)
+
+            class ExitedChild:
+                pid = 4242
+                returncode = 1
+                def poll(self):
+                    return 1
+            def swap_handle(_pid):
+                server.LAUNCHED[4242] = replacement
+                return None
+            ports = free_ports()
+            with patch.object(server, "install", return_value=self.data / "bin" / "catcafe"), \
+                    patch.object(server, "port_free", return_value=True), \
+                    patch.object(server.subprocess, "Popen", return_value=ExitedChild()), \
+                    patch.object(server, "process_identity", side_effect=swap_handle), \
+                    patch.object(server, "retire_launch", return_value=None):
+                with self.assertRaises(server.ServerError):
+                    server.start(self.data, ports, self.archive, timeout=1)
+            self.assertIs(server.LAUNCHED.get(4242), replacement)
+        finally:
+            server.LAUNCHED.pop(4242, None)
+
     def test_canonical_data_dir_rejects_empty_and_blank_paths(self):
         for bad in ("", "   ", Path("   ")):
             with self.subTest(bad=bad), self.assertRaisesRegex(server.ServerError, "--data-dir is empty"):
