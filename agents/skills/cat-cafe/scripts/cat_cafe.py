@@ -305,7 +305,10 @@ class Client:
         if not isinstance(self.url, str) or any(
                 ord(ch) <= 0x20 or ord(ch) == 0x7f or ch.isspace() for ch in self.url):
             raise ContractError("CAT_CAFE_URL must not contain whitespace or controls")
-        u = urlsplit(self.url)
+        try:
+            u = urlsplit(self.url)
+        except ValueError as exc:
+            raise ContractError("CAT_CAFE_URL must be an HTTP(S) origin") from exc
         if (u.scheme not in {"http", "https"} or not u.hostname or
                 u.username is not None or u.password is not None or
                 u.query or u.fragment or u.path not in {"", "/"}):
@@ -383,7 +386,8 @@ class Client:
                 raise ContractError(label + " must be printable ASCII without leading or trailing spaces")
         if any(not 0x21 <= ord(c) <= 0x7e for c in self.token):
             raise ContractError("CAT_CAFE_TOKEN must be visible ASCII without whitespace")
-        if not 0 < self.timeout <= 120:
+        if (type(self.timeout) is bool or not isinstance(self.timeout, (int, float)) or
+                not 0 < self.timeout <= 120):
             raise ContractError("timeout must be in (0, 120] seconds")
         if bool(self.managed_data) != bool(self.store_id):
             raise ContractError("managed data directory and store identity must be bound together")
@@ -400,9 +404,14 @@ class Client:
     @classmethod
     def from_env(cls):
         try:
+            raw_timeout = os.getenv("CAT_CAFE_HTTP_TIMEOUT", "30")
+            try:
+                timeout = float(raw_timeout)
+            except ValueError as exc:
+                raise ContractError("CAT_CAFE_HTTP_TIMEOUT must be a number in (0, 120] seconds") from exc
             return cls(os.environ["CAT_CAFE_URL"], os.environ["CAT_CAFE_WORKSPACE"],
                        os.environ["CAT_CAFE_PROJECT"], os.getenv("CAT_CAFE_TOKEN", ""),
-                       float(os.getenv("CAT_CAFE_HTTP_TIMEOUT", "30")),
+                       timeout,
                        os.getenv("CAT_CAFE_MANAGED_DATA", ""), os.getenv("CAT_CAFE_STORE_ID", ""))
         except KeyError as exc:
             raise ContractError("explicit CAT_CAFE_URL, CAT_CAFE_WORKSPACE and CAT_CAFE_PROJECT required") from exc

@@ -281,7 +281,7 @@ def valid_reservation_owner(owner):
 
 
 def reservation_owner(state):
-    owner = {k: state[k] for k in ("data_dir", "generation", "store_id")}
+    owner = {k: state.get(k) for k in ("data_dir", "generation", "store_id")}
     if not valid_reservation_owner(owner):
         raise ServerError("invalid reservation owner")
     return owner
@@ -301,8 +301,14 @@ def reservation_identified(state):
 def reservation_directory(state):
     # Existing launches name their original root; the ambient root is
     # only a default for new launches and orphan reservation inspection.
-    expected = endpoint_directory(state["domain"])
-    recorded = Path(state.get("endpoint_directory", ""))
+    domain = state.get("domain")
+    if not isinstance(domain, dict):
+        raise ServerError("invalid reservation domain")
+    raw = state.get("endpoint_directory")
+    if not isinstance(raw, str) or not raw:
+        raise ServerError("managed endpoint reservation root changed")
+    expected = endpoint_directory(domain)
+    recorded = Path(raw)
     if not recorded.is_absolute() or recorded.parts[-3:] != expected.parts[-3:]:
         raise ServerError("managed endpoint reservation root changed")
     return recorded
@@ -345,6 +351,8 @@ def reservations():
 
 
 def reserve_endpoints(state):
+    if not valid_ports(state.get("ports")):
+        raise ServerError("invalid reservation ports")
     directory = reservation_directory(state)
     directory.mkdir(parents=True, exist_ok=True, mode=0o700)
     owner = reservation_owner(state)
@@ -389,13 +397,13 @@ def release_endpoints(state):
     record = Path(state["data_dir"]) / "server.json" if isinstance(state.get("data_dir"), str) else "server.json"
     try:
         directory = reservation_directory(state)
-    except (ServerError, KeyError, TypeError, ValueError) as exc:
+    except (ServerError, KeyError, TypeError, ValueError, AttributeError) as exc:
         raise ServerError(f"invalid record {record}: {exc}") from exc
     if not existing_directory(directory):
         return
     try:
         owner = reservation_owner(state)
-    except (ServerError, KeyError, TypeError, ValueError) as exc:
+    except (ServerError, KeyError, TypeError, ValueError, AttributeError) as exc:
         raise ServerError(f"invalid record {record}: {exc}") from exc
     try:
         with locked(directory / ".lock", deadline=admission_deadline(ADMISSION_TIMEOUT)):
@@ -492,12 +500,21 @@ def endpoints(state):
             "health": f"http://127.0.0.1:{ports['health']}/status"}
 
 
-def describe(state, status="running"):
-    record = Path(state["data_dir"]) / "server.json" if isinstance(state.get("data_dir"), str) else "server.json"
-    required = ("version", "pid", "store_id", "provider_enabled", "data_dir", "log")
-    if (not valid_ports(state.get("ports")) or any(k not in state for k in required) or
-            not isinstance(state["data_dir"], str) or not isinstance(state["store_id"], str)):
+def require_launch_metadata(state, data=None):
+    """Single structural owner for live/owned lifecycle record fields."""
+    record = (data / "server.json" if data is not None else
+              Path(state["data_dir"]) / "server.json" if isinstance(state.get("data_dir"), str) and state["data_dir"].strip()
+              else "server.json")
+    if (not isinstance(state, dict) or not valid_ports(state.get("ports")) or
+            not valid_pid(state.get("pid")) or
+            not all(isinstance(state.get(k), str) and state[k].strip()
+                    for k in ("version", "store_id", "data_dir", "log")) or
+            type(state.get("provider_enabled")) is not bool):
         raise ServerError(f"invalid record {record}: missing or invalid launch metadata")
+
+
+def describe(state, status="running"):
+    require_launch_metadata(state)
     where = endpoints(state)
     env = {"CAT_CAFE_URL": where["url"], "CAT_CAFE_WORKSPACE": WORKSPACE,
            "CAT_CAFE_PROJECT": PROJECT, "CAT_CAFE_MANAGED_DATA": state["data_dir"],
@@ -529,7 +546,9 @@ def healthy(state):
     # Readiness is meaningful only for the launch that reserved all four
     # endpoints before preflight. This excludes cooperating substitutions,
     # not arbitrary processes outside the reservation protocol.
-    if not same_domain(state) or not endpoints_reserved(state):
+    version = state.get("version")
+    if (not isinstance(version, str) or not version.strip() or
+            not same_domain(state) or not endpoints_reserved(state)):
         return False
     where = endpoints(state)
     opener = build_opener(ProxyHandler({}), NoRedirect())
@@ -538,8 +557,10 @@ def healthy(state):
             if response.status != 200:
                 return False
         with opener.open(where["url"] + "/api/info", timeout=2) as response:
-            return (response.status == 200 and
-                    json.loads(response.read(65536)).get("version") == state["version"])
+            if response.status != 200:
+                return False
+            info = json.loads(response.read(65536))
+            return isinstance(info, dict) and info.get("version") == version
     except HTTPError as exc:
         # Not ready yet (e.g. 503 while starting); release the response.
         exc.close()
@@ -1069,8 +1090,7 @@ def start_locked(data, ports, archive, timeout, providers):
     if state:
         observed = persist_witness(data, state)
         if observed == "owned":
-            if not valid_ports(state.get("ports")):
-                raise ServerError(f"invalid record {data / 'server.json'}: invalid ports")
+            require_launch_metadata(state, data)
             if state["ports"] != ports or state.get("provider_enabled") != providers:
                 raise ServerError("server already runs with different configuration; stop it first")
             if (record_phase(state) == "starting" and state.get("store_id") == store_identity(data)
@@ -1599,8 +1619,9 @@ def status(data, *, admission_timeout=ADMISSION_TIMEOUT):
         if observed == "stopped":
             return {"status": "stopped", "data_dir": str(data), **on_disk,
                     **({"launch_group": "unsettled"} if unsettled_mark(state) else {})}
+        require_launch_metadata(state, data)
         return {**describe(state, "running" if record_phase(state) == "running" and healthy(state) and
-                        store_identity(data) == state.get("store_id") else "unhealthy"), **on_disk}
+                        store_identity(data) == state["store_id"] else "unhealthy"), **on_disk}
 
 
 def build_parser(lenient=False):

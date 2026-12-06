@@ -705,6 +705,18 @@ class Tests(unittest.TestCase):
         self.assertEqual(code, 2)
         self.assertEqual(json.loads(out.getvalue())["status"], "rejected")
 
+    def test_client_normalizes_malformed_brackets_and_timeout_to_contract_error(self):
+        for url in ("http://[::1", "http://a]b:8000"):
+            with self.subTest(url=url), self.assertRaises(ContractError):
+                Client(url, "w", "p")
+        with self.assertRaises(ContractError):
+            Client("http://127.0.0.1:8000", "w", "p", timeout=True)
+        with patch.dict(os.environ, {"CAT_CAFE_URL": "http://127.0.0.1:8000",
+                                     "CAT_CAFE_WORKSPACE": "w", "CAT_CAFE_PROJECT": "p",
+                                     "CAT_CAFE_HTTP_TIMEOUT": "not-a-number"}, clear=True):
+            with self.assertRaises(ContractError):
+                Client.from_env()
+
     def test_client_refuses_insecure_credentials(self):
         with self.assertRaises(ContractError):
             Client("http://example.com", "w", "p", "token")

@@ -2196,12 +2196,53 @@ class ServerTests(unittest.TestCase):
         # Exited record carrying endpoint_directory without store_id/generation must name server.json on release.
         ep_dir = server.endpoint_directory(domain)
         ep_dir.mkdir(parents=True, exist_ok=True)
-        incomplete = {"pid": 4242, "data_dir": str(self.data), "domain": domain,
-                      "endpoint_directory": str(ep_dir), "phase": "running"}
-        server.atomic_json(record_path, incomplete)
-        with patch.object(server, "ownership", return_value="stopped"):
-            with self.assertRaisesRegex(server.ServerError, re.escape(str(record_path))):
-                server.stop(self.data)
+        for incomplete in (
+            {"pid": 4242, "data_dir": str(self.data), "domain": domain,
+             "endpoint_directory": str(ep_dir), "phase": "running"},
+            {"data_dir": str(self.data), "domain": None,
+             "endpoint_directory": str(ep_dir), "unsettled": {"reason": "x", "at": "t"}},
+            {"data_dir": str(self.data), "domain": ["bad"],
+             "endpoint_directory": str(ep_dir), "unsettled": {"reason": "x", "at": "t"}},
+        ):
+            server.atomic_json(record_path, incomplete)
+            with self.subTest(domain=incomplete["domain"]), \
+                    patch.object(server, "ownership", return_value="stopped"):
+                with self.assertRaisesRegex(server.ServerError, re.escape(str(record_path))):
+                    server.stop(self.data)
+
+    def test_healthy_and_describe_reject_missing_or_null_version(self):
+        class EmptyInfoResp:
+            status = 200
+            def __enter__(self):
+                return self
+            def __exit__(self, *_):
+                return False
+            def read(self, _n=None):
+                return b"{}"
+        class EmptyInfoOpener:
+            def open(self, *_args, **_kwargs):
+                return EmptyInfoResp()
+        self.data.mkdir(mode=0o700)
+        record_path = self.data / "server.json"
+        domain = server.observation_domain()
+        ports = free_ports()
+        base = {"pid": 4242, "data_dir": str(self.data), "domain": domain, "phase": "running",
+                "ports": ports, "store_id": "a" * 32, "provider_enabled": False,
+                "log": str(self.data / "server.log"), "generation": "g1",
+                "endpoint_directory": str(server.endpoint_directory(domain))}
+        for variant in (base, {**base, "version": None}, {**base, "version": ""}):
+            server.atomic_json(record_path, variant)
+            with self.subTest(version=variant.get("version", "<missing>")), \
+                    patch.object(server, "endpoints_reserved", return_value=True), \
+                    patch.object(server, "build_opener", return_value=EmptyInfoOpener()), \
+                    patch.object(server, "ownership", return_value="owned"):
+                self.assertFalse(server.healthy(variant))
+                with self.assertRaisesRegex(server.ServerError, re.escape(str(record_path))):
+                    server.describe(variant)
+                with self.assertRaisesRegex(server.ServerError, re.escape(str(record_path))):
+                    server.status(self.data)
+                with self.assertRaisesRegex(server.ServerError, re.escape(str(record_path))):
+                    server.start(self.data, ports, self.archive)
 
     def test_retire_launch_skips_reaping_foreign_or_superseded_or_other_generation(self):
         self.data.mkdir(mode=0o700)
