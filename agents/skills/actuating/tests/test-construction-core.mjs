@@ -260,13 +260,13 @@ function check(src) {
     'binds_exact_reviewable_head','held_screen_blocks_epoch_before_maximum',
     'final_screen_unresolved_findings_fold_with_epoch'])
     assert.equal(screenPolicy[key],true,key);
-  assert.equal(policy.contract_id,'actuating-review-contract-v35');
+  assert.equal(policy.contract_id,'actuating-review-contract-v36');
   assert.equal(policy.construction_selection.reasoning_sequence_required,false);
   assert.equal(policy.construction_selection.metanoetic_before_universalist_when_triggered,false);
   assert.equal(policy.universalist_compilation.nomination_result_required,false);
   assert.equal(policy.universalist_compilation.nomination_is_executed_proof,false);
   assert.equal(policy.efficacy.policy_unit_tests_prove_model_efficacy,false);
-  assert.equal(contract.skill.source_fingerprint,'actuating-construction-core-v60');
+  assert.equal(contract.skill.source_fingerprint,'actuating-construction-core-v61');
   const clauses=Object.fromEntries(contract.clauses.map(c=>[c.clause_id,c]));
   assert(clauses['ACT-IMPLEMENT-ENTRY-001'].success_signals.some(s=>s.includes('without a fixed reasoning sequence')));
   const initial=clauses['ACT-IMPLEMENT-ENTRY-001'];
@@ -294,7 +294,7 @@ function check(src) {
   assert(sim.success_signals.some(s=>s.includes('every re-injected defect pins a seed and trace')),'pinning limited to misses');
   assert(sim.required_artifacts.some(s=>s.includes('a pinned seed and trace that fail on the defective version and pass with the fix')));
   assert(sim.failure_signals.some(s=>s.includes('screen results are recorded as credit_disposition')));
-  assert(sim.required_artifacts.some(s=>s.startsWith('before the first review epoch of a closeout, up to 5 screens')),'screen scope or cap lost from artifact');
+  assert(sim.required_artifacts.some(s=>s.startsWith('before the first review epoch of a standard closeout, up to 5 screens')),'screen scope or cap lost from artifact');
   assert(sim.success_signals.some(s=>s.startsWith('screening stops when a screen passes or the fifth screen returns')),'screen cap success signal lost');
   assert(sim.failure_signals.includes('a screen runs after a review epoch has opened, a closeout runs more than five screens, or a held fifth screen blocks the epoch'),'screen cap failure signal lost');
   assert(sim.success_signals.includes('an observation-only hold requires evidence recovery rather than successor mutation; findings independently supported by partial inquiry still undergo admission on their own evidence'));

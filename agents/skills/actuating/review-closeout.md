@@ -1,4 +1,57 @@
-# Review-epoch immutability and evidence acquisition
+# Closeout review
+
+Bind the review policy before selecting a host executor or running a screen.
+Use the recorded policy on resume. An explicit switch starts a new campaign
+after outstanding work is drained and its findings folded. Carry forward valid
+proof and open findings. Review credit never transfers between policies.
+
+## Consilium review
+
+For `review-closeout with consilium`, invoke [Consilium](../consilium/SKILL.md)
+in convergence mode on the complete base-to-head change. Its panel replaces the
+standard pre-epoch screen, changeset and file lens inventory, and five-clean
+streak described below. Preserve any additional verification the caller explicitly
+requires. Use [Consilium's kickoff rules](../consilium/SKILL.md#freeze-kickoff-parameters)
+to resolve the Fable, Astra, and Carbon roster, seat efforts, and host role at
+dispatch. Honor explicit caller overrides. Consilium owns parallel or serial
+execution, isolation, fallback, quorum, round caps, and stopping conditions.
+
+Give every reviewer the **same substantive instructions**. By default, read the
+exact bytes of Actuating's [pinned standard review rubric](references/upstream/codex-review-rubric.md)
+and include them inline in each review assignment. A caller-supplied replacement
+review prompt takes its place. A requested focus supplements it. Bind the
+delivered instructions and digest in the frozen premise and verdict key alongside
+the exact Git subject, Goal, proof and validation evidence. For Ship's
+`adopt-existing` route, bind the [pre-review publication observation](../ship/existing-publication.md#existing-publication-observation)
+before dispatch. Require evidence that each reviewing seat inspected the complete
+patch. With the default rubric, preserve its JSON schema by instructing seats to
+begin `overall_explanation` with `APPROVE` or `REQUEST_CHANGES` and each finding's
+`body` with `BLOCKING` or `NON-BLOCKING`. Keep all findings. An inconsistent
+verdict or incomplete required observation cannot discharge review.
+
+Start from a locally proved, reviewable head. Fold findings against the accepted
+Goal through Review Fold before selecting a repair. Use Actuating's
+[construction decision](construction.md#construction-decision) for an admitted
+liability and give the authorized Consilium writer that assignment. The parent
+owns validation and commits. Apply Actuating's full proof and applicable defect
+re-injection to each successor before another review or publication. In serial
+mode apply the same admission and proof to proposed edits before accepting them.
+The rubric governs review output. Consilium's writer assignment governs edits.
+For a combined serial pass, report the verdict on the frozen head. If the seat
+edits, also state whether blockers remain on the proposed successor (in
+`overall_explanation` for the default rubric). Only that successor assessment
+can support Consilium's author-implied approval after validation and commit.
+
+Close the review obligation only on Consilium's verified `CONVERGED` result
+for the exact final head, with every active seat accounted for, adequate review
+evidence, and no unresolved accepted liability. Report any degraded quorum and
+its cause. Changed heads, instructions, or required proof invalidate dependent
+votes. `REVIEWED (read-only)`, `STOPPED`, and `HALTED` leave closeout
+incomplete. Never restart a capped campaign or switch to standard review to
+clear a stop. Actuating's [closure](references/closure.md) and Ship/provider
+readback still govern completion.
+
+The remaining sections describe the standard review policy.
 
 ## Review-epoch immutability and evidence acquisition
 

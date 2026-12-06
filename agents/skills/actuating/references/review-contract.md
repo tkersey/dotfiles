@@ -4,6 +4,11 @@
 workflow state. The selected executor supplies actual execution evidence;
 Actuating derives credit and construction consequences from exact owner facts.
 
+Select the closeout review policy first. The executor bindings, screen, lens
+obligations and standard streak here belong to the standard policy. Explicit
+[Consilium review](../review-closeout.md#consilium-review) binds its own seats,
+instructions and final-head convergence evidence.
+
 ## Contents
 
 - [Binding and owner authority](#binding-and-owner-authority)

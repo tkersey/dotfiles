@@ -1,6 +1,20 @@
 {
-  "schema": "actuating-review-contract/v23",
-  "contract_id": "actuating-review-contract-v35",
+  "schema": "actuating-review-contract/v24",
+  "contract_id": "actuating-review-contract-v36",
+  "closeout_review": {
+    "default_policy": "standard",
+    "standard": {
+      "guidance_ref": "agents/skills/actuating/review-closeout.md#review-epoch-immutability-and-evidence-acquisition"
+    },
+    "consilium": {
+      "explicit_selection": "review-closeout with consilium",
+      "guidance_ref": "agents/skills/actuating/review-closeout.md#consilium-review",
+      "default_instructions_from": "review_execution.modes.subagents.standard_review",
+      "seats_from": "agents/skills/consilium/SKILL.md#freeze-kickoff-parameters",
+      "required_result": "CONVERGED",
+      "result_owner": "consilium"
+    }
+  },
   "required_lenses": [
     {
       "name": "standard",
@@ -487,6 +501,7 @@
     "live_relevant_sources": [
       "codex-native-runtime",
       "host-subagent-runtime",
+      "consilium-seat-results-when-selected",
       "self-review",
       "provider-review",
       "test",

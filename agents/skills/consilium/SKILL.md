@@ -22,7 +22,8 @@ orchestrator** dispatching every voting seat externally through its native CLI
 ## Invocation and authority
 
 - **Explicit-only:** activate only on an explicit `$consilium` / `/consilium`
-  request; multi-model `xhigh` runs are expensive. Shared frontmatter carries
+  request, including an explicitly selected [Actuating closeout with Consilium](../actuating/review-closeout.md#consilium-review).
+  Discussion of the mode alone does not activate it. Multi-model `xhigh` runs are expensive. Shared frontmatter carries
   only `name` and `description`, so this relies on host explicit-only
   conventions (plus `agents/openai.yaml` where supported).
 - **Edit authority:** edit passes need a request that grants edits ("converge",
@@ -45,9 +46,10 @@ orchestrator** dispatching every voting seat externally through its native CLI
   commits local and report the validated SHA and worktree path so the user can
   publish separately. Never merge; landing needs explicit merge intent via
   `$land`.
-- **Credit boundary:** convergence is cross-family evidence, **not** Actuating
-  review credit. Never mint, transfer, or forge Actuating closure receipts or
-  bypass `$cas` / `$cc` single-model review rules.
+- **Credit boundary:** convergence is cross-family evidence. Only an Actuating
+  closeout explicitly bound to Consilium can use that campaign's convergence to
+  discharge its review obligation. Standalone runs and standard Actuating
+  campaigns have separate credit. Never mint or transfer single-model receipts.
 
 ## Freeze kickoff parameters
 
@@ -139,6 +141,11 @@ active seat authored the initial `head_sha` in this task, else `{}` so every
 seat reviews a pre-existing human or external commit. On resume or rejoin,
 reuse each prior verdict whose verdict key is unchanged and dispatch only the
 remaining seats (a returning seat upgrades `2/3` to `3/3`).
+
+For Actuating's `adopt-existing` handoff, bind Ship's current observation to
+the reviewed head before dispatch. Keep even its author pending until an actual
+seat verdict binds that observation. Reuse only votes with that same binding.
+A successor needs its own matching observation to qualify for adoption.
 
 ## Shared loop rules
 

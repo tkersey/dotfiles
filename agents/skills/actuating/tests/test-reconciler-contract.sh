@@ -25,10 +25,20 @@ const json = p => JSON.parse(text(p));
 const c = json('references/review-contract.json');
 const d = json('references/decision-contract.json').skill_decision_contract;
 const names = ['standard','soundness-skeptic','footgun-finder','invariant-ace','complexity-mitigator','fresh-eyes'];
-assert.equal(c.schema, 'actuating-review-contract/v23');
-assert.equal(c.contract_id, 'actuating-review-contract-v35');
+assert.equal(c.schema, 'actuating-review-contract/v24');
+assert.equal(c.contract_id, 'actuating-review-contract-v36');
 assert.equal(d.contract_version, 'SKDC-v1');
-assert.equal(d.skill.source_fingerprint, 'actuating-construction-core-v60');
+assert.equal(d.skill.source_fingerprint, 'actuating-construction-core-v61');
+const closeout = c.closeout_review;
+assert.equal(closeout.default_policy, 'standard');
+assert.equal(closeout.consilium.explicit_selection, 'review-closeout with consilium');
+assert.equal(closeout.consilium.result_owner, 'consilium');
+assert.equal(closeout.consilium.required_result, 'CONVERGED');
+assert.equal(closeout.consilium.seats_from, 'agents/skills/consilium/SKILL.md#freeze-kickoff-parameters');
+assert(!Object.hasOwn(closeout.consilium, 'default_seats'), 'Consilium owns seat resolution');
+const promptPolicy = closeout.consilium.default_instructions_from.split('.')
+  .reduce((value, key) => value[key], c);
+assert.equal(promptPolicy, c.review_execution.modes.subagents.standard_review);
 // Owner-decided pre-epoch gate: it precedes only a closeout's first epoch, at most five
 // times, opens none, records its own disposition, and earns no credit. A held screen blocks
 // the epoch only before the fifth; the fifth's unresolved findings fold with the epoch's.

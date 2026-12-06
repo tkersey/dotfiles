@@ -41,7 +41,7 @@ const reviewHashes = {
   "Falsification and resumption": "9b0359eddd51ffbae1b67e9c69be9da40ef3fda1a618ac0ef6c4d48d655e1452",
   "Lens ownership and evaluation": "e1664a4d02474f1bc255921b0b317a3f2f0c194720625c8f503c40a61bccf3ef"
 };
-const closureHash = "d45edd0daf0d8c7ad7d852409b3f2c6c1d61e59cdfaf7eaaae2da93761b6e73d";
+const closureHash = "5925802633d03fb7b3fe1d9d07c262406789c2af86e1992588a0a2a62a21e292";
 
 function checkPremiseIntegration(src) {
   const reference = '../universalist/references/claim-appropriate-proof.md';
@@ -74,6 +74,11 @@ function check(src) {
   const core = src['construction.md'];
   const review = src['references/review-contract.md'];
   const routes = normalized(section(entry, 'Public routes'));
+  const consiliumSelector = JSON.parse(src['references/review-contract.json']).closeout_review.consilium.explicit_selection;
+  assert(routes.includes('`$actuating ' + consiliumSelector + '`'), 'explicit Consilium selection is unreachable');
+  assert(routes.includes('(review-closeout.md#consilium-review)'), 'missing Consilium review branch');
+  assert(routes.includes('Without that selection a new closeout uses the standard review policy'),
+    'ordinary closeout must retain standard review');
   const metadata = src['agents/openai.yaml'];
   for (const [heading, digest] of Object.entries(coreHashes)) {
     assert.equal(hash(section(core, heading)), digest, heading);
@@ -101,9 +106,9 @@ function check(src) {
   // Pin the authorized construction-return routing and screen-hold basis; the epoch,
   // supersession, and convergence sections stay hash-protected in test-composition-contract.sh.
   // Re-pinned for the owner-decided screen cap (at most five screens, only before the first epoch)
-  // and Antigravity's subagents host default (contract v35).
-  assert.equal(blob(src['review-closeout.md']), '2d6ada4f772bedb30e08093b526ba7944875a8e3');
-  assert.equal(blob(src['references/review-contract.json']), '32fc1768d1659ac7149ce6d4a4e1918414729a28');
+  // and the explicit Consilium policy alongside the standard host defaults (contract v36).
+  assert.equal(blob(src['review-closeout.md']), '27b9d74e850781b6faf14071068f8a76e6ff853d');
+  assert.equal(blob(src['references/review-contract.json']), 'fbf65215b02466117ca8f93f64d36a1d551e8f44');
   for (const route of ['(construction.md#construction-rules)',
     '(construction.md#simulation-first-correctness)',
     '(counterexamples.md#re-inject-confirmed-defects)',
@@ -144,6 +149,8 @@ function check(src) {
 
 check(sources);
 const mutations = [
+  ['Consilium is selected implicitly', 'SKILL.md', 'Without that selection a new closeout uses the standard review policy', 'Without that selection a new closeout uses Consilium'],
+  ['explicit Consilium selection is unreachable', 'SKILL.md', '$actuating review-closeout with consilium', '$actuating review-closeout with something else'],
   ['initial decision route lost', 'SKILL.md', 'Initial work enters the [construction decision](construction.md#construction-decision)', 'Initial work enters the [construction decision](construction.md#missing)'],
   ['closed-epoch decision route lost', 'review-closeout.md', 'After closing an invalidated epoch, return through the\n[construction decision](construction.md#construction-decision)', 'After closing an invalidated epoch, return through the\n[construction decision](construction.md#missing)'],
   ['screen decision route lost', 'review-closeout.md', 'invalidates the candidate and returns through the\n[construction decision](construction.md#construction-decision)', 'invalidates the candidate and returns through the\n[construction decision](construction.md#missing)'],

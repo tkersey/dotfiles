@@ -43,16 +43,18 @@ For full `complete`, require:
 every required check finished successfully against the delivered state
 required Ship/provider state matches the exact head
 no review epoch remains open; all terminal semantic outcomes are folded
-all five changeset auxiliary obligations have terminal, adjudicated, credited outcomes
-all six lens obligations for each selected file have terminal, adjudicated, credited outcomes
-five consecutive distinct changeset standard cleans credited on the unchanged head under the selected execution mode and bound policy
+standard review: all five changeset auxiliaries and all six lenses for each selected file have terminal, adjudicated, credited outcomes
+standard review: five consecutive distinct changeset standard cleans credited on the unchanged head under the selected execution mode and bound policy
+Consilium review: the bound panel converged on the exact delivered head with the reported active quorum
 no unresolved current accepted liability
 no unauthorized semantic change, containment, narrowing, risk, or deferral
 all completeness and historical claims match their actual evidence horizon
 no later falsifier of the Goal, family, mechanism, proof, publication, or review
 ```
 
-[Review and closure](../review-closeout.md#review-and-closure) owns convergence,
+For [Consilium review](../review-closeout.md#consilium-review), require its
+exact-head convergence and disclose the actual quorum. Its verdicts satisfy
+only that policy. For standard closeout, [Review and closure](../review-closeout.md#review-and-closure) owns convergence,
 resets, and scope obligations; [Review-credit admission](review-contract.md#review-credit-admission)
 owns both accounting and user/PR narration. A held required obligation remains
 incomplete even when receipts say `clean`. Keep material limitations and the

@@ -156,7 +156,9 @@ exact-matches repository, canonical ref, base/head, Goal context, and Review
 Contract. Actuating supplies the exact current review context whose digest
 contains the same observation reference; credited execution evidence binds request
 fingerprints derived from that context through native Codex invocation/result association or native
-subagent dispatch/result attribution.
+subagent dispatch/result attribution. Consilium adoption uses the same
+[pre-review observation binding](../existing-publication.md#existing-publication-observation)
+in each approving seat's actual dispatch and verdict.
 
 The observed publication-read and native dispatch/result facts establish
 observation-before-review; equality of caller-authored hashes alone does not.

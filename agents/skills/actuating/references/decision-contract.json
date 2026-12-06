@@ -4,7 +4,7 @@
     "skill": {
       "name": "actuating",
       "kind": "mixed",
-      "source_fingerprint": "actuating-construction-core-v60"
+      "source_fingerprint": "actuating-construction-core-v61"
     },
     "triggers": [
       {
@@ -23,7 +23,8 @@
         "cue_literals": [
           "$actuating implement",
           "$actuating analyze",
-          "$actuating review-closeout"
+          "$actuating review-closeout",
+          "$actuating review-closeout with consilium"
         ],
         "cue_regexes": [],
         "exclusions": []
@@ -447,9 +448,10 @@
         "prohibited_routes": [],
         "required_artifacts": [
           "live owner-source frontier and unavailable-source limitations",
-          "exact selected-executor evidence and its bound standard review instructions",
-          "five checked-in auxiliary lenses",
-          "all six independent initial lenses for each of at most three selected files, alongside all six changeset lenses",
+          "exact selected-executor evidence and the review instructions bound to the selected policy",
+          "standard policy: five checked-in auxiliary lenses",
+          "standard policy: all six independent initial lenses for each of at most three selected files, alongside all six changeset lenses",
+          "explicit Consilium policy: original seat evidence and convergence on the exact validated head under the bound instructions and quorum",
           "projected and captured CEX identities",
           "applicable review cut or superseded batch with retained incomplete obligations"
         ],
@@ -458,7 +460,8 @@
           "admitted current material entailed self-findings invalidate the candidate and all credit under existing phase rules even when the selected executor returns clean",
           "self-review supplies evidence without an independent reviewer result, confirmation, or clean credit",
           "unavailable provider quota is not a clean verdict",
-          "six-lens inventory per scope and five distinct changeset-standard cleans under one selected execution mode are preserved",
+          "standard policy preserves the six-lens inventory per scope and five distinct changeset-standard cleans under one selected execution mode",
+          "explicit Consilium selection replaces the standard review sequence and gives each reviewer the pinned portable standard rubric unless the caller supplies different instructions",
           "every credited file/lens request completes its own causal inquiry beyond the first supported finding; all available initial findings inform one cumulative basis even after supersession",
           "file standard uses the selected mode with file focus and earns only its exact file/lens credit",
           "new campaigns select their default executor by host; recorded execution mode survives resume; subagents requires explicit selection outside hosts whose default is subagents and changes execution and standard instructions without changing scheduling, scope, adjudication, recovery, or convergence"
@@ -545,7 +548,7 @@
           "for pure libraries: property-based tests of their laws; for fail-fast one-shot tools also a fault-injection test at every effect seam",
           "for each fresh sweep: its seeds, generator version, and the event kinds it produced",
           "for each confirmed defect in stateful or concurrent software: the re-injection result, any generator or oracle extension after a miss, and a pinned seed and trace that fail on the defective version and pass with the fix",
-          "before the first review epoch of a closeout, up to 5 screens, each a changeset standard screen of the exact reviewable head over the complete patch, with a recorded screen_disposition"
+          "before the first review epoch of a standard closeout, up to 5 screens, each a changeset standard screen of the exact reviewable head over the complete patch, with a recorded screen_disposition"
         ],
         "success_signals": [
           "classification follows durable state a later run or another actor relies on, concurrency, retry or recovery, time, and external effects whose outcome later behavior depends on; daemons, runtimes, stores, schedulers, and protocols are stateful or concurrent; fail-fast one-shot tools are classified with pure libraries and inject a failure at every effect seam",

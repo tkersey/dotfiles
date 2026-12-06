@@ -36,6 +36,10 @@ or preidentified redesign is required.
 | `$actuating analyze` | deepest honest read-only construction judgment | Forbidden | construction, incomparability, containment, or obstruction |
 | `$actuating review-closeout` | falsify, realize successors, Ship, converge | Explicitly authorized | `complete` |
 
+Use `$actuating review-closeout with consilium` (or explicitly ask for Consilium
+to review the closeout) to select [cross-model review](review-closeout.md#consilium-review).
+Without that selection a new closeout uses the standard review policy.
+
 An unqualified review, inspect, audit, classify, or analyze request selects
 `analyze`. It may acquire evidence about an existing candidate but cannot mutate,
 publish, grant closure credit, or claim completion. Mutation requires explicit
@@ -79,7 +83,7 @@ adequate evidence. Do not load every guide at entry or impose a reasoning sequen
 | Supporting construction skills or architecture techniques | [architecture.md](architecture.md). Universalist's `candidate`, `preserve-incumbent`, `unresolved`, and `obstructed` results remain interpretable, not required output. |
 | Materially costly verification, slow qualification, or broad retry while cost impedes the Goal | [verification.md](verification.md); ordinary cheap validation needs no extra workflow. |
 | Unsuccessful required verification, invalidated review, repeated correction, falsified elimination, unresolved broader Goal after narrow repair, or efficacy assessment | [recurrence.md](recurrence.md) before another correction, broad retry, successor wave, or retained claim. |
-| Review-closeout or bare Actuating reaching review | [review-closeout.md](review-closeout.md) before dispatch, beginning with its [pre-epoch screen](review-closeout.md#pre-epoch-screen) only before a closeout's first epoch (at most five screens); it routes inventory, convergence, executor, scheduling, and recovery. |
+| Review-closeout or bare Actuating reaching review | [review-closeout.md](review-closeout.md) before dispatch. Standard review begins with its [pre-epoch screen](review-closeout.md#pre-epoch-screen) only before the first epoch (at most five screens). An explicit Consilium selection runs the panel directly. |
 | Authorized publication or a review-closeout terminal decision | [Ship](../ship/SKILL.md) for public effects; [closure.md](references/closure.md) for closure. Publication alone does not complete review-closeout. |
 
 The review contract's JSON is checked-in policy, not workflow state. The decision
