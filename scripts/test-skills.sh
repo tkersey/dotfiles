@@ -1,0 +1,377 @@
+#!/usr/bin/env bash
+# Unified test dispatcher for agents/skills/ and repo wiring.
+# Keeps pytest caches and Python bytecode outside the repository.
+set -euo pipefail
+
+ROOT="$(cd -P "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
+SKILLS="$ROOT/agents/skills"
+
+FAST_SUITES=(
+  integrity
+  tune
+  consilium
+  cas
+  cybernating
+  diadoche
+  elenctic
+  ergon
+  land
+  lean
+  learnings
+  ledger
+  memory-source-notes
+  review-fold
+  seq
+  zig
+  actuating-fast
+)
+
+EXTRA_SUITES=(
+  actuating-reconciler
+  zig-examples
+  ledger-upgrade
+  elenctic-browser
+  extract-taste
+  cc
+  cas-native
+)
+
+usage() {
+  cat <<EOF
+Usage: scripts/test-skills.sh [--fast | --all] [--strict] [--list] [--suite NAME ...]
+
+Runs skill verification suites without leaving caches or __pycache__ in the repo.
+  --fast         Run all fast local suites (default).
+  --all          Run fast suites plus slow/browser/live suites.
+  --strict       Treat skipped suites (missing optional binaries) as failures.
+  --suite NAME   Run only the named suite(s); repeatable.
+  --list         Print available fast and extra suite names and exit.
+EOF
+}
+
+MODE="fast"
+STRICT=0
+SELECTED=()
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    -h|--help) usage; exit 0 ;;
+    --fast) MODE="fast"; shift ;;
+    --all) MODE="all"; shift ;;
+    --strict) STRICT=1; shift ;;
+    --list)
+      printf 'fast:  %s\n' "${FAST_SUITES[*]}"
+      printf 'extra: %s\n' "${EXTRA_SUITES[*]}"
+      exit 0
+      ;;
+    --suite)
+      [[ $# -ge 2 ]] || { echo "error: --suite requires an argument" >&2; exit 2; }
+      SELECTED+=("$2")
+      shift 2
+      ;;
+    *) echo "error: unknown option: $1" >&2; usage >&2; exit 2 ;;
+  esac
+done
+
+if [[ ${#SELECTED[@]} -eq 0 ]]; then
+  if [[ "$MODE" == "all" ]]; then
+    SELECTED=("${FAST_SUITES[@]}" "${EXTRA_SUITES[@]}")
+  else
+    SELECTED=("${FAST_SUITES[@]}")
+  fi
+fi
+
+CACHE_ROOT="$(mktemp -d)"
+trap 'rm -rf "$CACHE_ROOT"' EXIT
+export PYTHONDONTWRITEBYTECODE=1
+
+LEDGER_BIN="${LEDGER_BIN:-$(command -v ledger 2>/dev/null || true)}"
+MEMORY_NOTE_BIN="${MEMORY_NOTE_BIN:-$(command -v memory-note 2>/dev/null || true)}"
+SEQ_BIN="${SEQ_BIN:-$(command -v seq 2>/dev/null || true)}"
+ZIG_BIN="${ZIG_BIN:-$(command -v zig 2>/dev/null || true)}"
+JAQ_BIN="${JAQ_BIN:-$(command -v jaq 2>/dev/null || true)}"
+CODEX_BIN="${CODEX_BIN:-$(command -v codex 2>/dev/null || true)}"
+
+PASSED=()
+FAILED=()
+SKIPPED=()
+
+run_pytest() {
+  local name=$1; shift
+  uv run --no-project --with pytest --with pyyaml pytest -q \
+    -o "cache_dir=$CACHE_ROOT/pytest-$name" "$@"
+}
+
+require_bin() {
+  local label=$1 path=$2
+  if [[ -z "$path" || ! -x "$path" ]]; then
+    echo "SKIP: missing executable for $label"
+    return 1
+  fi
+}
+
+run_integrity() {
+  bash -n "$ROOT/install" &&
+  uv run --no-project --with pyyaml python - "$ROOT" "$LEDGER_BIN" "$SEQ_BIN" <<'PY'
+import json, os, re, subprocess, sys, tomllib
+from pathlib import Path
+import yaml
+
+root = Path(sys.argv[1]).resolve()
+ledger_bin, seq_bin = sys.argv[2], sys.argv[3]
+skills_dir = root / "agents" / "skills"
+
+tracked = subprocess.check_output(
+    ["git", "-C", str(root), "ls-files", "-z", "agents/skills", "codex/agents"]
+).split(b"\0")
+untracked = subprocess.check_output(
+    ["git", "-C", str(root), "ls-files", "--others", "--exclude-standard", "-z", "agents/skills", "codex/agents"]
+).split(b"\0")
+rel_files = sorted({os.fsdecode(p) for p in tracked + untracked if p})
+files = [root / r for r in rel_files if (root / r).exists()]
+
+for p in files:
+    if p.suffix == ".toml":
+        text = p.read_text(encoding="utf-8")
+        tomllib.loads(text)
+        assert "sandbox_mode" in text, f"missing sandbox_mode in {p.relative_to(root)}"
+        for m in re.finditer(r"(?<![~/.])agents/skills/[^\s\"'`,)]+", text):
+            raise AssertionError(f"bare relative skill path in {p.relative_to(root)}: {m.group(0)}")
+        for m in re.finditer(r"~/\.agents/skills/([A-Za-z0-9._/-]+)", text):
+            rel = m.group(1).rstrip(".,;:)")
+            assert (skills_dir / rel).exists(), f"missing skill target in {p.relative_to(root)}: {rel}"
+    elif p.suffix == ".json":
+        json.loads(p.read_text(encoding="utf-8"))
+    elif p.suffix in {".yaml", ".yml"}:
+        yaml.safe_load(p.read_text(encoding="utf-8"))
+
+for skill_md in sorted(skills_dir.glob("*/SKILL.md")):
+    if skill_md.relative_to(root).as_posix() not in rel_files:
+        continue
+    lines = skill_md.read_text(encoding="utf-8").splitlines()
+    fm = False
+    body_count = 0
+    for i, line in enumerate(lines, 1):
+        if i == 1 and line == "---":
+            fm = True; continue
+        if fm and line == "---":
+            fm = False; continue
+        if not fm:
+            body_count += 1
+    assert body_count <= 500, f"{skill_md.relative_to(root)} exceeds 500 body lines ({body_count})"
+    oy = skill_md.parent / "agents" / "openai.yaml"
+    assert oy.exists(), f"missing {oy.relative_to(root)}"
+    doc = yaml.safe_load(oy.read_text(encoding="utf-8")) or {}
+    assert isinstance(doc.get("policy", {}).get("allow_implicit_invocation"), bool), (
+        f"missing boolean policy.allow_implicit_invocation in {oy.relative_to(root)}"
+    )
+
+manifest_entries = set()
+for mpath in sorted(skills_dir.glob("*/definitions/manifest.json")):
+    mdoc = json.loads(mpath.read_text(encoding="utf-8"))
+    for kind in ("ledger", "seq"):
+        for item in mdoc.get(kind, []):
+            target = (mpath.parent / item["path"]).resolve()
+            assert target.exists(), f"missing manifest target: {mpath.relative_to(root)} -> {item['path']}"
+            manifest_entries.add(target)
+
+for dpath in sorted(skills_dir.glob("*/definitions/ledger/*.json")):
+    resolved = dpath.resolve()
+    assert resolved in manifest_entries, f"unlisted ledger definition: {dpath.relative_to(root)}"
+    if ledger_bin and os.access(ledger_bin, os.X_OK):
+        res = json.loads(subprocess.check_output([ledger_bin, "definition", "check", "--definition", str(resolved), "--format", "json"]))
+        assert res["valid"] is True, f"invalid ledger definition: {dpath.relative_to(root)}"
+
+for dpath in sorted(skills_dir.glob("*/definitions/seq/*.json")):
+    resolved = dpath.resolve()
+    assert resolved in manifest_entries, f"unlisted seq definition: {dpath.relative_to(root)}"
+    if seq_bin and os.access(seq_bin, os.X_OK):
+        res = json.loads(subprocess.check_output([seq_bin, "definition", "check", "--definition", str(resolved), "--format", "json"]))
+        assert res["valid"] is True, f"invalid seq definition: {dpath.relative_to(root)}"
+
+def gfm_slug(text: str) -> str:
+    s = re.sub(r"`([^`]*)`", r"\1", text.strip().lower())
+    s = re.sub(r"\[([^\]]+)\]\([^)]*\)", r"\1", s)
+    s = re.sub(r"<[^>]+>", "", s)
+    s = re.sub(r"[^\w -]", "", s)
+    return s.replace(" ", "-")
+
+def index_anchors(path: Path) -> set[str]:
+    anchors, counts, fence = set(), {}, None
+    for line in path.read_text(encoding="utf-8").splitlines():
+        m = re.match(r"^\s*(`{3,}|~{3,})(.*)$", line)
+        if m:
+            tok, rest = m.group(1), m.group(2)
+            if fence is None and not (tok[0] == "`" and "`" in rest):
+                fence = (tok[0], len(tok)); continue
+            if fence is not None and tok[0] == fence[0] and len(tok) >= fence[1] and rest.strip() == "":
+                fence = None; continue
+        if fence is not None:
+            continue
+        for am in re.finditer(r'<a\s+(?:id|name)=["\']([^"\']+)["\']', line):
+            anchors.add(am.group(1))
+        hm = re.match(r"^\s*#{1,6}\s+(.*?)\s*#*\s*$", line)
+        if hm:
+            base = gfm_slug(hm.group(1))
+            n = counts.get(base, 0)
+            counts[base] = n + 1
+            anchors.add(base if n == 0 else f"{base}-{n}")
+    return anchors
+
+md_files = [p for p in files if p.suffix == ".md"]
+cache: dict[Path, set[str]] = {}
+for p in md_files:
+    fence = None
+    for idx, line in enumerate(p.read_text(encoding="utf-8").splitlines(), 1):
+        m = re.match(r"^\s*(`{3,}|~{3,})(.*)$", line)
+        if m:
+            tok, rest = m.group(1), m.group(2)
+            if fence is None and not (tok[0] == "`" and "`" in rest):
+                fence = (tok[0], len(tok)); continue
+            if fence is not None and tok[0] == fence[0] and len(tok) >= fence[1] and rest.strip() == "":
+                fence = None; continue
+        if fence is not None:
+            continue
+        for lm in re.finditer(r"(?<!!)\[[^\]]*\]\(([^)]+)\)", re.sub(r"`[^`]*`", "", line)):
+            raw = lm.group(1).strip()
+            if raw.startswith("<") and raw.endswith(">"):
+                raw = raw[1:-1]
+            target = raw.split()[0] if raw else ""
+            if not target or re.match(r"^(https?:|mailto:|file:|conversation:|data:)", target):
+                continue
+            pp, _, frag = target.partition("#")
+            dest = p if not pp else (p.parent / pp).resolve()
+            assert dest.exists(), f"{p.relative_to(root)}:{idx}: missing target {target}"
+            if frag and dest.is_file() and dest.suffix == ".md":
+                cache.setdefault(dest, index_anchors(dest))
+                assert frag in cache[dest] or frag.lower() in cache[dest], (
+                    f"{p.relative_to(root)}:{idx}: missing anchor {target}"
+                )
+    assert fence is None, f"unclosed fence in {p.relative_to(root)}"
+
+print(f"integrity ok ({len(md_files)} markdown files, {len(manifest_entries)} manifest definitions)")
+PY
+}
+
+dispatch_suite() {
+  local suite=$1
+  case "$suite" in
+    integrity) run_integrity ;;
+    tune) run_pytest tune "$SKILLS/tune/tests" ;;
+    consilium) run_pytest consilium "$SKILLS/consilium/tests" ;;
+    cas)
+      node "$SKILLS/cas/tests/test-native-contract.mjs"
+      ;;
+    cybernating) node "$SKILLS/cybernating/tests/test-codec-handoff-fixture.mjs" ;;
+    diadoche)
+      require_bin ledger "$LEDGER_BIN" || return 77
+      require_bin jaq "$JAQ_BIN" || return 77
+      bash "$SKILLS/diadoche/tests/test-check-bundle.sh"
+      ;;
+    elenctic) run_pytest elenctic --ignore-glob='*browser*' "$SKILLS/elenctic/tests" ;;
+    ergon)
+      require_bin ledger "$LEDGER_BIN" || return 77
+      LEDGER_BIN="$LEDGER_BIN" uv run --no-project python "$SKILLS/ergon/tests/test_protocol.py"
+      ;;
+    extract-taste)
+      uv run --no-project --with pytest --with pillow --with playwright pytest -q \
+        -o "cache_dir=$CACHE_ROOT/pytest-extract-taste" "$SKILLS/extract-taste/tests"
+      ;;
+    land) run_pytest land "$SKILLS/land/tests" ;;
+    lean)
+      bash -n "$SKILLS/lean/scripts/lean_trust_audit.sh" &&
+        run_pytest lean "$SKILLS/lean/tests"
+      ;;
+    learnings)
+      require_bin ledger "$LEDGER_BIN" || return 77
+      LEDGER_BIN="$LEDGER_BIN" run_pytest learnings "$SKILLS/learnings/tests"
+      ;;
+    ledger)
+      require_bin ledger "$LEDGER_BIN" || return 77
+      LEDGER_BIN="$LEDGER_BIN" run_pytest ledger \
+        --ignore="$SKILLS/ledger/tests/test_owner_upgrade.py" "$SKILLS/ledger/tests"
+      ;;
+    memory-source-notes)
+      require_bin ledger "$LEDGER_BIN" || return 77
+      require_bin memory-note "$MEMORY_NOTE_BIN" || return 77
+      LEDGER_BIN="$LEDGER_BIN" MEMORY_NOTE_BIN="$MEMORY_NOTE_BIN" \
+        run_pytest msn "$SKILLS/memory-source-notes/tests"
+      ;;
+    review-fold)
+      require_bin ledger "$LEDGER_BIN" || return 77
+      require_bin jaq "$JAQ_BIN" || return 77
+      node "$SKILLS/review-fold/tests/test-counterexample-admission.mjs" &&
+        JAQ_BIN="$JAQ_BIN" bash "$SKILLS/review-fold/tests/test-counterexample-corpus.sh"
+      ;;
+    seq)
+      require_bin seq "$SEQ_BIN" || return 77
+      node "$SKILLS/seq/tests/test-search.mjs" "$SEQ_BIN" &&
+        node "$SKILLS/seq/tests/test-token-usage.mjs" "$SEQ_BIN" &&
+        bash "$SKILLS/seq/tests/test-tool-evidence.sh" "$SEQ_BIN"
+      ;;
+    zig) run_pytest zig "$SKILLS/zig/tests" ;;
+    actuating-fast)
+      require_bin jaq "$JAQ_BIN" || return 77
+      node "$SKILLS/actuating/tests/test-auxiliary-discovery.mjs" &&
+        node "$SKILLS/actuating/tests/test-construction-core.mjs" &&
+        node "$SKILLS/actuating/tests/test-instruction-routing.mjs" &&
+        node "$SKILLS/actuating/tests/test-success-premises.mjs" &&
+        node --test "$SKILLS/actuating/tests/test-dependency-construction.mjs" &&
+        node --test "$SKILLS/actuating/tests/test-continuation-construction.mjs" &&
+        node --test "$SKILLS/actuating/tests/test-review-action-fixture.mjs" &&
+        node --test "$SKILLS/actuating/tests/test-review-discovery-audit.mjs" &&
+        bash "$SKILLS/actuating/tests/test-composition-contract.sh" &&
+        sh "$SKILLS/actuating/tests/test-construction-cycle-scenarios.sh" &&
+        sh "$SKILLS/actuating/tests/test-post-elimination-scenarios.sh" &&
+        JAQ_BIN="$JAQ_BIN" sh "$SKILLS/actuating/tests/test-semantic-hotspot-scenarios.sh"
+      ;;
+    actuating-reconciler)
+      require_bin jaq "$JAQ_BIN" || return 77
+      JAQ_BIN="$JAQ_BIN" bash "$SKILLS/actuating/tests/test-reconciler-contract.sh"
+      ;;
+    zig-examples)
+      require_bin zig "$ZIG_BIN" || return 77
+      uv run --no-project python "$SKILLS/zig/tests/check_zig_examples.py" --zig "$ZIG_BIN" --optimize debug &&
+        uv run --no-project python "$SKILLS/zig/tests/check_zig_examples.py" --zig "$ZIG_BIN" --optimize safe
+      ;;
+    ledger-upgrade)
+      require_bin ledger "$LEDGER_BIN" || return 77
+      LEDGER_BIN="$LEDGER_BIN" run_pytest ledger-upgrade "$SKILLS/ledger/tests/test_owner_upgrade.py"
+      ;;
+    elenctic-browser) run_pytest elenctic-browser "$SKILLS/elenctic/tests" -k browser ;;
+    cc) run_pytest cc "$SKILLS/cc/tests/test_cc.py" ;;
+    cas-native)
+      require_bin codex "$CODEX_BIN" || return 77
+      uv run --no-project --with aiohttp==3.13.3 python \
+        "$SKILLS/cas/tests/test_native_codex.py" --codex "$CODEX_BIN"
+      ;;
+    *)
+      echo "error: unknown suite: $suite" >&2
+      return 2
+      ;;
+  esac
+}
+
+for suite in "${SELECTED[@]}"; do
+  printf '\n=== [%s] ===\n' "$suite"
+  rc=0
+  dispatch_suite "$suite" || rc=$?
+  if [[ "$rc" -eq 0 ]]; then
+    PASSED+=("$suite")
+  elif [[ "$rc" -eq 77 ]]; then
+    SKIPPED+=("$suite")
+  else
+    FAILED+=("$suite")
+  fi
+done
+
+printf '\n=== Summary ===\n'
+printf 'passed (%d):  %s\n' "${#PASSED[@]}" "${PASSED[*]:-none}"
+printf 'skipped (%d): %s\n' "${#SKIPPED[@]}" "${SKIPPED[*]:-none}"
+printf 'failed (%d):  %s\n' "${#FAILED[@]}" "${FAILED[*]:-none}"
+
+if [[ ${#FAILED[@]} -gt 0 ]]; then
+  exit 1
+fi
+if [[ "$STRICT" -eq 1 && ${#SKIPPED[@]} -gt 0 ]]; then
+  exit 1
+fi
