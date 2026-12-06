@@ -106,11 +106,80 @@ def _fingerprint_contracts(texts: dict[str, str]) -> str:
     return "sha256:" + digest.hexdigest()
 
 
+def _classify_noncandidate_tree_symlink(
+    root: Path,
+    rel: str,
+    symlink_blobs: dict[str, tuple[str, str]],
+    blob_paths: set[str],
+    dir_prefixes: set[str],
+    *,
+    max_hops: int = 16,
+    max_target_bytes: int = 4096,
+) -> str | None:
+    """Return a skip reason unless rel provably targets an in-tree regular file."""
+    current = rel
+    visited = {current}
+    for _ in range(max_hops):
+        obj_sha, size_text = symlink_blobs[current]
+        if size_text == "-" or int(size_text) > max_target_bytes:
+            return "symlink not followed"
+        try:
+            raw = run(root, "git", "cat-file", "blob", obj_sha).stdout
+        except ScanError:
+            return "symlink not followed"
+        if not raw or len(raw) > max_target_bytes or b"\0" in raw:
+            return "symlink not followed"
+        try:
+            target = raw.decode("utf-8")
+        except UnicodeDecodeError:
+            return "symlink not followed"
+        if target.startswith("/"):
+            return "symlink not followed"
+        if target == "." or target.endswith(("/", "/.")):
+            return "symlink directory not followed"
+        parent = PurePosixPath(current).parent
+        parts = [] if str(parent) == "." else list(parent.parts)
+        segments = [seg for seg in target.split("/") if seg not in ("", ".")]
+        if not segments:
+            return "symlink directory not followed"
+        for idx, seg in enumerate(segments):
+            is_last = idx == len(segments) - 1
+            if seg == "..":
+                if not parts:
+                    return "symlink not followed"
+                parts.pop()
+                if is_last:
+                    return "symlink directory not followed"
+                continue
+            parts.append(seg)
+            cand = "/".join(parts)
+            if not is_last:
+                if cand in symlink_blobs or cand not in dir_prefixes:
+                    return "symlink not followed"
+                continue
+            if cand in blob_paths:
+                return None
+            if cand in dir_prefixes:
+                return "symlink directory not followed"
+            if cand in symlink_blobs:
+                if cand in visited:
+                    return "symlink not followed"
+                visited.add(cand)
+                current = cand
+                break
+            return "symlink not followed"
+    return "symlink not followed"
+
+
 def read_contracts_from_tree(root: Path, tree_ref: str, max_bytes: int) -> tuple[dict[str, str], list[dict[str, str]], str]:
     texts, skipped = {}, []
     listing = run(root, "git", "ls-tree", "-r", "-l", "-z", "--full-tree", "--end-of-options", tree_ref).stdout
     if listing and not listing.endswith(b"\0"):
         raise ScanError("unterminated Git ls-tree record")
+    parsed: list[tuple[str, str, str, str, str]] = []
+    blob_paths: set[str] = set()
+    dir_prefixes: set[str] = set()
+    symlink_blobs: dict[str, tuple[str, str]] = {}
     for entry in listing.split(b"\0"):
         if not entry:
             continue
@@ -122,10 +191,27 @@ def read_contracts_from_tree(root: Path, tree_ref: str, max_bytes: int) -> tuple
             raise ScanError("malformed Git ls-tree metadata")
         mode, obj_type, obj_sha, size_text = parts
         rel = os.fsdecode(path_bytes)
+        parsed.append((mode, obj_type, obj_sha, size_text, rel))
+        rel_parts = PurePosixPath(rel).parts
+        for depth in range(1, len(rel_parts)):
+            dir_prefixes.add("/".join(rel_parts[:depth]))
+        if mode == "120000" and obj_type == "blob":
+            symlink_blobs[rel] = (obj_sha, size_text)
+        elif obj_type == "blob":
+            blob_paths.add(rel)
+
+    for mode, obj_type, obj_sha, size_text, rel in parsed:
         if any(part in EXCLUDED_DIRS for part in PurePosixPath(rel).parts[:-1]):
             continue
         if mode == "120000":
-            skipped.append({"path": rel, "reason": "symlink not followed"})
+            if is_contract_candidate_rel(rel) or obj_type != "blob":
+                skipped.append({"path": rel, "reason": "symlink not followed"})
+            else:
+                reason = _classify_noncandidate_tree_symlink(
+                    root, rel, symlink_blobs, blob_paths, dir_prefixes
+                )
+                if reason is not None:
+                    skipped.append({"path": rel, "reason": reason})
             continue
         if not is_contract_candidate_rel(rel):
             continue

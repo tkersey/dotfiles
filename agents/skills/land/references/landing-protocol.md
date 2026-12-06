@@ -618,15 +618,37 @@ Before calling `git update-ref --no-deref -d`:
 
 1. Validate `git check-ref-format "refs/heads/$head_ref"` and verify `$landed_oid`
    is a full hex OID matching the repository object format (40 SHA-1 / 64 SHA-256).
-2. Read exact ref state via `git for-each-ref --format='%(refname)%00%(objectname)%00%(symref)%00%(worktreepath)' -- "refs/heads/$head_ref"`
-   and filter to exact `refname == "refs/heads/$head_ref"` (non-zero exit ->
-   `obstructed`; absent -> `already-absent`, leave config untouched; non-empty
-   `symref` -> `obstructed`; `objectname != $landed_oid` -> `preserved`;
-   non-empty `worktreepath` -> `preserved`).
+2. Classify exact ref existence without treating a dangling symbolic ref as absent:
+   - First run `git symbolic-ref -q --no-recurse "refs/heads/$head_ref"` (`0` =
+     live **or** dangling symbolic ref -> `obstructed`; `1` = not a symbolic ref;
+     any other exit -> `obstructed`).
+   - Next run `git show-ref --exists "refs/heads/$head_ref"` (Git `>= 2.43`:
+     `2` = `already-absent`, leave config untouched; `0` = exists; any other exit
+     -> `obstructed`). On Git `< 2.43` (only after `symbolic-ref -q --no-recurse`
+     exited `1`), run `git show-ref --verify --quiet -- "refs/heads/$head_ref"`
+     (`0` = valid direct ref; `1` = `already-absent`; `>1`, e.g. `128` for a
+     corrupt ref pointing at a missing object, -> `obstructed`). Do **not** rely
+     on empty `git for-each-ref` output alone, because `for-each-ref` exits `0`
+     with empty output for a dangling symbolic ref.
+   - Then read exact ref metadata via `git for-each-ref --format='%(refname)%00%(objectname)%00%(symref)%00%(worktreepath)' -- "refs/heads/$head_ref"`
+     and filter to exact `refname == "refs/heads/$head_ref"` (non-zero exit,
+     missing row after existence was confirmed, or non-empty `symref` ->
+     `obstructed`; `objectname != $landed_oid` -> `preserved`; non-empty
+     `worktreepath` -> `preserved`).
 3. Confirm current `HEAD` attaches to `refs/heads/$base_ref` (`git symbolic-ref -q HEAD`).
-   For merge commits, check `git merge-base --is-ancestor "$landed_oid" "$base_ref"`
-   (`0` = pass, `1` = preserve, `>1` = obstructed).
-4. Inspect `git worktree list --porcelain -z` (fail-closed on non-zero exit) **and**
+   For merge commits, check ancestry against the **fully qualified** base branch
+   `git merge-base --is-ancestor "$landed_oid" "refs/heads/$base_ref"` (or the
+   verified base commit OID — never short `"$base_ref"`, which resolves a
+   same-named tag first; `0` = pass, `1` = preserve, `>1` = obstructed).
+4. **Require exclusive local repository access across Steps 4–7.** Standard Git
+   CLI ref transactions cannot lock out a concurrent `git switch`, `git worktree
+   add`, rebase start, or bisect start (nor does Git CLI offer a cross-store
+   atomic transaction spanning ref locks and `.git/config.lock`). When exclusive
+   local repository access cannot be established across Steps 4–7, **preserve**
+   both `refs/heads/$head_ref` and `branch.$head_ref.*` config (`preserved`) and
+   report the reason rather than racing a concurrent worktree attachment or
+   branch recreation. Under exclusive access, inspect
+   `git worktree list --porcelain -z` (fail-closed on non-zero exit) **and**
    every worktree admin directory (`$common_dir` and `$common_dir/worktrees/*`,
    resolved via `git rev-parse --path-format=absolute --git-common-dir`, which
    works across both `files` and `reftable` ref backends even for bare, moved,
@@ -644,35 +666,46 @@ Before calling `git update-ref --no-deref -d`:
    - Bisect: hold if `$wt_gitdir/BISECT_START` equals `$head_ref` (short branch
      name without `refs/heads/`) or `refs/heads/$head_ref`, or is unreadable.
    - Any unreadable or half-initialized worktree entry -> fail closed (`obstructed`).
-5. Snapshot existing local `branch.$head_ref.*` entries via
-   `git config --local --list --null` (literal prefix match; fail-closed on
-   non-zero exit).
-6. Delete the ref atomically without dereferencing symrefs:
+5. Snapshot existing local tracking entries via `git config --local --list --null`
+   (fail-closed on non-zero exit). Split each NUL-delimited record at its first
+   newline into `(key, value)` (using empty string `""` when no newline is
+   present for a valueless boolean key). Split `key` at its **first** `.`
+   (`section`) and **last** `.` (`varname`; Git config variable names cannot
+   contain `.`), keeping **only** entries with at least two dots where
+   `section == "branch"` and the exact middle subsection equals `$head_ref`
+   (never a raw `branch.$head_ref.` prefix, which conflates `topic` and
+   `topic.docs`).
+6. Still under exclusive access from Step 4, delete the ref atomically without
+   dereferencing symrefs:
 
 ```bash
 git update-ref --no-deref -d "refs/heads/$head_ref" "$landed_oid"
 ```
 
-If deletion exits non-zero, leave config untouched and re-read exact ref state
-to classify `preserved` (drifted/locked), `already-absent`, or `obstructed`.
+If deletion exits non-zero, leave config untouched and re-run Step 2 to classify
+`preserved` (drifted/locked), `already-absent`, or `obstructed`.
 
-7. **Tracking-config cleanup and residual concurrency limits:** Standard Git CLI
-   has **no** cross-store atomic transaction spanning ref locks and
-   `.git/config.lock` (nor can ref transactions lock out a concurrent
-   `git switch`, `git worktree add`, rebase start, or bisect start). Therefore:
-   - When exclusive repository access cannot be established, **preserve**
-     `branch.$head_ref.*` config rather than risking deletion of a concurrently
-     recreated branch's upstream, and report the preserved stale config.
-   - Only when exclusive access is established **and** `git show-ref --exists "refs/heads/$head_ref"`
-     exits `2` (explicitly absent; `0` = concurrently recreated -> hold, any
-     other exit -> error; on Git `< 2.43`, use exact-`refname` `git for-each-ref`),
-     unset **only** the exact Step 5 snapshotted `(key, value)` entries via
-     `git config --local --unset --fixed-value "branch.$head_ref.<key>" "<value>"`
-     (never `git config --remove-section ... 2>/dev/null || true`, which can
-     wipe recreated config and hide `.git/config.lock` contention).
-8. Perform post-delete readback (`git show-ref --exists` and re-run Step 4) to
-   detect any concurrent race and record the deleted `$landed_oid` in `LAND-v2`
-   for recovery (`git branch "$head_ref" "$landed_oid"`).
+7. **Tracking-config cleanup:** Still under exclusive access from Step 4, confirm
+   `refs/heads/$head_ref` is absent using the Step 2 check (`symbolic-ref -q
+   --no-recurse` exits `1` and `show-ref --exists` exits `2`, or `< 2.43`
+   `show-ref --verify --quiet` exits `1`; any other result -> hold config and
+   report). Deduplicate the Step 5 snapshotted `(varname, value)` pairs and unset
+   each via:
+
+```bash
+git config --local --unset-all --fixed-value -- "branch.$head_ref.<varname>" "<value>"
+```
+
+   Using `--unset-all` avoids exit `5` when `.git/config` contains repeated
+   identical key/value entries (and `""` removes valueless keys without removing
+   non-empty values for the same variable). Check every exit status explicitly
+   (never `git config --remove-section ... 2>/dev/null || true`, which can wipe
+   unrelated/recreated config and hide `.git/config.lock` contention); remove an
+   empty `[branch "$head_ref"]` header only if a fresh exact-subsection re-read
+   shows zero remaining keys.
+8. Perform post-delete readback (Step 2 absence check and Step 4 reservation
+   scan) to verify no concurrent race occurred and record the deleted
+   `$landed_oid` in `LAND-v2` for recovery (`git branch "$head_ref" "$landed_oid"`).
 
 Never rely on `gh pr merge --delete-branch` for these decisions.
 

@@ -573,18 +573,25 @@ class NativeNegativePredecessorTests(unittest.TestCase):
                 lrn_rep = MODULE.reconcile(lrn_args)["sources"]["learnings"]
             self.assertTrue(any(d["stage"] == "canonical-eligibility" and "drifted" in d["error"] for d in lrn_rep["diagnostics"]))
 
-            # Synesthesia single-resolver / single-prepare snapshot binding.
+            # Synesthesia single-resolver / single-prepare snapshot binding with nonempty dict inventory
+            # matching real AdmissionResolver.notes (dict[str, StoredNote]).
+            from types import SimpleNamespace
             resolver_inits = 0
             prepare_calls = 0
+            stored_note = SimpleNamespace(
+                id="MSN-20260101T000000Z-0000000000000001",
+                fingerprint="syn-fp-SYN-1",
+                validation_profile="stored-v1",
+            )
             class _FakeAdapter:
                 @staticmethod
                 def load_stored_notes(layout, *, ledger_bin):
-                    return [], [], [], []
+                    return [stored_note], [], [], []
                 class AdmissionResolver:
                     def __init__(self, cwd, layout, *, ledger_bin):
                         nonlocal resolver_inits
                         resolver_inits += 1
-                        self.notes = []
+                        self.notes = {stored_note.id: stored_note}
                     def prepare(self, rid):
                         nonlocal prepare_calls
                         prepare_calls += 1
@@ -595,6 +602,7 @@ class NativeNegativePredecessorTests(unittest.TestCase):
             }}
             syn_args = copy.copy(args_a)
             syn_args.memory_note_bin = "/bin/true"
+            live_note = {"id": stored_note.id, "fingerprint": stored_note.fingerprint, "kind": "k"}
             with (
                 patch.object(MODULE, "resolve_binary", return_value="/bin/true"),
                 patch.object(MODULE, "memory_note_binary", return_value="/bin/true"),
@@ -606,13 +614,40 @@ class NativeNegativePredecessorTests(unittest.TestCase):
                 patch.object(MODULE, "resolve_layout", return_value=_FakeLayout()),
                 patch.object(MODULE, "load_compiled_corpus", return_value=([], [])),
                 patch.object(MODULE, "memory_note_result", return_value={"status": "ok"}),
-                patch.object(MODULE, "load_notes", return_value=([], 0)),
+                patch.object(MODULE, "load_notes", return_value=([live_note], 0)),
                 patch.object(MODULE, "instruction_status", return_value={"status": "current"}),
                 patch.object(MODULE, "load_synesthesia_adapter", return_value=_FakeAdapter),
             ):
                 syn_ok_rep = MODULE.reconcile(syn_args)["sources"]["synesthesia"]
+            self.assertEqual(syn_ok_rep["diagnostics"], [])
             self.assertEqual((resolver_inits, prepare_calls), (1, 1))
             self.assertEqual(syn_ok_rep["records"][0]["expected_fingerprint"], "syn-fp-SYN-1")
+            self.assertEqual(syn_ok_rep["records"][0]["status"], "admitted")
+
+            # Trailing-space physical directory store_id is preserved verbatim (not stripped to sibling).
+            spaced_store = f"unmanaged:{clone_a.resolve()} "
+            elig_file = Path(tmp) / "elig-space.json"
+            elig_file.write_text(json.dumps({
+                "schema": "source-memory-eligibility/v2",
+                "decisions": {"synesthesia": {"SYN-1": {
+                    "store_id": spaced_store,
+                    "reviewed_fingerprint": "fp-exact ",
+                    "disposition": "eligible",
+                    "reason": "  reviewed  ",
+                }}},
+            }), encoding="utf-8")
+            real_ledger = MODULE.resolve_binary(None, "LEDGER_BIN", "ledger")
+            loaded_elig = MODULE.load_eligibility(str(elig_file), ledger=real_ledger, cwd=clone_a)
+            self.assertEqual(loaded_elig["synesthesia"]["SYN-1"]["store_id"], spaced_store)
+            self.assertEqual(loaded_elig["synesthesia"]["SYN-1"]["reviewed_fingerprint"], "fp-exact ")
+            self.assertEqual(loaded_elig["synesthesia"]["SYN-1"]["reason"], "reviewed")
+            with self.assertRaisesRegex(MODULE.ReconcileError, "store_id"):
+                MODULE.validate_eligibility_ids(
+                    {"synesthesia": loaded_elig["synesthesia"]},
+                    {"synesthesia": [{"syn_id": "SYN-1"}]},
+                    store_ids={"synesthesia": spaced_store.strip()},
+                    verify_fingerprints=False,
+                )
 
             syn_elig = {"learnings": {}, "negative-ledger": {}, "synesthesia": {
                 "SYN-1": {"store_id": f"unmanaged:{clone_a.resolve()}", "reviewed_fingerprint": "syn-fp-stale", "disposition": "eligible", "reason": "ok"}

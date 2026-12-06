@@ -82,17 +82,49 @@ CACHE_ROOT="$(mktemp -d)"
 trap 'rm -rf "$CACHE_ROOT"' EXIT
 export PYTHONDONTWRITEBYTECODE=1
 
-LEDGER_BIN="${LEDGER_BIN:-$(command -v ledger 2>/dev/null || true)}"
-MEMORY_NOTE_BIN="${MEMORY_NOTE_BIN:-$(command -v memory-note 2>/dev/null || true)}"
-SEQ_BIN="${SEQ_BIN:-$(command -v seq 2>/dev/null || true)}"
+resolve_bin() {
+  local spec=$1; shift
+  local resolved=""
+  if [[ -n "$spec" ]]; then
+    if [[ "$spec" == */* ]]; then
+      if [[ -f "$spec" && -x "$spec" ]]; then
+        local dir
+        dir="$(cd -P "$(dirname "$spec")" && pwd -P)"
+        if [[ "$dir" == "/" ]]; then
+          printf '/%s\n' "$(basename "$spec")"
+        else
+          printf '%s/%s\n' "$dir" "$(basename "$spec")"
+        fi
+      fi
+    else
+      resolved="$(type -P "$spec" 2>/dev/null || true)"
+      if [[ -n "$resolved" && -f "$resolved" && -x "$resolved" ]]; then
+        printf '%s\n' "$resolved"
+      fi
+    fi
+    return 0
+  fi
+  local name
+  for name in "$@"; do
+    resolved="$(type -P "$name" 2>/dev/null || true)"
+    if [[ -n "$resolved" && -f "$resolved" && -x "$resolved" ]]; then
+      printf '%s\n' "$resolved"
+      return 0
+    fi
+  done
+}
+
+LEDGER_BIN="$(resolve_bin "${LEDGER_BIN:-}" ledger)"
+MEMORY_NOTE_BIN="$(resolve_bin "${MEMORY_NOTE_BIN:-}" memory-note)"
+SEQ_BIN="$(resolve_bin "${SEQ_BIN:-}" seq)"
 if [[ -n "$SEQ_BIN" ]]; then
-  if [[ ! -x "$SEQ_BIN" ]] || [[ "$("$SEQ_BIN" capabilities --format json 2>/dev/null || true)" != *'"seq-capabilities/v1"'* ]]; then
+  if [[ "$("$SEQ_BIN" capabilities --format json 2>/dev/null || true)" != *'"seq-capabilities/v1"'* ]]; then
     SEQ_BIN=""
   fi
 fi
-ZIG_BIN="${ZIG_BIN:-$(command -v zig 2>/dev/null || true)}"
-JAQ_BIN="${JAQ_BIN:-$(command -v jaq 2>/dev/null || command -v jq 2>/dev/null || true)}"
-CODEX_BIN="${CODEX_BIN:-$(command -v codex 2>/dev/null || true)}"
+ZIG_BIN="$(resolve_bin "${ZIG_BIN:-}" zig)"
+JAQ_BIN="$(resolve_bin "${JAQ_BIN:-}" jaq jq)"
+CODEX_BIN="$(resolve_bin "${CODEX_BIN:-}" codex)"
 
 PASSED=()
 FAILED=()
@@ -106,7 +138,7 @@ run_pytest() {
 
 require_bin() {
   local label=$1 path=$2
-  if [[ -z "$path" || ! -x "$path" ]]; then
+  if [[ -z "$path" || ! -f "$path" || ! -x "$path" ]]; then
     echo "SKIP: missing executable for $label"
     return 1
   fi
@@ -128,13 +160,10 @@ try:
         browser.close()
 except Exception as exc:
     msg = str(exc)
-    missing_markers = (
-        "Executable doesn'\''t exist",
-        "Please run the following command to download new browsers",
-        "Failed to launch: Error: spawn",
-        "No such file or directory",
-    )
-    if any(m in msg for m in missing_markers):
+    if exe is None and (
+        "Executable doesn'\''t exist at " in msg
+        or "Please run the following command to download new browsers" in msg
+    ):
         print("SKIP: Chromium browser unavailable for Playwright (set ELENCTIC_CHROMIUM or install playwright chromium)")
         sys.exit(77)
     print(f"error: Playwright Chromium probe failed: {msg}", file=sys.stderr)

@@ -203,12 +203,12 @@ def load_eligibility(
             ):
                 raise ReconcileError(f"eligibility {source}: invalid decision")
             entry = {
-                "store_id": store_id.strip(),
+                "store_id": store_id,
                 "disposition": disposition,
                 "reason": reason.strip(),
             }
             if reviewed_fp is not None:
-                entry["reviewed_fingerprint"] = reviewed_fp.strip()
+                entry["reviewed_fingerprint"] = reviewed_fp
             result[source][record_id] = entry
     return result
 
@@ -1328,8 +1328,12 @@ def reconcile(args: argparse.Namespace) -> dict[str, Any]:
                     if {note.get("id") for note in notes} != {note.id for note in stored}:
                         raise ReconcileError("synesthesia note inventory mismatch")
                     if syn_resolver is not None and hasattr(syn_resolver, "notes"):
-                        resolver_pairs = {(note.id, note.fingerprint) for note in syn_resolver.notes}
-                        if note_pairs != resolver_pairs:
+                        raw_resolver_notes = syn_resolver.notes
+                        if not isinstance(raw_resolver_notes, dict):
+                            raise ReconcileError("synesthesia admission resolver: expected dict note inventory")
+                        resolver_pairs = {(note.id, note.fingerprint) for note in raw_resolver_notes.values()}
+                        stored_pairs = {(note.id, note.fingerprint) for note in stored}
+                        if note_pairs != resolver_pairs or stored_pairs != resolver_pairs:
                             raise ReconcileError("synesthesia note inventory drifted during reconciliation")
                     standalone = {note.id for note in stored if note.validation_profile == "stored-legacy-corridor-v1"}
                 result.update(source_report(
