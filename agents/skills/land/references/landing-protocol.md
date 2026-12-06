@@ -579,7 +579,9 @@ and `HEAD` OID) unless a target-specific operation or explicit global-prune
 authorization applies.
 
 Completion requires no record with `branch refs/heads/<head_ref>`. Detached
-worktrees remain untouched.
+worktrees remain untouched; however, a detached worktree currently rebasing or
+bisecting `<head_ref>` (detected via its admin dir in Section 12) stays preserved
+as a blocker against deleting `refs/heads/<head_ref>`.
 
 ## 12. Branch cleanup
 
@@ -606,27 +608,71 @@ cleanup policy requests deletion
 ```
 
 Under every merge strategy (squash, rebase, or merge commit), preserve **both**
-safety guarantees: (1) no worktree has `refs/heads/$head_ref` checked out, and
-(2) the deleted ref equals the exact verified `$landed_oid`. Re-verify
-`git worktree list --porcelain` immediately before deleting and hold deletion if
-concurrent worktree checkout cannot be excluded (since `git update-ref -d`
-checks expected OID but not worktree checkout, while `git branch -d` checks
-worktree/merge reachability but not expected OID).
+safety guarantees: (1) no worktree has `refs/heads/$head_ref` attached or
+reserved by an in-progress Git operation, and (2) the deleted ref is a direct
+(non-symbolic) ref equal to the exact verified `$landed_oid`. Check every Git
+command's exit status explicitly — never negate a pipeline (`! cmd | grep`),
+which enters deletion when `cmd` fails even under `set -o pipefail`.
 
-For merge commits, verify `git merge-base --is-ancestor "$landed_oid" "$base_ref"`
-first; then delete atomically conditioned on `$landed_oid` (for any strategy)
-and clean up stale `branch.<name>` tracking config only when the ref remains
-absent (protecting any concurrently recreated branch):
+Before calling `git update-ref --no-deref -d`:
+
+1. Validate `git check-ref-format "refs/heads/$head_ref"` and verify `$landed_oid`
+   is a full hex OID matching the repository object format (40 SHA-1 / 64 SHA-256).
+2. Read exact ref state via `git for-each-ref --format='%(refname)%00%(objectname)%00%(symref)%00%(worktreepath)' -- "refs/heads/$head_ref"`
+   and filter to exact `refname == "refs/heads/$head_ref"` (non-zero exit ->
+   `obstructed`; absent -> `already-absent`, leave config untouched; non-empty
+   `symref` -> `obstructed`; `objectname != $landed_oid` -> `preserved`;
+   non-empty `worktreepath` -> `preserved`).
+3. Confirm current `HEAD` attaches to `refs/heads/$base_ref` (`git symbolic-ref -q HEAD`).
+   For merge commits, check `git merge-base --is-ancestor "$landed_oid" "$base_ref"`
+   (`0` = pass, `1` = preserve, `>1` = obstructed).
+4. Inspect `git worktree list --porcelain -z` (fail-closed on non-zero exit) **and**
+   every worktree admin directory (`$common_dir` and `$common_dir/worktrees/*`,
+   resolved via `git rev-parse --path-format=absolute --git-common-dir`, which
+   works across both `files` and `reftable` ref backends even for bare, moved,
+   locked, or `prunable` worktrees):
+   - Attached `HEAD` (including symref chains and bare main `HEAD`): walk
+     `git --git-dir="$wt_gitdir" symbolic-ref -q [--no-recurse] HEAD` (`0` matching
+     `refs/heads/$head_ref` -> hold; `1` = detached; any other exit -> hold).
+     Never read `$wt_gitdir/HEAD` directly (it is a dummy stub under `reftable`).
+   - Rebase (merge/interactive): hold if `$wt_gitdir/rebase-merge/head-name`
+     equals `refs/heads/$head_ref` or is unreadable when `rebase-merge/` exists;
+     also hold if `$wt_gitdir/rebase-merge/update-refs` or `git-rebase-todo`
+     targets `refs/heads/$head_ref` (`--update-refs` stacked branches).
+   - Rebase (`--apply`): hold if `$wt_gitdir/rebase-apply/head-name` equals
+     `refs/heads/$head_ref` or is unreadable.
+   - Bisect: hold if `$wt_gitdir/BISECT_START` equals `$head_ref` (short branch
+     name without `refs/heads/`) or `refs/heads/$head_ref`, or is unreadable.
+   - Any unreadable or half-initialized worktree entry -> fail closed (`obstructed`).
+5. Snapshot existing local `branch.$head_ref.*` entries via
+   `git config --local --list --null` (literal prefix match; fail-closed on
+   non-zero exit).
+6. Delete the ref atomically without dereferencing symrefs:
 
 ```bash
-# Require no worktree checks out refs/heads/$head_ref, then delete compare-and-swap.
-if ! git worktree list --porcelain | grep -Fqx "branch refs/heads/$head_ref"; then
-  if git update-ref -d "refs/heads/$head_ref" "$landed_oid" &&
-     ! git show-ref --verify --quiet "refs/heads/$head_ref"; then
-    git config --remove-section "branch.$head_ref" 2>/dev/null || true
-  fi
-fi
+git update-ref --no-deref -d "refs/heads/$head_ref" "$landed_oid"
 ```
+
+If deletion exits non-zero, leave config untouched and re-read exact ref state
+to classify `preserved` (drifted/locked), `already-absent`, or `obstructed`.
+
+7. **Tracking-config cleanup and residual concurrency limits:** Standard Git CLI
+   has **no** cross-store atomic transaction spanning ref locks and
+   `.git/config.lock` (nor can ref transactions lock out a concurrent
+   `git switch`, `git worktree add`, rebase start, or bisect start). Therefore:
+   - When exclusive repository access cannot be established, **preserve**
+     `branch.$head_ref.*` config rather than risking deletion of a concurrently
+     recreated branch's upstream, and report the preserved stale config.
+   - Only when exclusive access is established **and** `git show-ref --exists "refs/heads/$head_ref"`
+     exits `2` (explicitly absent; `0` = concurrently recreated -> hold, any
+     other exit -> error; on Git `< 2.43`, use exact-`refname` `git for-each-ref`),
+     unset **only** the exact Step 5 snapshotted `(key, value)` entries via
+     `git config --local --unset --fixed-value "branch.$head_ref.<key>" "<value>"`
+     (never `git config --remove-section ... 2>/dev/null || true`, which can
+     wipe recreated config and hide `.git/config.lock` contention).
+8. Perform post-delete readback (`git show-ref --exists` and re-run Step 4) to
+   detect any concurrent race and record the deleted `$landed_oid` in `LAND-v2`
+   for recovery (`git branch "$head_ref" "$landed_oid"`).
 
 Never rely on `gh pr merge --delete-branch` for these decisions.
 

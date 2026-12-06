@@ -471,40 +471,149 @@ class NativeNegativePredecessorTests(unittest.TestCase):
             self.assertEqual(rep_b["store_id"], f"unmanaged:{clone_b.resolve()}")
             self.assertNotEqual(rep_a["store_id"], rep_b["store_id"])
             self.assertEqual(rep_a["root"], str(clone_a.resolve()))
-            neg_export = json.dumps({"payload": {"neg_id": "NEG-1", "projection_fingerprint": "neg-fp-live"}}).encode()
+            neg_export = json.dumps({"payload": {"neg_id": "NEG-1", "status": "active", "projection_fingerprint": "neg-fp-live"}}).encode()
+            neg_export_new = json.dumps({"payload": {"neg_id": "NEG-1", "status": "reopened", "projection_fingerprint": "neg-fp-new"}}).encode()
             with patch.object(MODULE, "native_export", return_value=(neg_export, None)):
-                resolved_neg = MODULE._resolve_negative_ledger_fingerprints(
+                resolved_neg, preloaded_neg = MODULE._prefetch_verified_exports(
                     "/bin/true",
+                    "negative-ledger",
                     {"NEG-1": {"store_id": "store-a", "reviewed_fingerprint": "neg-fp-live", "disposition": "eligible", "reason": "ok"}},
                     [{"neg_id": "NEG-1", "status": "active"}],
                     cwd=clone_a,
                     native_args=[],
                 )
             self.assertEqual(resolved_neg, {"NEG-1": "neg-fp-live"})
+            self.assertEqual(preloaded_neg, {"NEG-1": neg_export})
             with patch.object(MODULE, "native_export", return_value=(None, "export boom")):
                 with self.assertRaisesRegex(MODULE.ReconcileError, "export boom"):
-                    MODULE._resolve_negative_ledger_fingerprints(
+                    MODULE._prefetch_verified_exports(
                         "/bin/true",
+                        "negative-ledger",
                         {"NEG-1": {"store_id": "store-a", "reviewed_fingerprint": "neg-fp-live", "disposition": "eligible", "reason": "ok"}},
                         [{"neg_id": "NEG-1", "status": "active"}],
                         cwd=clone_a,
                         native_args=[],
                     )
+            with self.assertRaisesRegex(MODULE.ReconcileError, "duplicate canonical id"):
+                MODULE.validate_eligibility_ids(
+                    {"negative-ledger": {}},
+                    {"negative-ledger": [{"neg_id": "NEG-1"}, {"neg_id": "NEG-1"}]},
+                    store_ids={"negative-ledger": "store-a"},
+                )
+
+            class _FakeLayout:
+                codex_home = str(clone_a)
+                memory_version = "v2"
+                def as_dict(self):
+                    return {"codex_home": str(clone_a), "memory_version": "v2"}
+                def writer_args(self):
+                    return []
+
+            # Single-snapshot negative-ledger binding: reconcile() must not refetch after eligibility check.
+            neg_args = copy.copy(args_a)
+            neg_args.source = ["negative-ledger"]
+            neg_args.memory_note_bin = "/bin/true"
+            neg_elig = {"learnings": {}, "synesthesia": {}, "negative-ledger": {
+                "NEG-1": {"store_id": "store-a", "reviewed_fingerprint": "neg-fp-live", "disposition": "eligible", "reason": "ok"}
+            }}
+            with (
+                patch.object(MODULE, "resolve_binary", return_value="/bin/true"),
+                patch.object(MODULE, "memory_note_binary", return_value="/bin/true"),
+                patch.object(MODULE, "load_eligibility", return_value=neg_elig),
+                patch.object(MODULE, "resolve_custody", return_value={"store_id": "store-a", "repository_id": "ledger-repository:store-a", "native_args": []}),
+                patch.object(MODULE, "run_json", return_value={}),
+                patch.object(MODULE, "ledger_doctor", return_value={"status": "ok"}),
+                patch.object(MODULE, "source_records", return_value=[{"neg_id": "NEG-1", "status": "active"}]),
+                patch.object(MODULE, "resolve_layout", return_value=_FakeLayout()),
+                patch.object(MODULE, "load_compiled_corpus", return_value=([], [])),
+                patch.object(MODULE, "memory_note_result", return_value={"status": "ok"}),
+                patch.object(MODULE, "load_notes", return_value=([], 0)),
+                patch.object(MODULE, "instruction_status", return_value={"status": "current"}),
+                patch.object(MODULE, "native_export", side_effect=[(neg_export, None), (neg_export_new, None)]) as mock_neg_exp,
+            ):
+                neg_rep = MODULE.reconcile(neg_args)["sources"]["negative-ledger"]
+            self.assertEqual(mock_neg_exp.call_count, 1)
+            self.assertEqual(neg_rep["records"][0]["expected_fingerprint"], MODULE.writer_fingerprint("negative-ledger", "ledger-projection", neg_export))
+
+            # Wrong store_id fails before calling native_export.
+            bad_store_elig = {"learnings": {}, "synesthesia": {}, "negative-ledger": {
+                "NEG-1": {"store_id": "store-wrong", "reviewed_fingerprint": "neg-fp-live", "disposition": "eligible", "reason": "ok"}
+            }}
+            with (
+                patch.object(MODULE, "resolve_binary", return_value="/bin/true"),
+                patch.object(MODULE, "memory_note_binary", side_effect=MODULE.LayoutError("unavailable")),
+                patch.object(MODULE, "load_eligibility", return_value=bad_store_elig),
+                patch.object(MODULE, "resolve_custody", return_value={"store_id": "store-a", "repository_id": "ledger-repository:store-a", "native_args": []}),
+                patch.object(MODULE, "run_json", return_value={}),
+                patch.object(MODULE, "ledger_doctor", return_value={"status": "ok"}),
+                patch.object(MODULE, "source_records", return_value=[{"neg_id": "NEG-1", "status": "active"}]),
+                patch.object(MODULE, "native_export") as mock_zero_exp,
+            ):
+                bad_rep = MODULE.reconcile(neg_args)["sources"]["negative-ledger"]
+            self.assertEqual(mock_zero_exp.call_count, 0)
+            self.assertTrue(any(d["stage"] == "canonical-eligibility" for d in bad_rep["diagnostics"]))
+
+            # Learnings index-vs-export fingerprint drift is rejected fail-closed.
+            lrn_args = copy.copy(neg_args)
+            lrn_args.source = ["learnings"]
+            lrn_elig = {"negative-ledger": {}, "synesthesia": {}, "learnings": {
+                "LRN-1": {"store_id": "store-l", "reviewed_fingerprint": "lrn-old", "disposition": "eligible", "reason": "ok"}
+            }}
+            lrn_drifted = json.dumps({"payload": {"learning_id": "LRN-1", "learning_status": "active", "canonical_fingerprint": "lrn-new"}}).encode()
+            with (
+                patch.object(MODULE, "resolve_binary", return_value="/bin/true"),
+                patch.object(MODULE, "memory_note_binary", side_effect=MODULE.LayoutError("unavailable")),
+                patch.object(MODULE, "load_eligibility", return_value=lrn_elig),
+                patch.object(MODULE, "resolve_custody", return_value={"store_id": "store-l", "repository_id": "ledger-repository:store-l", "native_args": []}),
+                patch.object(MODULE, "run_json", return_value={}),
+                patch.object(MODULE, "ledger_doctor", return_value={"status": "ok"}),
+                patch.object(MODULE, "source_records", return_value=[{"id": "LRN-1", "status": "active", "fingerprint": "lrn-old"}]),
+                patch.object(MODULE, "native_export", return_value=(lrn_drifted, None)),
+            ):
+                lrn_rep = MODULE.reconcile(lrn_args)["sources"]["learnings"]
+            self.assertTrue(any(d["stage"] == "canonical-eligibility" and "drifted" in d["error"] for d in lrn_rep["diagnostics"]))
+
+            # Synesthesia single-resolver / single-prepare snapshot binding.
+            resolver_inits = 0
+            prepare_calls = 0
             class _FakeAdapter:
+                @staticmethod
+                def load_stored_notes(layout, *, ledger_bin):
+                    return [], [], [], []
                 class AdmissionResolver:
                     def __init__(self, cwd, layout, *, ledger_bin):
-                        pass
+                        nonlocal resolver_inits
+                        resolver_inits += 1
+                        self.notes = []
                     def prepare(self, rid):
-                        return {"writer_fingerprint": f"syn-fp-{rid}"}
-            resolved_syn = MODULE._resolve_synesthesia_fingerprints(
-                _FakeAdapter,
-                {"SYN-1": {"store_id": f"unmanaged:{clone_a.resolve()}", "reviewed_fingerprint": "syn-fp-SYN-1", "disposition": "eligible", "reason": "ok"}},
-                [{"syn_id": "SYN-1", "captured_at": "2026-01-01T00:00:00Z", "logical_kind": "k", "kind": "k"}],
-                cwd=clone_a,
-                layout=object(),
-                ledger="/bin/true",
-            )
-            self.assertEqual(resolved_syn, {"SYN-1": "syn-fp-SYN-1"})
+                        nonlocal prepare_calls
+                        prepare_calls += 1
+                        fp = f"syn-fp-{rid}" if prepare_calls == 1 else "syn-fp-mutated"
+                        return {"canonical_id": rid, "logical_kind": "k", "physical_kind": "k", "writer_fingerprint": fp}
+            syn_ok_elig = {"learnings": {}, "negative-ledger": {}, "synesthesia": {
+                "SYN-1": {"store_id": f"unmanaged:{clone_a.resolve()}", "reviewed_fingerprint": "syn-fp-SYN-1", "disposition": "eligible", "reason": "ok"}
+            }}
+            syn_args = copy.copy(args_a)
+            syn_args.memory_note_bin = "/bin/true"
+            with (
+                patch.object(MODULE, "resolve_binary", return_value="/bin/true"),
+                patch.object(MODULE, "memory_note_binary", return_value="/bin/true"),
+                patch.object(MODULE, "load_eligibility", return_value=syn_ok_elig),
+                patch.object(MODULE, "canonical_repository", return_value="owner/shared-origin"),
+                patch.object(MODULE, "run_json", return_value={}),
+                patch.object(MODULE, "ledger_doctor", return_value={"status": "ok"}),
+                patch.object(MODULE, "source_records", return_value=[{"syn_id": "SYN-1", "captured_at": "2026-01-01T00:00:00Z", "logical_kind": "k", "kind": "k"}]),
+                patch.object(MODULE, "resolve_layout", return_value=_FakeLayout()),
+                patch.object(MODULE, "load_compiled_corpus", return_value=([], [])),
+                patch.object(MODULE, "memory_note_result", return_value={"status": "ok"}),
+                patch.object(MODULE, "load_notes", return_value=([], 0)),
+                patch.object(MODULE, "instruction_status", return_value={"status": "current"}),
+                patch.object(MODULE, "load_synesthesia_adapter", return_value=_FakeAdapter),
+            ):
+                syn_ok_rep = MODULE.reconcile(syn_args)["sources"]["synesthesia"]
+            self.assertEqual((resolver_inits, prepare_calls), (1, 1))
+            self.assertEqual(syn_ok_rep["records"][0]["expected_fingerprint"], "syn-fp-SYN-1")
+
             syn_elig = {"learnings": {}, "negative-ledger": {}, "synesthesia": {
                 "SYN-1": {"store_id": f"unmanaged:{clone_a.resolve()}", "reviewed_fingerprint": "syn-fp-stale", "disposition": "eligible", "reason": "ok"}
             }}

@@ -4,7 +4,7 @@
     "skill": {
       "name": "tune",
       "kind": "mixed",
-      "source_fingerprint": "unified-create-edit-evidence-tune-v21-cybernating-split"
+      "source_fingerprint": "unified-create-edit-evidence-tune-v22-cybernating-authority"
     },
     "triggers": [
       {
@@ -399,15 +399,14 @@
           "handoff to $cybernating for eval attribution and iterative prompt/skill/agent optimization, using Tune's software route only when profiling deterministic tool/harness code"
         ],
         "success_signals": [
-          "task outcomes and resource costs jointly adjudicated",
-          "retry and failed-attempt costs included; zero-success cost per success is undefined",
-          "cold/warm/concurrent cache conditions and interference are disclosed",
+          "eval failure attribution and iterative prompt, skill, or agent optimization are handed off to $cybernating rather than run as a parallel optimizer in Tune",
+          "deterministic tool or harness-code profiling in Tune keeps task outcomes and resource costs separated from model-eval optimization",
           "pinned model policy and human/tool authority preserved",
           "evaluation-only review variants remain separate from production contracts and credit"
         ],
         "failure_signals": [
+          "parallel prompt, skill, or agent eval optimizer started inside Tune instead of handing off to $cybernating",
           "fewer tokens or calls treated as sufficient evidence of improvement",
-          "hard failures omitted from latency or cost comparison",
           "unobserved cache hits or live model efficacy invented",
           "quality loss or changed model policy accepted silently",
           "experimental results counted as production review, Viewed, publication, or closure credit"
@@ -421,6 +420,7 @@
           "TUNE-AGENT-PERFORMANCE"
         ],
         "expected_routes": [
+          "TUNE-HANDOFF-CYBERNATING",
           "TUNE-PERFORMANCE-EXPERIMENT",
           "TUNE-PERFORMANCE-ACCEPT",
           "TUNE-PERFORMANCE-REJECT",

@@ -1,10 +1,13 @@
 # Review economy and context experiments
 
-Use only when Tune is explicitly asked to evaluate review policy, shared review
-context, or the marginal value of a cognitive intervention. Apply
-[agent-performance.md](agent-performance.md) and Tune's existing authority,
-measurement and reporting rules. These are selected evaluation recipes, not new
-public modes, production review options, startup work, or another evaluator.
+Use only when explicitly asked to evaluate review policy, shared review
+context, or the marginal value of a cognitive intervention. Route empirical
+comparisons and iterative revisions to **`$cybernating`**
+([evaluation.md](../../cybernating/references/evaluation.md), pointer in
+[agent-performance.md](agent-performance.md)); keep Tune scoped to specified
+skill-package edits or deterministic harness-code profiling under existing
+authority rules. These are selected evaluation recipes, not new
+public modes, production review options, startup work, or another optimizer.
 
 Useful requests through the existing interface:
 

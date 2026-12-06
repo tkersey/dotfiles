@@ -1267,6 +1267,7 @@ def inspect_digest(
     *,
     include_inactive: bool = True,
     limit: int = 0,
+    require_secure_parent: bool = True,
 ) -> dict[str, Any]:
     digest_path = path or default_digest_path(home)
     expected = f"sha256:{projection['source_fingerprint']}"
@@ -1313,7 +1314,7 @@ def inspect_digest(
         return {"path": str(digest_path), "status": "not-file", "expected_source_fingerprint": expected}
     file_mode = file_stat.st_mode & 0o777
     directory_mode = digest_path.parent.stat().st_mode & 0o777
-    if file_mode != 0o600 or directory_mode != 0o700:
+    if file_mode != 0o600 or (require_secure_parent and directory_mode != 0o700):
         return {
             "path": str(digest_path),
             "status": "insecure-permissions",
@@ -1381,20 +1382,62 @@ def inspect_digest(
     }
 
 
+def _fchmod_dir_0700(directory: Path) -> None:
+    flags = os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | getattr(os, "O_NOFOLLOW", 0)
+    dfd = os.open(directory, flags)
+    try:
+        os.fchmod(dfd, 0o700)
+    finally:
+        os.close(dfd)
+
+
+def _ensure_parent_dirs(parent: Path, *, owned_root: Path | None) -> None:
+    parts = parent.absolute().parts
+    if not parts:
+        return
+    current = Path(parts[0])
+    for part in parts[1:]:
+        current = current / part
+        created = False
+        if not (current.exists() or current.is_symlink()):
+            try:
+                os.mkdir(current, 0o700)
+                created = True
+            except FileExistsError:
+                pass
+        if current.is_symlink():
+            if not _is_darwin_system_symlink(current):
+                raise ValidationError(
+                    f"live memory path contains symlink component: {current}"
+                )
+            continue
+        if not current.is_dir():
+            raise ValidationError(
+                f"digest destination parent is not a directory: {current}"
+            )
+        if created or (
+            owned_root is not None
+            and _is_under_path(
+                Path(os.path.realpath(current)),
+                owned_root,
+                allow_equal=True,
+                casefold_missing=False,
+            )
+        ):
+            _fchmod_dir_0700(current)
+
+
 def _atomic_write_regular(
     path: Path,
     content: bytes,
     *,
-    secure_parent: bool,
+    owned_root: Path | None = None,
 ) -> None:
     ensure_no_symlink_components(path)
     if path.is_symlink():
         raise ValidationError(f"digest destination is a symlink: {path}")
-    parent_existed = path.parent.exists()
-    path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    _ensure_parent_dirs(path.parent, owned_root=owned_root)
     ensure_no_symlink_components(path.parent)
-    if secure_parent or not parent_existed:
-        os.chmod(path.parent, 0o700)
     fd, temp_name = tempfile.mkstemp(prefix=".synesthesia-digest-", dir=str(path.parent))
     try:
         os.fchmod(fd, 0o600)
@@ -1483,7 +1526,7 @@ def _validate_digest_destination(
     *,
     include_inactive: bool,
     limit: int,
-) -> bool:
+) -> tuple[bool, Path | None]:
     ensure_no_symlink_components(destination)
     if destination.is_symlink():
         raise ValidationError(f"digest destination is a symlink: {destination}")
@@ -1492,8 +1535,8 @@ def _validate_digest_destination(
     layout = layout_for(home)
     dest_real = Path(os.path.realpath(destination))
     default_real = Path(os.path.realpath(default_digest_path(home)))
-    is_default = _same_path_identity(dest_real, default_real, casefold_missing=True)
-    if is_default and (not include_inactive or limit != 0):
+    targets_default_digest = _same_path_identity(dest_real, default_real, casefold_missing=True)
+    if targets_default_digest and (not include_inactive or limit != 0):
         raise ValidationError(
             "partial digest options require a distinct --output path; "
             "the default latest digest must be complete"
@@ -1509,14 +1552,21 @@ def _validate_digest_destination(
         codex_real / "memories",
         codex_real / "memories_v2",
     }
+    in_owned_resources = _is_under_path(
+        dest_real.parent, resources_real, allow_equal=True, casefold_missing=False
+    )
     for mroot in memory_roots:
         if _is_under_path(dest_real, mroot, allow_equal=True, casefold_missing=True):
-            if not _is_under_path(dest_real, resources_real, allow_equal=False, casefold_missing=False):
+            if not in_owned_resources:
                 raise ValidationError(
                     "digest destination inside memory root must stay under "
                     f"synesthesia resources ({layout.resources_dir}): {destination}"
                 )
-    return is_default
+    # Keep file/inode default-digest identity separate from parent directory ownership:
+    # a hardlink to default_digest_path outside resources_dir must block partial overwrites
+    # without chmodding the unowned external directory on a full export.
+    owned_root = resources_real if in_owned_resources else None
+    return targets_default_digest, owned_root
 
 
 def generate_memory_digest(
@@ -1533,7 +1583,7 @@ def generate_memory_digest(
     raw_dest = output.expanduser().absolute() if output else default_digest_path(home)
     _ensure_no_parent_through_symlink(raw_dest)
     destination = Path(os.path.normpath(str(raw_dest)))
-    is_default = _validate_digest_destination(
+    _targets_default, owned_root = _validate_digest_destination(
         home,
         destination,
         include_inactive=include_inactive,
@@ -1547,6 +1597,7 @@ def generate_memory_digest(
         destination,
         include_inactive=include_inactive,
         limit=limit,
+        require_secure_parent=(owned_root is not None),
     )
     if before["status"] == "current" and not force:
         return {
@@ -1570,7 +1621,7 @@ def generate_memory_digest(
     _atomic_write_regular(
         destination,
         digest.encode("utf-8"),
-        secure_parent=is_default,
+        owned_root=owned_root,
     )
     return {
         "status": "written",

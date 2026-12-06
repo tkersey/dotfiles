@@ -256,13 +256,27 @@ class EvaluatorTests(unittest.TestCase):
         self.assertEqual("fail", result["gates"]["review_decision"])
 
     def test_boolean_head_oid_fails_exact_head_gate(self):
-        value = snapshot()
-        value["expected"]["head_oid"] = True
-        value["observed"]["head_oid"] = True
-        result = report(value)
-        self.assertEqual("block", result["verdict"])
-        self.assertIn("TARGET_HEAD_MISMATCH", codes(result, "blockers"))
-        self.assertEqual("fail", result["gates"]["exact_head"])
+        for bad in (True, 0, 1, {"sha": H0}, "not-a-sha", "A" * 40):
+            with self.subTest(bad=bad):
+                value = snapshot()
+                value["expected"]["head_oid"] = bad
+                value["observed"]["head_oid"] = bad
+                result = report(value)
+                self.assertEqual("block", result["verdict"])
+                self.assertIn("TARGET_HEAD_MISMATCH", codes(result, "blockers"))
+                self.assertEqual("fail", result["gates"]["exact_head"])
+                self.assertEqual("fail", result["gates"]["target_identity"])
+        merged_zero = snapshot()
+        merged_zero["expected"]["head_oid"] = 0
+        merged_zero["observed"].update(head_oid=0, state="MERGED", merged_at="2026-08-20T20:00:00Z", merge_commit_oid="a" * 40)
+        for field in ("reviews", "checks", "merge", "policy"):
+            merged_zero.pop(field)
+        merged_res = report(merged_zero)
+        self.assertEqual("block", merged_res["verdict"])
+        self.assertEqual("fail", merged_res["gates"]["exact_head"])
+        self.assertEqual("fail", merged_res["gates"]["target_identity"])
+        sha256_head = "b" * 64
+        self.assertEqual("pass", report(snapshot(sha256_head))["verdict"])
 
     def test_boolean_pr_number_cannot_match_integer_one(self):
         value = snapshot()

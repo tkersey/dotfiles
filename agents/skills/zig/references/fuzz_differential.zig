@@ -1,4 +1,4 @@
-//! Zig 0.16 Smith fuzzing template for differential checks.
+//! Zig 0.17.1 Smith fuzzing template for differential checks.
 //! Keep crash corpora in testdata/fuzz/ and reproduce with corpus fixtures.
 
 const std = @import("std");

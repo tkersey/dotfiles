@@ -607,6 +607,16 @@ def canonical_record_id(source: str, record: dict[str, Any]) -> str:
     return value
 
 
+def _index_records_by_id(source: str, records: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
+    by_id: dict[str, dict[str, Any]] = {}
+    for row in records:
+        rid = canonical_record_id(source, row)
+        if rid in by_id:
+            raise ReconcileError(f"{source} reconciliation-index: duplicate canonical id {rid!r}")
+        by_id[rid] = row
+    return by_id
+
+
 def _row_fingerprint(row: dict[str, Any]) -> Any:
     for key in ("projection_fingerprint", "fingerprint", "version"):
         value = row.get(key)
@@ -615,39 +625,98 @@ def _row_fingerprint(row: dict[str, Any]) -> Any:
     return None
 
 
-def _resolve_negative_ledger_fingerprints(
+def _source_index_fingerprint(source: str, row: dict[str, Any]) -> Any:
+    key = {"learnings": "fingerprint", "negative-ledger": "projection_fingerprint"}.get(source)
+    return row.get(key) if key else None
+
+
+def _assert_matching_fingerprint(source: str, record_id: str, actual_fp: Any, reviewed_fp: str) -> None:
+    if (
+        actual_fp is None
+        or isinstance(actual_fp, bool)
+        or not isinstance(actual_fp, (str, int))
+        or str(actual_fp) == ""
+    ):
+        raise ReconcileError(
+            f"eligibility {source} {record_id}: canonical fingerprint unavailable "
+            f"to verify reviewed_fingerprint {reviewed_fp!r}"
+        )
+    if str(actual_fp) != reviewed_fp:
+        raise ReconcileError(
+            f"eligibility {source} {record_id}: reviewed_fingerprint {reviewed_fp!r} "
+            f"does not match canonical record {actual_fp!r}"
+        )
+
+
+def _extract_export_fingerprint(source: str, exported: Any) -> Any:
+    payload = exported.get("payload") if isinstance(exported, dict) else None
+    if not isinstance(payload, dict):
+        return None
+    if source == "learnings":
+        return payload.get("canonical_fingerprint")
+    if source == "negative-ledger":
+        return payload.get("projection_fingerprint")
+    return None
+
+
+def _verify_index_export_consistency(
+    source: str, record_id: str, row: dict[str, Any], exported: Any
+) -> Any:
+    export_fp = _extract_export_fingerprint(source, exported)
+    payload = exported.get("payload") if isinstance(exported, dict) else None
+    row_fp = _source_index_fingerprint(source, row)
+    if row_fp is not None and export_fp is not None and str(row_fp) != str(export_fp):
+        raise ReconcileError(
+            f"eligibility {source} {record_id}: canonical snapshot drifted between "
+            f"reconciliation-index ({row_fp!r}) and native export ({export_fp!r})"
+        )
+    if isinstance(payload, dict) and row.get("status") is not None:
+        exp_status = payload.get("learning_status") if source == "learnings" else payload.get("status")
+        if exp_status is not None and row["status"] != exp_status:
+            raise ReconcileError(
+                f"eligibility {source} {record_id}: status drifted between "
+                f"reconciliation-index ({row['status']!r}) and native export ({exp_status!r})"
+            )
+    return export_fp
+
+
+def _prefetch_verified_exports(
     ledger: str,
+    source: str,
     decisions: dict[str, dict[str, str]],
     records: list[dict[str, Any]],
     *,
     cwd: Path,
     native_args: list[str],
-) -> dict[str, Any]:
-    by_id = {canonical_record_id("negative-ledger", row): row for row in records}
+) -> tuple[dict[str, Any], dict[str, bytes]]:
+    by_id = _index_records_by_id(source, records)
     resolved: dict[str, Any] = {}
+    preloaded: dict[str, bytes] = {}
     for record_id, decision in decisions.items():
-        if decision.get("reviewed_fingerprint") is None:
+        reviewed_fp = decision.get("reviewed_fingerprint")
+        if reviewed_fp is None:
             continue
-        row_fp = _row_fingerprint(by_id[record_id])
+        row = by_id[record_id]
+        row_fp = _source_index_fingerprint(source, row)
         if row_fp is not None:
-            resolved[record_id] = row_fp
-            continue
+            _assert_matching_fingerprint(source, record_id, row_fp, reviewed_fp)
         raw, export_error = native_export(
-            ledger, "negative-ledger", record_id, cwd=cwd, native_args=native_args
+            ledger, source, record_id, cwd=cwd, native_args=native_args
         )
         if export_error or raw is None:
             raise ReconcileError(
-                f"eligibility negative-ledger {record_id}: cannot verify reviewed_fingerprint: "
+                f"eligibility {source} {record_id}: cannot verify reviewed_fingerprint: "
                 f"{export_error or 'native export unavailable'}"
             )
-        exported = parse_json(raw, f"negative-ledger {record_id} native export")
-        note_payload = exported.get("payload") if isinstance(exported, dict) else None
-        if isinstance(note_payload, dict) and note_payload.get("projection_fingerprint") is not None:
-            resolved[record_id] = note_payload["projection_fingerprint"]
-    return resolved
+        exported = parse_json(raw, f"{source} {record_id} native export")
+        export_fp = _verify_index_export_consistency(source, record_id, row, exported)
+        _assert_matching_fingerprint(source, record_id, export_fp, reviewed_fp)
+        resolved[record_id] = export_fp
+        preloaded[record_id] = raw
+    return resolved, preloaded
 
 
-def _resolve_synesthesia_fingerprints(
+def _prefetch_verified_synesthesia(
     adapter: Any,
     decisions: dict[str, dict[str, str]],
     records: list[dict[str, Any]],
@@ -655,16 +724,14 @@ def _resolve_synesthesia_fingerprints(
     cwd: Path,
     layout: Any,
     ledger: str,
-) -> dict[str, Any]:
-    by_id = {canonical_record_id("synesthesia", row): row for row in records}
+) -> tuple[Any, dict[str, Any], dict[str, dict[str, Any]]]:
+    by_id = _index_records_by_id("synesthesia", records)
     resolved: dict[str, Any] = {}
+    preloaded: dict[str, dict[str, Any]] = {}
     resolver = None
     for record_id, decision in decisions.items():
-        if decision.get("reviewed_fingerprint") is None:
-            continue
-        row_fp = _row_fingerprint(by_id[record_id])
-        if row_fp is not None:
-            resolved[record_id] = row_fp
+        reviewed_fp = decision.get("reviewed_fingerprint")
+        if reviewed_fp is None:
             continue
         if resolver is None:
             try:
@@ -679,9 +746,26 @@ def _resolve_synesthesia_fingerprints(
             raise ReconcileError(
                 f"eligibility synesthesia {record_id}: cannot verify reviewed_fingerprint: {exc}"
             ) from exc
-        if isinstance(prepared, dict) and prepared.get("writer_fingerprint") is not None:
-            resolved[record_id] = prepared["writer_fingerprint"]
-    return resolved
+        if not isinstance(prepared, dict):
+            raise ReconcileError(
+                f"eligibility synesthesia {record_id}: invalid prepared snapshot"
+            )
+        if prepared.get("canonical_id") is not None and prepared["canonical_id"] != record_id:
+            raise ReconcileError(
+                f"eligibility synesthesia {record_id}: canonical identity mismatch {prepared['canonical_id']!r}"
+            )
+        row = by_id[record_id]
+        for row_key, prep_key in (("logical_kind", "logical_kind"), ("kind", "physical_kind")):
+            if row.get(row_key) is not None and prepared.get(prep_key) is not None and row[row_key] != prepared[prep_key]:
+                raise ReconcileError(
+                    f"eligibility synesthesia {record_id}: {row_key} drifted between "
+                    f"reconciliation-index ({row[row_key]!r}) and prepared snapshot ({prepared[prep_key]!r})"
+                )
+        writer_fp = prepared.get("writer_fingerprint")
+        _assert_matching_fingerprint("synesthesia", record_id, writer_fp, reviewed_fp)
+        resolved[record_id] = writer_fp
+        preloaded[record_id] = prepared
+    return resolver, resolved, preloaded
 
 
 def validate_eligibility_ids(
@@ -693,7 +777,7 @@ def validate_eligibility_ids(
     verify_fingerprints: bool = True,
 ) -> None:
     for source in eligibility:
-        by_id = {canonical_record_id(source, row): row for row in records[source]}
+        by_id = _index_records_by_id(source, records[source])
         unknown = sorted(set(eligibility[source]) - set(by_id))
         if unknown:
             raise ReconcileError(
@@ -715,21 +799,7 @@ def validate_eligibility_ids(
                     actual_fp = source_fps[record_id]
                 else:
                     actual_fp = _row_fingerprint(by_id[record_id])
-                if (
-                    actual_fp is None
-                    or isinstance(actual_fp, bool)
-                    or not isinstance(actual_fp, (str, int))
-                    or str(actual_fp) == ""
-                ):
-                    raise ReconcileError(
-                        f"eligibility {source} {record_id}: canonical fingerprint unavailable "
-                        f"to verify reviewed_fingerprint {reviewed_fp!r}"
-                    )
-                if str(actual_fp) != reviewed_fp:
-                    raise ReconcileError(
-                        f"eligibility {source} {record_id}: reviewed_fingerprint {reviewed_fp!r} "
-                        f"does not match canonical record {actual_fp!r}"
-                    )
+                _assert_matching_fingerprint(source, record_id, actual_fp, reviewed_fp)
 
 
 def load_synesthesia_adapter(path: Path) -> Any:
@@ -809,7 +879,11 @@ def source_report(
     fallback_show_count: int,
     codex_home: Path | MemoryLayout,
     native_args: list[str] | None = None,
+    preloaded_exports: dict[str, bytes] | None = None,
+    synesthesia_resolver: Any = None,
+    preloaded_prepared: dict[str, dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
+    _index_records_by_id(source, records)
     local_notes, foreign_notes, unresolved_notes, unscoped_notes = partition_notes(
         notes, repository_identity
     )
@@ -830,8 +904,8 @@ def source_report(
     guidance_updates: dict[str, dict[str, Any]] = {}
     update_source_current: dict[str, bool] = {}
 
-    resolver = None
-    if source == "synesthesia" and records:
+    resolver = synesthesia_resolver
+    if source == "synesthesia" and records and resolver is None:
         try:
             resolver = synesthesia_adapter.AdmissionResolver(cwd, codex_home, ledger_bin=ledger)
         except Exception as exc:
@@ -850,10 +924,13 @@ def source_report(
         if not isinstance(logical_kind, str) or not logical_kind:
             raise ReconcileError(f"{source} {record_id}: logical kind missing")
 
+        reviewed_fp = (eligibility.get(record_id) or {}).get("reviewed_fingerprint")
         should_export = source != "learnings" or bool(candidates) or record_id in eligibility
         raw, export_error = None, None
         if should_export and source != "synesthesia":
-            if native_args is None:
+            if preloaded_exports is not None and record_id in preloaded_exports:
+                raw = preloaded_exports[record_id]
+            elif native_args is None:
                 export_error = "managed source selector unavailable"
             else:
                 raw, export_error = native_export(ledger, source, record_id, cwd=cwd, native_args=native_args)
@@ -863,16 +940,30 @@ def source_report(
         scoped_candidates = [candidate for candidate in candidates if candidate.get("id") in scoped_ids]
         note = scoped_candidates[0] if scoped_candidates else None
         if source == "synesthesia":
+            prepared = None
             try:
-                prepared = resolver.prepare(record_id)
+                if preloaded_prepared is not None and record_id in preloaded_prepared:
+                    prepared = preloaded_prepared[record_id]
+                else:
+                    prepared = resolver.prepare(record_id)
                 expected = prepared["writer_fingerprint"]
                 note = notes_by_fingerprint.get(expected)
                 if note and isinstance(note.get("id"), str):
                     exact_export_ids.add(note["id"])
             except Exception as exc:
                 export_error = f"synesthesia adapter: {exc}"
+            if reviewed_fp is not None:
+                if export_error or not isinstance(prepared, dict):
+                    raise ReconcileError(
+                        f"eligibility synesthesia {record_id}: cannot verify reviewed_fingerprint: "
+                        f"{export_error or 'prepared snapshot unavailable'}"
+                    )
+                _assert_matching_fingerprint("synesthesia", record_id, prepared.get("writer_fingerprint"), reviewed_fp)
         elif raw is not None:
             current_export = parse_json(raw, f"{source} {record_id} native export")
+            if reviewed_fp is not None:
+                export_fp = _verify_index_export_consistency(source, record_id, record, current_export)
+                _assert_matching_fingerprint(source, record_id, export_fp, reviewed_fp)
             predecessor_candidates = []
             exact_candidates = []
             for candidate in candidates:
@@ -941,6 +1032,12 @@ def source_report(
                 kind = note.get("kind") if note else logical_kind
                 if isinstance(kind, str):
                     expected = writer_fingerprint(source, kind, raw)
+
+        elif reviewed_fp is not None:
+            raise ReconcileError(
+                f"eligibility {source} {record_id}: cannot verify reviewed_fingerprint: "
+                f"{export_error or 'native export unavailable'}"
+            )
 
         row = classify_record(
                 record_id=record_id,
@@ -1113,17 +1210,19 @@ def reconcile(args: argparse.Namespace) -> dict[str, Any]:
             records = source_records(ledger, source, cwd=cwd, limit=args.limit, native_args=native_args)
             result["canonical_records"] = len(records)
             result["repository_identity"] = repository_identity
+            preloaded_exports: dict[str, bytes] = {}
             stage = "canonical-eligibility"
             store_map = {source: selected_store_id} if selected_store_id is not None else None
             validate_eligibility_ids(
                 {source: eligibility[source]},
                 {source: records},
                 store_ids=store_map,
-                verify_fingerprints=(source == "learnings"),
+                verify_fingerprints=False,
             )
-            if source == "negative-ledger":
-                neg_fps = _resolve_negative_ledger_fingerprints(
+            if source in {"learnings", "negative-ledger"}:
+                resolved_fps, preloaded_exports = _prefetch_verified_exports(
                     ledger,
+                    source,
                     eligibility[source],
                     records,
                     cwd=cwd,
@@ -1133,7 +1232,7 @@ def reconcile(args: argparse.Namespace) -> dict[str, Any]:
                     {source: eligibility[source]},
                     {source: records},
                     store_ids=store_map,
-                    fingerprints={source: neg_fps},
+                    fingerprints={source: resolved_fps},
                 )
         except (ReconcileError, AdapterError, KeyError, OSError) as exc:
             records = None
@@ -1173,6 +1272,13 @@ def reconcile(args: argparse.Namespace) -> dict[str, Any]:
             result["diagnostics"].append({"stage": stage, "error": str(exc)})
 
         adapter = None
+        syn_resolver = None
+        preloaded_prepared: dict[str, dict[str, Any]] = {}
+        effective_cwd = (
+            Path(result["storage_context"]["root"])
+            if source == "synesthesia" and isinstance(result.get("storage_context"), dict) and result["storage_context"].get("root")
+            else cwd
+        )
         needs_syn_fp = source == "synesthesia" and any(
             decision.get("reviewed_fingerprint") is not None
             for decision in eligibility[source].values()
@@ -1189,11 +1295,11 @@ def reconcile(args: argparse.Namespace) -> dict[str, Any]:
                     adapter = load_synesthesia_adapter(
                         SKILLS_ROOT / "memory-source-notes/scripts/synesthesia_memory_note.py"
                     )
-                    syn_fps = _resolve_synesthesia_fingerprints(
+                    syn_resolver, syn_fps, preloaded_prepared = _prefetch_verified_synesthesia(
                         adapter,
                         eligibility[source],
                         records,
-                        cwd=Path(result["storage_context"]["root"]),
+                        cwd=effective_cwd,
                         layout=layout,
                         ledger=ledger,
                     )
@@ -1218,15 +1324,23 @@ def reconcile(args: argparse.Namespace) -> dict[str, Any]:
                     stored, invalid, _, _ = adapter.load_stored_notes(layout, ledger_bin=ledger)
                     if invalid:
                         raise ReconcileError("synesthesia stored-note validation failed")
+                    note_pairs = {(note.get("id"), note.get("fingerprint")) for note in notes}
                     if {note.get("id") for note in notes} != {note.id for note in stored}:
                         raise ReconcileError("synesthesia note inventory mismatch")
+                    if syn_resolver is not None and hasattr(syn_resolver, "notes"):
+                        resolver_pairs = {(note.id, note.fingerprint) for note in syn_resolver.notes}
+                        if note_pairs != resolver_pairs:
+                            raise ReconcileError("synesthesia note inventory drifted during reconciliation")
                     standalone = {note.id for note in stored if note.validation_profile == "stored-legacy-corridor-v1"}
                 result.update(source_report(
-                    source, records, notes, ledger=ledger, cwd=cwd, eligibility=eligibility[source],
+                    source, records, notes, ledger=ledger, cwd=effective_cwd, eligibility=eligibility[source],
                     compiled_corpus=compiled_corpus, unreadable_phase2=unreadable_phase2,
                     synesthesia_adapter=adapter, repository_identity=repository_identity,
                     standalone_note_ids=standalone, fallback_show_count=show_count,
                     codex_home=layout, native_args=native_args,
+                    preloaded_exports=preloaded_exports,
+                    synesthesia_resolver=syn_resolver,
+                    preloaded_prepared=preloaded_prepared,
                 ))
             except (ReconcileError, AdapterError, LayoutError, OSError, ValueError, KeyError) as exc:
                 result["diagnostics"].append({"stage": "reconciliation", "error": str(exc)})

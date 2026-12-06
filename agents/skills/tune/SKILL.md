@@ -184,7 +184,8 @@ For a catalog/disclosure, observation-authority, or cross-workflow change, use t
 relevant cases in [workflow-probes.md](references/workflow-probes.md) as package
 validation, not a startup checklist. An explicitly requested review-economy or
 review-context evaluation uses [review-economy.md](references/review-economy.md)
-within the agent-performance route; it grants no production review credit.
+via `$cybernating` ([evaluation.md](../cybernating/references/evaluation.md))
+rather than a parallel optimizer in Tune; it grants no production review credit.
 
 <a id="progressive-disclosure"></a>
 Progressive disclosure: [authoring.md](authoring.md#progressive-disclosure).

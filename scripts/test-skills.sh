@@ -28,6 +28,7 @@ EXTRA_SUITES=(
   zig-examples
   ledger-upgrade
   elenctic-browser
+  elenctic-native-browser
   extract-taste
   cc
   cas-native
@@ -90,7 +91,7 @@ if [[ -n "$SEQ_BIN" ]]; then
   fi
 fi
 ZIG_BIN="${ZIG_BIN:-$(command -v zig 2>/dev/null || true)}"
-JAQ_BIN="${JAQ_BIN:-$(command -v jaq 2>/dev/null || true)}"
+JAQ_BIN="${JAQ_BIN:-$(command -v jaq 2>/dev/null || command -v jq 2>/dev/null || true)}"
 CODEX_BIN="${CODEX_BIN:-$(command -v codex 2>/dev/null || true)}"
 
 PASSED=()
@@ -111,12 +112,47 @@ require_bin() {
   fi
 }
 
+probe_elenctic_chromium() {
+  local rc=0
+  uv run --no-project --with playwright python -I -c '
+import os, sys
+from playwright.sync_api import sync_playwright
+
+exe = os.environ.get("ELENCTIC_CHROMIUM") or None
+if exe and not os.path.exists(exe):
+    print(f"SKIP: ELENCTIC_CHROMIUM does not exist: {exe}")
+    sys.exit(77)
+try:
+    with sync_playwright() as p:
+        browser = p.chromium.launch(executable_path=exe, headless=True, args=["--no-sandbox"])
+        browser.close()
+except Exception as exc:
+    msg = str(exc)
+    missing_markers = (
+        "Executable doesn'\''t exist",
+        "Please run the following command to download new browsers",
+        "Failed to launch: Error: spawn",
+        "No such file or directory",
+    )
+    if any(m in msg for m in missing_markers):
+        print("SKIP: Chromium browser unavailable for Playwright (set ELENCTIC_CHROMIUM or install playwright chromium)")
+        sys.exit(77)
+    print(f"error: Playwright Chromium probe failed: {msg}", file=sys.stderr)
+    sys.exit(1)
+' || rc=$?
+  return "$rc"
+}
+
 run_integrity() {
   bash -n "$ROOT/install" &&
-  uv run --no-project --with pyyaml python - "$ROOT" "$LEDGER_BIN" "$SEQ_BIN" <<'PY'
+  uv run --no-project --with pyyaml python -I - "$ROOT" "$LEDGER_BIN" "$SEQ_BIN" <<'PY'
 import json, os, re, subprocess, sys, tomllib
 from pathlib import Path
 import yaml
+
+def check(cond: bool, msg: str) -> None:
+    if not cond:
+        raise SystemExit(f"integrity error: {msg}")
 
 root = Path(sys.argv[1]).resolve()
 ledger_bin, seq_bin = sys.argv[2], sys.argv[3]
@@ -135,12 +171,12 @@ for p in files:
     if p.suffix == ".toml":
         text = p.read_text(encoding="utf-8")
         tomllib.loads(text)
-        assert "sandbox_mode" in text, f"missing sandbox_mode in {p.relative_to(root)}"
+        check("sandbox_mode" in text, f"missing sandbox_mode in {p.relative_to(root)}")
         for m in re.finditer(r"(?<![~/.])agents/skills/[^\s\"'`,)]+", text):
-            raise AssertionError(f"bare relative skill path in {p.relative_to(root)}: {m.group(0)}")
+            raise SystemExit(f"integrity error: bare relative skill path in {p.relative_to(root)}: {m.group(0)}")
         for m in re.finditer(r"~/\.agents/skills/([A-Za-z0-9._/-]+)", text):
             rel = m.group(1).rstrip(".,;:)")
-            assert (skills_dir / rel).exists(), f"missing skill target in {p.relative_to(root)}: {rel}"
+            check((skills_dir / rel).exists(), f"missing skill target in {p.relative_to(root)}: {rel}")
     elif p.suffix == ".json":
         json.loads(p.read_text(encoding="utf-8"))
     elif p.suffix in {".yaml", ".yml"}:
@@ -159,12 +195,13 @@ for skill_md in sorted(skills_dir.glob("*/SKILL.md")):
             fm = False; continue
         if not fm:
             body_count += 1
-    assert body_count <= 500, f"{skill_md.relative_to(root)} exceeds 500 body lines ({body_count})"
+    check(body_count <= 500, f"{skill_md.relative_to(root)} exceeds 500 body lines ({body_count})")
     oy = skill_md.parent / "agents" / "openai.yaml"
-    assert oy.exists(), f"missing {oy.relative_to(root)}"
+    check(oy.exists(), f"missing {oy.relative_to(root)}")
     doc = yaml.safe_load(oy.read_text(encoding="utf-8")) or {}
-    assert isinstance(doc.get("policy", {}).get("allow_implicit_invocation"), bool), (
-        f"missing boolean policy.allow_implicit_invocation in {oy.relative_to(root)}"
+    check(
+        isinstance(doc.get("policy", {}).get("allow_implicit_invocation"), bool),
+        f"missing boolean policy.allow_implicit_invocation in {oy.relative_to(root)}",
     )
 
 manifest_entries = set()
@@ -173,7 +210,7 @@ for mpath in sorted(skills_dir.glob("*/definitions/manifest.json")):
     for kind in ("ledger", "seq"):
         for item in mdoc.get(kind, []):
             target = (mpath.parent / item["path"]).resolve()
-            assert target.exists(), f"missing manifest target: {mpath.relative_to(root)} -> {item['path']}"
+            check(target.exists(), f"missing manifest target: {mpath.relative_to(root)} -> {item['path']}")
             manifest_entries.add(target)
 
 skipped_native = []
@@ -181,10 +218,10 @@ ledger_defs = sorted(skills_dir.glob("*/definitions/ledger/*.json"))
 ledger_ok = bool(ledger_bin and os.access(ledger_bin, os.X_OK))
 for dpath in ledger_defs:
     resolved = dpath.resolve()
-    assert resolved in manifest_entries, f"unlisted ledger definition: {dpath.relative_to(root)}"
+    check(resolved in manifest_entries, f"unlisted ledger definition: {dpath.relative_to(root)}")
     if ledger_ok:
         res = json.loads(subprocess.check_output([ledger_bin, "definition", "check", "--definition", str(resolved), "--format", "json"]))
-        assert res["valid"] is True, f"invalid ledger definition: {dpath.relative_to(root)}"
+        check(res["valid"] is True, f"invalid ledger definition: {dpath.relative_to(root)}")
 if ledger_defs and not ledger_ok:
     skipped_native.append(f"ledger ({len(ledger_defs)} definitions)")
 
@@ -192,10 +229,10 @@ seq_defs = sorted(skills_dir.glob("*/definitions/seq/*.json"))
 seq_ok = bool(seq_bin and os.access(seq_bin, os.X_OK))
 for dpath in seq_defs:
     resolved = dpath.resolve()
-    assert resolved in manifest_entries, f"unlisted seq definition: {dpath.relative_to(root)}"
+    check(resolved in manifest_entries, f"unlisted seq definition: {dpath.relative_to(root)}")
     if seq_ok:
         res = json.loads(subprocess.check_output([seq_bin, "definition", "check", "--definition", str(resolved), "--format", "json"]))
-        assert res["valid"] is True, f"invalid seq definition: {dpath.relative_to(root)}"
+        check(res["valid"] is True, f"invalid seq definition: {dpath.relative_to(root)}")
 if seq_defs and not seq_ok:
     skipped_native.append(f"seq ({len(seq_defs)} definitions)")
 
@@ -251,13 +288,14 @@ for p in md_files:
                 continue
             pp, _, frag = target.partition("#")
             dest = p if not pp else (p.parent / pp).resolve()
-            assert dest.exists(), f"{p.relative_to(root)}:{idx}: missing target {target}"
+            check(dest.exists(), f"{p.relative_to(root)}:{idx}: missing target {target}")
             if frag and dest.is_file() and dest.suffix == ".md":
                 cache.setdefault(dest, index_anchors(dest))
-                assert frag in cache[dest] or frag.lower() in cache[dest], (
-                    f"{p.relative_to(root)}:{idx}: missing anchor {target}"
+                check(
+                    frag in cache[dest] or frag.lower() in cache[dest],
+                    f"{p.relative_to(root)}:{idx}: missing anchor {target}",
                 )
-    assert fence is None, f"unclosed fence in {p.relative_to(root)}"
+    check(fence is None, f"unclosed fence in {p.relative_to(root)}")
 
 if skipped_native:
     print(
@@ -306,7 +344,7 @@ dispatch_suite() {
       ;;
     review-fold)
       require_bin ledger "$LEDGER_BIN" || return 77
-      require_bin jaq "$JAQ_BIN" || return 77
+      require_bin "jaq or jq" "$JAQ_BIN" || return 77
       node "$SKILLS/review-fold/tests/test-counterexample-admission.mjs" &&
         JAQ_BIN="$JAQ_BIN" bash "$SKILLS/review-fold/tests/test-counterexample-corpus.sh"
       ;;
@@ -318,7 +356,7 @@ dispatch_suite() {
       ;;
     zig) run_pytest zig "$SKILLS/zig/tests" ;;
     actuating-fast)
-      require_bin jaq "$JAQ_BIN" || return 77
+      require_bin "jaq or jq" "$JAQ_BIN" || return 77
       node "$SKILLS/actuating/tests/test-auxiliary-discovery.mjs" &&
         node "$SKILLS/actuating/tests/test-construction-core.mjs" &&
         node "$SKILLS/actuating/tests/test-instruction-routing.mjs" &&
@@ -334,7 +372,7 @@ dispatch_suite() {
       ;;
     actuating-reconciler)
       require_bin ledger "$LEDGER_BIN" || return 77
-      require_bin jaq "$JAQ_BIN" || return 77
+      require_bin "jaq or jq" "$JAQ_BIN" || return 77
       LEDGER_BIN="$LEDGER_BIN" JAQ_BIN="$JAQ_BIN" bash "$SKILLS/actuating/tests/test-reconciler-contract.sh"
       ;;
     zig-examples)
@@ -347,16 +385,7 @@ dispatch_suite() {
       LEDGER_BIN="$LEDGER_BIN" run_pytest ledger-upgrade "$SKILLS/ledger/tests/test_owner_upgrade.py"
       ;;
     elenctic-browser)
-      if ! uv run --no-project --with playwright python -c '
-import os, sys
-from playwright.sync_api import sync_playwright
-with sync_playwright() as p:
-    exe = os.environ.get("ELENCTIC_CHROMIUM") or p.chromium.executable_path
-    sys.exit(0 if exe and os.path.exists(exe) else 1)
-' >/dev/null 2>&1; then
-        echo "SKIP: Chromium browser unavailable for Playwright (set ELENCTIC_CHROMIUM or install playwright chromium)"
-        return 77
-      fi
+      probe_elenctic_chromium || return $?
       uv run --no-project --with pytest --with playwright pytest -q \
         -o "cache_dir=$CACHE_ROOT/pytest-elenctic-browser" \
         "$SKILLS/elenctic/tests/test_browser_cleanup.py" \
@@ -364,6 +393,12 @@ with sync_playwright() as p:
         "$SKILLS/elenctic/tests/test_report_browser.py" \
         "$SKILLS/elenctic/tests/test_report_dom.py" \
         "$SKILLS/elenctic/tests/test_resolution_browser.py"
+      ;;
+    elenctic-native-browser)
+      probe_elenctic_chromium || return $?
+      ELENCTIC_NATIVE_BROWSER=1 PYTHONPATH="$SKILLS/elenctic/tests" \
+        uv run --no-project --with playwright python -m unittest \
+        test_resolution_browser.NativeResolutionTests.test_native_refresh -v
       ;;
     cc) uv run --no-project python -I "$SKILLS/cc/tests/test_cc.py" ;;
     cas-native)

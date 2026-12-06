@@ -146,6 +146,8 @@ def match_names(patterns):
             out.append(s)
     return sorted(out)
 
+truncated_files = set()
+
 def grep(pattern):
     rx = re.compile(pattern, re.I)
     hits = []
@@ -160,10 +162,13 @@ def grep(pattern):
                     continue
                 with os.fdopen(fd, 'rb') as handle:
                     fd = -1
-                    raw = handle.read(max_file_bytes)
+                    raw = handle.read(max_file_bytes + 1)
             finally:
                 if fd >= 0:
                     os.close(fd)
+            if len(raw) > max_file_bytes:
+                truncated_files.add(str(p))
+                raw = raw[:max_file_bytes]
             lines = raw.decode('utf-8', errors='ignore').splitlines()
         except OSError:
             continue
@@ -177,6 +182,7 @@ def grep(pattern):
 out = {
   'root': str(Path.cwd()),
   'max_depth': max_depth,
+  'max_file_bytes': max_file_bytes,
   'filters': sorted(filters),
   'note': 'Inventory only; not proof of safe deletion.',
   'manifests': match_names([r'package\.json$', r'pnpm-workspace\.yaml$', r'turbo\.json$', r'nx\.json$', r'Makefile$', r'justfile$', r'pyproject\.toml$', r'go\.mod$', r'Cargo\.toml$', r'pom\.xml$', r'build\.gradle', r'Dockerfile$', r'compose\.ya?ml$', r'\.tf$']),
@@ -192,6 +198,7 @@ if 'single-impl' in filters:
     out['single_impl_clues'] = grep(r'interface [A-Z][A-Za-z0-9_]*|abstract class|implements [A-Z][A-Za-z0-9_]*|protocol [A-Z][A-Za-z0-9_]*|trait [A-Z][A-Za-z0-9_]*|class .*Service|class .*Repository|type .* interface')
 if 'proof-commands' in filters:
     out['proof_command_clues'] = grep(r'"(test|check|lint|typecheck|build|verify)[^"]*"\s*:|pytest|go test|cargo test|mvn test|gradle test|tsc|vitest|jest|playwright|cypress')
+out['truncated_files'] = sorted(truncated_files)
 print(json.dumps(out, indent=2))
 PY_REDUCE_SCAN_JSON
   exit 0

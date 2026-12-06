@@ -1,4 +1,4 @@
-//! Allocation-failure coverage template for Zig 0.16.x.
+//! Allocation-failure coverage template for Zig 0.17.1.
 
 const std = @import("std");
 

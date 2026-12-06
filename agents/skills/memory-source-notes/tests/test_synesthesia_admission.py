@@ -379,11 +379,35 @@ class AdmissionTests(unittest.TestCase):
                 A.generate_memory_digest(self.home, output=case_default, **kwargs)
         default_path.parent.mkdir(parents=True, exist_ok=True)
         default_path.write_text("existing\n", encoding="utf-8")
-        hardlink = Path(self.temp.name) / "default-hardlink.md"
+        ext_dir = Path(self.temp.name) / "external-shared"
+        ext_dir.mkdir(exist_ok=True)
+        ext_dir.chmod(0o755)
+        hardlink = ext_dir / "default-hardlink.md"
         hardlink.hardlink_to(default_path)
-        for target in (case_default, hardlink):
+        existing_aliases = [hardlink]
+        if A._safe_samefile(default_path, case_default):
+            existing_aliases.append(case_default)
+        for target in existing_aliases:
             with self.subTest(target=target, phase="existing"), self.assertRaises(A.ValidationError):
                 A.generate_memory_digest(self.home, output=target, include_inactive=False)
+        # Full export via external hardlink detaches the hardlink without mutating default_path
+        # or chmodding the unowned external directory.
+        default_path.parent.chmod(0o755)
+        with patch.object(A, "_require_synesthesia_validator", return_value=Path("/test/ledger")):
+            written = A.generate_memory_digest(self.home, output=hardlink, generated_at="2026-10-01T00:00:00Z")
+            self.assertEqual(written["status"], "written")
+            self.assertEqual(ext_dir.stat().st_mode & 0o777, 0o755)
+            self.assertFalse(A._safe_samefile(default_path, hardlink))
+            self.assertEqual(default_path.read_text(encoding="utf-8"), "existing\n")
+            cached = A.generate_memory_digest(self.home, output=hardlink, generated_at="2026-10-01T00:01:00Z")
+            self.assertEqual(cached["status"], "current")
+            nested = ext_dir / "new-a" / "new-b" / "export.md"
+            A.generate_memory_digest(self.home, output=nested, generated_at="2026-10-01T00:02:00Z")
+            self.assertEqual(ext_dir.stat().st_mode & 0o777, 0o755)
+            self.assertEqual((ext_dir / "new-a").stat().st_mode & 0o777, 0o700)
+            self.assertEqual((ext_dir / "new-a" / "new-b").stat().st_mode & 0o777, 0o700)
+            A.generate_memory_digest(self.home, generated_at="2026-10-01T00:03:00Z")
+            self.assertEqual(default_path.parent.stat().st_mode & 0o777, 0o700)
 
     def test_digest_cache_checks_requested_render_mode_and_limit(self):
         self.layout.notes_dir.mkdir(parents=True, exist_ok=True)

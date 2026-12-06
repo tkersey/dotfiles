@@ -326,12 +326,17 @@ local branch.
 ### Branches
 
 Delete the remote branch only when its live ref still equals the landed head OID
-and the head repository is the intended deletion target. Delete the local branch atomically conditioned on the landed head OID
-(`git update-ref -d "refs/heads/$head_ref" "$landed_oid"`) only after
-re-confirming no worktree checks out `refs/heads/$head_ref` (hold deletion when
-concurrent checkout cannot be excluded) and the current worktree is on the
-updated base branch; remove stale `branch.$head_ref` tracking config only if the
-ref remains absent.
+and the head repository is the intended deletion target. Delete the local branch
+atomically without dereferencing symrefs (`git update-ref --no-deref -d
+"refs/heads/$head_ref" "$landed_oid"`) only after a fail-closed check (never a
+negated pipeline) confirms the ref is direct, no worktree attaches to or reserves
+`refs/heads/$head_ref` (including mid-rebase/stacked `--update-refs`/bisect
+detached worktrees and bare `HEAD` across `files` and `reftable`), and the
+current worktree is on the updated base branch. Because Git CLI has no atomic
+transaction spanning refs and `.git/config`, preserve `branch.$head_ref.*`
+config unless exclusive repository access is established and exact absence is
+verified (`git show-ref --exists` exit `2`), unsetting only pre-snapshotted
+exact `(key, value)` entries.
 
 If an exact requested ref is already absent, report `already-absent` as a
 successful no-op; never claim that this landing deleted it.
