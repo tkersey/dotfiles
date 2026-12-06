@@ -1982,7 +1982,7 @@ class ServerTests(unittest.TestCase):
 
     def test_unknown_process_observation_cannot_erase_record(self):
         self.data.mkdir(mode=0o700)
-        record = {"pid": os.getpid(), "data_dir": str(self.data), "domain": server.observation_domain()}
+        record = {"pid": 4242, "data_dir": str(self.data), "domain": server.observation_domain()}
         server.atomic_json(self.data / "server.json", record)
         with patch.object(server, "alive", return_value=True), \
                 patch.object(server, "linux_stat", side_effect=PermissionError("unavailable")), \
@@ -1999,12 +1999,12 @@ class ServerTests(unittest.TestCase):
     def test_zombie_and_exit_during_identity_are_stopped_not_unknown(self):
         self.data.mkdir(mode=0o700)
         domain = server.observation_domain()
-        pid = os.getpid()
+        pid = 4242
         if sys.platform == "linux":
-            witness = {"boot":domain["boot"], "start_ticks":server.linux_generation(pid)[1]}
+            witness = {"boot": domain["boot"], "start_ticks": "33"}
         else:
-            witness = {"pgid":pid,"started":"recorded start","command":"catcafe"}
-        record = {"pid":pid,"data_dir":str(self.data),"domain":domain,"process":witness}
+            witness = {"pgid": pid, "started": "recorded start", "command": "catcafe"}
+        record = {"pid": pid, "data_dir": str(self.data), "domain": domain, "process": witness}
         server.atomic_json(self.data / "server.json", record)
         with patch.object(server, "alive", return_value=True), \
                 patch.object(server, "linux_stat", return_value={"state": "Z"}), \
@@ -2016,6 +2016,7 @@ class ServerTests(unittest.TestCase):
             signal_.assert_not_called()
         self.assertIsNone(server.read_state(self.data))
         with patch.object(server, "process_liveness", side_effect=["running", "stopped"]), \
+                patch.object(server, "linux_generation", return_value=(domain.get("boot"), "33")), \
                 patch.object(server, "ours", return_value=False):
             self.assertEqual(server.ownership(record), "stopped")
 
@@ -2094,6 +2095,39 @@ class ServerTests(unittest.TestCase):
         finally:
             server.reconcile(self.data,"synthetic spawn record; no child exists",
                              expected_record=server.record_digest(state))
+
+    def test_darwin_generation_helpers_refuse_foreign_domain_and_blank_started(self):
+        foreign = {"pid": 4242, "data_dir": str(self.data),
+                   "domain": {"platform": "linux", "boot": "b1", "pid_ns": "p1", "net_ns": "n1"},
+                   "process": {"pgid": 4242, "started": "Mon Jan 1 00:00:00 2026", "command": "/bin/catcafe"}}
+        blank = {"pid": 4242, "data_dir": str(self.data),
+                 "domain": {"platform": "darwin"},
+                 "process": {"pgid": 4242, "started": "   ", "command": "/bin/catcafe"}}
+        empty = {**blank, "process": {"pgid": 4242, "started": "", "command": "/bin/catcafe"}}
+        with patch.object(server.sys, "platform", "darwin"), \
+                patch.object(server, "observation_domain", return_value={"platform": "darwin"}), \
+                patch.object(server, "ps", side_effect=AssertionError("must not invoke ps")), \
+                patch.object(server, "process_identity", side_effect=AssertionError("must not inspect pid")):
+            self.assertFalse(server.same_darwin_start(foreign))
+            self.assertFalse(server.superseded(foreign))
+            self.assertFalse(server.same_darwin_start(blank))
+            self.assertFalse(server.same_darwin_start(empty))
+            self.data.mkdir(mode=0o700)
+            server.atomic_json(self.data / "server.json", foreign)
+            res = server.reconcile(self.data, "foreign linux host record",
+                                   expected_record=server.record_digest(foreign))
+            self.assertEqual(res["status"], "reconciled")
+
+    def test_empty_archive_flag_is_rejected(self):
+        # Populate the verified cache first so install() cannot mask an empty archive via cache reuse.
+        server.install(self.archive)
+        for flag in ("", "   "):
+            with self.subTest(archive=flag), self.assertRaisesRegex(server.ServerError, "--archive is empty"):
+                server.install(flag)
+            out = io.StringIO()
+            with self.subTest(cli=flag), contextlib.redirect_stdout(out):
+                self.assertEqual(server.main(["start", "--data-dir", str(self.data), "--archive", flag]), 1)
+                self.assertEqual(json.loads(out.getvalue())["status"], "error")
 
     def test_unsupported_platform_is_reported(self):
         with patch.object(server.sys, "platform", "win32"):

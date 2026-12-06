@@ -409,6 +409,10 @@ def verify_install(home, expected):
 
 def install(archive=None):
     """Publish one verified archive and members; verify bytes again on reuse."""
+    if archive is not None and not (
+            isinstance(archive, (str, os.PathLike)) and isinstance(os.fspath(archive), str) and
+            os.fspath(archive).strip()):
+        raise ServerError("--archive is empty")
     system, machine = target()
     expected = ARCHIVES[(system, machine)]
     # Distinguish this layout from the old marker-only experimental cache.
@@ -803,7 +807,7 @@ def superseded(state):
         # A process's start time never changes: another lstart for the
         # recorded PID (read with LC_ALL=C TZ=UTC0) means the original exited.
         witness = state.get("process")
-        if not complete_process_witness(state, witness):
+        if not same_domain(state) or not complete_process_witness(state, witness):
             return False
         current = process_identity(state["pid"])
         return (isinstance(current, dict) and isinstance(current.get("started"), str) and
@@ -1394,8 +1398,9 @@ def same_darwin_start(state):
     the recorded start time, even while its command is unreadable mid-exit.
     Enough for continued observation, never authority to signal."""
     witness = state.get("process")
-    if (sys.platform != "darwin" or not isinstance(witness, dict) or
-            not isinstance(witness.get("started"), str) or not valid_pid(state.get("pid"))):
+    if (sys.platform != "darwin" or not same_domain(state) or not isinstance(witness, dict) or
+            not isinstance(witness.get("started"), str) or not witness["started"].strip() or
+            not valid_pid(state.get("pid"))):
         return False
     done = ps(state["pid"], "lstart")
     return done.returncode == 0 and " ".join(done.stdout.split()) == witness["started"]
@@ -1639,6 +1644,8 @@ def run(raw):
         if args.data_dir is not None and not args.data_dir.strip():
             # An unset variable must not silently select the default server.
             raise ServerError("--data-dir is empty")
+        if args.archive is not None and not args.archive.strip():
+            raise ServerError("--archive is empty")
         data = canonical_data_dir(default_data_dir() if args.data_dir is None else args.data_dir)
         ports = {label: getattr(args, label + "_port") for label in PORTS}
         if args.command == "start":

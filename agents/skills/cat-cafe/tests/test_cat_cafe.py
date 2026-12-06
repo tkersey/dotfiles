@@ -696,6 +696,51 @@ class Tests(unittest.TestCase):
         with self.assertRaises(ContractError):
             Client("https://example.com/path", "w", "p")
 
+    def test_client_rejects_port_zero(self):
+        for url in ("http://127.0.0.1:0", "http://127.0.0.1:00", "http://[::1]:0",
+                    "https://example.invalid:0"):
+            with self.subTest(url=url), self.assertRaises(ContractError):
+                Client(url, "w", "p")
+
+    def test_empty_args_and_args_file_flags_are_rejected_locally(self):
+        env = {"CAT_CAFE_URL": "http://127.0.0.1:8000", "CAT_CAFE_WORKSPACE": "w",
+               "CAT_CAFE_PROJECT": "p"}
+        for argv in (["traces.search", "--args", ""],
+                     ["traces.search", "--args-file", ""],
+                     ["traces.search", "--args-file", "   "]):
+            out = io.StringIO()
+            with self.subTest(argv=argv), patch.dict(os.environ, env, clear=True), \
+                    patch.object(Client, "_request", side_effect=AssertionError("must not send")), \
+                    redirect_stdout(out):
+                self.assertEqual(main(argv), 2)
+                self.assertEqual(json.loads(out.getvalue())["status"], "rejected")
+
+    def test_admit_measurement_marks_unreadable_capture_body_inconsistent(self):
+        import hashlib
+        import cat_cafe
+        data = {"id": "j1", "status": "completed",
+                "scores": [{"metric_name": "m", "score_type": "binary", "score": 1}]}
+        bad_utf8 = b"\xff\xfe"
+        bad_json = b"{not-json"
+        cases = (
+            ("invalid_base64", {"encoding": "base64", "body": "!!!not-base64!!!",
+                                "bytes": 1, "sha256": "0" * 64, "complete": True, "http_status": 200}),
+            ("invalid_utf8", {"encoding": "base64", "body": base64.b64encode(bad_utf8).decode(),
+                              "bytes": len(bad_utf8), "sha256": hashlib.sha256(bad_utf8).hexdigest(),
+                              "complete": True, "http_status": 200}),
+            ("malformed_json", {"encoding": "base64", "body": base64.b64encode(bad_json).decode(),
+                                "bytes": len(bad_json), "sha256": hashlib.sha256(bad_json).hexdigest(),
+                                "complete": True, "http_status": 200}),
+        )
+        for label, capture in cases:
+            with self.subTest(label=label):
+                decision = cat_cafe.admit_measurement(
+                    {"operation": "jobs.get", "status": "unverified_measurement",
+                     "data": data, "capture": capture},
+                    {"job_id": "j1"})
+                self.assertTrue(decision.get("status_inconsistent"), decision)
+                self.assertIn("projection_rejected", decision)
+
 
 if __name__ == "__main__":
     unittest.main()

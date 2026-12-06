@@ -1961,6 +1961,54 @@ class ContractTests(unittest.TestCase):
                 self.assertEqual(view["completed"][0]["result"]["status"], "rejected")
                 self.assertEqual(view, cli.stored(path))
 
+    def test_empty_cli_path_flags_fail_closed(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "run.sqlite"
+            cli.initialize(path, self.cat_program())
+            self.store(path, START, 0)
+            for flag in ("", "   "):
+                with self.subTest(cmd="show", out=flag), \
+                        contextlib.redirect_stdout(io.StringIO()) as printed:
+                    self.assertEqual(cli.main(["show", str(path), "--id", "1.0", "--out", flag]), 1)
+                    self.assertEqual(cli.decode(printed.getvalue())["status"], "error")
+                with self.subTest(cmd="cat-cafe-auth", auth=flag), \
+                        contextlib.redirect_stdout(io.StringIO()) as printed:
+                    self.assertEqual(cli.main(["cat-cafe", str(path), "--revision", "1", "--id", "1.0",
+                                               "--cat-cafe-dir", str(CAT_DIR), "--authorization", flag]), 1)
+                    self.assertEqual(cli.decode(printed.getvalue())["status"], "error")
+                with self.subTest(cmd="load_cat_cafe", dir=flag):
+                    prev = os.getcwd()
+                    try:
+                        os.chdir(CAT_DIR)
+                        with self.assertRaises(ValueError):
+                            cli.load_cat_cafe(flag)
+                    finally:
+                        os.chdir(prev)
+                with self.subTest(cmd="simulate-dir", dir=flag), \
+                        contextlib.redirect_stdout(io.StringIO()) as printed:
+                    prog = Path(tmp) / "prog.json"
+                    trace = Path(tmp) / "trace.json"
+                    prog.write_text(cli.encode(self.cat_program()))
+                    trace.write_text("[]")
+                    self.assertEqual(cli.main(["simulate", str(prog), str(trace),
+                                               "--cat-cafe-dir", flag]), 1)
+                    self.assertEqual(cli.decode(printed.getvalue())["status"], "error")
+            self.assertEqual(cli.stored(path)["revision"], 1)
+
+    def test_port_zero_origin_rejected_before_claim(self):
+        with tempfile.TemporaryDirectory() as tmp, \
+                patch.dict(os.environ, {**ENV, "CAT_CAFE_URL": "http://127.0.0.1:0"}, clear=True):
+            path = Path(tmp) / "run.sqlite"
+            run = cli.initialize(path, self.cat_program("jobs.submit", {"body": {}}))["run"]
+            self.store(path, START, 0)
+            with self.assertRaises(ValueError):
+                cli.dispatch_cat_cafe(path, 1, "1.0", CAT_DIR,
+                                      {**grant(run, "1.0", "jobs.submit", {"body": {}}),
+                                       "scope": {**SCOPE, "origin": "http://127.0.0.1:0"}})
+            view = cli.stored(path)
+            self.assertEqual(view["revision"], 1)
+            self.assertEqual(view["claimed"], [])
+
     def test_parser(self):
         for text in ('{"a":1,"a":2}', '{"a":1.0}', '{"a":9223372036854775808}'):
             with self.assertRaises(ValueError):

@@ -313,7 +313,8 @@ class Client:
         try:
             # urlsplit defers port parsing, and an unencodable host fails at
             # name lookup: both are local errors, never ambiguous effects.
-            u.port
+            if u.port == 0:
+                raise ValueError("port must be nonzero")
             ascii_host = u.hostname.encode("idna").decode("ascii")
         except ValueError as exc:
             raise ContractError("CAT_CAFE_URL must be an HTTP(S) origin") from exc
@@ -665,12 +666,15 @@ def admit_measurement(envelope, arguments=None, *, already_interpreted=False):
                     not isinstance(captured.get("body"), str)):
                 return {**result, "projection_rejected": "measurement needs a complete capture",
                         "status_inconsistent": True}
-            raw = base64.b64decode(captured["body"], validate=True)
-            code = captured.get("http_status")
-            if (type(captured.get("bytes")) is not int or len(raw) != captured["bytes"] or
-                    hashlib.sha256(raw).hexdigest() != captured.get("sha256") or
-                    (code is not None and (type(code) is not int or not 200 <= code < 300)) or
-                    canonical(decode(raw)) != canonical(value)):
+            try:
+                raw = base64.b64decode(captured["body"], validate=True)
+                code = captured.get("http_status")
+                if (type(captured.get("bytes")) is not int or len(raw) != captured["bytes"] or
+                        hashlib.sha256(raw).hexdigest() != captured.get("sha256") or
+                        (code is not None and (type(code) is not int or not 200 <= code < 300)) or
+                        canonical(decode(raw)) != canonical(value)):
+                    raise ContractError("measurement capture differs from evidence")
+            except (ValueError, TypeError, RecursionError, UnicodeError):
                 return {**result, "projection_rejected": "measurement capture differs from evidence",
                         "status_inconsistent": True}
             capture = Capture(raw, True, code)
@@ -1038,14 +1042,16 @@ def main(argv=None):
         else:
             if ns.subject is not None:
                 raise ContractError("unexpected positional argument")
-            if ns.args_file:
+            if ns.args_file is not None:
+                if not ns.args_file.strip():
+                    raise ContractError("--args-file is empty")
                 with open(ns.args_file, "rb") as f:
                     raw = f.read(MAX_BYTES + 1)
                 if len(raw) > MAX_BYTES:
                     raise ContractError("argument file exceeds byte budget")
                 args = decode(raw)
             else:
-                args = decode(ns.args or "{}")
+                args = decode("{}" if ns.args is None else ns.args)
             client = None if ns.operation in LOCAL else Client.from_env()
             prepared = authorized(plan(ns.operation, args, client), lambda *_: ns.allow_effect)
     except (ContractError, OSError, ValueError, RecursionError) as exc:

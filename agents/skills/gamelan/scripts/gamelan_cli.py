@@ -1185,6 +1185,8 @@ def show(path, oid=None, receipt_id=None):
 
 
 def load_cat_cafe(skill_dir):
+    require(isinstance(skill_dir, (str, os.PathLike)) and name(os.fspath(skill_dir)),
+            "CAT Cafe skill directory is empty")
     path = Path(skill_dir).resolve() / "scripts" / "cat_cafe.py"
     require(path.is_file(), "CAT Cafe operation script unavailable")
     source = path.read_bytes()
@@ -1351,6 +1353,8 @@ def main(argv=None):
                    help="path to an authorization JSON file for exactly this run, occurrence, scope and arguments")
     args = parser.parse_args(argv)
     try:
+        if getattr(args, "cat_cafe_dir", None) is not None:
+            require(name(args.cat_cafe_dir), "--cat-cafe-dir is empty")
         if args.command == "validate":
             machine = Machine(read(args.program))
             result = {"status": "structurally_valid", "program": digest(machine.program),
@@ -1369,12 +1373,17 @@ def main(argv=None):
             result = assimilate(args.run, args.retain_reason, args.receipt_id,
                                 cat_module=args.cat_cafe_dir)
         elif args.command == "show":
+            if args.out is not None:
+                require(name(args.out), "--out is empty")
             result = show(args.run, args.id, args.receipt)
-            if args.out:
+            if args.out is not None:
                 result = write_private(args.out, result)
         elif args.command == "cat-cafe":
-            authorization = (external_json(Path(args.authorization).read_text(encoding="utf-8"))
-                             if args.authorization else None)
+            if args.authorization is not None:
+                require(name(args.authorization), "--authorization is empty")
+                authorization = external_json(Path(args.authorization).read_text(encoding="utf-8"))
+            else:
+                authorization = None
             result = dispatch_cat_cafe(args.run, args.revision, args.id,
                                        args.cat_cafe_dir, authorization)
         else:
