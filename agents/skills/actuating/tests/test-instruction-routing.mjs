@@ -24,7 +24,7 @@ const section = (source, heading) => {
 };
 const coreHashes = {
   'Source binding': '660e5ed6a07454e5559ceb583b62137f66d52ef94558018f9e6b111e7a3c2518',
-  'Construction decision': '5fbb1a428ddb8b0a5e690db25a561efd22e7154bb7d0b36840149230f8ba1322',
+  'Construction decision': 'b8f1e79cb032dee419fd185e392e22c4449bf406980c21493cb01287b71dca27',
   'Proof acceptance': '8cefa9c1e82aa83b5c54737a9bbcb77d70d1442c916f434473d22679b82b0fc9',
   'Comments in code': '9dfab826dd63fbdd4ac448cbf0d7c690edef00145282604d9f0737c39edc39bf',
   'Realization and common proof obligations': '8f782e151a2c48cca2da1506830376ad597b689fde6985014f30c466f87be6e3',
