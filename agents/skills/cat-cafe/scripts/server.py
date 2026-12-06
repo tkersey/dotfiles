@@ -871,6 +871,14 @@ def ownership(state):
     return "stopped" if process_liveness(pid) == "stopped" else "unknown"
 
 
+def persist_witness(data, state):
+    before = (state.get("pid"), state.get("process"))
+    observed = ownership(state)
+    if observed == "owned" and (state.get("pid"), state.get("process")) != before:
+        atomic_json(data / "server.json", state)
+    return observed
+
+
 def read_state(data):
     state = read_json_record(data / "server.json")
     if state is not None:
@@ -1028,7 +1036,7 @@ def start(data, ports, archive=None, timeout=60, providers=False, *, admission_t
 def start_locked(data, ports, archive, timeout, providers):
     state = read_state(data)
     if state:
-        observed = ownership(state)
+        observed = persist_witness(data, state)
         if observed == "owned":
             if state["ports"] != ports or state.get("provider_enabled") != providers:
                 raise ServerError("server already runs with different configuration; stop it first")
@@ -1139,6 +1147,8 @@ def start_locked(data, ports, archive, timeout, providers):
                               f"record and reservation retained ({type(failure).__name__})") from failure
         try:
             if process is not None:
+                state["pid"] = process.pid
+                LAUNCHED.setdefault(process.pid, process)
                 if process.poll() is None:
                     # Its own session's group, so a plugin it spawned is not
                     # orphaned: safe while the unreaped leader holds the pgid.
@@ -1425,14 +1435,10 @@ def stop(data, timeout=15, *, admission_timeout=ADMISSION_TIMEOUT):
         state = read_state(data)
         if state is None:
             return {"status": "unrecorded", "data_dir": str(data)}
-        observed = ownership(state)
+        observed = persist_witness(data, state)
         if observed == "unknown":
             raise ServerError("server ownership is unknown; refusing to signal or erase record")
         if observed == "owned":
-            # The record is left as found until exit is established: the
-            # exclusive lease already excludes managed requests during stop,
-            # and a failed stop leaves a server that still runs usable, its
-            # state told by observation (ownership, health), not by intent.
             grace = time.monotonic() + timeout
             signal_if_owned(state, signal.SIGTERM, grace)
             if not await_shutdown(state, grace):

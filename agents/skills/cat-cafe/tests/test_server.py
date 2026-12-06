@@ -956,6 +956,104 @@ class ServerTests(unittest.TestCase):
         self.assertEqual(server.status(self.data)["status"], "running")
         self.assertEqual(server.stop(self.data)["status"], "stopped")
 
+    def test_stop_persists_re_derived_witness_before_signalling(self):
+        ports = free_ports()
+        started = server.start(self.data, ports, self.archive)
+        state = server.read_state(self.data)
+        incomplete = {**{k: v for k, v in state.items() if k != "process"}, "phase": "starting", "pid": None}
+        server.atomic_json(self.data / "server.json", incomplete)
+        with patch.object(server, "atomic_json", side_effect=OSError("disk full")), \
+                patch.object(server, "signal_if_owned", side_effect=AssertionError("signalled before saving witness")):
+            with self.assertRaises(OSError):
+                server.stop(self.data, timeout=0.2)
+        with patch.object(server, "release_endpoints",
+                          side_effect=server.ServerError("endpoint reservation cleanup unavailable; retain launch record")):
+            with self.assertRaisesRegex(server.ServerError, "endpoint reservation cleanup unavailable"):
+                server.stop(self.data)
+        saved = server.read_state(self.data)
+        self.assertEqual((saved["phase"], saved["pid"]), ("starting", started["pid"]))
+        self.assertTrue(server.complete_process_witness(saved, saved.get("process")))
+        self.assertEqual(server.stop(self.data)["status"], "stopped")
+        self.assertIsNone(server.read_state(self.data))
+        self.assertFalse(server.endpoints_reserved(state))
+
+    def test_stop_interrupted_after_leader_exit_keeps_re_derived_witness(self):
+        ports = free_ports()
+        started = server.start(self.data, ports, self.archive)
+        state = server.read_state(self.data)
+        incomplete = {**{k: v for k, v in state.items() if k != "process"}, "phase": "starting", "pid": None}
+        server.atomic_json(self.data / "server.json", incomplete)
+        real_await = server.await_shutdown
+        def interrupt_after_exit(current, deadline):
+            real_await(current, deadline)
+            raise KeyboardInterrupt
+        with patch.object(server, "await_shutdown", side_effect=interrupt_after_exit):
+            with self.assertRaises(KeyboardInterrupt):
+                server.stop(self.data)
+        saved = server.read_state(self.data)
+        self.assertEqual((saved["phase"], saved["pid"]), ("starting", started["pid"]))
+        self.assertTrue(server.complete_process_witness(saved, saved.get("process")))
+        self.assertEqual(server.stop(self.data)["status"], "stopped")
+        self.assertIsNone(server.read_state(self.data))
+        self.assertFalse(server.endpoints_reserved(state))
+
+    def test_start_persists_re_derived_witness_when_unhealthy_or_mismatched(self):
+        ports = free_ports()
+        started = server.start(self.data, ports, self.archive)
+        state = server.read_state(self.data)
+        incomplete = {**{k: v for k, v in state.items() if k != "process"}, "phase": "starting", "pid": None}
+        server.atomic_json(self.data / "server.json", incomplete)
+        with patch.object(server, "healthy", return_value=False):
+            with self.assertRaisesRegex(server.ServerError, "unhealthy"):
+                server.start(self.data, ports, self.archive)
+        saved = server.read_state(self.data)
+        self.assertEqual((saved["phase"], saved["pid"]), ("starting", started["pid"]))
+        self.assertTrue(server.complete_process_witness(saved, saved.get("process")))
+        server.atomic_json(self.data / "server.json", incomplete)
+        with self.assertRaisesRegex(server.ServerError, "different configuration"):
+            server.start(self.data, free_ports(), self.archive)
+        saved = server.read_state(self.data)
+        self.assertEqual((saved["phase"], saved["pid"]), ("starting", started["pid"]))
+        self.assertTrue(server.complete_process_witness(saved, saved.get("process")))
+        self.assertEqual(server.stop(self.data)["status"], "stopped")
+
+    def test_failed_start_before_pid_assignment_still_settles_launch_group(self):
+        ports = free_ports()
+        real_fdopen = server.os.fdopen
+        real_popen = server.subprocess.Popen
+        spawned = []
+        fired = []
+        class InterruptOnClose:
+            def __init__(self, inner):
+                self._inner = inner
+            def __enter__(self):
+                return self._inner.__enter__()
+            def __exit__(self, *args):
+                self._inner.__exit__(*args)
+                if spawned and not fired:
+                    fired.append(True)
+                    raise KeyboardInterrupt
+        def record_popen(*args, **kwargs):
+            proc = real_popen(*args, **kwargs)
+            spawned.append(proc.pid)
+            return proc
+        seen = []
+        def unsettled_group(state):
+            seen.append(state.get("pid"))
+            return False
+        with patch.object(server.os, "fdopen", side_effect=lambda *a, **kw: InterruptOnClose(real_fdopen(*a, **kw))), \
+                patch.object(server.subprocess, "Popen", side_effect=record_popen), \
+                patch.object(server, "end_launch_group", side_effect=unsettled_group):
+            with self.assertRaises(KeyboardInterrupt):
+                server.start(self.data, ports, self.archive)
+        self.assertEqual(len(spawned), 1)
+        self.assertEqual(seen, spawned)
+        saved = server.read_state(self.data)
+        self.assertEqual(saved["pid"], spawned[0])
+        self.assertTrue(server.unsettled_mark(saved))
+        self.assertTrue(server.endpoints_reserved(saved))
+        self.assertEqual(server.stop(self.data)["status"], "stopped")
+
     def test_the_mark_is_one_predicate_and_ps_keeps_trailing_spaces(self):
         # A record whose "unsettled" is not the mark settle_record writes is
         # not marked, for ownership and status alike.
