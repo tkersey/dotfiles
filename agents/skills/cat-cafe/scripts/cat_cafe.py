@@ -26,7 +26,9 @@ from urllib.parse import quote, urlencode, urlsplit
 from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
 
 MAX_BYTES = 16 * 1024 * 1024
+MAX_NESTING = 256
 CHUNK = 64 * 1024
+JSON_TOKENS = re.compile(r'"[^"\\]*(?:\\.[^"\\]*)*("?)|[\[\]{}]', re.DOTALL)
 # A remote HTTP error alone does not establish rollback or non-execution.
 # Only an established pre-send failure is classified as rejected.
 
@@ -47,13 +49,30 @@ def safe_error_text(value):
     return str(value).encode("utf-8", "backslashreplace").decode("utf-8")
 
 
-def require_json_value(value):
+def check_nesting(text, limit=MAX_NESTING):
+    """Enforce an iterative JSON container nesting bound before C/Python parsing."""
+    depth = 0
+    for match in JSON_TOKENS.finditer(text):
+        token = match.group()
+        if token[0] == '"':
+            if not match.group(1):
+                return
+        elif token == "[" or token == "{":
+            depth += 1
+            if depth > limit:
+                raise ContractError(f"JSON nested deeper than {limit} levels")
+        elif token == "]" or token == "}":
+            depth -= 1
+
+
+def require_json_value(value, *, max_depth=MAX_NESTING):
     """Ensure value is a pure JSON tree (string dict keys, lists not tuples,
-    finite numbers, valid UTF-8 strings without lone or paired surrogates)."""
+    finite numbers, valid UTF-8 strings without lone or paired surrogates,
+    and bounded nesting checked without recursion)."""
     active = set()
-    stack = [(value, False)]
+    stack = [(value, 0, False)]
     while stack:
-        node, leaving = stack.pop()
+        node, depth, leaving = stack.pop()
         if leaving:
             active.remove(node)
             continue
@@ -68,25 +87,31 @@ def require_json_value(value):
             node.encode("utf-8")
             continue
         if kind is list:
+            next_depth = depth + 1
+            if max_depth is not None and next_depth > max_depth:
+                raise ContractError(f"JSON nested deeper than {max_depth} levels")
             nid = id(node)
             if nid in active:
                 raise ValueError("Circular reference detected")
             active.add(nid)
-            stack.append((nid, True))
+            stack.append((nid, depth, True))
             for item in node:
-                stack.append((item, False))
+                stack.append((item, next_depth, False))
             continue
         if kind is dict:
+            next_depth = depth + 1
+            if max_depth is not None and next_depth > max_depth:
+                raise ContractError(f"JSON nested deeper than {max_depth} levels")
             nid = id(node)
             if nid in active:
                 raise ValueError("Circular reference detected")
             active.add(nid)
-            stack.append((nid, True))
+            stack.append((nid, depth, True))
             for key, item in node.items():
                 if type(key) is not str:
                     raise TypeError("JSON object keys must be strings")
                 key.encode("utf-8")
-                stack.append((item, False))
+                stack.append((item, next_depth, False))
             continue
         raise TypeError(f"Object of type {kind.__name__} is not JSON serializable")
 
@@ -96,11 +121,30 @@ def canonical(value):
                       ensure_ascii=False, allow_nan=False)
 
 
-def decode(value, *, parse_int=None, parse_float=None):
+def _canonical_with_headroom(value, margin=8):
+    """Encode value wrapped in nested dicts so both C and Python recursion stacks
+    have headroom for response-envelope encoding on Python 3.10-3.14."""
+    wrapped = value
+    for _ in range(margin):
+        wrapped = {"_": wrapped}
+    encoded = canonical(wrapped)
+    prefix = '{"_":' * margin
+    suffix = "}" * margin
+    if encoded.startswith(prefix) and encoded.endswith(suffix):
+        return encoded[len(prefix):-len(suffix) if margin else None]
+    return canonical(value)
+
+
+def decode(value, *, parse_int=None, parse_float=None, max_depth=MAX_NESTING):
     if isinstance(value, (bytes, bytearray)):
         # JSON is UTF-8: never sniff UTF-16/32 or skip a BOM (Gamelan's rule
-        # too; Gamelan additionally bounds nesting and integer length).
+        # too; standalone CAT Cafe bounds nesting at MAX_NESTING=256 and
+        # Gamelan additionally enforces 128 levels and 640 integer digits).
         value = bytes(value).decode("utf-8")
+    elif not isinstance(value, str):
+        raise TypeError("JSON input must be str, bytes, or bytearray")
+    if max_depth is not None:
+        check_nesting(value, max_depth)
     def reject_constant(name):
         raise ContractError("nonfinite JSON number")
     def finite(text):
@@ -120,11 +164,15 @@ def decode(value, *, parse_int=None, parse_float=None):
 
 
 def _probe_json_roundtrip(value, margin=32):
-    """Verify value survives canonical encode/decode with call-stack headroom
-    and return a freshly decoded, unaliased JSON copy."""
-    if margin > 0:
-        return _probe_json_roundtrip(value, margin - 1)
-    return decode(canonical(value))
+    """Verify value survives canonical encode/decode with real C and Python
+    recursion headroom (via nested dict wrappers) and return an unaliased copy."""
+    wrapped = value
+    for _ in range(margin):
+        wrapped = {"_": wrapped}
+    decoded = decode(canonical(wrapped), max_depth=None)
+    for _ in range(margin):
+        decoded = decoded["_"]
+    return decoded
 
 
 def body_bytes(body):
@@ -572,7 +620,7 @@ def decimal_score(text):
     return Fraction(text)
 
 
-INTERPRETATION_CONTRACT = "cat-cafe.observation/v8"
+INTERPRETATION_CONTRACT = "cat-cafe.observation/v9"
 MEASUREMENT_OPERATIONS = frozenset({"jobs.get", "jobs.submit", "jobs.replay", "evaluators.test"})
 # Statuses interpret() derives from a response: coverage, job progress and
 # measurement. Each is a claim about that response and is checked against it.
@@ -712,11 +760,11 @@ def verify_capture(capture, *, expected_data=None, check_data=False):
             return None, None, "response lacks HTTP status"
         value = decode(raw)
         require_json_value(value)
-        encoded = canonical(value)
+        encoded = _canonical_with_headroom(value)
         encoded.encode("utf-8")
         if check_data:
             require_json_value(expected_data)
-            if canonical(expected_data) != encoded:
+            if _canonical_with_headroom(expected_data) != encoded:
                 return None, None, "response capture differs from data"
     except (ValueError, TypeError, RecursionError, UnicodeError, KeyError):
         return None, None, "response is not admissible JSON/capture"
@@ -761,7 +809,7 @@ def admit_measurement(envelope, arguments=None, *, already_interpreted=False):
         if verified_capture is None:
             try:
                 require_json_value(envelope["data"])
-                canonical(envelope["data"]).encode("utf-8")
+                _canonical_with_headroom(envelope["data"]).encode("utf-8")
             except (ValueError, TypeError, RecursionError, UnicodeError):
                 return inconsistent("response is not admissible JSON")
         if not already_interpreted:
@@ -785,9 +833,6 @@ def admit_measurement(envelope, arguments=None, *, already_interpreted=False):
             result["projection_rejected"] = "operation or status carries no measurement"
         return result
     value = envelope["data"]
-    if name.startswith("jobs.") and value.get("status") != "completed":
-        return {**result, "projection_rejected": "job is not completed",
-                "status_inconsistent": True}
     try:
         projection = measurement_projection(name, value, verified_capture)
     except (ValueError, TypeError, RecursionError, UnicodeError) as exc:
@@ -920,13 +965,13 @@ def interpret(name, value, arguments=None):
     elif not isinstance(arguments, dict):
         raise TypeError("arguments must be an object")
     if name == "traces.get":
-        if not isinstance(value, dict) or not isinstance(value.get("trace_id"), str) or not value["trace_id"]:
+        if not isinstance(value, dict) or not isinstance(value.get("trace_id"), str) or not value["trace_id"].strip():
             raise RemoteError("unrecognized trace response")
         if "trace_id" in arguments and value["trace_id"] != arguments["trace_id"]:
             raise RemoteError("trace response identity differs from request")
     if name == "traces.node":
         if (not isinstance(value, dict) or not isinstance(value.get("trace_id"), str) or
-                not value["trace_id"] or not isinstance(value.get("id"), str) or not value["id"]):
+                not value["trace_id"].strip() or not isinstance(value.get("id"), str) or not value["id"].strip()):
             raise RemoteError("unrecognized trace node response")
         if "trace_id" in arguments and value["trace_id"] != arguments["trace_id"]:
             raise RemoteError("trace response identity differs from request")
@@ -962,7 +1007,7 @@ def interpret(name, value, arguments=None):
             raise RemoteError("unrecognized evaluator scores")
         return "unverified_measurement" if scores else "inconclusive"
     if name in {"jobs.submit", "jobs.get", "jobs.replay"}:
-        if not isinstance(value, dict) or not isinstance(value.get("id"), str) or not value["id"]:
+        if not isinstance(value, dict) or not isinstance(value.get("id"), str) or not value["id"].strip():
             raise RemoteError("unrecognized job response")
         if name == "jobs.get" and "job_id" in arguments and value["id"] != arguments["job_id"]:
             raise RemoteError("job response identity differs from request")
@@ -985,32 +1030,33 @@ def interpret(name, value, arguments=None):
     return "ok"
 
 
-def plan(name, args, client=None):
-    """Decide everything that does not require I/O. Never contacts the server.
-
-    A ContractError here is a deterministic local rejection: nothing was sent.
-    Local operations are computed here because they are pure.
-    """
+def _build_remote_plan(name, args, origin, scope):
+    """Single canonical builder for remote plans, shared by plan() and authorized()."""
+    if not isinstance(name, str) or name not in OPERATIONS:
+        raise ContractError("unknown operation")
+    if (not isinstance(scope, dict) or "origin" in scope or
+            set(scope) not in ({"workspace", "project"}, {"workspace", "project", "store_id"})):
+        raise ContractError("invalid operation scope")
+    if "store_id" in scope and (not isinstance(scope["store_id"], str) or not scope["store_id"].strip()):
+        raise ContractError("invalid store identity in scope")
+    if not isinstance(origin, str) or origin != origin.rstrip("/"):
+        raise ContractError("CAT_CAFE_URL must be a canonical bare origin")
+    Client(url=origin, workspace=scope["workspace"], project=scope["project"])
     contract = describe(name)
     validate(args, contract["arguments"])
     try:
         require_json_value(args)
         canonical(args).encode("utf-8")
+    except ContractError:
+        raise
     except UnicodeEncodeError as exc:
         raise ContractError("arguments must be valid Unicode text") from exc
     except (ValueError, TypeError, RecursionError) as exc:
         raise ContractError("arguments must be canonical JSON") from exc
-    if name in LOCAL:
-        try:
-            return {"operation": name, "effect": "local", "data": local(name, args)}
-        except RecursionError as exc:
-            raise ContractError("arguments must be canonical JSON") from exc
     op = OPERATIONS[name]
-    if client is None:
-        raise ContractError("remote operation requires an explicit client")
     path = op.path.format(**{k: segment(args[k]) for k in op.fields.split()})
     if not op.global_route:
-        path = "/api/projects/" + segment(client.project) + path
+        path = "/api/projects/" + segment(scope["project"]) + path
     query = {k: args[k] for k in op.query.split() if k in args}
     for k in op.required.split():
         if not args[k].strip():
@@ -1030,17 +1076,52 @@ def plan(name, args, client=None):
             raise ContractError("rules.preview is always a dry run and rules.backfill never is; "
                                 "omit dry_run or choose the operation that matches it")
         body["dry_run"] = forced
-    # Establish deterministic body encodability, byte budget, call-stack
-    # headroom, and unaliased snapshots before the caller claims anything.
     try:
         body_bytes(body)
     except RecursionError as exc:
         raise ContractError("arguments must be canonical JSON") from exc
     urlencode(query)
-    planned = {"operation": name, "effect": op.effect, "method": op.method, "path": path,
-               "origin": client.url.rstrip("/"), "query": query, "body": body,
-               "scope": {k: v for k, v in scope_of(client).items() if k != "origin"},
-               "effective": {**args, **({"body": body} if op.body else {})}}
+    return {"operation": name, "effect": op.effect, "method": op.method, "path": path,
+            "origin": origin, "query": query, "body": body,
+            "scope": dict(scope),
+            "effective": {**args, **({"body": body} if op.body else {})}}
+
+
+def plan(name, args, client=None):
+    """Decide everything that does not require I/O. Never contacts the server.
+
+    A ContractError here is a deterministic local rejection: nothing was sent.
+    Local operations are computed here because they are pure.
+    """
+    contract = describe(name)
+    validate(args, contract["arguments"])
+    try:
+        require_json_value(args)
+        canonical(args).encode("utf-8")
+    except ContractError:
+        raise
+    except UnicodeEncodeError as exc:
+        raise ContractError("arguments must be valid Unicode text") from exc
+    except (ValueError, TypeError, RecursionError) as exc:
+        raise ContractError("arguments must be canonical JSON") from exc
+    if name in LOCAL:
+        try:
+            planned = {"operation": name, "effect": "local", "data": local(name, args)}
+            require_json_value(planned["data"])
+            return _probe_json_roundtrip(planned, margin=32)
+        except ContractError:
+            raise
+        except (ValueError, TypeError, RecursionError) as exc:
+            raise ContractError("arguments must be canonical JSON") from exc
+    if client is None:
+        raise ContractError("remote operation requires an explicit client")
+    raw_scope = scope_of(client)
+    planned = _build_remote_plan(
+        name, args, raw_scope["origin"],
+        {k: v for k, v in raw_scope.items() if k != "origin"},
+    )
+    # Establish deterministic body encodability, byte budget, C/Python stack
+    # headroom, and unaliased snapshots before the caller claims anything.
     try:
         return _probe_json_roundtrip(planned, margin=32)
     except (ValueError, TypeError, RecursionError) as exc:
@@ -1055,12 +1136,26 @@ def authorized(prepared, authorize):
     try:
         if not isinstance(prepared, dict):
             raise ContractError("invalid prepared operation")
-        require_json_value(prepared)
-        body_bytes(prepared.get("body"))
-        snapshot = canonical(prepared)
-        snapshot.encode("utf-8")
+        require_json_value(prepared, max_depth=MAX_NESTING + 8)
         fixed = _probe_json_roundtrip(prepared, margin=24)
-        if fixed["effect"] not in {"local", "read"}:
+        op_name = fixed.get("operation")
+        effect = fixed.get("effect")
+        if isinstance(op_name, str) and op_name in LOCAL:
+            if set(fixed) != {"operation", "effect", "data"} or effect != "local":
+                raise ContractError("invalid prepared operation")
+            require_json_value(fixed["data"])
+        else:
+            expected_keys = {"operation", "effect", "method", "path", "origin",
+                             "query", "body", "scope", "effective"}
+            if set(fixed) != expected_keys:
+                raise ContractError("invalid prepared operation")
+            rebuilt = _build_remote_plan(op_name, fixed["effective"],
+                                         fixed["origin"], fixed["scope"])
+            if canonical(rebuilt) != canonical(fixed):
+                raise ContractError("prepared operation does not match canonical plan")
+        snapshot = canonical(fixed)
+        snapshot.encode("utf-8")
+        if effect not in {"local", "read"}:
             callback_scope = {"origin": fixed["origin"], **fixed["scope"]}
             scope_snapshot = canonical(callback_scope)
     except ContractError:
@@ -1069,13 +1164,13 @@ def authorized(prepared, authorize):
         raise ContractError("arguments must be valid Unicode text") from exc
     except (ValueError, TypeError, RecursionError, KeyError) as exc:
         raise ContractError("arguments must be canonical JSON") from exc
-    if fixed["effect"] not in {"local", "read"}:
-        if authorize is None or authorize(fixed["operation"], callback_scope,
-                                          fixed["effective"]) is not True:
+    if effect not in {"local", "read"}:
+        if not callable(authorize) or authorize(op_name, callback_scope,
+                                                fixed["effective"]) is not True:
             raise ContractError("operation requires explicit effect authorization")
         try:
             require_json_value(callback_scope)
-            require_json_value(fixed)
+            require_json_value(fixed, max_depth=MAX_NESTING + 8)
             unchanged = (canonical(callback_scope) == scope_snapshot and
                          canonical(fixed) == snapshot)
         except (ValueError, TypeError, RecursionError, UnicodeError) as exc:
@@ -1085,11 +1180,18 @@ def authorized(prepared, authorize):
     return Admitted(snapshot)
 
 
+def _decode_admitted(admitted):
+    try:
+        return decode(admitted.snapshot, max_depth=MAX_NESTING + 8)
+    except (ValueError, TypeError, RecursionError) as exc:
+        raise ContractError("admitted operation is not valid canonical JSON") from exc
+
+
 def acquire(admitted, client):
     """Realize the admitted operation; return bounded evidence before interpretation."""
     if not isinstance(admitted, Admitted):
         raise ContractError("acquire requires an admitted operation")
-    prepared = decode(admitted.snapshot)
+    prepared = _decode_admitted(admitted)
     name = prepared["operation"]
     if prepared["effect"] == "local":
         return {"operation": name, "status": "acquired", "data": prepared["data"]}
@@ -1112,13 +1214,21 @@ def acquire(admitted, client):
     return {**envelope, "status": "acquired", "data": received}
 
 
+def _unknown_status(effect):
+    return "effect_unknown" if effect in ("paid_or_compute", "write", "ongoing") else "failed"
+
+
+def _inconsistent_reason(decision):
+    return decision.get("status_reason", decision.get("projection_rejected", "inconsistent observation"))
+
+
 def interpret_acquired(envelope, arguments, effect):
     """The standalone CLI and Gamelan use the same response interpretation."""
     if envelope.get("status") != "acquired":
         return dict(envelope)
     result = dict(envelope)
     result.pop("error", None)
-    unknown = "effect_unknown" if effect in ("paid_or_compute", "write", "ongoing") else "failed"
+    unknown = _unknown_status(effect)
     if "capture" in envelope:
         _, value, err = verify_capture(
             envelope.get("capture"),
@@ -1133,7 +1243,7 @@ def interpret_acquired(envelope, arguments, effect):
         value = envelope["data"]
         try:
             require_json_value(value)
-            canonical(value).encode("utf-8")
+            _canonical_with_headroom(value).encode("utf-8")
         except (ValueError, UnicodeError, RecursionError, TypeError):
             return {**result, "status": unknown, "error": "response is not admissible JSON/capture"}
     try:
@@ -1182,11 +1292,15 @@ def admit_observation(envelope, arguments, effect):
         decision.update(status_inconsistent=True,
                         status_reason=f"{evidence} does not establish effect non-execution")
     if acquired:
-        decision["observed_status"] = observed["status"]
-        if "error" in observed:
-            decision["observed_error"] = observed["error"]
-        if "data" in observed and "data" not in envelope:
-            decision["data_from_capture"] = True
+        if decision.get("status_inconsistent"):
+            decision["observed_status"] = _unknown_status(effect)
+            decision["observed_error"] = _inconsistent_reason(decision)
+        else:
+            decision["observed_status"] = observed["status"]
+            if "error" in observed:
+                decision["observed_error"] = observed["error"]
+            if "data" in observed and "data" not in envelope:
+                decision["data_from_capture"] = True
     return decision
 
 
@@ -1194,7 +1308,7 @@ def send(admitted, client):
     """Standalone composition: acquire, interpret, and present."""
     if not isinstance(admitted, Admitted):
         raise ContractError("send requires an admitted operation")
-    prepared = decode(admitted.snapshot)
+    prepared = _decode_admitted(admitted)
     acquired = acquire(admitted, client)
     result = interpret_acquired(acquired, prepared.get("effective", {}), prepared["effect"])
     decision = admit_measurement(result, prepared.get("effective", {}),
@@ -1203,10 +1317,8 @@ def send(admitted, client):
         if key in decision:
             result[key] = decision[key]
     if decision.get("status_inconsistent"):
-        result["status"] = ("effect_unknown" if prepared["effect"] in
-                            ("paid_or_compute", "write", "ongoing") else "failed")
-        result["error"] = decision.get("status_reason", decision.get("projection_rejected",
-                                                                     "inconsistent observation"))
+        result["status"] = _unknown_status(prepared["effect"])
+        result["error"] = _inconsistent_reason(decision)
     return result
 
 
@@ -1236,6 +1348,9 @@ def main(argv=None):
         else:
             if ns.subject is not None:
                 raise ContractError("unexpected positional argument")
+            op_effect = describe(ns.operation)["effect"]
+            if ns.allow_effect and op_effect in ("local", "read"):
+                raise ContractError(f"--allow-effect is not valid for {op_effect} operation {ns.operation}")
             if ns.args_file is not None:
                 if not ns.args_file.strip():
                     raise ContractError("--args-file is empty")
@@ -1257,7 +1372,22 @@ def main(argv=None):
     code = 1 if isinstance(result, dict) and result.get("status") in {"failed", "rejected", "effect_unknown", "measurement_failed", "measurement_mismatch"} else 0
     # The operation already ran: never report it as rejected. A lost result
     # exits 1; treat a sent effect as ambiguous.
-    return emit(canonical(result), code, 1, f"{ns.operation} ran, but its result could not be written")
+    try:
+        rendered = canonical(result)
+    except RecursionError:
+        effect = OPERATIONS[ns.operation].effect if ns.operation in OPERATIONS else "local"
+        fallback = {
+            "operation": ns.operation,
+            **({"scope": result["scope"]} if isinstance(result, dict) and "scope" in result else {}),
+            "status": _unknown_status(effect),
+            "error": "response exceeds JSON encoding recursion limit",
+            **({"capture": result["capture"]} if isinstance(result, dict) and "capture" in result else {}),
+        }
+        if isinstance(result, dict) and isinstance(result.get("data"), dict) and isinstance(result["data"].get("id"), str):
+            fallback["id"] = result["data"]["id"]
+        rendered = canonical(fallback)
+        code = 1
+    return emit(rendered, code, 1, f"{ns.operation} ran, but its result could not be written")
 
 
 def _ascii_json_escape(match):

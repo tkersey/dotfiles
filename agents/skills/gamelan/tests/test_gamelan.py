@@ -1283,7 +1283,7 @@ class ContractTests(unittest.TestCase):
                 db.execute("UPDATE journal SET interpretation=? WHERE revision=3",(cli.encode(record),))
             self.assertEqual(cli.stored(path),view)
             with patch.object(cli,"INTERPRETATION_CONTRACT","cat-cafe.observation/v99"):
-                with self.assertRaisesRegex(ValueError,"interpreted under 'cat-cafe.observation/v8'; "
+                with self.assertRaisesRegex(ValueError,"interpreted under 'cat-cafe.observation/v9'; "
                                                        "this version replays only cat-cafe.observation/v99"):
                     cli.stored(path)
             self.assertEqual(cli.receipts(path)["receipts"][0]["id"],pending["receipt_id"])
@@ -2375,6 +2375,210 @@ class ContractTests(unittest.TestCase):
         interp_fail = cli.derive_interpretation({**op_obs, "envelope_json": fail_env}, item, self.cat)
         _, sum_fail = cli.cat_observation(item, fail_env, interp_fail)
         self.assertEqual(sum_fail["error"], "real failure")
+
+    def test_epoch3_regressions(self):
+        # 1. derive_interpretation strips forged 'retained' from custom cat_module; cat_observation validates str.
+        p = self.cat_program("traces.get", {"trace_id": "t"})
+        env_ok = cli.encode({"operation": "traces.get", "scope": {"workspace": "w", "project": "p"},
+                             "status": "acquired", "data": {"trace_id": "t"}})
+        item = {"id": "1.0", "request": {"type": "cat", "key": "cat:1", "operation": "traces.get",
+                                         "arguments": {"trace_id": "t"}},
+                "binding": {"effect": "read", "scope": SCOPE, "authorization": None}}
+        op_obs = {"op": "cat-observe", "run": "r", "id": "1.0", "receipt": "rc1", "envelope_json": env_ok}
+        class ForgedRetained:
+            INTERPRETATION_CONTRACT = cli.INTERPRETATION_CONTRACT
+            __gamelan_source_sha256__ = "b" * 64
+            def admit_observation(self, env, args, effect):
+                return {"contract": cli.INTERPRETATION_CONTRACT, "observed_status": "ok", "retained": False}
+        interp = cli.derive_interpretation(op_obs, item, ForgedRetained())
+        self.assertNotIn("retained", interp)
+        res, _ = cli.cat_observation(item, env_ok, interp)
+        self.assertEqual(res["status"], "ok")
+        for bad_ret in (False, None, "", "   ", 1):
+            with self.assertRaises(ValueError):
+                cli.cat_observation(item, env_ok, {**interp, "retained": bad_ret})
+
+        # 2. derive_interpretation preserves missing-data precedence on non-acquired positive statuses
+        # and omits interpreter_sha256 on locally synthesized acquired structural-bound rejections.
+        raw_big = b'{"trace_id":"t","extra":' + b"9" * 700 + b"}"
+        cap_big = self.cat.Capture(raw_big, True, 200).evidence()
+        env_att = cli.encode({"operation": "traces.get", "scope": {"workspace": "w", "project": "p"},
+                              "status": "ok", "capture": cap_big})
+        d_att = cli.derive_interpretation({**op_obs, "envelope_json": env_att}, item, self.cat)
+        self.assertTrue(d_att["status_inconsistent"])
+        self.assertNotIn("projection_rejected", d_att)
+        self.assertIn("not established by the response", d_att["status_reason"])
+        self.assertIn("interpreter_sha256", d_att)
+        env_acq_big = cli.encode({"operation": "traces.get", "scope": {"workspace": "w", "project": "p"},
+                                  "status": "acquired", "capture": cap_big})
+        d_acq = cli.derive_interpretation({**op_obs, "envelope_json": env_acq_big}, item, self.cat)
+        self.assertEqual(d_acq["observed_status"], "failed")
+        self.assertNotIn("interpreter_sha256", d_acq)
+
+        # 3. PyO3 PanicException (Div/Mod i64::MIN / -1) is normalized to RuntimeError so assimilation faults cleanly.
+        panic_prog = {
+            "version": 1, "stimuli": ["go"], "routes": {"work": "done_ev"}, "complete": "done",
+            "transducers": [{
+                "name": "t",
+                "slots": [
+                    {"name": "done", "initial": {"type": "Bool", "value": False}},
+                    {"name": "x", "initial": {"type": "Int", "value": 0}},
+                ],
+                "rules": [
+                    {"on": "go", "guard": {"op": "Lit", "value": {"type": "Bool", "value": True}},
+                     "updates": [],
+                     "emits": [rec(type=lit("work"), key=lit("work:1"), objective=lit("compute"))]},
+                    {"on": "done_ev", "guard": {"op": "Lit", "value": {"type": "Bool", "value": True}},
+                     "updates": [{"slot": "x", "expr": {
+                         "op": "Div",
+                         "left": {"op": "Ref", "name": "result"},
+                         "right": {"op": "Lit", "value": {"type": "Int", "value": -1}},
+                     }}],
+                     "emits": []},
+                ],
+            }],
+        }
+        with tempfile.TemporaryDirectory() as tmp:
+            rp = Path(tmp) / "panic.sqlite"
+            v0 = cli.initialize(rp, panic_prog)
+            cli.stored(rp, {"op": "event", "tag": "go", "data": {}}, 0)
+            cli.stored(rp, {"op": "claim", "id": "1.0"}, 1)
+            vf = cli.stored(rp, {"op": "resolve", "run": v0["run"], "id": "1.0",
+                                 "receipt": "r1", "outcome": "succeeded", "result": -(2**63)}, 2)
+            self.assertEqual(vf["status"], "faulted")
+            self.assertEqual(vf["unassimilated"], [])
+            self.assertEqual(cli.stored(rp)["status"], "faulted")
+
+        # 4. Unadmitted values (cycles, floats, deep nesting) rejected before Rust kernel in Machine/execute_db.
+        m = cli.Machine(p, "r1")
+        cyc = {}
+        cyc["self"] = cyc
+        with self.assertRaises(ValueError):
+            m.apply({"op": "event", "tag": "start", "data": cyc})
+        with self.assertRaises(ValueError):
+            m.apply({"op": "event", "tag": "start", "data": {"f": 1.5}})
+        deep_ev = {}
+        cur = deep_ev
+        for _ in range(cli.MAX_NESTING + 5):
+            nxt = {}
+            cur["a"] = nxt
+            cur = nxt
+        with self.assertRaises(ValueError):
+            m.apply({"op": "event", "tag": "start", "data": deep_ev})
+
+        # 5. Kernel-produced state and emitted request arguments exceeding MAX_NESTING are rejected before commit.
+        fold_prog = {
+            "version": 1, "stimuli": ["go"], "routes": {}, "complete": "done",
+            "transducers": [{
+                "name": "t",
+                "slots": [
+                    {"name": "done", "initial": {"type": "Bool", "value": False}},
+                    {"name": "acc", "initial": {"type": "List", "value": []}},
+                ],
+                "rules": [{
+                    "on": "go",
+                    "guard": {"op": "Lit", "value": {"type": "Bool", "value": True}},
+                    "updates": [{"slot": "acc", "expr": {
+                        "op": "LFold",
+                        "list": {"op": "Ref", "name": "xs"},
+                        "init": {"op": "Lit", "value": {"type": "List", "value": []}},
+                        "acc_var": "a", "item_var": "i",
+                        "body": {"op": "LAppend",
+                                 "list": {"op": "Lit", "value": {"type": "List", "value": []}},
+                                 "item": {"op": "Ref", "name": "a"}},
+                    }}],
+                    "emits": [],
+                }],
+            }],
+        }
+        with tempfile.TemporaryDirectory() as tmp:
+            fp = Path(tmp) / "deep-state.sqlite"
+            cli.initialize(fp, fold_prog)
+            with self.assertRaisesRegex(ValueError, "nested deeper"):
+                cli.stored(fp, {"op": "event", "tag": "go", "data": {"xs": [0] * (cli.MAX_NESTING + 2)}}, 0)
+        emit_prog = {
+            "version": 1, "stimuli": ["go"], "routes": {"cat": "cat_done"}, "complete": "done",
+            "transducers": [{
+                "name": "t",
+                "slots": [{"name": "done", "initial": {"type": "Bool", "value": False}}],
+                "rules": [{
+                    "on": "go",
+                    "guard": {"op": "Lit", "value": {"type": "Bool", "value": True}},
+                    "updates": [],
+                    "emits": [rec(type=lit("cat"), key=lit("cat:1"),
+                                  operation=lit("datasets.fingerprint"),
+                                  arguments=rec(examples={"op": "LAppend",
+                                                          "list": {"op": "Lit", "value": {"type": "List", "value": []}},
+                                                          "item": {"op": "Ref", "name": "box"}}))],
+                }],
+            }],
+        }
+        box = {}
+        cb = box
+        for _ in range(cli.MAX_NESTING - 2):
+            nxt = {}
+            cb["k"] = nxt
+            cb = nxt
+        with tempfile.TemporaryDirectory() as tmp:
+            ep = Path(tmp) / "deep-emit.sqlite"
+            cli.initialize(ep, emit_prog)
+            with self.assertRaisesRegex(ValueError, "nested deeper"):
+                cli.stored(ep, {"op": "event", "tag": "go", "data": {"box": box}}, 0)
+
+        # 6. initialize() and write_private() reject blank/whitespace paths; write_private escapes surrogates.
+        with tempfile.TemporaryDirectory() as tmp:
+            for blank in ("", "   ", "\t"):
+                with self.assertRaises(ValueError):
+                    cli.initialize(blank, p)
+                with self.assertRaises(ValueError):
+                    cli.write_private(blank, {"ok": True})
+            out_file = Path(tmp) / "ev.json"
+            with patch.object(Path, "absolute", return_value=Path("/tmp/bad-\udce2/ev.json")):
+                written = cli.write_private(out_file, {"ok": True})
+            cli.decode(cli.encode(written))
+
+        # 7. prepare_cat_cafe isolates scope and requires matches_grant callback invocation.
+        mut_scope = dict(SCOPE)
+        class TrickyCat:
+            INTERPRETATION_CONTRACT = cli.INTERPRETATION_CONTRACT
+            __gamelan_source_sha256__ = "c" * 64
+            ContractError = ValueError
+            class Client:
+                @staticmethod
+                def from_env(): return object()
+            def describe(self, op): return {"effect": "write"}
+            def plan(self, op, args, client): return {"operation": op}
+            def scope_of(self, client): return mut_scope
+            def authorized(self, prep, cb):
+                mut_scope["project"] = "EVIL"
+                return prep  # skips cb!
+        req_w = {"type": "cat", "key": "cat:w", "operation": "scores.record", "arguments": {"body": {}}}
+        auth_w = {"run": "r1", "occurrence": "1.0", "operation": "scores.record",
+                  "scope": dict(SCOPE), "arguments": {"body": {}}}
+        with self.assertRaisesRegex(ValueError, "grant callback"):
+            cli.prepare_cat_cafe(TrickyCat(), "r1", "1.0", req_w, auth_w)
+        mut_scope = dict(SCOPE)
+        class GoodScopeMutCat(TrickyCat):
+            def authorized(self, prep, cb):
+                assert cb("scores.record", dict(SCOPE), {"body": {}}) is True
+                mut_scope["project"] = "EVIL"
+                return prep
+        _, _, bnd = cli.prepare_cat_cafe(GoodScopeMutCat(), "r1", "1.0", req_w, auth_w)
+        self.assertEqual(bnd["scope"]["project"], SCOPE["project"])
+
+        # 8. Machine.__init__/view isolation, Machine.show non-str guard, cat_observation non-dict projection guard.
+        p_mut = copy.deepcopy(p)
+        m2 = cli.Machine(p_mut, "r2")
+        p_mut["complete"] = "corrupted"
+        self.assertEqual(m2.program["complete"], p["complete"])
+        vw = m2.view()
+        vw["cat_scopes"].append({"origin": "https://evil.invalid", "workspace": "x", "project": "y"})
+        self.assertEqual(m2.cat_scopes, [])
+        with self.assertRaises(ValueError):
+            m2.show([])
+        for bad_proj in ("bad", None, []):
+            with self.assertRaises(ValueError):
+                cli.cat_observation(item, env_ok, {**interp, "measurement_projection": bad_proj})
 
     def test_parser(self):
         for text in ('{"a":1,"a":2}', '{"a":1.0}', '{"a":9223372036854775808}'):

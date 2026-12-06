@@ -13,6 +13,7 @@ reconcile  retire an exact launch record or orphan reservation; never signals
 """
 import argparse
 import contextlib
+import ctypes
 import datetime
 import io
 import errno
@@ -29,6 +30,7 @@ import secrets
 import shutil
 import signal
 import stat
+import struct
 import socket
 import subprocess
 import sys
@@ -62,10 +64,15 @@ DARWIN_LSTART = re.compile(
     r"^(Mon|Tue|Wed|Thu|Fri|Sat|Sun) "
     r"(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) "
     r"(?: [1-9]|[1-9]|[12][0-9]|3[01]) "
-    r"([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9] [0-9]{4}$"
+    r"([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9] [0-9]{4}\Z"
 )
 DARWIN_MONTHS = {"Jan": 1, "Feb": 2, "Mar": 3, "Apr": 4, "May": 5, "Jun": 6,
                  "Jul": 7, "Aug": 8, "Sep": 9, "Oct": 10, "Nov": 11, "Dec": 12}
+DARWIN_WEEKDAYS = {"Mon": 0, "Tue": 1, "Wed": 2, "Thu": 3, "Fri": 4, "Sat": 5, "Sun": 6}
+MAX_RECORD_NESTING = 64
+RECORD_JSON_TOKENS = re.compile(r'"[^"\\]*(?:\\.[^"\\]*)*("?)|[\[\]{}]', re.DOTALL)
+_HOST_IS_DARWIN = sys.platform == "darwin"
+_DARWIN_SYSCTL = None
 
 
 def safe_error_text(value):
@@ -233,12 +240,29 @@ def lifecycle_lock(data, *, shared=False, timeout=ADMISSION_TIMEOUT):
         yield
 
 
+def check_record_nesting(text, limit=MAX_RECORD_NESTING):
+    depth = 0
+    for match in RECORD_JSON_TOKENS.finditer(text):
+        token = match.group()
+        if token[0] == '"':
+            if not match.group(1):
+                return
+        elif token == "[" or token == "{":
+            depth += 1
+            if depth > limit:
+                raise ServerError(f"record nested deeper than {limit} levels")
+        elif token == "]" or token == "}":
+            depth -= 1
+
+
 def atomic_json(path, value):
+    # One-shot json.dumps uses CPython's C encoder, matching record_digest()
+    # instead of json.dump()'s shallower pure-Python recursion limit.
+    payload = json.dumps(value, sort_keys=True, allow_nan=False) + "\n"
     fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=".state-")
     try:
         with os.fdopen(fd, "w") as out:
-            json.dump(value, out, sort_keys=True, allow_nan=False)
-            out.write("\n")
+            out.write(payload)
             out.flush()
             os.fsync(out.fileno())
         os.replace(tmp, path)
@@ -285,11 +309,13 @@ def read_json_record(path):
             raise ServerError("lifecycle and reservation records require integer JSON numbers")
         try:
             with os.fdopen(os.dup(fd), "r", encoding="utf-8") as source:
-                value = json.load(source, object_pairs_hook=unique, parse_constant=reject_constant,
-                                  parse_float=reject_fraction)
+                raw_text = source.read()
+            check_record_nesting(raw_text)
+            value = json.loads(raw_text, object_pairs_hook=unique, parse_constant=reject_constant,
+                               parse_float=reject_fraction)
         except (ValueError, ServerError, RecursionError) as exc:
             # Name the file: the operator must find and inspect it.
-            raise ServerError(f"invalid record {path}: {exc}") from exc
+            raise ServerError(f"invalid record {safe_error_text(path)}: {safe_error_text(exc)}") from exc
     finally:
         os.close(fd)
     if not isinstance(value, dict):
@@ -338,13 +364,16 @@ def observation_domain():
 
 
 def same_process_domain(state, *, strict=False):
+    recorded = state.get("domain") if isinstance(state, dict) else None
+    if not isinstance(recorded, dict) or recorded.get("platform") != sys.platform:
+        return False
     try:
         current = observation_domain()
     except (OSError, ValueError, KeyError, TypeError, ServerError) as exc:
         if strict:
             raise ServerError(f"observation domain unavailable: {exc}") from exc
         return False
-    return isinstance(state, dict) and state.get("domain") == current
+    return recorded == current
 
 
 def same_domain(state):
@@ -562,6 +591,7 @@ def resolve_explicit_archive(archive):
         raise ServerError("HOME must be an absolute path to expand --archive")
     try:
         path = Path(raw).expanduser()
+        os.fsencode(str(path))
     except (RuntimeError, ValueError, UnicodeEncodeError) as exc:
         raise ServerError(f"invalid --archive: {safe_error_text(exc)}") from exc
     if (raw == "~" or raw.startswith("~/")) and not path.is_absolute():
@@ -574,10 +604,10 @@ def resolve_explicit_archive(archive):
 def verify_explicit_archive(path, expected, name):
     try:
         if not path.is_file():
-            raise ServerError(f"--archive is not a regular file: {path}")
+            raise ServerError(f"--archive is not a regular file: {safe_error_text(path)}")
         actual = sha256(path)
     except OSError as exc:
-        raise ServerError(f"cannot read --archive {path}: {safe_error_text(exc)}") from exc
+        raise ServerError(f"cannot read --archive {safe_error_text(path)}: {safe_error_text(exc)}") from exc
     if actual != expected:
         raise ServerError(f"{name} has SHA-256 {actual}, not the pinned {expected}")
 
@@ -620,10 +650,15 @@ def install(archive=None, *, admission_timeout=ADMISSION_TIMEOUT):
                 archive_path = Path(tmp) / name
             # Verification and extraction use the same private snapshot, not
             # two opens of a caller-controlled archive path.
-            if not archive_path.is_file():
-                raise ServerError(f"--archive is not a regular file: {archive_path}")
-            shutil.copyfile(archive_path, private_archive)
-            os.chmod(private_archive, 0o600)
+            try:
+                if not archive_path.is_file():
+                    raise ServerError(f"--archive is not a regular file: {safe_error_text(archive_path)}")
+                shutil.copyfile(archive_path, private_archive)
+                os.chmod(private_archive, 0o600)
+            except OSError as exc:
+                raise ServerError(
+                    f"cannot read --archive {safe_error_text(archive_path)}: {safe_error_text(exc)}"
+                ) from exc
             actual = sha256(private_archive)
             if actual != expected:
                 raise ServerError(f"{name} has SHA-256 {actual}, not the pinned {expected}")
@@ -721,7 +756,7 @@ def healthy(state):
         # Not ready yet (e.g. 503 while starting); release the response.
         exc.close()
         return False
-    except (URLError, OSError, ValueError, AttributeError, http.client.HTTPException):
+    except (URLError, OSError, ValueError, RecursionError, AttributeError, http.client.HTTPException):
         return False
 
 
@@ -768,7 +803,7 @@ def ps(pid, *columns):
 # background reaping, so no entry outlives its child and a reused PID is
 # never mistaken for it.
 LAUNCHED = {}
-REAPING = set()
+REAPING = {}
 LAUNCHED_LOCK = threading.RLock()
 
 
@@ -787,6 +822,11 @@ def forget_launched(pid, handle):
 
 def child_exited(process):
     with LAUNCHED_LOCK:
+        if getattr(process, "returncode", None) is not None:
+            forget_launched(process.pid, process)
+            return True
+        if id(process) in REAPING:
+            return False
         if process.poll() is not None:
             forget_launched(process.pid, process)
             return True
@@ -795,16 +835,21 @@ def child_exited(process):
 
 def wait_launched(pid, handle, timeout):
     """Wait outside LAUNCHED_LOCK while blocking concurrent poll() TOCTOU."""
+    key = id(handle)
     with LAUNCHED_LOCK:
         if getattr(handle, "returncode", None) is not None:
             forget_launched(pid, handle)
             return handle.returncode
-        REAPING.add(id(handle))
+        REAPING[key] = REAPING.get(key, 0) + 1
     try:
         return handle.wait(timeout=timeout)
     finally:
         with LAUNCHED_LOCK:
-            REAPING.discard(id(handle))
+            remaining = REAPING.get(key, 0) - 1
+            if remaining > 0:
+                REAPING[key] = remaining
+            else:
+                REAPING.pop(key, None)
             if getattr(handle, "returncode", None) is not None:
                 forget_launched(pid, handle)
 
@@ -812,6 +857,8 @@ def wait_launched(pid, handle, timeout):
 def signal_unreaped_group(process, sig):
     """Signal process's session group only while the leader stays unreaped."""
     with LAUNCHED_LOCK:
+        if id(process) in REAPING:
+            return False
         if getattr(process, "returncode", None) is not None or process.poll() is not None:
             forget_launched(process.pid, process)
             return False
@@ -904,22 +951,28 @@ def linux_generation(pid, *, strict=False):
         return None
     try:
         boot = Path("/proc/sys/kernel/random/boot_id").read_text().strip()
-    except OSError as exc:
+    except (OSError, UnicodeDecodeError) as exc:
         if strict:
             raise ServerError("process generation inspection failed; retain record") from exc
         return None
-    return generation_key(boot, ticks)
+    key = generation_key(boot, ticks)
+    if key is None and strict:
+        raise ServerError("process generation inspection failed; retain record")
+    return key
 
 
 def darwin_start_key(value):
-    """Admit an LC_ALL=C TZ=UTC0 `ps -o lstart=` timestamp and normalize spacing."""
-    if not isinstance(value, str) or not DARWIN_LSTART.match(value):
+    """Admit an LC_ALL=C TZ=UTC0 `ps -o lstart=` timestamp (valid Gregorian date
+    and weekday, no trailing newline) and normalize spacing."""
+    if not isinstance(value, str) or not DARWIN_LSTART.fullmatch(value):
         return None
     normalized = " ".join(value.split())
-    _, mon, day, _, year = normalized.split(" ")
+    weekday, mon, day, _, year = normalized.split(" ")
     try:
-        datetime.date(int(year), DARWIN_MONTHS[mon], int(day))
+        parsed = datetime.date(int(year), DARWIN_MONTHS[mon], int(day))
     except ValueError:
+        return None
+    if parsed.weekday() != DARWIN_WEEKDAYS[weekday]:
         return None
     return normalized
 
@@ -977,11 +1030,17 @@ def process_identity(pid, generation=_UNSET):
                     "exe": exe, "cwd": cwd, "command": command}
         except (OSError, ValueError, IndexError):
             return None
-    done = ps(pid, "pgid", "lstart", "command")
+    try:
+        done = ps(pid, "pgid", "lstart", "command")
+    except OSError:
+        return None
     parts = done.stdout.rstrip("\n").lstrip().split(maxsplit=6)
     if done.returncode or len(parts) != 7 or not parts[0].isdigit():
         return None  # an unreadable observation is not evidence
-    return {"pgid": int(parts[0]), "started": " ".join(parts[1:6]), "command": parts[6]}
+    started = darwin_start_key(" ".join(parts[1:6]))
+    if started is None:
+        return None
+    return {"pgid": int(parts[0]), "started": started, "command": parts[6]}
 
 
 _DEFAULT_PROCESS_IDENTITY = process_identity
@@ -1000,6 +1059,13 @@ def same_process(current, witness):
         # replacing or deleting the cached binary changes it in procfs.
         current = {k: v for k, v in current.items() if k not in ("started", "exe")}
         witness = {k: v for k, v in witness.items() if k not in ("started", "exe")}
+    elif isinstance(current, dict) and isinstance(witness, dict):
+        cur_start = darwin_start_key(current.get("started"))
+        wit_start = darwin_start_key(witness.get("started"))
+        if cur_start is None or wit_start is None:
+            return False
+        current = {**current, "started": cur_start}
+        witness = {**witness, "started": wit_start}
     return current == witness
 
 
@@ -1015,7 +1081,7 @@ def recorded_generation(state, witness=None):
 
 def generation_relation(state, *, strict=False):
     """Compare only admitted generation keys from the same observation domain."""
-    if sys.platform != "linux" or not in_process_domain(state):
+    if sys.platform != "linux" or not in_process_domain(state, strict=strict):
         return "unknown"
     recorded = recorded_generation(state)
     if recorded is None:
@@ -1024,9 +1090,15 @@ def generation_relation(state, *, strict=False):
         return "unknown"
     current = linux_generation(state["pid"], strict=True) if strict else linux_generation(state["pid"])
     if not isinstance(current, tuple) or len(current) != 2:
+        if strict and current is not None:
+            raise ServerError("process generation inspection failed; retain record")
         return "unknown"
     observed = generation_key(*current)
-    if observed is None or observed[0] != recorded[0]:
+    if observed is None:
+        if strict:
+            raise ServerError("process generation inspection failed; retain record")
+        return "unknown"
+    if observed[0] != recorded[0]:
         return "unknown"
     return "same" if observed == recorded else "different"
 
@@ -1043,8 +1115,8 @@ def complete_process_witness(state, witness):
                 isinstance(witness.get("cwd"), str) and witness["cwd"] == state.get("data_dir") and
                 isinstance(command, list) and bool(command) and bool(command[0]) and
                 all(isinstance(arg, str) for arg in command))
-    return all(isinstance(witness.get(k), str) and witness[k].strip()
-               for k in ("started", "command"))
+    return (darwin_start_key(witness.get("started")) is not None and
+            isinstance(witness.get("command"), str) and bool(witness["command"].strip()))
 
 
 def ours(state):
@@ -1056,6 +1128,97 @@ def ours(state):
     current = observe_identity(state["pid"], state.get("generation"))
     return (complete_process_witness(state, current) and
             same_process(current, witness))
+
+
+def _darwin_sysctl():
+    global _DARWIN_SYSCTL
+    if _DARWIN_SYSCTL is None:
+        libc = ctypes.CDLL(None, use_errno=True)
+        fn = libc.sysctl
+        fn.argtypes = [ctypes.POINTER(ctypes.c_int), ctypes.c_uint, ctypes.c_void_p,
+                       ctypes.POINTER(ctypes.c_size_t), ctypes.c_void_p, ctypes.c_size_t]
+        fn.restype = ctypes.c_int
+        _DARWIN_SYSCTL = fn
+    return _DARWIN_SYSCTL
+
+
+def darwin_process_environ(pid, *, strict=False):
+    """Read exact NUL-delimited envp entries on macOS via CTL_KERN/KERN_PROCARGS2.
+
+    Unlike `ps -wwE`, this skips exec_path and argc argv entries and stops at
+    the empty string terminating envp before apple[] vectors, so command-line
+    arguments and space-separated words inside unrelated variables never match.
+    Returns None when the process exited or its environment is unreadable.
+    """
+    if not valid_pid(pid):
+        return None
+    if not _HOST_IS_DARWIN:
+        if strict:
+            raise ServerError("process inspection failed; retain record")
+        return None
+    try:
+        sysctl = _darwin_sysctl()
+    except (OSError, AttributeError) as exc:
+        if strict:
+            raise ServerError("process inspection failed; retain record") from exc
+        return None
+    mib = (ctypes.c_int * 3)(1, 49, pid)  # CTL_KERN=1, KERN_PROCARGS2=49
+    unreadable = (errno.ESRCH, errno.EPERM, errno.EACCES, errno.EINVAL)
+    for _ in range(4):
+        size = ctypes.c_size_t(0)
+        ctypes.set_errno(0)
+        if sysctl(mib, 3, None, ctypes.byref(size), None, 0) != 0:
+            err = ctypes.get_errno()
+            if err in unreadable:
+                return None
+            if strict:
+                raise ServerError("process inspection failed; retain record")
+            return None
+        if size.value < 4:
+            return None
+        buf_len = size.value + 1024
+        buf = ctypes.create_string_buffer(buf_len)
+        out_size = ctypes.c_size_t(buf_len)
+        ctypes.set_errno(0)
+        if sysctl(mib, 3, buf, ctypes.byref(out_size), None, 0) != 0:
+            err = ctypes.get_errno()
+            if err == errno.ENOMEM:
+                continue
+            if err in unreadable:
+                return None
+            if strict:
+                raise ServerError("process inspection failed; retain record")
+            return None
+        raw = buf.raw[:out_size.value]
+        if len(raw) < 4:
+            return None
+        argc = struct.unpack_from("i", raw, 0)[0]
+        if argc < 0:
+            return None
+        pos = raw.find(b"\0", 4)
+        if pos < 0:
+            return None
+        while pos < len(raw) and raw[pos] == 0:
+            pos += 1
+        for _ in range(argc):
+            nul = raw.find(b"\0", pos)
+            if nul < 0:
+                return []
+            pos = nul + 1
+        entries = []
+        while pos < len(raw):
+            nul = raw.find(b"\0", pos)
+            if nul < 0:
+                break
+            entry = raw[pos:nul]
+            pos = nul + 1
+            if not entry:
+                break
+            entries.append(entry)
+        return entries
+    if strict:
+        raise ServerError("process inspection failed; retain record")
+    return None
 
 
 def launch_token_carriers(generation, *, strict=False):
@@ -1086,7 +1249,7 @@ def launch_token_carriers(generation, *, strict=False):
                     continue
         return found
     try:
-        done = run_ps(["-A", "-wwE", "-o", "pid=,command="])
+        done = run_ps(["-A", "-o", "pid="])
     except OSError as exc:
         if strict:
             raise ServerError("process inspection failed; retain record") from exc
@@ -1097,9 +1260,13 @@ def launch_token_carriers(generation, *, strict=False):
         return []
     found = []
     for line in done.stdout.splitlines():
-        pid, _, rest = line.strip().partition(" ")
-        if pid.isdigit() and token in rest.split():
-            found.append(int(pid))
+        text = line.strip()
+        if text.isdigit():
+            pid = int(text)
+            if valid_pid(pid):
+                env = darwin_process_environ(pid, strict=strict)
+                if env is not None and token_bytes in env:
+                    found.append(pid)
     return found
 
 
@@ -1436,11 +1603,10 @@ def start_locked(data, ports, archive, timeout, providers, *, admission_timeout=
     if state:
         observed = persist_witness(data, state)
         if observed == "owned":
-            require_launch_metadata(state, data)
+            reserved, identity = owned_launch_integrity(state, data)
             if (state["version"] != VERSION or state["ports"] != ports or
                     state.get("provider_enabled") != providers):
                 raise ServerError("server already runs with different configuration; stop it first")
-            reserved, identity = endpoints_reserved(state), store_identity(data)
             phase = record_phase(state)
             ready = (phase in ("starting", "running") and reserved and
                      identity == state["store_id"] and healthy(state))
@@ -1658,60 +1824,74 @@ def carries_launch(pid, generation, *, strict=False):
             if strict:
                 raise ServerError("process inspection failed; retain record") from exc
             return False
+    env = darwin_process_environ(pid, strict=strict)
+    return env is not None and token_bytes in env
+
+
+def _state_superseded(state):
     try:
-        done = run_ps(["-wwE", "-o", "command=", "-p", str(pid)])
-    except OSError as exc:
-        if strict:
-            raise ServerError("process inspection failed; retain record") from exc
+        return superseded(state)
+    except (OSError, ValueError, KeyError):
         return False
-    if done.returncode != 0:
-        if strict and alive(pid, generation):
-            raise ServerError("process inspection failed; retain record")
+
+
+def launch_remnants_unsettled(state):
+    """Non-signalling observation sharing end_launch_group()'s settlement rule."""
+    if unsettled_mark(state):
+        return True
+    if record_phase(state) == "reserving":
         return False
-    return token in done.stdout.split()
+    pgid, generation = state.get("pid"), state.get("generation")
+    if not valid_pid(pgid) or not isinstance(generation, str) or not generation.strip():
+        return False
+    try:
+        if not in_process_domain(state, strict=True):
+            return True
+        if valid_pid(pgid) and not _state_superseded(state) and live_members(pgid, generation):
+            return True
+        return bool(launch_token_carriers(generation, strict=True))
+    except (OSError, ServerError):
+        return True
 
 
 def end_launch_group(state):
     """Kill what remains of a launch's process group, where provably the
-    launch's, and report whether the group is settled.
+    launch's, and report whether the launch is settled.
 
     The launch made the server a session leader, so its group id is its PID.
     A member carrying the launch generation proves the group is the launch's
     (a group id is not reused while the group exists); every member is then
     the server's descendant, even one that dropped the variable, and the
-    group is killed. Settled (True): nothing of the launch can remain, since
-    the group ended, another process holds the recorded PID (an id in use as
-    a group id is never reissued), or the proven group emptied after SIGKILL.
-    Unsettled (False): members remain that no proof covers, inspection
-    failed, or members outlived SIGKILL. The record (with the generation)
-    and its reservation are then kept, marked, until a later retirement
-    settles the group or reconcile retires it.
-    """
-    pgid, generation = state.get("pid"), state.get("generation")
-    if not valid_pid(pgid) or not isinstance(generation, str):
-        return True  # no launched group, or nothing that could ever prove one
-    if not in_process_domain(state):
-        return False  # unobservable here: keep the generation
-    try:
-        if superseded(state):
-            return True
-    except (OSError, ValueError, KeyError):
-        pass  # not established: inspect the group
-    try:
-        members = live_members(pgid, generation)
-        if not members:
-            return True
-        if not any(carries_launch(member, generation) for member in members):
-            # Members that exited while being read prove nothing and need
-            # nothing: unsettled only while unproven members still live.
-            return not live_members(pgid, generation)
-        signal_group(pgid, signal.SIGKILL)
-        deadline = time.monotonic() + 2
-        while live_members(pgid, generation):
-            if time.monotonic() >= deadline:
-                return False
-            time.sleep(0.05)
+    group is killed. Settled (True): no proven/unproven group member remains
+    (group ended, another process holds the recorded PID, or proven group
+    emptied after SIGKILL) AND no live detached process carries the launch's
+    generation token. Unsettled (False): members remain that no proof covers,
+    a detached generation carrier still runs, inspection failed, or members
+    outlived SIGKILL. Signals remain strictly scoped to the proven pgid."""
+    if record_phase(state) == "reserving":
         return True
+    pgid, generation = state.get("pid"), state.get("generation")
+    if (not valid_pid(pgid) and not unsettled_mark(state)) or not isinstance(generation, str) or not generation.strip():
+        return True  # no launched group, or nothing that could ever prove one
+    try:
+        if not in_process_domain(state, strict=True):
+            return False  # unobservable here: keep the generation
+        if valid_pid(pgid) and not _state_superseded(state):
+            members = live_members(pgid, generation)
+            if members:
+                if not any(carries_launch(member, generation) for member in members):
+                    # Members that exited while being read prove nothing and need
+                    # nothing: unsettled only while unproven members still live.
+                    if live_members(pgid, generation):
+                        return False
+                else:
+                    signal_group(pgid, signal.SIGKILL)
+                    deadline = time.monotonic() + 2
+                    while live_members(pgid, generation):
+                        if time.monotonic() >= deadline:
+                            return False
+                        time.sleep(0.05)
+        return not launch_token_carriers(generation, strict=True)
     except (OSError, ServerError):
         return False
 
@@ -1830,10 +2010,12 @@ def same_darwin_start(state, *, strict=False):
     the recorded start time, even while its command is unreadable mid-exit.
     Enough for continued observation, never authority to signal."""
     witness = state.get("process")
-    if (sys.platform != "darwin" or not in_process_domain(state) or
+    if (sys.platform != "darwin" or not in_process_domain(state, strict=strict) or
             not isinstance(witness, dict) or
-            not isinstance(witness.get("started"), str) or not witness["started"].strip() or
             not valid_pid(state.get("pid"))):
+        return False
+    recorded = darwin_start_key(witness.get("started"))
+    if recorded is None:
         return False
     try:
         done = ps(state["pid"], "lstart")
@@ -1845,7 +2027,12 @@ def same_darwin_start(state, *, strict=False):
         if strict and alive(state["pid"], state.get("generation")):
             raise ServerError("process inspection failed; retain record")
         return False
-    return " ".join(done.stdout.split()) == " ".join(witness["started"].split())
+    observed = darwin_start_key(done.stdout.rstrip("\n").strip(" "))
+    if observed is None:
+        if strict and alive(state["pid"], state.get("generation")):
+            raise ServerError("process inspection failed; retain record")
+        return False
+    return observed == recorded
 
 
 def recorded_process_running(state, *, strict=False):
@@ -1860,15 +2047,16 @@ def shutdown_observation(state):
     "unwitnessed" (the recorded process remains at its PID with its identity
     unreadable: keep observing, never a signal authority) or "changed". An
     exit between two observations is re-observed, never assumed. An inspection
-    that fails to run (ps cannot fork) establishes nothing: unwitnessed."""
+    that fails to run (ps cannot fork or procfs I/O error) establishes nothing:
+    unwitnessed."""
     try:
         observed = ownership(state)
         if observed in ("owned", "stopped"):
             return observed
-        if recorded_process_running(state):
+        if recorded_process_running(state, strict=True):
             return "unwitnessed"
         return "stopped" if ownership(state) == "stopped" else "changed"
-    except OSError:
+    except (OSError, ServerError):
         return "unwitnessed"
 
 
@@ -1922,6 +2110,8 @@ def reconcile_orphan_locked(data, expected, reason, *, admission_timeout=ADMISSI
                       g["owner"]["data_dir"] == str(data)), None)
         if group is None:
             raise ServerError("reservation changed or unavailable; inspect reservations again")
+        if launch_token_carriers(group["owner"]["generation"], strict=True):
+            raise ServerError("recorded process generation still observable; retirement not established")
         archived = retirement_archive(directory, "reservation", group, reason,
                                       {"reservation_sha256": expected})
         remaining = {port: owner for port, owner in records.items()
@@ -2014,11 +2204,7 @@ def status(data, *, admission_timeout=ADMISSION_TIMEOUT):
             return {"status": "ownership_unknown", "data_dir": str(data), "pid": state.get("pid"),
                     **on_disk}
         if observed == "stopped":
-            unsettled = unsettled_mark(state)
-            if not unsettled and record_phase(state) != "reserving" and in_process_domain(state):
-                gen = state.get("generation")
-                if isinstance(gen, str) and gen.strip():
-                    unsettled = bool(launch_token_carriers(gen))
+            unsettled = launch_remnants_unsettled(state)
             return {"status": "stopped", "data_dir": str(data), **on_disk,
                     **({"launch_group": "unsettled"} if unsettled else {})}
         reserved, identity = owned_launch_integrity(state, data)

@@ -1,5 +1,5 @@
 {
-  "contract": "cat-cafe.observation/v8",
+  "contract": "cat-cafe.observation/v9",
   "cases": [
     {
       "name": "nil evaluator collection",
@@ -367,6 +367,30 @@
       "body": "{\"complete\":true,\"incomplete\":false,\"traces_unreadable\":[]}",
       "decision": {
         "observed_status": "failed"
+      }
+    },
+    {
+      "name": "whitespace-only job id invalid on submit",
+      "operation": "jobs.submit",
+      "arguments": {
+        "body": {
+          "trace_id": "t"
+        }
+      },
+      "body": "{\"id\":\"   \",\"status\":\"pending\"}",
+      "decision": {
+        "observed_status": "effect_unknown"
+      }
+    },
+    {
+      "name": "whitespace-only job id invalid on replay",
+      "operation": "jobs.replay",
+      "arguments": {
+        "job_id": "j-1"
+      },
+      "body": "{\"id\":\"   \",\"status\":\"pending\"}",
+      "decision": {
+        "observed_status": "effect_unknown"
       }
     }
   ]

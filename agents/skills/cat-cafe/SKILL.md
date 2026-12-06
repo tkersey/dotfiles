@@ -78,7 +78,7 @@ the complete ownership witness; a bare PID authorizes neither signalling
 nor automatic retirement. macOS uses a generation check before
 signalling, not an atomic process capability. After interruption, preserve uncertain records
 and reconcile them with `reconcile --expected-record ... --reason ...`,
-which refuses an owned server or a still-observable Linux generation,
+which refuses an owned server, a still-observable recorded generation/start time, or a live local generation-token carrier,
 never signals and preserves the targeted record and attestation. Missing
 records report unrecorded, not established exit. Never delete a record
 merely to enable another launch; lost records retain orphan reservations.

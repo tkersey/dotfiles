@@ -31,7 +31,7 @@ RECEIPTS = {"resolve", "cat-observe", "abandon", "decline"}
 # Format 2: journal digests omit the view's observation contract. Format 1
 # came only from pre-release builds; it is refused, never reinterpreted.
 STORE_VERSION = 2
-INTERPRETATION_CONTRACT = "cat-cafe.observation/v8"
+INTERPRETATION_CONTRACT = "cat-cafe.observation/v9"
 # Statuses CAT Cafe derives from a response; its interpreter checks each.
 INTERPRETED = ("ok", "partial", "pending", "unverified_measurement", "inconclusive",
                "measurement_failed")
@@ -433,14 +433,14 @@ def derive_interpretation(operation, item, cat_module=None, retain_reason=None):
                 "CAT Cafe interpretation contract is incompatible; receipt remains retained")
         actual = getattr(module, "__gamelan_source_sha256__", None)
         require(hex_digest(actual), "interpreter implementation identity is unavailable")
-        # Enforce Gamelan's 128-level / 640-digit structural bound on complete 2xx
-        # captures lacking data across acquired and all response-derived statuses
-        # before calling the interpreter, so recorded decisions never depend on
-        # ambient int_max_str_digits or call-stack depth.
+        # Enforce Gamelan's 128-level / 640-digit structural bound on acquired
+        # complete 2xx captures lacking data before calling the interpreter, so
+        # recorded decisions never depend on ambient int_max_str_digits or stack
+        # depth. For attested non-acquired positive statuses lacking data,
+        # cat-cafe.observation checks missing data before decoding captures.
         structural_error = None
         env_status = envelope["status"]
-        if (env_status in ("acquired", *INTERPRETED, "measurement_mismatch") and
-                "capture" in envelope and "data" not in envelope):
+        if env_status == "acquired" and "capture" in envelope and "data" not in envelope:
             cap = envelope["capture"]
             code = cap.get("http_status")
             if cap.get("complete") is True and type(code) is int and 200 <= code < 300:
@@ -452,22 +452,14 @@ def derive_interpretation(operation, item, cat_module=None, retain_reason=None):
                         structural_error = msg
         if structural_error is not None:
             reason = f"CAT Cafe data is not admissible: {structural_error}"
-            if env_status == "acquired":
-                effect = item["binding"]["effect"]
-                decision = {
-                    "contract": INTERPRETATION_CONTRACT,
-                    "observed_status": "effect_unknown" if effect in EFFECTS else "failed",
-                    "observed_error": reason,
-                    **({"projection_rejected": "operation or status carries no measurement"}
-                       if "measurement_projection" in envelope or "measurement_withhold" in envelope else {}),
-                }
-            else:
-                decision = {
-                    "contract": INTERPRETATION_CONTRACT,
-                    "status_inconsistent": True,
-                    "status_reason": reason,
-                    **({"projection_rejected": reason} if measurement else {}),
-                }
+            effect = item["binding"]["effect"]
+            decision = {
+                "contract": INTERPRETATION_CONTRACT,
+                "observed_status": "effect_unknown" if effect in EFFECTS else "failed",
+                "observed_error": reason,
+                **({"projection_rejected": "operation or status carries no measurement"}
+                   if "measurement_projection" in envelope or "measurement_withhold" in envelope else {}),
+            }
         else:
             raw_decision = module.admit_observation(
                 copy.deepcopy(envelope),
@@ -475,9 +467,10 @@ def derive_interpretation(operation, item, cat_module=None, retain_reason=None):
                 item["binding"]["effect"],
             )
             decision = decode(encode_admitted(raw_decision))
-        require(isinstance(decision, dict) and decision.get("contract") == INTERPRETATION_CONTRACT,
-                "CAT Cafe did not return the required interpretation contract")
-        decision["interpreter_sha256"] = actual
+            require(isinstance(decision, dict) and decision.get("contract") == INTERPRETATION_CONTRACT,
+                    "CAT Cafe did not return the required interpretation contract")
+            decision.pop("retained", None)
+            decision["interpreter_sha256"] = actual
         if pinned is not None:
             decision["expected_interpreter_sha256"] = pinned
         else:
@@ -518,6 +511,8 @@ def cat_observation(item, envelope_json, interpretation):
     if "retained" in interpretation:
         # The status needed interpretation and was explicitly not evaluated:
         # any claimed status (ok, rejected, ...) is unverified.
+        require(isinstance(interpretation["retained"], str) and bool(interpretation["retained"].strip()),
+                "invalid retained interpretation marker")
         return failed_observation(interpretation["retained"])
     if status == "acquired":
         status = interpretation.get("observed_status")
@@ -576,6 +571,8 @@ def cat_observation(item, envelope_json, interpretation):
                 if isinstance(value, str):
                     result[field] = value
     if "measurement_projection" in interpretation:
+        require(isinstance(interpretation["measurement_projection"], dict),
+                "invalid measurement projection")
         result["measurement_projection"] = interpretation["measurement_projection"]
     return result, cat_summary(result, envelope)
 
@@ -714,22 +711,22 @@ def cat_summary(result, envelope):
 
 def public(record):
     """A record as the view shows it: evidence summaries in place of results."""
-    out = dict(record)
-    summary = out.pop("summary", None)
+    out = copy.deepcopy({k: v for k, v in record.items() if k != "summary"})
+    summary = record.get("summary")
     if summary is not None:
-        out["result"] = summary
+        out["result"] = copy.deepcopy(summary)
     for key in ("observations", "late_observations"):
-        if key in out:
-            out[key] = [public(x) for x in out[key]]
+        if key in record:
+            out[key] = [public(x) for x in record[key]]
     return out
 
 
 def full(record):
     """A record with its complete results, as `show` returns it."""
-    out = {k: v for k, v in record.items() if k != "summary"}
+    out = copy.deepcopy({k: v for k, v in record.items() if k != "summary"})
     for key in ("observations", "late_observations"):
-        if key in out:
-            out[key] = [full(x) for x in out[key]]
+        if key in record:
+            out[key] = [full(x) for x in record[key]]
     return out
 
 
@@ -739,6 +736,19 @@ def receipt_summary(operation):
     out = {k: v for k, v in operation.items() if k != "envelope_json"}
     out["envelope"] = evidence_ref(operation["envelope_json"])
     return out
+
+
+def _call_kernel(fn, *args, **kwargs):
+    """Normalize PyO3 PanicException (a BaseException subclass in gamelan==0.0.11,
+    e.g. i64::MIN / -1 overflow) to RuntimeError while propagating interrupts."""
+    try:
+        return fn(*args, **kwargs)
+    except Exception:
+        raise
+    except BaseException as exc:
+        if type(exc).__name__ == "PanicException" and type(exc).__module__ == "pyo3_runtime":
+            raise RuntimeError(f"Gamelan kernel panic: {safe_error_text(exc)}") from exc
+        raise
 
 
 def kernel():
@@ -751,6 +761,7 @@ def kernel():
 class Machine:
     def __init__(self, program, run=None):
         shape(program, {"version", "transducers", "stimuli", "routes", "complete"})
+        program = decode(encode_admitted(program))
         require(type(program["version"]) is int and program["version"] == 1,
                 "unsupported program version")
         require(run is None or name(run), "invalid run identity")
@@ -766,8 +777,8 @@ class Machine:
         require(isinstance(tds, list) and tds, "no transducers")
         expanded(tds)
         Runner, Config, load, validate = kernel()
-        loaded = [load(encode(td)) for td in tds]
-        errors = validate(loaded)
+        loaded = [_call_kernel(load, encode(td)) for td in tds]
+        errors = _call_kernel(validate, loaded)
         require(not errors, "SDK ownership/shape validation: " + repr(errors))
         slots = {}
         names = set()
@@ -785,12 +796,12 @@ class Machine:
         complete = program["complete"]
         require(isinstance(complete, str) and complete in slots and
                 slots[complete].get("type") == "Bool", "completion slot must be Boolean")
-        config = Config(encode({
+        config = _call_kernel(Config, encode({
             "dispatch_rules": [{"request_type": k, "result_type": v}
                                for k, v in sorted(routes.items())],
             "outbound_checks": [], "inbound_checks": [],
         }))
-        self.runner = Runner(loaded, config)
+        self.runner = _call_kernel(Runner, loaded, config)
         self.program = program
         self.run = run
         self.slots = set(slots)
@@ -817,14 +828,16 @@ class Machine:
                 if entry["requires_review"] and entry["revision"] not in affirmed]
 
     def view(self):
-        state = self.runner.get_state()
+        state = _call_kernel(self.runner.get_state)
+        require_admitted(state)
         done = state[self.program["complete"]]
         require(type(done) is bool, "completion slot ceased to be Boolean")
         require(set(state) == self.slots, "kernel changed declared slot set")
         keys = [item["request"]["key"] for item in self.work.values()]
         require(len(keys) == len(set(keys)), "duplicate outstanding obligation")
         if self.fault is None:
-            require(sorted(keys) == sorted(self.runner.pending),
+            pending = _call_kernel(lambda: self.runner.pending)
+            require(sorted(keys) == sorted(pending),
                     "kernel pending and outstanding obligations disagree")
         available = [public(i) for i in self.work.values() if i["state"] == "ready"]
         disputed = self.disputes()
@@ -835,13 +848,15 @@ class Machine:
         return {"run": self.run, "revision": self.revision, "status": status,
                 "program": digest(self.program), "kernel": VERSION,
                 "observation_contract": INTERPRETATION_CONTRACT,
-                "fault": self.fault, "state": state, "ready": ready,
+                "fault": copy.deepcopy(self.fault), "state": state, "ready": ready,
                 "blocked": blocked, "claimed": claimed,
                 "completed": [public(i) for i in self.completed],
-                "late_evidence": self.late, "disputes": disputed,
-                "affirmations": self.affirmations, "cat_scopes": self.cat_scopes}
+                "late_evidence": copy.deepcopy(self.late), "disputes": disputed,
+                "affirmations": copy.deepcopy(self.affirmations),
+                "cat_scopes": copy.deepcopy(self.cat_scopes)}
 
     def show(self, oid):
+        require(isinstance(oid, str), "occurrence id must be a string")
         item = self.work.get(oid) or next((i for i in self.completed if i["id"] == oid), None)
         require(item is not None, "unknown occurrence")
         return full(item)
@@ -859,15 +874,18 @@ class Machine:
     def fold(self, event_tag, data):
         require(isinstance(data, dict) and not self.slots.intersection(data),
                 "event must be an object without slot shadowing")
-        require(self.runner.check_inbound(event_tag, data) is None,
+        data = decode(encode_admitted(data))
+        require(_call_kernel(self.runner.check_inbound, event_tag, data) is None,
                 "inbound checks are not supported")
-        result = self.runner.fold_event(event_tag, data)
+        result = _call_kernel(self.runner.fold_event, event_tag, data)
+        require_admitted(_call_kernel(self.runner.get_state))
         keys = {item["request"]["key"] for item in self.work.values()}
         admitted = []
         for i, action in enumerate(result.requests):
             request = action.request
             require(action.action == "Dispatch" and isinstance(request, dict),
                     "unsupported checked or non-record request")
+            require_admitted(request)
             if cat_request(request):
                 require(set(request) - {"scope"} in CAT_FORMS and name(request["operation"]) and
                         ("arguments" in request or
@@ -952,6 +970,10 @@ class Machine:
 
     def apply(self, operation, rejection=None, interpretation=None):
         require(isinstance(operation, dict), "operation must be an object")
+        operation = decode(encode_admitted(operation))
+        if interpretation is not None:
+            require(isinstance(interpretation, dict), "recorded interpretation must be an object")
+            interpretation = decode(encode_admitted(interpretation))
         op = operation.get("op")
         require(isinstance(op, str), "unknown operation")
         require((op == "cat-observe") == (interpretation is not None),
@@ -1105,6 +1127,8 @@ def initialize_db(db, machine):
 
 
 def initialize(path, program):
+    require(isinstance(path, (str, os.PathLike)) and name(os.fspath(path)),
+            "run path is empty")
     machine = Machine(program, secrets.token_hex(16))
     fd = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
     os.close(fd)
@@ -1203,6 +1227,8 @@ def receipts(path):
 
 def write_private(path, value):
     """Write evidence to a new owner-only file instead of the transcript."""
+    require(isinstance(path, (str, os.PathLike)) and name(os.fspath(path)),
+            "output path is empty")
     data = encode(value).encode()
     fd = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
     try:
@@ -1217,7 +1243,7 @@ def write_private(path, value):
         with contextlib.suppress(OSError):
             os.unlink(path)
         raise
-    return {"status": "written", "path": str(Path(path).absolute()), "bytes": len(data),
+    return {"status": "written", "path": safe_error_text(str(Path(path).absolute())), "bytes": len(data),
             "sha256": hashlib.sha256(data).hexdigest()}
 
 
@@ -1339,9 +1365,10 @@ def execute_db(db, operation=None, revision=None, *, correlated=False, expected_
         require(type(revision) is int and revision == machine.revision,
                 "stale revision; inspect and reconcile")
         require(not pending_receipts(db), "assimilate retained receipts before new work")
-        view = machine.apply(operation)
+        encoded = encode_admitted(operation)
+        view = machine.apply(decode(encoded))
         db.execute("INSERT INTO journal(revision, operation, successor) VALUES (?, ?, ?)",
-                   (machine.revision, encode_admitted(operation), state_digest(view)))
+                   (machine.revision, encoded, state_digest(view)))
         return inspect_db(db, machine)
 
 
@@ -1407,7 +1434,7 @@ def prepare_cat_cafe(module, run, oid, request, authorization):
         prepared = module.plan(operation, copy.deepcopy(cat_arguments(request)), client)
     except module.ContractError as exc:
         raise ValueError("CAT Cafe rejected the request: " + safe_error_text(exc) + decline) from exc
-    scope = None if client is None else module.scope_of(client)
+    scope = None if client is None else decode(encode_admitted(module.scope_of(client)))
     if "scope" in request:
         require(request["scope"] == scope, "CAT Cafe request scope differs from client" +
                 (decline + " (a local operation has no remote scope)" if client is None else ""))
@@ -1422,26 +1449,39 @@ def prepare_cat_cafe(module, run, oid, request, authorization):
         # CAT Cafe's own callback compares the effective arguments it will
         # send (e.g. the dry_run flag forced for backfill), not an inferred grant.
         expected_args = encode(authorization["arguments"])
+        approved = False
+        rejected = False
         def matches_grant(actual_operation, actual_scope, actual_args):
+            nonlocal approved, rejected
             if actual_operation != operation or actual_scope != scope:
+                rejected = True
                 return False
             try:
                 require_admitted(actual_args, allow_float=True)
             except (ValueError, TypeError):
+                rejected = True
                 return False
-            return encode(actual_args) == expected_args
+            matched = encode(actual_args) == expected_args
+            if matched:
+                approved = True
+            else:
+                rejected = True
+            return matched
         admitted = module.authorized(prepared, matches_grant)
+        require(approved and not rejected,
+                "CAT Cafe authorization did not verify effect grant callback")
         grant = digest(authorization)
     else:
         require(authorization is None, "authorization not applicable to read/local operation")
         admitted = module.authorized(prepared, None)
-    binding = {"effect": effect, "scope": scope, "authorization": grant,
+    binding = {"effect": effect, "scope": copy.deepcopy(scope), "authorization": grant,
                "interpreter_sha256": module.__gamelan_source_sha256__}
     validate_binding(binding)
     return admitted, client, binding
 
 
 def invoke_cat_cafe(module, request, prepared, client, binding):
+    binding = copy.deepcopy(binding)
     scope = binding["scope"]
     envelope_json = None
     try:

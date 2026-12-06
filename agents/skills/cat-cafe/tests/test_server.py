@@ -1060,7 +1060,7 @@ class ServerTests(unittest.TestCase):
         self.assertFalse(server.unsettled_mark({"unsettled": True}))
         self.assertTrue(server.unsettled_mark({"unsettled": {"reason": "r", "at": "t"}}))
         # ps prints a command's trailing spaces raw, and the witness keeps them.
-        shown = subprocess.CompletedProcess(["ps"], 0, stdout="  4242 Mon Jan  1 00:00:00 2026 /p/bin  \n", stderr="")
+        shown = subprocess.CompletedProcess(["ps"], 0, stdout="  4242 Thu Jan  1 00:00:00 2026 /p/bin  \n", stderr="")
         with patch.object(server.sys, "platform", "darwin"), patch.object(server, "alive", return_value=True), \
                 patch.object(server, "ps", return_value=shown):
             self.assertEqual(server.process_identity(4242)["command"], "/p/bin  ")
@@ -1214,7 +1214,7 @@ class ServerTests(unittest.TestCase):
         # Proof is positive only: an environment that cannot be read proves nothing.
         failed = subprocess.CompletedProcess(["ps"], 1, stdout="", stderr="denied")
         with patch.object(server.sys, "platform", "darwin"), \
-                patch.object(server.subprocess, "run", return_value=failed):
+                patch.object(server, "darwin_process_environ", return_value=None):
             self.assertFalse(server.carries_launch(4242, "g"))
         with patch.object(server.sys, "platform", "linux"), \
                 patch.object(server.Path, "read_bytes", side_effect=PermissionError(errno.EACCES, "denied")):
@@ -2006,7 +2006,7 @@ class ServerTests(unittest.TestCase):
         if sys.platform == "linux":
             witness = {"boot": domain["boot"], "start_ticks": "33"}
         else:
-            witness = {"pgid": pid, "started": "recorded start", "command": "catcafe"}
+            witness = {"pgid": pid, "started": "Thu Jan  1 00:00:00 2026", "command": "catcafe"}
         record = {"pid": pid, "data_dir": str(self.data), "domain": domain, "process": witness}
         server.atomic_json(self.data / "server.json", record)
         with patch.object(server, "alive", return_value=True), \
@@ -2102,7 +2102,7 @@ class ServerTests(unittest.TestCase):
     def test_darwin_generation_helpers_refuse_foreign_domain_and_blank_started(self):
         foreign = {"pid": 4242, "data_dir": str(self.data),
                    "domain": {"platform": "linux", "boot": "b1", "pid_ns": "p1", "net_ns": "n1"},
-                   "process": {"pgid": 4242, "started": "Mon Jan 1 00:00:00 2026", "command": "/bin/catcafe"}}
+                   "process": {"pgid": 4242, "started": "Thu Jan 1 00:00:00 2026", "command": "/bin/catcafe"}}
         blank = {"pid": 4242, "data_dir": str(self.data),
                  "domain": {"platform": "darwin"},
                  "process": {"pgid": 4242, "started": "   ", "command": "/bin/catcafe"}}
@@ -2389,7 +2389,7 @@ class ServerTests(unittest.TestCase):
             rec = {"domain": domain, "phase": "starting", "pid": os.getpid(),
                    "data_dir": str(self.data), "generation": "g", "binary": bad_bin}
             with patch.object(server, "process_identity",
-                              return_value={"pgid": os.getpid(), "started": "Mon Jan 1 00:00:00 2026",
+                              return_value={"pgid": os.getpid(), "started": "Thu Jan 1 00:00:00 2026",
                                             "command": "/usr/bin/python3 /tmp/relative/catcafe"}), \
                     patch.object(server, "carries_launch", return_value=True):
                 self.assertIsNone(server.interrupted_launch_witness(rec), repr(bad_bin))
@@ -2594,7 +2594,7 @@ class ServerTests(unittest.TestCase):
                        "process": ({"pgid": 4242, "boot": domain["boot"], "start_ticks": "10",
                                     "exe": "/bin/x", "cwd": str(self.data), "command": ["/bin/x"]}
                                    if sys.platform == "linux" else
-                                   {"pgid": 4242, "started": "Mon Jan 1 00:00:00 2026", "command": "/bin/x"})}
+                                   {"pgid": 4242, "started": "Thu Jan 1 00:00:00 2026", "command": "/bin/x"})}
         try:
             server.LAUNCHED[4242] = TaggedUnreaped()
             with patch.object(server.os, "kill", return_value=None), \
@@ -2609,12 +2609,12 @@ class ServerTests(unittest.TestCase):
                 self.assertIn(4242, server.LAUNCHED)
                 # Active wait_launched (REAPING) skips poll() even for same-gen or bare alive().
                 handle = server.LAUNCHED[4242]
-                server.REAPING.add(id(handle))
+                server.REAPING[id(handle)] = 1
                 try:
                     self.assertTrue(server.alive(4242, "gen-a"))
                     self.assertTrue(server.alive(4242))
                 finally:
-                    server.REAPING.discard(id(handle))
+                    server.REAPING.pop(id(handle), None)
         finally:
             server.LAUNCHED.pop(4242, None)
 
@@ -2699,9 +2699,12 @@ class ServerTests(unittest.TestCase):
             self.assertEqual(server.launch_token_carriers("g"), [])
             with self.assertRaisesRegex(server.ServerError, "inspection failed"):
                 server.launch_token_carriers("g", strict=True)
+        def fail_env(pid, *, strict=False):
+            if strict:
+                raise server.ServerError("process inspection failed; retain record")
+            return None
         with patch.object(server.sys, "platform", "darwin"), \
-                patch.object(server, "alive", return_value=True), \
-                patch.object(server, "run_ps", return_value=subprocess.CompletedProcess([], 1, "", "err")):
+                patch.object(server, "darwin_process_environ", side_effect=fail_env):
             self.assertFalse(server.carries_launch(4242, "g"))
             with self.assertRaisesRegex(server.ServerError, "inspection failed"):
                 server.carries_launch(4242, "g", strict=True)
@@ -2794,6 +2797,192 @@ class ServerTests(unittest.TestCase):
             self.assertLess(time.monotonic() - t0, 5.0)
         finally:
             os.close(holder)
+
+    def test_epoch3_regressions(self):
+        domain = server.observation_domain()
+
+        # 1. end_launch_group() and status() stay unsettled on detached generation carriers,
+        # inspection errors, and unproven same-pgid members (even when superseded or pid=None).
+        state_det = {"pid": 4242, "generation": "gen-detached", "domain": domain, "phase": "running"}
+        with patch.object(server, "in_process_domain", return_value=True), \
+                patch.object(server, "superseded", return_value=True), \
+                patch.object(server, "group_members", side_effect=AssertionError("must not read pgid")), \
+                patch.object(server, "launch_token_carriers", return_value=[55555]):
+            self.assertFalse(server.end_launch_group(state_det))
+            self.assertTrue(server.launch_remnants_unsettled(state_det))
+        with patch.object(server, "in_process_domain", return_value=True), \
+                patch.object(server, "superseded", return_value=False), \
+                patch.object(server, "live_members", return_value=[]), \
+                patch.object(server, "launch_token_carriers", side_effect=server.ServerError("boom")):
+            self.assertFalse(server.end_launch_group(state_det))
+            self.assertTrue(server.launch_remnants_unsettled(state_det))
+        with patch.object(server, "in_process_domain", return_value=True), \
+                patch.object(server, "launch_token_carriers", return_value=[55555]):
+            self.assertFalse(server.end_launch_group({
+                "pid": None, "generation": "gen-detached", "domain": domain, "phase": "starting",
+                "unsettled": {"reason": "r", "at": "20261206T000000Z"},
+            }))
+        # Unmarked stopped record in status() reports launch_group: unsettled on scan error or unproven pgid member.
+        st_dir = (Path(self.tmp.name) / "status-unsettled").resolve()
+        st_dir.mkdir(mode=0o700)
+        st_rec = {"pid": 999998, "phase": "running", "data_dir": str(st_dir), "domain": domain, "generation": "gen-st"}
+        server.atomic_json(st_dir / "server.json", st_rec)
+        with patch.object(server, "ownership", return_value="stopped"), \
+                patch.object(server, "live_members", return_value=[]), \
+                patch.object(server, "launch_token_carriers", side_effect=server.ServerError("ps failed")):
+            self.assertEqual(server.status(st_dir).get("launch_group"), "unsettled")
+        with patch.object(server, "ownership", return_value="stopped"), \
+                patch.object(server, "superseded", return_value=False), \
+                patch.object(server, "live_members", return_value=[999997]):
+            self.assertEqual(server.status(st_dir).get("launch_group"), "unsettled")
+
+        # 2. shutdown_observation() uses strict=True and returns "unwitnessed" on transient ps/procfs failures.
+        d_state = {"pid": 4242, "domain": {"platform": "darwin"}, "generation": "g",
+                   "process": {"pgid": 4242, "started": "Thu Jan  1 00:00:00 2026", "command": "/bin/c"}}
+        with patch.object(server.sys, "platform", "darwin"), \
+                patch.object(server, "observation_domain", return_value={"platform": "darwin"}), \
+                patch.object(server, "ownership", return_value="unknown"), \
+                patch.object(server, "run_ps", side_effect=OSError(errno.EAGAIN, "fork")):
+            self.assertEqual(server.shutdown_observation(d_state), "unwitnessed")
+        l_state = {"pid": 4242, "domain": {"platform": "linux", "boot": "b1", "pid_ns": "p1", "net_ns": "n1"},
+                   "generation": "g", "process": {"boot": "b1", "start_ticks": "42"}}
+        with patch.object(server.sys, "platform", "linux"), \
+                patch.object(server, "observation_domain", return_value=l_state["domain"]), \
+                patch.object(server, "ownership", return_value="unknown"), \
+                patch.object(server, "linux_stat", side_effect=OSError(errno.EIO, "io")):
+            self.assertEqual(server.shutdown_observation(l_state), "unwitnessed")
+
+        # 3. Single-owner darwin_start_key(): rejects trailing newline, wrong weekday, and bad witnesses everywhere.
+        self.assertEqual(server.darwin_start_key("Thu Jan  1 00:00:00 2026"), "Thu Jan 1 00:00:00 2026")
+        for bad_ts in ("Thu Jan  1 00:00:00 2026\n", "Mon Jan 1 00:00:00 2026", "recorded start", "Feb 30 00:00:00 2026"):
+            self.assertIsNone(server.darwin_start_key(bad_ts), repr(bad_ts))
+            with patch.object(server.sys, "platform", "darwin"):
+                self.assertFalse(server.complete_process_witness({"pid": 4242}, {"pgid": 4242, "started": bad_ts, "command": "/bin/c"}))
+                self.assertFalse(server.same_process({"pgid": 4242, "started": bad_ts, "command": "/bin/c"},
+                                                     {"pgid": 4242, "started": bad_ts, "command": "/bin/c"}))
+        with patch.object(server.sys, "platform", "darwin"), \
+                patch.object(server, "alive", return_value=True), \
+                patch.object(server, "run_ps", side_effect=OSError(errno.EAGAIN, "fork")):
+            self.assertIsNone(server.process_identity(4242))
+
+        # 4. strict=True forwarded to in_process_domain() and linux_generation() handles UnicodeDecodeError / bad key.
+        with patch.object(server.sys, "platform", "linux"), \
+                patch.object(server, "in_process_domain", side_effect=server.ServerError("domain err")) as ipd:
+            with self.assertRaisesRegex(server.ServerError, "domain err"):
+                server.generation_relation(l_state, strict=True)
+            ipd.assert_called_once_with(l_state, strict=True)
+        with patch.object(server.sys, "platform", "darwin"), \
+                patch.object(server, "in_process_domain", side_effect=server.ServerError("domain err")) as ipd:
+            with self.assertRaisesRegex(server.ServerError, "domain err"):
+                server.same_darwin_start(d_state, strict=True)
+            ipd.assert_called_once_with(d_state, strict=True)
+        with patch.object(server.sys, "platform", "linux"), \
+                patch.object(server, "linux_stat", return_value={"state": "S", "pgid": 4242, "start_ticks": "00123"}), \
+                patch.object(server.Path, "read_text", return_value="b1\n"):
+            self.assertIsNone(server.linux_generation(4242))
+            with self.assertRaisesRegex(server.ServerError, "inspection failed"):
+                server.linux_generation(4242, strict=True)
+        with patch.object(server.sys, "platform", "linux"), \
+                patch.object(server, "linux_stat", return_value={"state": "S", "pgid": 4242, "start_ticks": "123"}), \
+                patch.object(server.Path, "read_text", side_effect=UnicodeDecodeError("utf-8", b"\xff", 0, 1, "bad")):
+            self.assertIsNone(server.linux_generation(4242))
+            with self.assertRaisesRegex(server.ServerError, "inspection failed"):
+                server.linux_generation(4242, strict=True)
+
+        # 5. reconcile --expected-reservation refuses live generation token carriers.
+        orph = (Path(self.tmp.name) / "orphan-live-carrier").resolve()
+        orph.mkdir(mode=0o700)
+        ep_dir = server.endpoint_directory(domain)
+        orecord = {"domain": domain, "data_dir": str(orph), "store_id": "d" * 32,
+                   "generation": "gen-orphan-live", "ports": free_ports(), "endpoint_directory": str(ep_dir)}
+        server.reserve_endpoints(orecord)
+        try:
+            group = next(g for g in server.reservations()["reservations"]
+                         if g["owner"]["generation"] == "gen-orphan-live")
+            with patch.object(server, "launch_token_carriers", return_value=[77777]):
+                with self.assertRaisesRegex(server.ServerError, "still observable"):
+                    server.reconcile(orph, "ended", expected_reservation=group["reservation_sha256"])
+            self.assertTrue(server.endpoints_reserved(orecord))
+        finally:
+            server.release_endpoints(orecord)
+
+        # 6. macOS KERN_PROCARGS2 ignores argv and space-split unrelated env values, matches true envp only.
+        if sys.platform == "darwin":
+            gen_tok = f"e3tok-{secrets.token_hex(8)}"
+            p_argv = subprocess.Popen(
+                [sys.executable, "-c", "import time; time.sleep(5)", "", f"{server.LAUNCH_ENV}={gen_tok}"],
+                env={"PATH": os.environ.get("PATH", "/usr/bin:/bin")},
+            )
+            p_other = subprocess.Popen(
+                [sys.executable, "-c", "import time; time.sleep(5)"],
+                env={"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "NOTE": f"saw {server.LAUNCH_ENV}={gen_tok} stop"},
+            )
+            p_real = subprocess.Popen(
+                [sys.executable, "-c", "import time; time.sleep(5)"],
+                env={"PATH": os.environ.get("PATH", "/usr/bin:/bin"), server.LAUNCH_ENV: gen_tok},
+            )
+            try:
+                time.sleep(0.15)
+                self.assertFalse(server.carries_launch(p_argv.pid, gen_tok))
+                self.assertFalse(server.carries_launch(p_other.pid, gen_tok))
+                self.assertTrue(server.carries_launch(p_real.pid, gen_tok))
+                self.assertEqual(server.launch_token_carriers(gen_tok, strict=True), [p_real.pid])
+            finally:
+                for proc in (p_argv, p_other, p_real):
+                    proc.kill()
+                    proc.wait()
+
+        # 7. REAPING refcount retains guard across overlapping waits and blocks signal_unreaped_group/child_exited.
+        class DummyProc:
+            pid = 42424
+            returncode = None
+            def poll(self):
+                raise AssertionError("poll must not run while REAPING")
+        dp = DummyProc()
+        server.REAPING[id(dp)] = 2
+        try:
+            self.assertFalse(server.signal_unreaped_group(dp, signal.SIGKILL))
+            self.assertFalse(server.child_exited(dp))
+        finally:
+            server.REAPING.pop(id(dp), None)
+
+        # 8. --archive escapes lone surrogates and cold-cache install normalizes OSError to ServerError.
+        with self.assertRaises(server.ServerError) as ctx:
+            server.verify_explicit_archive(Path("/tmp/bad-\ud800.tar.gz"), "0" * 64, "a.tar.gz")
+        str(ctx.exception).encode("utf-8")
+
+        # 9. start_locked runs owned_launch_integrity before config mismatch rejection.
+        bad_own = (Path(self.tmp.name) / "bad-owners-mismatch").resolve()
+        bad_own.mkdir(mode=0o700)
+        (bad_own / "store").mkdir(mode=0o700)
+        (bad_own / "store" / "identity.json").write_text("{corrupt")
+        ports_a = free_ports()
+        ports_b = free_ports()
+        st_own = {"pid": 4242, "version": "v0.0.0-other", "phase": "running", "data_dir": str(bad_own),
+                  "binary": "/bin/catcafe", "log": str(bad_own / "server.log"), "provider_enabled": False,
+                  "domain": domain, "generation": "g-own", "store_id": "e" * 32,
+                  "ports": ports_a, "endpoint_directory": str(ep_dir)}
+        server.atomic_json(bad_own / "server.json", st_own)
+        with patch.object(server, "persist_witness", return_value="owned"), \
+                patch.object(server, "endpoints_reserved", return_value=True):
+            with self.assertRaisesRegex(server.ServerError, "identity\\.json"):
+                server.start_locked(bad_own, ports_b, None, 1, False)
+
+        # 10. healthy() catches RecursionError; read_json_record() bounds deep JSON naming the file.
+        deep_rec = bad_own / "deep.json"
+        deep_rec.write_text('{"a":' * (server.MAX_RECORD_NESTING + 5) + "1" + "}" * (server.MAX_RECORD_NESTING + 5))
+        with self.assertRaisesRegex(server.ServerError, "deep\\.json"):
+            server.read_json_record(deep_rec)
+        class FakeResp:
+            status = 200
+            def __enter__(self): return self
+            def __exit__(self, *a): return False
+            def read(self, n): return b"{}"
+        class FakeOpener:
+            def open(self, url, timeout=2): return FakeResp()
+        with patch.object(server, "build_opener", return_value=FakeOpener()), \
+                patch.object(server.json, "loads", side_effect=RecursionError("deep")):
+            self.assertFalse(server.healthy({"ports": ports_a, "version": server.VERSION}))
 
 
 if __name__ == "__main__":

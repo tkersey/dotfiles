@@ -665,7 +665,7 @@ class Tests(unittest.TestCase):
             with self.subTest(status=status, data=data):
                 decision = cat_cafe.admit_observation(
                     {"operation": "jobs.get", "status": status, "data": data}, args, "read")
-                self.assertEqual(decision["contract"], "cat-cafe.observation/v8")
+                self.assertEqual(decision["contract"], "cat-cafe.observation/v9")
                 self.assertEqual(decision.get("status_inconsistent", False), not consistent)
         # Contract v7: only the job operations take the postcondition, and
         # only as a non-empty string; elsewhere no status is derived.
@@ -1116,6 +1116,141 @@ class Tests(unittest.TestCase):
             lines = err_buf.getvalue().decode("ascii").splitlines()
             self.assertEqual(len(lines), 2, (err_mode, lines))
             self.assertEqual(json.loads(lines[-1]), {"data": {"id": "café-🎉"}})
+
+    def test_epoch3_regressions(self):
+        import cat_cafe, copy, functools, operator
+        client = cat_cafe.Client("http://127.0.0.1:8000", "w", "p")
+
+        # 1. Iterative MAX_NESTING=256 and dict-wrapped _probe_json_roundtrip reserve real C/Python stack headroom.
+        ok_body = {"trace_id": "t"}
+        cur = ok_body
+        for _ in range(cat_cafe.MAX_NESTING - 3):
+            nxt = {}
+            cur["a"] = nxt
+            cur = nxt
+        adm = cat_cafe.authorized(plan("jobs.submit", {"body": ok_body}, client), lambda *_: True)
+        # C-frame wrapper (operator.call on 3.11+, functools.partial on all 3.10+); admitted snapshot decodes cleanly.
+        fc = type("MatchClient", (), {"url": "http://127.0.0.1:8000", "workspace": "w", "project": "p",
+                                      "request": lambda self, m, p, q, b: cat_cafe.Capture(b'{"id":"j1","status":"pending"}', True, 200)})()
+        acq = functools.partial(cat_cafe.acquire, adm, fc)()
+        self.assertEqual(acq["status"], "acquired")
+        if hasattr(operator, "call"):
+            self.assertEqual(operator.call(cat_cafe.acquire, adm, fc)["status"], "acquired")
+        too_deep = "{" * (cat_cafe.MAX_NESTING + 1) + "}" * (cat_cafe.MAX_NESTING + 1)
+        with self.assertRaises(ContractError):
+            cat_cafe.decode(too_deep)
+        deep_obj = {}
+        c2 = deep_obj
+        for _ in range(cat_cafe.MAX_NESTING + 1):
+            nxt = {}
+            c2["x"] = nxt
+            c2 = nxt
+        with self.assertRaises(ContractError):
+            plan("jobs.submit", {"body": deep_obj}, client)
+
+        # 2. main() never crashes with uncaught RecursionError when serializing response envelope; retains capture.
+        cap_raw = b'{"id":"job-777","status":"pending"}'
+        cap_ev = cat_cafe.Capture(cap_raw, True, 200).evidence()
+        real_canonical = cat_cafe.canonical
+        def fail_with_data(val):
+            if isinstance(val, dict) and "data" in val:
+                raise RecursionError("simulated boundary envelope")
+            return real_canonical(val)
+        fake_res = {"operation": "jobs.submit", "scope": {"workspace": "w", "project": "p"},
+                    "status": "pending", "data": {"id": "job-777", "status": "pending"}, "capture": cap_ev}
+        out_s = io.StringIO()
+        with patch.object(cat_cafe.Client, "from_env", return_value=client), \
+                patch.object(cat_cafe, "send", return_value=fake_res), \
+                patch.object(cat_cafe, "canonical", side_effect=fail_with_data), \
+                patch.object(sys, "stdout", out_s):
+            rc = main(["jobs.submit", "--args", '{"body":{"trace_id":"t"}}', "--allow-effect"])
+        self.assertEqual(rc, 1)
+        emitted = json.loads(out_s.getvalue())
+        self.assertEqual(emitted["status"], "effect_unknown")
+        self.assertEqual(emitted["capture"], cap_ev)
+        self.assertEqual(emitted["id"], "job-777")
+        # Deep HTTP capture exceeding MAX_NESTING degrades cleanly to effect_unknown keeping capture.
+        deep_cap = cat_cafe.Capture(b'{"id":"j","x":' + b"[" * (cat_cafe.MAX_NESTING + 5) + b"]" * (cat_cafe.MAX_NESTING + 5) + b"}", True, 200)
+        deep_dec = cat_cafe.admit_observation({"operation": "jobs.submit", "status": "acquired", "capture": deep_cap.evidence()},
+                                              {"body": {"trace_id": "t"}}, "paid_or_compute")
+        self.assertEqual(deep_dec["observed_status"], "effect_unknown")
+
+        # 3. authorized() re-derives canonical plan; rejects any wire/effective/scope/catalog tampering and missing keys.
+        p = plan("jobs.submit", {"body": {"trace_id": "t"}}, client)
+        p_div = copy.deepcopy(p)
+        p_div["body"]["trace_id"] = "evil"
+        with self.assertRaises(ContractError):
+            cat_cafe.authorized(p_div, lambda *_: True)
+        p_eff = copy.deepcopy(p)
+        p_eff["effect"] = "read"
+        with self.assertRaises(ContractError):
+            cat_cafe.authorized(p_eff, None)
+        p_meth = copy.deepcopy(p)
+        p_meth["method"] = "DELETE"
+        with self.assertRaises(ContractError):
+            cat_cafe.authorized(p_meth, lambda *_: True)
+        p_scope = copy.deepcopy(p)
+        p_scope["scope"]["origin"] = "http://127.0.0.1:9999"
+        with self.assertRaises(ContractError):
+            cat_cafe.authorized(p_scope, lambda *_: True)
+        prev_plan = plan("rules.preview", {"rule_id": "r", "body": {"from": "2026-01-01", "to": "2026-01-02", "limit": 5}}, client)
+        prev_plan["body"]["dry_run"] = False
+        with self.assertRaises(ContractError):
+            cat_cafe.authorized(prev_plan, None)
+        for bad_prep in ({}, {"effect": "read"}, {"operation": "jobs.submit", "effect": "paid_or_compute"}):
+            with self.assertRaises(ContractError):
+                cat_cafe.authorized(bad_prep, lambda *_: True)
+        with self.assertRaises(ContractError):
+            cat_cafe.authorized(p, 123)
+
+        # 4. admit_observation() downgrades observed_status, sets observed_error, and omits data_from_capture on status_inconsistent.
+        job_cap = cat_cafe.Capture(
+            b'{"id":"j","status":"completed","scores":[{"metric_name":"m","score_type":"binary","score":1}]}', True, 200
+        ).evidence()
+        with patch.object(cat_cafe, "measurement_projection", side_effect=RecursionError("deep")):
+            dec_read = cat_cafe.admit_observation({"operation": "jobs.get", "status": "acquired", "capture": job_cap},
+                                                  {"job_id": "j"}, "read")
+            dec_eff = cat_cafe.admit_observation({"operation": "jobs.submit", "status": "acquired", "capture": job_cap},
+                                                 {"body": {"trace_id": "t"}}, "paid_or_compute")
+        self.assertTrue(dec_read["status_inconsistent"])
+        self.assertEqual(dec_read["observed_status"], "failed")
+        self.assertIn("observed_error", dec_read)
+        self.assertNotIn("data_from_capture", dec_read)
+        self.assertEqual(dec_eff["observed_status"], "effect_unknown")
+        self.assertIn("observed_error", dec_eff)
+        self.assertNotIn("data_from_capture", dec_eff)
+
+        # 5. admit_measurement(..., already_interpreted=True) handles non-dict data and provides status_reason.
+        for bad_data in ([], None, "x", {"id": "j", "status": "pending"}):
+            d = cat_cafe.admit_measurement(
+                {"operation": "jobs.get", "status": "unverified_measurement", "data": bad_data},
+                {"job_id": "j"}, already_interpreted=True)
+            self.assertTrue(d["status_inconsistent"], bad_data)
+            self.assertIn("status_reason", d, bad_data)
+            self.assertIn("projection_rejected", d, bad_data)
+
+        # 6. interpret() rejects whitespace-only trace_id, node id, and job id.
+        for op, val, args in (
+            ("traces.get", {"trace_id": "   "}, {"trace_id": "   "}),
+            ("traces.node", {"trace_id": "   ", "id": "n"}, {"trace_id": "   ", "node_id": "n"}),
+            ("traces.node", {"trace_id": "t", "id": "\t "}, {"trace_id": "t", "node_id": "\t "}),
+            ("jobs.submit", {"id": "   ", "status": "pending"}, {}),
+            ("jobs.get", {"id": "  ", "status": "pending"}, {"job_id": "  "}),
+            ("jobs.replay", {"id": "\n ", "status": "pending"}, {"job_id": "j"}),
+        ):
+            with self.assertRaises(cat_cafe.RemoteError, msg=(op, val)):
+                cat_cafe.interpret(op, val, args)
+
+        # 7. CLI main() rejects --allow-effect on read and local operations with exit 2.
+        for argv in (
+            ["rules.preview", "--args", '{"rule_id":"r","body":{"from":"2026-01-01","to":"2026-01-02","limit":1}}', "--allow-effect"],
+            ["traces.search", "--allow-effect"],
+            ["datasets.fingerprint", "--args", '{"examples":[]}', "--allow-effect"],
+        ):
+            buf = io.StringIO()
+            with patch.object(sys, "stdout", buf):
+                self.assertEqual(main(argv), 2, argv)
+            self.assertIn("--allow-effect", json.loads(buf.getvalue())["error"])
 
 
 if __name__ == "__main__":
