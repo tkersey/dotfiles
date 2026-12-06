@@ -1,18 +1,20 @@
 ---
 name: consilium
 description: >-
-  Explicit-only cross-model review and convergence for a PR or branch via
-  `$consilium`: up to 3 model families (host and/or installed peer CLIs) review
-  one frozen commit in an isolated worktree and, when edits are authorized,
-  rotate fixes until every active seat approves the same validated commit.
-  Discloses degraded 2-seat quorum when a seat is unavailable. Never merges;
-  not for single-model review (`$cas`, `$cc`, `$elenctic`).
+  Explicit-only cross-model review and convergence for a PR, branch, or
+  standalone Git-backed document via `$consilium`: up to 3 model families (host
+  and/or installed peer CLIs) review one frozen commit in an isolated worktree
+  and, when edits are authorized, rotate fixes until every active seat approves
+  the same validated commit. Discloses degraded 2-seat quorum when a seat is
+  unavailable. Never merges; not for single-model review (`$cas`, `$cc`,
+  `$elenctic`).
 ---
 
 # Consilium
 
-Orchestrate independent cross-family review of a branch or PR so distinct model
-families audit the same validated commit SHA before merge. The invoking host
+Orchestrate independent cross-family review of a branch, PR, or standalone
+Git-backed document so distinct model families audit the same validated commit
+SHA before publication or merge. The invoking host
 orchestrates and may either hold one voting seat or act as a **non-voting
 orchestrator** dispatching every voting seat externally through its native CLI
 (`claude`, `codex`, `agy`).
@@ -27,13 +29,22 @@ orchestrator** dispatching every voting seat externally through its native CLI
   "fix findings"); anything else is a [review-only run](#review-only-run).
 - **Local mutations:** the parent orchestrator alone owns the isolated
   worktree's lifecycle, validation runs, and local `git commit`s. Seat sessions
-  never commit, push, call `gh`, or touch files outside that worktree.
+  never commit, push, call `gh`, or write outside that worktree (authorize any
+  read-only external inputs uniformly across seats per
+  [transports](references/transports.md), keep private attempt logs and other
+  seats' outputs outside every granted directory, and enforce each transport's
+  documented read boundary — `:minimal` allowlist on Codex, `read_file`
+  allowlist on `agy`, and `--restricted` native tools plus `denyRead` deny-list
+  on Claude's `$cc`-style read-only Git Bash envelope).
 - **Publication:** [Ship](../ship/SKILL.md) (resolved through the host, or its
   host-selected alias when `ship` is reserved) is the sole owner of pushes, PR
   creation/updates, managed proof blocks, assignment, and live readback.
   Reviewing a named PR grants no push or PR-update authority: commits stay
-  local unless publication was explicitly requested. Never merge; landing
-  needs explicit merge intent via `$land`.
+  local unless publication was explicitly requested. For non-PR repositories
+  such as GitHub gists, Ship has no route and Consilium never pushes: keep
+  commits local and report the validated SHA and worktree path so the user can
+  publish separately. Never merge; landing needs explicit merge intent via
+  `$land`.
 - **Credit boundary:** convergence is cross-family evidence, **not** Actuating
   review credit. Never mint, transfer, or forge Actuating closure receipts or
   bypass `$cas` / `$cc` single-model review rules.
@@ -43,7 +54,15 @@ orchestrator** dispatching every voting seat externally through its native CLI
 Establish these before Round 1:
 1. **Subject:** repository, remote, base ref and immutable `base_sha`, head
    branch and initial `head_sha`; verify
-   `git merge-base --is-ancestor <base_sha> <head_sha>`.
+   `git merge-base --is-ancestor <base_sha> <head_sha>`. For a standalone
+   Git-backed document or multi-file gist whose root commit already holds
+   draft 1, set `base_sha` to an ancestor commit — or, when `C` is itself the
+   root commit, to `C` (`base_sha == C`, empty history; never the empty-tree
+   object, which fails the ancestry check) — set `scope: whole-file` in every
+   seat prompt so
+   reviewers audit every selected file in full at `C` with `base_sha..C`
+   supplying history, and list the immutable identities of any read-only
+   external reference paths or orchestrator-frozen API snapshots.
 2. **Premise:** the substantive goal, its acceptance criteria, the allowed file
    scope (default: files in the PR/task), and `goal_type` — `preservation`
    (keep existing semantic/behavioral obligations intact), `policy-change`
@@ -59,11 +78,18 @@ Establish these before Round 1:
    requested.
 5. **Edit-round cap:** default **`3` edit commits** (caller-configurable).
 6. **Required validation:** the exact test/lint/build/structural commands that
-   must pass on each commit before reviewers inspect it.
+   must pass on each commit before reviewers inspect it. When a document-only
+   repository has no test suite, use a deterministic structural check
+   (encoding, balanced fences, table column counts, local and anchor link
+   targets with no network).
 
-Every seat prompt states `base_sha`, the reviewed commit `C`, and the full
-premise. These and the seat's `(model, effort)` form its **verdict key**.
-Reuse a verdict only while its key is unchanged.
+Every seat prompt states `base_sha`, the reviewed commit `C`, the review scope
+(`base_sha..C` or `whole-file`), selected file paths, the immutable identities
+(commit SHA, revision ID, or content digest) of any required external inputs,
+and the full premise. These and the seat's `(model, effort)` form its **verdict
+key**. Admit the same frozen inputs for every seat; changing any element of the
+key starts a newly bound review on `C`. Reuse a verdict only while its key is
+unchanged.
 
 ## Isolated workspace and logs
 
@@ -71,8 +97,9 @@ Reuse a verdict only while its key is unchanged.
   symlinked into `$HOME`; keeps the primary working tree untouched).
 - If the target branch is checked out elsewhere (`git worktree list`), use a
   detached worktree at `head_sha` and never move that branch ref out from under
-  the other worktree: report the commit SHA for local inspection, or have Ship
-  publish it by explicit refspec `<head_sha>:refs/heads/<branch>`.
+  the other worktree: report the commit SHA and worktree path for local
+  inspection (including non-PR repositories), or have Ship publish a PR branch
+  by explicit refspec `<head_sha>:refs/heads/<branch>`.
 - Keep prompts, settings, raw outputs, and stderr logs in a private scratch
   directory **outside** the worktree. Never commit or publish secrets, tokens,
   raw transcripts, or private reasoning payloads.
@@ -122,8 +149,10 @@ remaining seats (a returning seat upgrades `2/3` to `3/3`).
   stop as `HALTED (blocked)`. Inspect `git status --porcelain`, `git diff`,
   `git diff --cached`, and untracked files for scope before using the result.
 - **Seat verdict:** every pass targets `base_sha..C` with the commit log since
-  `base_sha` and returns `APPROVE` (zero `BLOCKING` findings) or
-  `REQUEST_CHANGES`. Findings are **`BLOCKING`** (concrete defect, semantic
+  `base_sha` (or, when `scope: whole-file` is set, every selected file in full
+  at `C` plus that history, empty when `base_sha == C`) and returns `APPROVE`
+  (zero `BLOCKING` findings) or `REQUEST_CHANGES`. Findings are **`BLOCKING`**
+  (concrete defect, semantic
   regression, contradiction, broken contract/test, or safety/authority
   violation, with file:line or command evidence) or **`NON-BLOCKING`** (style,
   nuance, optional follow-up; never resets convergence). Accept only a nonblank
@@ -257,9 +286,10 @@ Always end in one explicit status:
 
 ## Publication and output
 
-Publish only when explicitly requested, by handing Ship the final validated SHA
-and its facts (verdicts, degraded quorum, unrun evaluations); otherwise report
-the local commit SHA and worktree path. Report concisely:
+Publish PR branches only when explicitly requested, by handing Ship the final
+validated SHA and its facts (verdicts, degraded quorum, unrun evaluations);
+otherwise (and always for non-PR repositories such as gists) report the local
+commit SHA and worktree path. Report concisely:
 1. Final status line, including each activated fallback (primary → fallback),
    PR link (if published), `base_sha` → `head_sha`, changed files.
 2. Round table: round, seat (`model:effort`), session/thread ID, mode, commit
