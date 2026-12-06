@@ -31,7 +31,7 @@ RECEIPTS = {"resolve", "cat-observe", "abandon", "decline"}
 # Format 2: journal digests omit the view's observation contract. Format 1
 # came only from pre-release builds; it is refused, never reinterpreted.
 STORE_VERSION = 2
-INTERPRETATION_CONTRACT = "cat-cafe.observation/v12"
+INTERPRETATION_CONTRACT = "cat-cafe.observation/v13"
 # Statuses CAT Cafe derives from a response; its interpreter checks each.
 INTERPRETED = ("ok", "partial", "pending", "unverified_measurement", "inconclusive",
                "measurement_failed")
@@ -565,11 +565,18 @@ def cat_observation(item, envelope_json, interpretation):
         require(type(interpretation["collection_encoding"]) is str and
                 interpretation["collection_encoding"] in ("null", "array"),
                 "invalid collection_encoding marker")
+    def _complete_2xx_capture():
+        cap = envelope.get("capture")
+        code = cap.get("http_status") if isinstance(cap, dict) else None
+        return (result.get("capture_verified") is True and cap["complete"] is True and
+                type(code) is int and 200 <= code < 300)
+
     acquired = status == "acquired"
+    if interpretation.get("data_from_capture") is True:
+        require(acquired, "data_from_capture requires an acquired observation")
     if acquired:
-        status = interpretation.get("observed_status")
-        if status is None:
-            return failed_observation("acquired evidence not interpreted")
+        require("observed_status" in interpretation, "invalid recorded observation status")
+        status = interpretation["observed_status"]
         require(type(status) is str and
                 status in (*INTERPRETED, "measurement_mismatch", "failed", "rejected", "effect_unknown"),
                 "invalid recorded observation status")
@@ -586,12 +593,19 @@ def cat_observation(item, envelope_json, interpretation):
                     "invalid observed_error marker")
             result["error"] = interpretation["observed_error"]
         if interpretation.get("data_from_capture") is True:
-            require(result.get("capture_verified") is True and envelope["capture"]["complete"] is True,
-                    "recorded data lacks a verified capture")
+            require(_complete_2xx_capture(), "recorded data lacks a verified capture")
     if interpretation.get("status_inconsistent") is True:
         return failed_observation(interpretation.get("status_reason") or
                                   interpretation.get("projection_rejected") or
                                   "CAT Cafe status is inconsistent with evidence")
+    if status in (*INTERPRETED, "measurement_mismatch") and "capture" in envelope:
+        require(_complete_2xx_capture(), "positive status lacks a verified complete 2xx capture")
+    if status == "rejected":
+        require("capture" not in envelope and "data" not in envelope,
+                "rejected observation cannot carry response evidence")
+    if status in (*INTERPRETED, "measurement_mismatch", "rejected"):
+        require("interpreter_sha256" in interpretation,
+                "recorded interpretation omits interpreter digest")
     if acquired and interpretation.get("data_from_capture") is True:
         try:
             data = external_json(base64.b64decode(envelope["capture"]["body"], validate=True))
@@ -636,6 +650,18 @@ def cat_observation(item, envelope_json, interpretation):
         require(isinstance(projection, dict) and type(projection.get("source")) is str and
                 projection["source"] in ("capture", "normalized"),
                 "invalid measurement projection")
+        require("projection_rejected" not in interpretation,
+                "measurement_projection conflicts with projection_rejected")
+        require(status in ("unverified_measurement", "inconclusive") and "data" in envelope,
+                "measurement_projection requires a completed measurement observation with data")
+        if projection["source"] == "capture":
+            require(_complete_2xx_capture() and
+                    type(projection.get("capture_sha256")) is str and
+                    projection["capture_sha256"] == envelope["capture"]["sha256"],
+                    "capture measurement_projection requires matching verified complete 2xx capture")
+        else:
+            require("capture_sha256" not in projection,
+                    "normalized measurement_projection cannot carry capture_sha256")
         result["measurement_projection"] = projection
     return result, cat_summary(result, envelope)
 
@@ -893,7 +919,7 @@ class Machine:
         self._fold_max_depth = MAX_NESTING
         self._fold_committed = False
         self._tainted = False
-        self.view()
+        self._initial_digest = state_digest(self.view())
 
     def _require_untainted(self):
         require(not self._tainted,
@@ -1069,6 +1095,8 @@ class Machine:
         require(isinstance(op, str), "unknown operation")
         require((op == "cat-observe") == (interpretation is not None),
                 "CAT Cafe observations require a recorded interpretation")
+        if interpretation is not None and "retained" in interpretation:
+            require(rejection is not None, "retained interpretation requires a rejection reason")
         if rejection is not None:
             require(op in RECEIPTS, "rejection applies only to receipt operations")
             validate_utf8_name(rejection, "invalid rejection reason")
@@ -1248,6 +1276,9 @@ def open_run(path):
 
 def initialize_db(db, machine):
     initial = machine.view()
+    initial_digest = state_digest(initial)
+    require(machine.revision == 0 and initial_digest == machine._initial_digest,
+            "initialize_db requires an unstepped initial machine")
     program_body = encode_admitted(machine.program)
     with db:
         db.execute("BEGIN IMMEDIATE")
@@ -1263,7 +1294,7 @@ def initialize_db(db, machine):
             CHECK ((operation IS NULL) != (receipt_id IS NULL)),
             CHECK (rejection IS NULL OR receipt_id IS NOT NULL))""")
         db.execute("INSERT INTO program VALUES (?, ?, ?)",
-                   (program_body, machine.run, state_digest(initial)))
+                   (program_body, machine.run, initial_digest))
     return {**initial, "unassimilated": []}
 
 

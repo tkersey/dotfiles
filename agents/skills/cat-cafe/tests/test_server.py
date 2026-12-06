@@ -3511,6 +3511,117 @@ class ServerTests(unittest.TestCase):
             self.assertFalse(server.end_launch_group(marked_modern_damaged))
             self.assertFalse(server.end_launch_group({**marked_legacy, "pid": None}))
 
+    def test_epoch7_regressions(self):
+        self.data.mkdir(mode=0o700, exist_ok=True)
+        domain = server.observation_domain()
+        key = server.network_domain_key(domain)
+        absent_ep = self.data.parent / "absent-state-root" / "endpoint-reservations" / key
+        self.assertFalse(absent_ep.exists())
+        record_path = self.data / "server.json"
+
+        # 1. release_endpoints validates admission_timeout and reservation_owner even when endpoint_directory is absent,
+        #    and stop() fails closed naming server.json without unlinking or marking damaged unmarked records.
+        for label, bad_rec in (
+            ("no_gen_unmarked", {"pid": 4242, "data_dir": str(self.data), "domain": domain,
+                                 "endpoint_directory": str(absent_ep), "phase": "running"}),
+            ("no_store_unmarked", {"pid": 4242, "data_dir": str(self.data), "domain": domain,
+                                   "generation": "gen-ok", "endpoint_directory": str(absent_ep),
+                                   "phase": "running"}),
+            ("no_store_marked", {"pid": 4242, "data_dir": str(self.data), "domain": domain,
+                                 "generation": "gen-ok", "endpoint_directory": str(absent_ep),
+                                 "phase": "running", "unsettled": {"reason": "x", "at": "t"}}),
+        ):
+            with self.subTest(variant=label):
+                with self.assertRaisesRegex(server.ServerError, "invalid reservation owner"):
+                    server.release_endpoints(bad_rec)
+                with self.assertRaisesRegex(server.ServerError, "admission timeout"):
+                    server.release_endpoints(bad_rec, admission_timeout=-1)
+                server.atomic_json(record_path, bad_rec)
+                with patch.object(server, "ownership", return_value="stopped"), \
+                        patch.object(server, "live_members", return_value=[]), \
+                        patch.object(server, "launch_token_carriers", return_value=[]):
+                    with self.assertRaisesRegex(server.ServerError, re.escape(str(record_path))):
+                        server.stop(self.data)
+                self.assertEqual(server.read_state(self.data), bad_rec)
+        # Legacy record without endpoint_directory still rejects invalid admission_timeout.
+        with self.assertRaisesRegex(server.ServerError, "admission timeout"):
+            server.release_endpoints({"pid": 4242, "data_dir": str(self.data)}, admission_timeout=-1)
+        # Valid reserving/exited record with absent endpoint_directory still returns cleanly without mkdir.
+        valid_absent = {"pid": 4242, "data_dir": str(self.data), "domain": domain,
+                        "generation": "gen-ok", "store_id": "0" * 32,
+                        "endpoint_directory": str(absent_ep), "phase": "reserving"}
+        self.assertIsNone(server.release_endpoints(valid_absent))
+        self.assertFalse(absent_ep.exists())
+
+        # 2. Unmarked endpoint_directory-bearing records lacking generation report unsettled in
+        #    launch_remnants_unsettled(), end_launch_group(), and status().
+        unmarked_modern = {"pid": 4242, "data_dir": str(self.data), "domain": domain,
+                           "endpoint_directory": str(absent_ep), "phase": "running"}
+        with patch.object(server, "in_process_domain", return_value=True), \
+                patch.object(server, "superseded", return_value=False), \
+                patch.object(server, "live_members", side_effect=AssertionError("must not claim settled")):
+            self.assertTrue(server.launch_remnants_unsettled(unmarked_modern))
+            self.assertFalse(server.end_launch_group(unmarked_modern))
+        server.atomic_json(record_path, unmarked_modern)
+        with patch.object(server, "ownership", return_value="stopped"):
+            st = server.status(self.data)
+        self.assertEqual(st["status"], "stopped")
+        self.assertEqual(st.get("launch_group"), "unsettled")
+        record_path.unlink(missing_ok=True)
+
+        # 3. reconcile --expected-record verifies Linux observation_domain (/proc PID namespace)
+        #    before scanning launch_token_carriers when domain is missing, non-dict, or non-Linux.
+        for label, bad_dom in (
+            ("missing", None),
+            ("list", ["bad"]),
+            ("darwin", {"platform": "darwin"}),
+        ):
+            rec = {"pid": 4242, "data_dir": str(self.data), "generation": f"gen-{label}", "phase": "running"}
+            if label != "missing":
+                rec["domain"] = bad_dom
+            server.atomic_json(record_path, rec)
+            with self.subTest(domain=label), \
+                    patch.object(server.sys, "platform", "linux"), \
+                    patch.object(server, "observation_domain",
+                                 side_effect=server.ServerError("procfs does not describe this PID namespace")) as od, \
+                    patch.object(server, "launch_token_carriers",
+                                 side_effect=AssertionError("must not scan foreign /proc")):
+                with self.assertRaisesRegex(server.ServerError, "observation domain unavailable: procfs"):
+                    server.reconcile(self.data, "foreign proc check",
+                                     expected_record=server.record_digest(rec))
+                od.assert_called_once()
+            self.assertIsNotNone(server.read_state(self.data))
+            record_path.unlink(missing_ok=True)
+
+        # 4. invoked_command() does not misroute non-env syntax errors carrying literal "env" option values.
+        for raw, expected_cmd in (
+            (["reconcile", "--data-dir", "env", "--expected-record", "a", "--expected-reservation", "b"], "reconcile"),
+            (["start", "--data-dir", "env", "--timeout"], "start"),
+            (["stop", "--data-dir", "env", "--admission-timeout"], "stop"),
+            (["env", "--timeout"], "env"),
+            (["env", "--expected-record", "a", "--expected-reservation", "b"], "env"),
+        ):
+            with self.subTest(raw=raw):
+                self.assertEqual(server.invoked_command(raw), expected_cmd)
+        for non_env in (
+            ["reconcile", "--data-dir", "env", "--expected-record", "a", "--expected-reservation", "b"],
+            ["start", "--data-dir", "env", "--timeout"],
+        ):
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(io.StringIO()):
+                with self.assertRaises(SystemExit) as cm:
+                    server.main(non_env)
+            self.assertEqual(cm.exception.code, 2)
+            self.assertEqual(out.getvalue(), "")
+        for env_err in (
+            ["env", "--timeout"],
+            ["env", "--expected-record", "a", "--expected-reservation", "b"],
+        ):
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(io.StringIO()):
+                self.assertEqual(server.main(env_err), 2)
+            self.assertEqual(out.getvalue(), "false\n")
+
 
 if __name__ == "__main__":
     unittest.main()

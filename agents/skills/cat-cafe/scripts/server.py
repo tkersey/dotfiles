@@ -552,28 +552,29 @@ def endpoints_reserved(state):
     return all(records.get(str(port)) == owner for port in ports.values())
 
 
+def _endpoint_record_identity(state):
+    record = (Path(state["data_dir"]) / "server.json"
+              if isinstance(state.get("data_dir"), str) and state["data_dir"].strip() and "\x00" not in state["data_dir"]
+              else "server.json")
+    try:
+        return reservation_directory(state), reservation_owner(state)
+    except (ServerError, KeyError, TypeError, ValueError, AttributeError) as exc:
+        raise ServerError(f"invalid record {record}: {exc}") from exc
+
+
 def release_endpoints(state, *, admission_timeout=ADMISSION_TIMEOUT, busy_as_error=True):
     # Caller holds the directory's exclusive lifecycle lease and has
     # established non-launch or termination. Never release another launch.
     if not isinstance(state, dict):
         raise ServerError("invalid record server.json: expected object")
+    deadline = admission_deadline(admission_timeout)
     if "endpoint_directory" not in state:
         return
-    record = (Path(state["data_dir"]) / "server.json"
-              if isinstance(state.get("data_dir"), str) and state["data_dir"].strip() and "\x00" not in state["data_dir"]
-              else "server.json")
-    try:
-        directory = reservation_directory(state)
-    except (ServerError, KeyError, TypeError, ValueError, AttributeError) as exc:
-        raise ServerError(f"invalid record {record}: {exc}") from exc
+    directory, owner = _endpoint_record_identity(state)
     if not existing_directory(directory):
         return
     try:
-        owner = reservation_owner(state)
-    except (ServerError, KeyError, TypeError, ValueError, AttributeError) as exc:
-        raise ServerError(f"invalid record {record}: {exc}") from exc
-    try:
-        with locked(directory / ".lock", deadline=admission_deadline(admission_timeout)):
+        with locked(directory / ".lock", deadline=deadline):
             records = endpoint_records(directory)
             remaining = {port: witness for port, witness in records.items() if witness != owner}
             if remaining != records:
@@ -1911,9 +1912,11 @@ def launch_remnants_unsettled(state):
     if is_reserving_intent(state):
         return False
     pgid, generation = state.get("pid"), state.get("generation")
+    has_gen = isinstance(generation, str) and bool(generation.strip())
+    if not has_gen and "endpoint_directory" in state:
+        return True
     if not valid_pid(pgid):
         return False
-    has_gen = isinstance(generation, str) and bool(generation.strip())
     try:
         if not in_process_domain(state, strict=True):
             return True
@@ -1931,7 +1934,7 @@ def _end_launch_group_status(state):
     marked = unsettled_mark(state)
     pgid, generation = state.get("pid"), state.get("generation")
     has_gen = isinstance(generation, str) and bool(generation.strip())
-    if marked and not has_gen and (not valid_pid(pgid) or "endpoint_directory" in state):
+    if not has_gen and ("endpoint_directory" in state or (marked and not valid_pid(pgid))):
         return False, False
     if not valid_pid(pgid) and not marked:
         return True, False  # no launched group
@@ -2012,6 +2015,8 @@ def retire_launch(data, state, *, release=True, admission_timeout=ADMISSION_TIME
                               busy_as_error=busy_as_error)
         else:
             release_endpoints(state)
+    elif release and not unsettled_mark(state) and "endpoint_directory" in state:
+        _endpoint_record_identity(state)
     return settle_record(data, state, settled)
 
 
@@ -2260,8 +2265,16 @@ def reconcile(data, reason, *, expected_record=None, expected_reservation=None,
                 raise ServerError("recorded process generation still observable; retirement not established")
             if has_gen and valid_pid(pid) and carries_launch(pid, gen, strict=True):
                 raise ServerError("recorded process generation still observable; retirement not established")
-        if has_gen and launch_token_carriers(gen, strict=True):
-            raise ServerError("recorded process generation still observable; retirement not established")
+        if has_gen:
+            recorded_domain = state.get("domain")
+            if (sys.platform == "linux" and
+                    not (isinstance(recorded_domain, dict) and recorded_domain.get("platform") == "linux")):
+                try:
+                    observation_domain()
+                except (OSError, ValueError, KeyError, TypeError, ServerError) as exc:
+                    raise ServerError(f"observation domain unavailable: {exc}") from exc
+            if launch_token_carriers(gen, strict=True):
+                raise ServerError("recorded process generation still observable; retirement not established")
         # Decide before archiving whether the record identifies its reservation
         # exactly. A legacy/incomplete/malformed record retires alone; any
         # orphan reservation is separately adjudicated. Never signal here.
@@ -2340,26 +2353,27 @@ def build_parser(lenient=False):
     (see invoked_command)."""
     parser = argparse.ArgumentParser(description=__doc__, add_help=not lenient,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
+    opt_nargs = {"nargs": "?"} if lenient else {}
     parser.add_argument("command", choices=["start", "status", "env", "stop", "reservations", "reconcile"])
-    parser.add_argument("--data-dir",
+    parser.add_argument("--data-dir", **opt_nargs,
                         help=f"start/status/env/stop/reconcile: server state, logs and data (default: STATE_ROOT/{VERSION})")
-    parser.add_argument("--archive",
+    parser.add_argument("--archive", **opt_nargs,
                         help=f"start: a downloaded release archive for this platform ({VERSION})")
-    parser.add_argument("--timeout", type=str if lenient else float,
+    parser.add_argument("--timeout", type=str if lenient else float, **opt_nargs,
                         help="start: seconds to wait for health (default 60); "
                              "stop: seconds of SIGTERM grace before SIGKILL (default 15)")
-    parser.add_argument("--admission-timeout", type=str if lenient else float, default=None,
+    parser.add_argument("--admission-timeout", type=str if lenient else float, default=None, **opt_nargs,
                         help=f"start/status/env/stop/reconcile: seconds to wait for gate and lease (default {ADMISSION_TIMEOUT}, 0: nonblocking)")
     parser.add_argument("--enable-providers", action="store_true",
                         help="start: explicitly enable provider credentials (queued jobs may then realize "
                              "paid work; online rule evaluations stay disabled)")
-    parser.add_argument("--reason", help="reconcile: why the exact recorded launch no longer runs")
-    target = parser.add_mutually_exclusive_group()
-    target.add_argument("--expected-record", help="reconcile: record_sha256 from status")
-    target.add_argument("--expected-reservation", help="reconcile: reservation_sha256 from reservations")
+    parser.add_argument("--reason", **opt_nargs, help="reconcile: why the exact recorded launch no longer runs")
+    target = parser if lenient else parser.add_mutually_exclusive_group()
+    target.add_argument("--expected-record", **opt_nargs, help="reconcile: record_sha256 from status")
+    target.add_argument("--expected-reservation", **opt_nargs, help="reconcile: reservation_sha256 from reservations")
     for label, port in PORTS.items():
         parser.add_argument("--" + label.replace("_", "-") + "-port", type=str if lenient else int,
-                            default=None, help=f"start: {label} loopback port (default {port})")
+                            default=None, **opt_nargs, help=f"start: {label} loopback port (default {port})")
     return parser
 
 

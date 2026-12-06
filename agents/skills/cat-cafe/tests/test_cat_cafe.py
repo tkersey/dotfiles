@@ -665,7 +665,7 @@ class Tests(unittest.TestCase):
             with self.subTest(status=status, data=data):
                 decision = cat_cafe.admit_observation(
                     {"operation": "jobs.get", "status": status, "data": data}, args, "read")
-                self.assertEqual(decision["contract"], "cat-cafe.observation/v12")
+                self.assertEqual(decision["contract"], "cat-cafe.observation/v13")
                 self.assertEqual(decision.get("status_inconsistent", False), not consistent)
         # Contract v7: only the job operations take the postcondition, and
         # only as a non-empty string; elsewhere no status is derived.
@@ -1274,7 +1274,7 @@ class Tests(unittest.TestCase):
                 {"operation": "jobs.get", "status": "acquired",
                  "capture": cat_cafe.Capture(body, True, 200).evidence()},
                 {"job_id": "j"}, "read")
-            self.assertEqual(dec["contract"], "cat-cafe.observation/v12")
+            self.assertEqual(dec["contract"], "cat-cafe.observation/v13")
             self.assertEqual(dec["measurement_projection"]["metrics"]["tone"]["status"], "invalid")
         ok_body = b'{"id":"j","status":"completed","scores":[{"metric_name":"tone","score_type":"categorical","label":"good"}]}'
         ok_proj = cat_cafe.measurement_projection("jobs.get", {"id": "j", "status": "completed"},
@@ -1533,7 +1533,7 @@ class Tests(unittest.TestCase):
              "paid_or_compute", "response data does not establish effect non-execution"),
         ):
             dec = cat_cafe.admit_observation(env, {}, eff)
-            self.assertEqual(dec["contract"], "cat-cafe.observation/v12")
+            self.assertEqual(dec["contract"], "cat-cafe.observation/v13")
             self.assertTrue(dec.get("status_inconsistent"), (env, eff, dec))
             self.assertRegex(dec.get("status_reason", ""), reason_pat)
             self.assertNotIn("collection_encoding", dec)
@@ -1547,7 +1547,153 @@ class Tests(unittest.TestCase):
             ({"operation": "jobs.submit", "status": "effect_unknown", "data": {"id": "j"}}, "paid_or_compute"),
         ):
             self.assertEqual(cat_cafe.admit_observation(env, {}, eff),
-                             {"contract": "cat-cafe.observation/v12"})
+                             {"contract": "cat-cafe.observation/v13"})
+
+
+    def test_epoch7_regressions(self):
+        import enum
+        import cat_cafe
+
+        class CompatStrEnum(str, enum.Enum):
+            STALE = "stale calibration"
+
+        class StrSub(str):
+            pass
+
+        class DictSub(dict):
+            pass
+
+        class BlankReason(str):
+            def strip(self, *args, **kwargs):
+                return "nonblank"
+
+        class EvilKey(str):
+            def __hash__(self):
+                return hash("m")
+
+            def __eq__(self, other):
+                return other == "m"
+
+        class SurrogateStatus(str):
+            def __str__(self):
+                return "\ud800"
+
+        # 1. select_measurements enforces exact built-in dict/str types and preserves self-round-trip.
+        job_data = {"id": "j", "status": "completed",
+                    "scores": [{"metric_name": "m", "score_type": "binary", "score": 1}]}
+        base_env = {"operation": "jobs.get", "status": "unverified_measurement", "data": job_data}
+        bad_withholds = [
+            DictSub({"m": "ok"}),
+            {"m": CompatStrEnum.STALE},
+            {"m": StrSub("ok")},
+            {"m": BlankReason("   ")},
+            {EvilKey("other"): "ok"},
+            {StrSub("m"): "ok"},
+        ]
+        if hasattr(enum, "StrEnum"):
+            class Reason(enum.StrEnum):
+                STALE = "stale calibration"
+            bad_withholds.append({"m": Reason.STALE})
+        for bad_wh in bad_withholds:
+            proj = cat_cafe.measurement_projection("jobs.get", job_data, None)
+            with self.assertRaises(ContractError):
+                cat_cafe.select_measurements(proj, bad_wh)
+            dec = cat_cafe.admit_observation({**base_env, "measurement_withhold": bad_wh}, {"job_id": "j"}, "read")
+            self.assertIn("projection_rejected", dec, bad_wh)
+            self.assertNotIn("measurement_projection", dec, bad_wh)
+        good_dec = cat_cafe.admit_observation(
+            {**base_env, "measurement_withhold": {"m": "stale calibration"}}, {"job_id": "j"}, "read")
+        cat_cafe.require_json_value(good_dec["measurement_projection"])
+        rt_dec = cat_cafe.admit_observation(
+            {**base_env, "measurement_withhold": {"m": "stale calibration"},
+             "measurement_projection": good_dec["measurement_projection"]},
+            {"job_id": "j"}, "read")
+        self.assertEqual(rt_dec["measurement_projection"], good_dec["measurement_projection"])
+
+        # 2. Direct admit_measurement shares attested-status, effect-partition, rejected-evidence,
+        #    and already_interpreted collection-shape guards with admit_observation.
+        cap_200 = cat_cafe.Capture(b'{"id":"j","status":"pending"}', True, 200).evidence()
+        for env, pat in (
+            ({"operation": "jobs.get", "status": "completed", "data": {"id": "j", "status": "pending"}},
+             "unrecognized observation status"),
+            ({"operation": "jobs.get", "data": {"id": "j", "status": "pending"}},
+             "unrecognized observation status"),
+            ({"operation": "jobs.get", "status": "acquired", "capture": cap_200},
+             "unrecognized observation status"),
+            ({"operation": "evaluators.list", "status": StrSub("ok"), "data": []},
+             "unrecognized observation status"),
+            ({"operation": "jobs.get", "status": SurrogateStatus("ok")},
+             "unrecognized observation status"),
+            ({"operation": "jobs.submit", "status": "rejected", "data": {"id": "j"}},
+             "response data does not establish effect non-execution"),
+            ({"operation": "jobs.submit", "status": "rejected", "capture": cap_200},
+             "HTTP capture does not establish effect non-execution"),
+            ({"operation": "jobs.submit", "status": "failed", "data": {"id": "j"}},
+             "effectful operation does not report terminal failed"),
+            ({"operation": "traces.get", "status": "rejected"},
+             "read or local operation does not report rejected"),
+            ({"operation": "traces.get", "status": "effect_unknown"},
+             "read or local operation does not report effect_unknown"),
+            ({"operation": "calibrate.binary", "status": "rejected"},
+             "read or local operation does not report rejected"),
+        ):
+            dec = cat_cafe.admit_measurement(env)
+            self.assertEqual(dec["contract"], "cat-cafe.observation/v13")
+            self.assertTrue(dec.get("status_inconsistent"), (env, dec))
+            self.assertRegex(dec.get("status_reason", ""), pat)
+            dec["status_reason"].encode("utf-8")
+            self.assertNotIn("collection_encoding", dec)
+            self.assertNotIn("measurement_projection", dec)
+        rej_proj = cat_cafe.admit_measurement(
+            {"operation": "jobs.submit", "status": "rejected", "data": {"id": "j"},
+             "measurement_projection": {}})
+        self.assertTrue(rej_proj.get("status_inconsistent"))
+        self.assertRegex(rej_proj.get("projection_rejected", ""), "response data does not establish")
+        for bad_coll_env in (
+            {"operation": "rules.list", "status": "ok", "data": None},
+            {"operation": "evaluators.list", "status": "ok", "data": {"a": 1}},
+        ):
+            dec = cat_cafe.admit_measurement(bad_coll_env, already_interpreted=True)
+            self.assertTrue(dec.get("status_inconsistent"), (bad_coll_env, dec))
+            self.assertNotIn("collection_encoding", dec)
+
+        # 3. Direct admit_observation / admit_measurement reject attested failures with missing/non-str/unknown op.
+        for bad_env, eff in (
+            ({"operation": "unknown.op", "status": "failed"}, "read"),
+            ({"operation": "job.submit", "status": "failed"}, "read"),
+            ({"operation": [], "status": "failed"}, "read"),
+            ({"operation": None, "status": "failed"}, "read"),
+            ({"status": "failed"}, "read"),
+            ({"operation": "unknown.op", "status": "rejected"}, "write"),
+            ({"operation": "unknown.op", "status": "effect_unknown"}, "write"),
+            ({"status": "rejected"}, "write"),
+            ({"operation": 123, "status": "effect_unknown"}, "write"),
+        ):
+            dec_obs = cat_cafe.admit_observation(bad_env, {}, eff)
+            self.assertTrue(dec_obs.get("status_inconsistent"), (bad_env, dec_obs))
+            self.assertRegex(dec_obs.get("status_reason", ""), "unknown operation")
+            dec_meas = cat_cafe.admit_measurement(bad_env)
+            self.assertTrue(dec_meas.get("status_inconsistent"), (bad_env, dec_meas))
+            self.assertRegex(dec_meas.get("status_reason", ""), "unknown operation")
+        # Acquired unknown operation still reports observed_status=failed without status_inconsistent.
+        acq_unk = cat_cafe.admit_observation({"operation": "unknown.op", "status": "acquired", "data": {}}, {}, "read")
+        self.assertEqual(acq_unk["observed_status"], "failed")
+        self.assertEqual(acq_unk["observed_error"], "unknown operation")
+        self.assertNotIn("status_inconsistent", acq_unk)
+
+        # 4. _build_remote_plan and Client._request enforce MAX_BYTES across encoded path + query + body.
+        client = FakeClient({})
+        with patch.object(cat_cafe, "MAX_BYTES", 48):
+            with self.assertRaisesRegex(ContractError, "request exceeds byte budget"):
+                plan("traces.search", {"cursor": "🎉🎉🎉"}, client)
+            with self.assertRaisesRegex(ContractError, "request exceeds byte budget"):
+                plan("jobs.replay", {"job_id": "a" * 64}, client)
+            with self.assertRaisesRegex(ContractError, "request exceeds byte budget"):
+                plan("datasets.add", {"dataset_id": "é" * 10, "body": {}}, client)
+        real_client = Client("http://127.0.0.1:9", "w", "p")
+        with patch.object(cat_cafe, "MAX_BYTES", 32):
+            with self.assertRaisesRegex(ContractError, "request exceeds byte budget"):
+                real_client._request("GET", "/api/projects/p/traces", {"cursor": "🎉🎉🎉"}, None)
 
 
 if __name__ == "__main__":

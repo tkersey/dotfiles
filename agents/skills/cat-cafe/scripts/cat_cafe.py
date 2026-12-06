@@ -175,6 +175,18 @@ def _probe_json_roundtrip(value, margin=32):
     return decoded
 
 
+def _request_target(path, query):
+    return f"{path}?{urlencode(query)}" if query else path
+
+
+def _check_request_budget(path, query, raw_body):
+    target = _request_target(path, query)
+    body_len = len(raw_body) if raw_body is not None else 0
+    if len(target.encode("utf-8")) + body_len > MAX_BYTES:
+        raise ContractError("request exceeds byte budget")
+    return target
+
+
 def body_bytes(body):
     if body is None:
         return None
@@ -566,11 +578,10 @@ class Client:
         if self.token:
             headers["Authorization"] = "Bearer " + self.token
         data = body_bytes(body)
+        target = _check_request_budget(path, query, data)
         if data is not None:
             headers["Content-Type"] = "application/json"
-        url = self.url.rstrip("/") + path
-        if query:
-            url += "?" + urlencode(query)
+        url = self.url.rstrip("/") + target
         def capture(response, status):
             # Read in chunks so a body interrupted by a timeout or reset keeps
             # the bytes already received. read1 returns what has arrived;
@@ -625,7 +636,7 @@ def decimal_score(text):
     return Fraction(text)
 
 
-INTERPRETATION_CONTRACT = "cat-cafe.observation/v12"
+INTERPRETATION_CONTRACT = "cat-cafe.observation/v13"
 MEASUREMENT_OPERATIONS = frozenset({"jobs.get", "jobs.submit", "jobs.replay", "evaluators.test"})
 # Statuses interpret() derives from a response: coverage, job progress and
 # measurement. Each is a claim about that response and is checked against it.
@@ -758,13 +769,15 @@ def measurement_coverage(projection):
 
 def select_measurements(projection, withheld):
     """Explicit selection over a complete canonical interpretation."""
-    if not isinstance(withheld, dict):
+    if type(withheld) is not dict:
         raise ContractError("measurement_withhold must map metric names to reasons")
     updates = {}
     for metric, reason in withheld.items():
+        if type(metric) is not str:
+            raise ContractError("withholding requires an observed value and nonblank reason")
         record = projection["metrics"].get(metric)
         if (record is None or record["status"] not in ("numeric", "categorical") or
-                not isinstance(reason, str) or not reason.strip()):
+                type(reason) is not str or not reason.strip()):
             raise ContractError("withholding requires an observed value and nonblank reason")
         try:
             reason.encode("utf-8")
@@ -811,7 +824,7 @@ def verify_capture(capture, *, expected_data=None, check_data=False):
     return Capture(raw, True, code), value, None
 
 
-def admit_measurement(envelope, arguments=None, *, already_interpreted=False):
+def admit_measurement(envelope, arguments=None, *, already_interpreted=False, _effect=None):
     """Canonical versioned interpretation of an attributable envelope.
 
     Capture custody and invocation correlation are checked by the caller.
@@ -823,12 +836,31 @@ def admit_measurement(envelope, arguments=None, *, already_interpreted=False):
     name = _operation_name(envelope.get("operation"))
     proposed = "measurement_projection" in envelope
     withholding = "measurement_withhold" in envelope
-    eligible = (status in ("unverified_measurement", "inconclusive") and
+    known_op = name is not None and (name in OPERATIONS or name in LOCAL)
+    eligible = (type(status) is str and status in ("unverified_measurement", "inconclusive") and
                 name in MEASUREMENT_OPERATIONS)
 
     def inconsistent(reason):
         return {**result, "status_inconsistent": True, "status_reason": reason,
                 **({"projection_rejected": reason} if proposed or withholding or eligible else {})}
+
+    if type(status) is not str or status not in ATTESTED_STATUSES:
+        return inconsistent("unrecognized observation status")
+    if not already_interpreted and not known_op:
+        return inconsistent("unknown operation")
+    eff = (_effect if _effect is not None else
+           OPERATIONS[name].effect if name in OPERATIONS else
+           "local" if name in LOCAL else None)
+    if eff is not None:
+        if status == "failed" and eff in EFFECTFUL_CLASSES:
+            return inconsistent("effectful operation does not report terminal failed")
+        if status in ("rejected", "effect_unknown") and eff not in EFFECTFUL_CLASSES:
+            return inconsistent(f"read or local operation does not report {status}")
+    if status == "rejected" and ("capture" in envelope or "data" in envelope):
+        # rejected establishes that nothing was sent; any response evidence
+        # (a capture or response data) contradicts it.
+        evidence = "HTTP capture" if "capture" in envelope else "response data"
+        return inconsistent(f"{evidence} does not establish effect non-execution")
 
     verified_capture = None
     if status in (*INTERPRETED, "measurement_mismatch"):
@@ -867,7 +899,14 @@ def admit_measurement(envelope, arguments=None, *, already_interpreted=False):
             "array", "nullable_array"):
         # The original data remains untouched. The interpretation establishes
         # the canonical collection value and its source encoding.
-        result["collection_encoding"] = "null" if envelope["data"] is None else "array"
+        coll = OPERATIONS[name].collection
+        data_val = envelope["data"]
+        if isinstance(data_val, list):
+            result["collection_encoding"] = "array"
+        elif data_val is None and coll == "nullable_array":
+            result["collection_encoding"] = "null"
+        else:
+            return inconsistent(f"status {status} is not established by the response")
     if not eligible:
         if proposed or withholding:
             result["projection_rejected"] = "operation or status carries no measurement"
@@ -1119,10 +1158,10 @@ def _build_remote_plan(name, args, origin, scope):
                                 "omit dry_run or choose the operation that matches it")
         body["dry_run"] = forced
     try:
-        body_bytes(body)
+        raw_body = body_bytes(body)
     except RecursionError as exc:
         raise ContractError("arguments must be canonical JSON") from exc
-    urlencode(query)
+    _check_request_budget(path, query, raw_body)
     return {"operation": name, "effect": op.effect, "method": op.method, "path": path,
             "origin": origin, "query": query, "body": body,
             "scope": dict(scope),
@@ -1347,27 +1386,8 @@ def admit_observation(envelope, arguments, effect):
     _admit_effect(effect, envelope.get("operation"))
     raw_status = envelope.get("status")
     acquired = type(raw_status) is str and raw_status == "acquired"
-    if not acquired:
-        bad_reason = None
-        if type(raw_status) is not str or raw_status not in ATTESTED_STATUSES:
-            bad_reason = "unrecognized observation status"
-        elif raw_status == "failed" and effect in EFFECTFUL_CLASSES:
-            bad_reason = "effectful operation does not report terminal failed"
-        elif raw_status in ("rejected", "effect_unknown") and effect not in EFFECTFUL_CLASSES:
-            bad_reason = f"read or local operation does not report {raw_status}"
-        elif raw_status == "rejected" and ("capture" in envelope or "data" in envelope):
-            # rejected establishes that nothing was sent; any response evidence
-            # (a capture or response data) contradicts it.
-            evidence = "HTTP capture" if "capture" in envelope else "response data"
-            bad_reason = f"{evidence} does not establish effect non-execution"
-        if bad_reason is not None:
-            decision = {"contract": INTERPRETATION_CONTRACT,
-                        "status_inconsistent": True, "status_reason": bad_reason}
-            if "measurement_projection" in envelope or "measurement_withhold" in envelope:
-                decision["projection_rejected"] = bad_reason
-            return decision
     observed = interpret_acquired(envelope, arguments, effect) if acquired else envelope
-    decision = admit_measurement(observed, arguments, already_interpreted=acquired)
+    decision = admit_measurement(observed, arguments, already_interpreted=acquired, _effect=effect)
     if acquired:
         if decision.get("status_inconsistent"):
             decision["observed_status"] = _unknown_status(effect)
