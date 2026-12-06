@@ -1375,7 +1375,9 @@ class ServerTests(unittest.TestCase):
         server.start(self.data, free_ports(), self.archive)
         state = server.read_state(self.data)
         self.assertTrue(server.endpoints_reserved(state))
-        for ports in (list(state["ports"].values()), "8000", None):
+        for ports in (list(state["ports"].values()), "8000", None, {},
+                      {"http": state["ports"]["http"]},
+                      {k: state["ports"]["http"] for k in server.PORTS}):
             with self.subTest(ports=ports):
                 self.assertFalse(server.endpoints_reserved({**state, "ports": ports}))
 
@@ -2128,6 +2130,49 @@ class ServerTests(unittest.TestCase):
             with self.subTest(cli=flag), contextlib.redirect_stdout(out):
                 self.assertEqual(server.main(["start", "--data-dir", str(self.data), "--archive", flag]), 1)
                 self.assertEqual(json.loads(out.getvalue())["status"], "error")
+
+    def test_damaged_registry_fails_closed_naming_file_while_running(self):
+        started = server.start(self.data, free_ports(), self.archive)
+        state = server.read_state(self.data)
+        registry = Path(state["endpoint_directory"]) / "owners.json"
+        saved = registry.read_bytes()
+        try:
+            registry.write_text("{bad json")
+            with self.assertRaisesRegex(server.ServerError, re.escape(str(registry))):
+                server.endpoints_reserved(state)
+            with self.assertRaisesRegex(server.ServerError, re.escape(str(registry))):
+                server.status(self.data)
+            with self.assertRaisesRegex(server.ServerError, re.escape(str(registry))):
+                server.managed_source(self.data, started["url"], started["store_id"], check_health=False)
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                self.assertEqual(server.main(["status", "--data-dir", str(self.data)]), 1)
+            body = json.loads(out.getvalue())
+            self.assertEqual(body["status"], "error")
+            self.assertIn(str(registry), body["message"])
+            out_env, err_env = io.StringIO(), io.StringIO()
+            with contextlib.redirect_stdout(out_env), contextlib.redirect_stderr(err_env):
+                self.assertEqual(server.main(["env", "--data-dir", str(self.data)]), 1)
+            self.assertEqual(out_env.getvalue().strip(), "false")
+            self.assertIn(str(registry), err_env.getvalue())
+        finally:
+            registry.write_bytes(saved)
+            server.stop(self.data)
+
+    def test_healthy_treats_http_exception_as_unhealthy(self):
+        import http.client
+        server.start(self.data, free_ports(), self.archive)
+        state = server.read_state(self.data)
+        try:
+            for exc in (http.client.BadStatusLine("bad"), http.client.IncompleteRead(b"partial")):
+                class BrokenOpener:
+                    def open(self, *_args, _exc=exc, **_kwargs):
+                        raise _exc
+                with self.subTest(exc=type(exc).__name__), \
+                        patch.object(server, "build_opener", return_value=BrokenOpener()):
+                    self.assertFalse(server.healthy(state))
+        finally:
+            server.stop(self.data)
 
     def test_unsupported_platform_is_reported(self):
         with patch.object(server.sys, "platform", "win32"):

@@ -17,6 +17,7 @@ import io
 import errno
 import fcntl
 import hashlib
+import http.client
 import json
 import math
 import os
@@ -353,13 +354,24 @@ def reserve_endpoints(state):
         atomic_json(directory / "owners.json", records)
 
 
+def valid_ports(ports):
+    return (isinstance(ports, dict) and set(ports) == set(PORTS) and
+            all(type(p) is int and 1 <= p <= 65535 for p in ports.values()) and
+            len(set(ports.values())) == len(PORTS))
+
+
 def endpoints_reserved(state):
     try:
-        records = endpoint_records(reservation_directory(state))
+        directory = reservation_directory(state)
         owner = reservation_owner(state)
-        return all(records.get(str(port)) == owner for port in state["ports"].values())
-    except (OSError, ValueError, KeyError, TypeError, AttributeError, ServerError):
-        return False  # a malformed record reserves nothing
+        ports = state["ports"]
+    except (ValueError, KeyError, TypeError, AttributeError, ServerError):
+        return False  # a malformed lifecycle record reserves nothing
+    if not valid_ports(ports):
+        return False
+    # Damaged or unreadable owners.json must fail closed naming the file.
+    records = endpoint_records(directory)
+    return all(records.get(str(port)) == owner for port in ports.values())
 
 
 def release_endpoints(state):
@@ -515,7 +527,7 @@ def healthy(state):
         # Not ready yet (e.g. 503 while starting); release the response.
         exc.close()
         return False
-    except (URLError, OSError, ValueError, AttributeError):
+    except (URLError, OSError, ValueError, AttributeError, http.client.HTTPException):
         return False
 
 
@@ -840,12 +852,9 @@ def ownership(state):
     if phase == "reserving":
         # Only an admissible pre-launch intent establishes non-launch.
         owner = {k: state.get(k) for k in ("data_dir", "generation", "store_id")}
-        ports = state.get("ports")
         if ("pid" in state and pid is None and "process" not in state and
                 valid_reservation_owner(owner) and "endpoint_directory" in state and
-                isinstance(ports, dict) and set(ports) == set(PORTS) and
-                all(type(p) is int and 1 <= p <= 65535 for p in ports.values()) and
-                len(set(ports.values())) == len(PORTS)):
+                valid_ports(state.get("ports"))):
             return "stopped"
         return "unknown"
     if phase not in ("starting", "running", "stopping"):
@@ -1017,9 +1026,7 @@ def local_environment(data, binary, ports, providers=False):
 
 
 def start(data, ports, archive=None, timeout=60, providers=False, *, admission_timeout=ADMISSION_TIMEOUT):
-    if (set(ports) != set(PORTS) or
-            any(type(p) is not int or not 1 <= p <= 65535 for p in ports.values()) or
-            len(set(ports.values())) != len(PORTS)):
+    if not valid_ports(ports):
         raise ServerError("choose four distinct nonzero TCP ports")
     if not math.isfinite(timeout) or not 0 < timeout <= 600:
         raise ServerError("startup timeout must be in (0, 600] seconds")
