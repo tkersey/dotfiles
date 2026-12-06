@@ -92,7 +92,7 @@ body{background:var(--canvas,#efefed);color:var(--canvas-ink,#6b6b68);font:13px/
   }
 
   function start(templates) {
-    const key = `taste-canvas:v2:${location.pathname}` // v2 keeps only pieces moved by hand
+    const key = `taste-canvas:v2:${location.pathname}`
     const ids = new Set()
     const items = []
     for (const tpl of templates) {
@@ -112,17 +112,18 @@ body{background:var(--canvas,#efefed);color:var(--canvas-ink,#6b6b68);font:13px/
       if (sx != null && sy != null && finite(+sx) && finite(+sy)) {
         it.x = +sx
         it.y = +sy
-      } else it.auto = true
+        it.placement = 'source'
+      } else it.placement = 'auto'
     }
     // A piece new since the layout was saved goes below the others, never on top of one.
     // The rest pack like a wall, in order: each piece takes the highest free spot, so short and
     // tall pieces fit together, in a block about as wide as a screen is to its height.
     const height = (it) => it.h ?? (it.mh || 480)
     const pack = () => {
-      const auto = items.filter((it) => it.auto)
+      const auto = items.filter((it) => it.placement === 'auto')
       if (!auto.length) return
       let top = 0
-      for (const it of items) if (!it.auto) top = Math.max(top, it.y + height(it) + GAP_Y)
+      for (const it of items) if (it.placement !== 'auto') top = Math.max(top, it.y + height(it) + GAP_Y)
       const area = auto.reduce((sum, it) => sum + (it.w + GAP_X) * (height(it) + GAP_Y), 0)
       const row = Math.min(ROW, Math.max(Math.sqrt(area * 1.6), ...auto.map((it) => it.w)))
       let sky = [{ x0: 0, x1: Infinity, y: top }] // the lowest free y across x
@@ -131,7 +132,7 @@ body{background:var(--canvas,#efefed);color:var(--canvas-ink,#6b6b68);font:13px/
         for (const seg of sky) {
           const x = seg.x0
           if (x > 0 && x + it.w > row) continue
-          const y = Math.max(...sky.filter((s) => s.x1 > x && s.x0 < x + it.w).map((s) => s.y))
+          const y = Math.max(...sky.filter((s) => s.x1 > x && s.x0 < x + it.w + GAP_X).map((s) => s.y))
           if (!best || y < best.y || (y === best.y && x < best.x)) best = { x, y }
         }
         it.x = best.x
@@ -152,7 +153,6 @@ body{background:var(--canvas,#efefed);color:var(--canvas-ink,#6b6b68);font:13px/
         sky = next.sort((a, b) => a.x0 - b.x0)
       }
     }
-    pack()
 
     // saved layout: camera + positions for current ids only
     let saved = null
@@ -163,15 +163,17 @@ body{background:var(--canvas,#efefed);color:var(--canvas-ink,#6b6b68);font:13px/
         if (doc && doc.v === 2) saved = doc
       }
     } catch {}
-    if (saved && saved.pos && typeof saved.pos === 'object') {
-      for (const it of items) {
-        const p = saved.pos[it.id]
-        if (Array.isArray(p) && finite(p[0]) && finite(p[1])) {
-          it.x = p[0]
-          it.y = p[1]
-          it.auto = false
-          it.moved = true
-        }
+    const validPosition = (p) => Array.isArray(p) && finite(p[0]) && finite(p[1])
+    for (const it of items) {
+      // v2 pos holds manual moves. Authored coordinates override a previously packed layout.
+      const manual = saved?.pos?.[it.id]
+      const packed = it.placement === 'auto' && saved?.packed?.[it.id]
+      if (validPosition(manual)) {
+        [it.x, it.y] = manual
+        it.placement = 'manual'
+      } else if (validPosition(packed)) {
+        [it.x, it.y] = packed
+        it.placement = 'packed'
       }
     }
     pack()
@@ -334,10 +336,14 @@ body{background:var(--canvas,#efefed);color:var(--canvas-ink,#6b6b68);font:13px/
     const flush = () => {
       clearTimeout(saveTimer)
       saveTimer = 0
-      const pos = {}
-      for (const it of items) if (it.moved) pos[it.id] = [Math.round(it.x * 100) / 100, Math.round(it.y * 100) / 100]
+      const pos = Object.create(null)
+      const packed = Object.create(null)
+      for (const it of items) {
+        if (it.placement === 'manual') pos[it.id] = [it.x, it.y]
+        if (it.placement === 'packed') packed[it.id] = [it.x, it.y]
+      }
       try {
-        localStorage.setItem(key, JSON.stringify({ v: 2, cam: { x: cam.x, y: cam.y, z: cam.z }, pos }))
+        localStorage.setItem(key, JSON.stringify({ v: 2, cam: { x: cam.x, y: cam.y, z: cam.z }, pos, packed }))
       } catch {}
     }
     function save() {
@@ -391,7 +397,7 @@ body{background:var(--canvas,#efefed);color:var(--canvas-ink,#6b6b68);font:13px/
         it.handle.removeEventListener('pointercancel', end)
         it.handle.removeEventListener('lostpointercapture', end)
         if (moving && moving.req) cancelAnimationFrame(moving.req)
-        if (moving && (it.x !== moving.ox || it.y !== moving.oy)) Object.assign(it, { moved: true, auto: false })
+        if (moving && (it.x !== moving.ox || it.y !== moving.oy)) it.placement = 'manual'
         place(it)
         moving = null
         save()
@@ -409,7 +415,7 @@ body{background:var(--canvas,#efefed);color:var(--canvas-ink,#6b6b68);font:13px/
       e.stopPropagation()
       it.x = clamp(it.x + d[0] / Math.min(1, cam.z), -LIMIT, LIMIT)
       it.y = clamp(it.y + d[1] / Math.min(1, cam.z), -LIMIT, LIMIT)
-      Object.assign(it, { moved: true, auto: false })
+      it.placement = 'manual'
       place(it)
       reveal(it.handle)
       save()
@@ -619,7 +625,9 @@ body{background:var(--canvas,#efefed);color:var(--canvas-ink,#6b6b68);font:13px/
         requestAnimationFrame(() => {
           measure()
           pack()
+          for (const it of items) if (it.placement === 'auto') it.placement = 'packed'
           if (!savedCam) fit()
+          save()
         })
       )
     )
