@@ -1,9 +1,7 @@
 # Subagent review execution
 
-Use when selected as the host default under
-[review-contract.md](review-contract.md#binding-and-owner-authority) (Antigravity)
-or by explicit `with subagents` or equivalent intent on other hosts. This is the
-`subagents` executor in [review-contract.json](review-contract.json); the shared
+Use this guide whenever the [bound execution mode](review-contract.md#binding-and-owner-authority)
+is `subagents`. The executor is defined in [review-contract.json](review-contract.json). The shared
 [review contract](review-contract.md) owns inventory, scheduling, credit, freezes,
 recovery, and convergence. Do not invoke Codex's native review command or app-server review route in this mode.
 

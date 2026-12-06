@@ -123,11 +123,11 @@ const contractProse = text('references/review-contract.md').replace(/\s+/g,' ');
 for (const law of ['claude-code-review/v1:','standard_level: null | low | medium | high | xhigh | max',
   'Never put lens or focus instructions inside the native `/review`',
   'Antigravity (`agy`) selects `subagents`',
+  'For a new campaign, honor an explicit executor selection on any host',
   'Outside hosts whose default is `subagents`, `subagents` requires explicit selection',
   'the host default binds only a new campaign']) assert(contractProse.includes(law), law);
 const subagentProse = text('references/subagent-reviews.md').replace(/\s+/g,' ');
-assert(subagentProse.includes('selected as the host default under [review-contract.md](review-contract.md#binding-and-owner-authority) (Antigravity)'));
-assert(subagentProse.includes('explicit `with subagents` or equivalent intent on other hosts'));
+assert(subagentProse.startsWith('# Subagent review execution Use this guide whenever the [bound execution mode](review-contract.md#binding-and-owner-authority) is `subagents`.'));
 const reviewEvidence = d.clauses.find(cl => cl.clause_id === 'ACT-REVIEW-EVIDENCE-001');
 assert(reviewEvidence.success_signals.includes(
   'new campaigns select their default executor by host; recorded execution mode survives resume; subagents requires explicit selection outside hosts whose default is subagents and changes execution and standard instructions without changing scheduling, scope, adjudication, recovery, or convergence'));

@@ -34,7 +34,7 @@ const coreHashes = {
 // Pin the authorized recovery/epoch revision; unchanged construction and acceptance remain protected.
 const reviewHashes = {
   // Authorized revision: Antigravity (agy) defaults to subagents; other hosts require explicit selection.
-  "Binding and owner authority": "d1553ff5e5533f542a70022449f9bdbf20f16d8310776ce10728cb7ecb91910d",
+  "Binding and owner authority": "46ea9ed18cf51f79fef6dbfecf38a11f15ede65a9c0ab1d666328cc7ac2ed699",
   "Focused file reviews": "5b1bec665bf3332c0be22d05facf1fb0a0a814d13fdb3ec1f32657de07ae2de1",
   "Review-credit admission": "2ba81997c7aa9a7ebd59df70f9b43332a809ce05bf9babc2c412608e9fb19ded",
   "Candidate lifecycle and causal response": "a887cf18ee794184cb80e1319500a0af833f94cd8031182f0de3a6af28718bdd",
@@ -102,7 +102,7 @@ function check(src) {
   // supersession, and convergence sections stay hash-protected in test-composition-contract.sh.
   // Re-pinned for the owner-decided screen cap (at most five screens, only before the first epoch)
   // and Antigravity's subagents host default (contract v35).
-  assert.equal(blob(src['review-closeout.md']), 'fb9a31f7e5b465c090bc5bcca75bc93d91b175d1');
+  assert.equal(blob(src['review-closeout.md']), '2d6ada4f772bedb30e08093b526ba7944875a8e3');
   assert.equal(blob(src['references/review-contract.json']), '32fc1768d1659ac7149ce6d4a4e1918414729a28');
   for (const route of ['(construction.md#construction-rules)',
     '(construction.md#simulation-first-correctness)',
