@@ -26,9 +26,9 @@ const c = json('references/review-contract.json');
 const d = json('references/decision-contract.json').skill_decision_contract;
 const names = ['standard','soundness-skeptic','footgun-finder','invariant-ace','complexity-mitigator','fresh-eyes'];
 assert.equal(c.schema, 'actuating-review-contract/v24');
-assert.equal(c.contract_id, 'actuating-review-contract-v37');
+assert.equal(c.contract_id, 'actuating-review-contract-v38');
 assert.equal(d.contract_version, 'SKDC-v1');
-assert.equal(d.skill.source_fingerprint, 'actuating-construction-core-v62');
+assert.equal(d.skill.source_fingerprint, 'actuating-construction-core-v63');
 const closeout = c.closeout_review;
 assert.equal(closeout.default_policy, 'standard');
 assert.equal(closeout.consilium.explicit_selection, 'review-closeout with consilium');
@@ -139,6 +139,9 @@ for (const law of ['claude-code-review/v1:','standard_level: null | low | medium
 const subagentProse = text('references/subagent-reviews.md').replace(/\s+/g,' ');
 assert(subagentProse.startsWith('# Subagent review execution Use this guide whenever the [bound execution mode](review-contract.md#binding-and-owner-authority) is `subagents`.'));
 const reviewEvidence = d.clauses.find(cl => cl.clause_id === 'ACT-REVIEW-EVIDENCE-001');
+assert(reviewEvidence.required_artifacts.some(item =>
+  item.includes('actual campaign status') && item.includes('when claiming completed review')),
+  'stopped panels must supply their actual outcome without claiming completed review');
 assert(reviewEvidence.success_signals.includes(
   'standard policy: new campaigns select their default executor by host; recorded execution mode survives resume; subagents requires explicit selection outside hosts whose default is subagents and changes execution and standard instructions without changing scheduling, scope, adjudication, recovery, or convergence'));
 for (const key of ['host_issued_identity_required','terminal_output_required','fresh_context_per_request_required',

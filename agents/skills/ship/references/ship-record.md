@@ -86,8 +86,8 @@ ship_observation_record:
 ```
 
 Canonicalize the complete record as JSON and hash those exact bytes with
-SHA-256. Actuating includes that digest in the canonical review context before
-review dispatch.
+SHA-256. Actuating binds that observation reference before dispatch under the
+[selected review policy](../existing-publication.md#existing-publication-observation).
 
 Observation succeeds only when:
 
@@ -153,11 +153,9 @@ ship_adoption_record:
 
 Ship resolves `publication_observation_ref`, recomputes its digest, and
 exact-matches repository, canonical ref, base/head, Goal context, and Review
-Contract. Verify the [pre-review observation binding](../existing-publication.md#existing-publication-observation)
-for the selected review policy against its original dispatch and result evidence.
-The same rule covers a standard executor and each approving seat of a Consilium
-quorum. The digest identifies the observation. Its presence in the actual
-assignment establishes that it preceded review.
+Contract. Record the `review_context_digest` verified under the
+[pre-review observation binding](../existing-publication.md#existing-publication-observation).
+The separate `publication_observation_ref` identifies Ship's observation.
 
 A campaign lacking the bound observation is ineligible; obtain a fresh
 observation and fresh review.

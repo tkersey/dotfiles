@@ -68,6 +68,37 @@ function checkPremiseIntegration(src) {
     assert(comparison.includes(control), 'lost integration comparison control: ' + control);
 }
 
+function checkPanelDecisions(source) {
+  const rows = source.split('\n').filter(line => line.startsWith('|'))
+    .map(line => line.slice(1, -1).split('|').map(cell => cell.trim()));
+  assert.deepEqual(rows[0], ['Open liabilities', 'Repair capacity', 'Active seat votes', 'Action']);
+  const decisions = rows.slice(2);
+  const reached = new Set();
+  const repairs = {
+    'cap reached': 'STOPPED (round-cap)',
+    'eligible writer': 'Assign repair',
+    'writers exhausted': 'STOPPED (oscillation / policy-split)'
+  };
+  const votes = {
+    'all approved': 'CONVERGED',
+    'objection awaiting rebuttal': 'Rebut',
+    'unresolved after rebuttal': 'STOPPED (oscillation / policy-split)'
+  };
+  for (const open of ['yes', 'no']) {
+    for (const [capacity, repair] of Object.entries(repairs)) {
+      for (const [verdict, disposition] of Object.entries(votes)) {
+        const facts = [open, capacity, verdict];
+        const matches = decisions.filter(row =>
+          facts.every((fact, i) => row[i] === 'any' || row[i] === fact));
+        for (const row of matches) reached.add(row);
+        assert.deepEqual(matches.map(row => row[3]), [open === 'yes' ? repair : disposition],
+          'ambiguous, missing, or wrong panel action for ' + facts.join(', '));
+      }
+    }
+  }
+  assert.equal(reached.size, decisions.length, 'unreachable panel decision');
+}
+
 function check(src) {
   checkPremiseIntegration(src);
   const entry = src['SKILL.md'];
@@ -82,14 +113,25 @@ function check(src) {
   const panelPath = '../consilium/SKILL.md';
   assert.equal(consilium.panel_rules_ref, 'agents/skills/consilium/SKILL.md#actuating-panel');
   assert(section(src['review-closeout.md'], 'Consilium review').includes('(' + panelPath + '#actuating-panel)'));
-  const panel = normalized(section(src[panelPath], 'Actuating panel'));
+  const panelSource = section(src[panelPath], 'Actuating panel');
+  checkPanelDecisions(panelSource);
+  const panel = normalized(panelSource);
   assert(panel.includes('(#mode-1-parallel-default) under either schedule'), 'serial bypasses the review and rebuttal loop');
   assert(panel.includes('Review assignments are read-only.'), 'reviewer can edit before adjudication');
   assert(panel.includes('Start each head with no approvals.'), 'implicit vote on a successor');
   assert(panel.includes('no-history seat context'), 'reviewer inherits prior deliberation');
+  assert(panel.includes('only for a liability in that assignment'), 'a writer can decline an unassigned defect');
+  assert(panel.includes('Fold its full reply before using the table again.'), 'rebuttal bypasses admission');
   const shared = normalized(section(src[panelPath], 'Shared loop rules'));
   assert(shared.includes('consumes no review verdict'), 'writer report displaces independent review');
+  assert(shared.includes('One review verdict per seat per verdict key.'), 'a stale vote can suppress a new assignment');
+  const closeout = normalized(section(src['review-closeout.md'], 'Consilium review'));
+  assert(closeout.includes('SHA-256 of those common bytes, excluding the digest itself.'), 'missing panel hash preimage');
   const adoption = normalized(section(src['../ship/existing-publication.md'], 'Existing-publication observation'));
+  const [standardEvidence, panelEvidence] = adoption.split('**Consilium.**');
+  assert(standardEvidence.includes('observation reference in the pre-dispatch context'), 'native review needs a custom prompt');
+  assert(panelEvidence.includes('(../actuating/review-closeout.md#consilium-review)') &&
+    panelEvidence.includes('verify delivery of that premise'), 'panel adoption lacks the common dispatch evidence');
   assert(adoption.includes('each approving seat of the active quorum'), 'Ship lacks a panel evidence alternative');
   assert(src['../ship/references/ship-record.md'].includes('(../existing-publication.md#existing-publication-observation)'));
   const metadata = src['agents/openai.yaml'];
@@ -118,8 +160,8 @@ function check(src) {
     assert.equal(hash(section(review, heading)), digest, heading);
   // Pin the authorized construction-return routing and screen-hold basis; the epoch,
   // supersession, and convergence sections stay hash-protected in test-composition-contract.sh.
-  assert.equal(blob(src['review-closeout.md']), '89bf32278492760bf4abfa15f6b2311617def7ee');
-  assert.equal(blob(src['references/review-contract.json']), '6749aa211fdc403f380ca2686995060c207841d1');
+  assert.equal(blob(src['review-closeout.md']), 'ac50491b55db4ff308406cb129a66c2cc3035178');
+  assert.equal(blob(src['references/review-contract.json']), '7dd7391592219a29bcf5848d39761da14d2c69cc');
   for (const route of ['(construction.md#construction-rules)',
     '(construction.md#simulation-first-correctness)',
     '(counterexamples.md#re-inject-confirmed-defects)',
@@ -160,6 +202,12 @@ function check(src) {
 
 check(sources);
 const mutations = [
+  ['unanimous approvals bypass an admitted repair', '../consilium/SKILL.md', '| yes | eligible writer | any | Assign repair |', '| yes | eligible writer | all approved | CONVERGED |'],
+  ['a new finding exhausts its reporter', '../consilium/SKILL.md', 'only for a liability in that assignment', 'also for an unassigned liability'],
+  ['native standard requires custom bytes', '../ship/existing-publication.md', 'observation reference in the pre-dispatch context', 'observation reference in the custom prompt'],
+  ['different model sessions use different adoption contexts', 'review-closeout.md', 'SHA-256 of those common bytes', 'SHA-256 of the model-specific request'],
+  ['an old verdict prevents rebinding', '../consilium/SKILL.md', 'One review verdict per seat per verdict key.', 'One review verdict per seat per commit.'],
+  ['a new rebuttal finding is skipped', '../consilium/SKILL.md', 'Fold its full reply', 'Ignore its new evidence'],
   ['serial uses combined edit passes', '../consilium/SKILL.md', '(#mode-1-parallel-default) under either', '(#mode-1-parallel-default) only under the parallel'],
   ['new finding allows immediate edits', '../consilium/SKILL.md', 'Review assignments are read-only.', 'Review assignments permit edits.'],
   ['writer finding spends the author review', '../consilium/SKILL.md', 'consumes no review verdict', 'counts as its review verdict'],

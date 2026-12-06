@@ -33,17 +33,26 @@ required outcomes, surface the conflict at kickoff and ask which constraint to
 change. Reject malformed responses, unclassified findings, and verdicts that
 contradict their findings. Silence supplies no vote.
 
-Freeze the delivered instructions, output convention and their digest in the
-premise and verdict key with the exact Git subject, Goal and proof. For
-`adopt-existing`, include [Ship's observation](../ship/existing-publication.md#existing-publication-observation)
-in every reviewing seat's assignment. Require original dispatch and result
-evidence that the seat inspected the complete patch on that head.
+Before dispatch, freeze the panel's common premise once as exact UTF-8 bytes.
+Include the policy (`consilium`), repository, base and head, complete patch
+scope and input identities, Goal and review-contract digests, required proof
+and validation evidence, delivered instructions and output convention. For
+`adopt-existing`, include the exact [Ship observation](../ship/existing-publication.md#existing-publication-observation)
+and its `publication_observation_ref`. Use null for that reference otherwise.
+The panel's `review_context_digest` is SHA-256 of those common bytes, excluding
+the digest itself. Deliver the same bytes to every seat. Bind each actual
+dispatch and original result to that context and the seat's resolved model
+and effort. A change to the common bytes invalidates every dependent vote.
+A seat substitution changes that seat's key. Late results and changes in
+availability leave the frozen input intact.
 
-Start from a locally proved, reviewable head. At tally, fold the complete round's
-findings against the Goal through Review Fold. Give the writer only the
-[construction assignment](construction.md#construction-decision) for admitted
-liabilities. The parent owns validation and commits. Apply full Actuating proof
-and applicable defect re-injection before a successor enters review or publication.
+Start from a locally proved, reviewable head. Require evidence that each
+reviewing seat inspected the complete patch. Review Fold owns admission on
+that head and the [panel decision](../consilium/SKILL.md#actuating-panel)
+consumes its open liabilities. Give the writer the resulting
+[construction assignment](construction.md#construction-decision). The parent
+owns validation and commits. Apply full Actuating proof and applicable defect
+re-injection before a successor enters review or publication.
 
 Close the review obligation only on Consilium's verified `CONVERGED` result
 for the exact final head, with every active seat accounted for, adequate review

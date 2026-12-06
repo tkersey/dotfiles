@@ -260,13 +260,13 @@ function check(src) {
     'binds_exact_reviewable_head','held_screen_blocks_epoch_before_maximum',
     'final_screen_unresolved_findings_fold_with_epoch'])
     assert.equal(screenPolicy[key],true,key);
-  assert.equal(policy.contract_id,'actuating-review-contract-v37');
+  assert.equal(policy.contract_id,'actuating-review-contract-v38');
   assert.equal(policy.construction_selection.reasoning_sequence_required,false);
   assert.equal(policy.construction_selection.metanoetic_before_universalist_when_triggered,false);
   assert.equal(policy.universalist_compilation.nomination_result_required,false);
   assert.equal(policy.universalist_compilation.nomination_is_executed_proof,false);
   assert.equal(policy.efficacy.policy_unit_tests_prove_model_efficacy,false);
-  assert.equal(contract.skill.source_fingerprint,'actuating-construction-core-v62');
+  assert.equal(contract.skill.source_fingerprint,'actuating-construction-core-v63');
   const clauses=Object.fromEntries(contract.clauses.map(c=>[c.clause_id,c]));
   assert(clauses['ACT-IMPLEMENT-ENTRY-001'].success_signals.some(s=>s.includes('without a fixed reasoning sequence')));
   const initial=clauses['ACT-IMPLEMENT-ENTRY-001'];

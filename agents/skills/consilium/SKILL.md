@@ -104,9 +104,10 @@ Every seat prompt states `base_sha`, the reviewed commit `C`, the review scope
 (`base_sha..C` or `whole-file`), selected file paths, the immutable identities
 (commit SHA, revision ID, or content digest) of any required external inputs,
 and the full premise. These and the seat's `(model, effort)` form its **verdict
-key**. Admit the same frozen inputs for every seat; changing any element of the
-key starts a newly bound review on `C`. Reuse a verdict only while its key is
-unchanged.
+key**. Admit the same frozen inputs for every seat. Throughout the loop a
+seat holds a verdict only for its current key. A changed input makes affected
+seats pending even on the same commit. Retain previous verdicts as history.
+A poll, resume, or unchanged obligation never creates a new key.
 
 ## Isolated workspace and logs
 
@@ -160,18 +161,54 @@ remaining seats (a returning seat upgrades `2/3` to `3/3`).
 
 ## Actuating panel
 
-When an Actuating closeout explicitly selects Consilium, run the [parallel
-review, rebuttal and writer loop](#mode-1-parallel-default) under either
-schedule. For serial, dispatch step 2 one seat at a time on the same frozen
-head. Collect the complete round before tally. Review assignments are read-only.
-Only a separate writer assignment after Actuating's fold and construction
-decision grants edits. New findings from a writer return to the parent for
-adjudication before any additional repair. A writer cannot widen its assignment.
-Discard or repair unassigned edits under the commit path. If none of the
-assigned repair remains, apply the declined-edit rule. Keep a rejected
-objection on the original head for step 5 when no verified blocker remains.
-Its single rebuttal ends in an actual approval or a reported policy split.
-The edit-round cap, declined edits, validation, and oscillation rules still apply.
+For an explicitly bound Actuating closeout, use the [parallel loop's admission
+and read-only collection](#mode-1-parallel-default) under either schedule.
+In serial, dispatch one pending seat at a time on the same frozen head.
+Collect the complete round before tally. Review assignments are read-only.
+
+Before choosing an action, finish admission of the round and apply the shared
+availability and quorum rules. Recover pending reviews and missing required
+observations before using the table. Retain usable findings from partial returns.
+Fold all current evidence through Review Fold, including seat findings of either
+severity, parent and provider findings, writer reports, and rebuttals. Keep the
+original verdicts. **Open liabilities** are the unresolved defects Review Fold
+admits on this head. No vote can discharge one and a refuted objection grants
+no edit authority.
+
+Use this table after collection and whenever new evidence or a returned
+assignment changes a decision on the same head. Each row specifies one action.
+
+| Open liabilities | Repair capacity | Active seat votes | Action |
+| --- | --- | --- | --- |
+| yes | cap reached | any | STOPPED (round-cap) |
+| yes | eligible writer | any | Assign repair |
+| yes | writers exhausted | any | STOPPED (oscillation / policy-split) |
+| no | any | all approved | CONVERGED |
+| no | any | objection awaiting rebuttal | Rebut |
+| no | any | unresolved after rebuttal | STOPPED (oscillation / policy-split) |
+
+Below the cap, a writer is eligible if there is **an open liability that seat
+has not declined**. Rotate among eligible seats, preferring one other than the
+author. Give one writer Actuating's construction assignment for the liabilities
+it may repair. Count a decline only for a liability in that assignment which
+the writer leaves unresolved and the fold still admits. A new finding remains
+eligible for assignment to its reporter. Apply the oscillation check before assignment
+and commit. On a writer return, inspect and fold the report, discard or repair
+unassigned edits, then take the shared commit path for an in-scope repair.
+Collect fresh reviews on a validated successor. With no successor, decide again
+on the unchanged head.
+
+When all active seats approved, verify each vote still binds the current key.
+Otherwise an outstanding objection awaits rebuttal unless one already remains
+unresolved after its allowed reply. Contact an objecting seat at most once on
+this verdict key.
+Only an explicit approval changes its vote to approval. Fold its full reply
+before using the table again.
+An admitted new defect takes the repair route even when the original objection
+was withdrawn. With no open liability, any maintained or ambiguous objection
+after its rebuttal is unresolved. An unavailable objector during rebuttal
+retains Consilium's policy-split outcome. Report convergence with its actual
+active quorum.
 
 Every counted vote requires a fresh, independent read-only review of that head,
 including the implementing host's seat and the author of a successor. Start
@@ -205,11 +242,12 @@ on that head. Obtain a matching observation for a successor before its review.
   (concrete defect, semantic
   regression, contradiction, broken contract/test, or safety/authority
   violation, with file:line or command evidence) or **`NON-BLOCKING`** (style,
-  nuance, optional follow-up; never resets convergence). Accept only a nonblank
+  nuance, optional follow-up). A label alone never resets convergence. The
+  [Actuating panel](#actuating-panel) adjudicates the underlying evidence. Accept only a nonblank
   response with one of those verdicts (as bound for an [Actuating panel](#actuating-panel))
   and no blocking `denied_actions`. Classify
   unusable output under [transport failures](references/transports.md#failure-classification).
-- **One review verdict per seat per `C`.** Repeat contact on unchanged `C`
+- **One review verdict per seat per verdict key.** Repeat contact on an unchanged key
   is limited to a separate writer assignment (even if all seats reviewed a
   human-authored head), the single `parallel` rebuttal query, one same-seat
   validation repair, one read-only-breach rerun, or one transient-failure retry.
@@ -240,7 +278,7 @@ on that head. Obtain a matching observation for a successor before its review.
      `approved_on_head = {author}` if the author reports zero remaining blockers.
      Otherwise start with no approvals and record the author's `REQUEST_CHANGES`
      on `C+1` for its open blockers.
-- **Declined edit:** a seat has declined a blocker once it had edit access and
+- **Standalone declined edit:** a seat has declined a blocker once it had edit access and
   left it unresolved, whether the blocker was handed to it or its own. Never
   fabricate a commit: offer open blockers to the next active seat that has not
   declined them, and when none remains stop as
@@ -256,11 +294,14 @@ every seat approves — and never launches rebuttals or edits.
 
 ## Mode 1: `parallel` (default)
 
-Parallel read-only review, then a single rotating writer:
+Parallel read-only review, then a single rotating writer. After step 3 an
+[Actuating panel](#actuating-panel) uses its own decision for tally, rebuttal,
+writer assignment, and convergence. Steps 4–7 below govern standalone runs.
+
 1. **Admit `C`.** Run the admission check; required validation must pass on
    exact `C`, else stop as `HALTED (validation-failed)` before any dispatch.
-2. **Review.** Dispatch every seat in `pending_seats` that holds no verdict on
-   `C`, in parallel and read-only; a host seat audits under the same standard.
+2. **Review.** Dispatch pending seats missing a current-key verdict in parallel
+   and read-only. A host seat audits under the same standard.
 3. **Admit the round.** Once all attempts finish, rerun the admission check
    and validate each returned verdict before tallying.
 4. **Tally.** Add each `APPROVE` to `approved_on_head`. Check every `BLOCKING`
@@ -290,7 +331,7 @@ An [Actuating panel](#actuating-panel) serializes the read-only review step inst
    any open verified or author-reported `BLOCKING` finding or existing
    `REQUEST_CHANGES` on `C`. Below the cap, the declined-edit rule picks the
    writer for an open blocker. Otherwise stop if converged or pick the next
-   active seat missing a verdict on `C`, round-robin.
+   active seat missing a current-key verdict, round-robin.
 3. **Dispatch `S`.** Below the edit-round cap, grant write access confined to
    the worktree, with prior round summaries, open blockers, and flagged
    tradeoffs; `S` edits **only for substantive issues** (no style churn) or
@@ -332,7 +373,9 @@ Always end in one explicit status:
 - `CONVERGED (degraded quorum K/N)` — `K >= 2` active seats converged; name the
   `N - K` unavailable seat(s) and reason. Never report it as `N/N` consensus.
 - `REVIEWED (read-only)` — review-only run completed with no edits.
-- `STOPPED (round-cap)` — cap reached first; list open `BLOCKING` items.
+- `STOPPED (round-cap)` — cap reached first. List the open blockers under the
+  bound policy, including every outstanding Review Fold liability for an
+  Actuating panel. Preserve its source and original finding label when present.
 - `STOPPED (oscillation / policy-split)` — an edit would revert or re-flip an
   earlier round, a seat maintained a contested blocker, or every eligible seat
   declined an open blocker; present concise Option A vs Option B choices.

@@ -4,7 +4,7 @@
     "skill": {
       "name": "actuating",
       "kind": "mixed",
-      "source_fingerprint": "actuating-construction-core-v62"
+      "source_fingerprint": "actuating-construction-core-v63"
     },
     "triggers": [
       {
@@ -466,10 +466,10 @@
         "prohibited_routes": [],
         "required_artifacts": [
           "live owner-source frontier and unavailable-source limitations",
-          "exact selected-executor evidence and the review instructions bound to the selected policy",
+          "instructions bound to the selected policy, original execution evidence for actual attempts, and limitations of unavailable results",
           "standard policy: five checked-in auxiliary lenses",
           "standard policy: all six independent initial lenses for each of at most three selected files, alongside all six changeset lenses",
-          "explicit Consilium policy: original seat evidence and convergence on the exact validated head under the bound instructions and quorum",
+          "explicit Consilium policy: actual campaign status, original evidence from available seats, quorum and cause of any stop or hold; convergence on the exact validated head is required when claiming completed review",
           "projected and captured CEX identities",
           "applicable review cut or superseded batch with retained incomplete obligations"
         ],

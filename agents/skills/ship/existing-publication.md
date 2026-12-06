@@ -27,21 +27,23 @@ observed time
 mutation_performed = false
 ```
 
-Actuating computes the observation digest and includes it in the review
-context used to fingerprint every review request before dispatch.
-Verify observation-before-review using the original evidence for the bound policy.
+Verify the link from the pre-review observation to the original result using
+the bound policy. Actuating supplies the corresponding `review_context_digest`.
 
-- **Standard review.** Verify the selected executor's [request and result
-  binding](../actuating/references/review-contract.md#binding-and-owner-authority) for
-  the native Codex invocation and result, the pinned Claude session and readback,
-  or the native subagent assignment and result. Bind the observation in the
-  dispatch context even when the native standard accepts no custom prompt.
-- **Consilium.** For each approving seat of the active quorum, verify its original
-  CLI session or isolated host dispatch and returned verdict on the observed
-  head. Check that its actual assignment carried the same frozen observation
-  and that the result belongs to that dispatch. Apply this to a valid
-  degraded quorum as well. An author-implied vote or a matching digest alone
-  cannot establish this ordering.
+- **Standard review.** Recompute the [standard context and request
+  fingerprint](../actuating/references/review-contract.md#binding-and-owner-authority)
+  with the observation reference in the pre-dispatch context. Verify its
+  association with the selected native invocation and original result through
+  Codex, the pinned Claude session, or native subagent dispatch. Native Codex
+  and Claude changeset standards retain their deliberate absence of custom
+  instructions. Their launch evidence establishes ordering.
+- **Consilium.** Recompute the [panel context digest](../actuating/review-closeout.md#consilium-review)
+  from the frozen common premise. Match its observation bytes and reference to
+  Ship's record. For each approving seat of the active quorum, verify delivery
+  of that premise in its original CLI session or isolated host dispatch, the
+  resolved model and effort, and the verdict from that dispatch on the observed
+  head. This also admits a valid degraded quorum. Verify these original
+  dispatches even when supplied digests match.
 
 No Actuating event ordering or wall-clock comparison is needed.
 
@@ -56,7 +58,7 @@ Require a non-null `publication_observation_ref` resolving to the exact
 - immutable base and reviewed head;
 - Goal context digest and Review Contract digest;
 - current provider branch readback;
-- selected-executor review-context binding supplied by Actuating.
+- the context digest and original execution evidence for the bound review policy, as verified above.
 
 If the exact observation was not bound before the current review, do not adopt a
 historical campaign. Obtain a fresh observation and run a fresh review wave.
