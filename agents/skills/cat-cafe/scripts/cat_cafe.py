@@ -305,8 +305,13 @@ LOCAL = {
 REVISION_POSTCONDITION = frozenset({"jobs.submit", "jobs.get"})
 
 
+def _operation_name(name):
+    return str.__str__(name) if isinstance(name, str) else None
+
+
 def describe(name):
-    if not isinstance(name, str):
+    name = _operation_name(name)
+    if name is None:
         raise ContractError("unknown operation")
     if name in LOCAL:
         return {"operation": name, "effect": "local", "arguments": copy.deepcopy(LOCAL[name])}
@@ -620,7 +625,7 @@ def decimal_score(text):
     return Fraction(text)
 
 
-INTERPRETATION_CONTRACT = "cat-cafe.observation/v11"
+INTERPRETATION_CONTRACT = "cat-cafe.observation/v12"
 MEASUREMENT_OPERATIONS = frozenset({"jobs.get", "jobs.submit", "jobs.replay", "evaluators.test"})
 # Statuses interpret() derives from a response: coverage, job progress and
 # measurement. Each is a claim about that response and is checked against it.
@@ -656,11 +661,8 @@ def measurement_projection(name, value, capture):
     Retain original numeric kind and text. A string spelling a number is
     not a numeric measurement. No claim of property adequacy is made.
     """
-    if not isinstance(name, str) or name not in MEASUREMENT_OPERATIONS or not isinstance(value, dict):
-        return None
-    if name.startswith("jobs.") and value.get("status") != "completed":
-        return None
-    if name == "evaluators.test" and value.get("error"):
+    name = _operation_name(name)
+    if name not in MEASUREMENT_OPERATIONS:
         return None
     if capture is not None:
         if not isinstance(capture, Capture) or not isinstance(capture.raw, (bytes, bytearray)):
@@ -818,11 +820,11 @@ def admit_measurement(envelope, arguments=None, *, already_interpreted=False):
     """
     result = {"contract": INTERPRETATION_CONTRACT}
     status = envelope.get("status")
-    name = envelope.get("operation")
+    name = _operation_name(envelope.get("operation"))
     proposed = "measurement_projection" in envelope
     withholding = "measurement_withhold" in envelope
     eligible = (status in ("unverified_measurement", "inconclusive") and
-                isinstance(name, str) and name in MEASUREMENT_OPERATIONS)
+                name in MEASUREMENT_OPERATIONS)
 
     def inconsistent(reason):
         return {**result, "status_inconsistent": True, "status_reason": reason,
@@ -861,7 +863,7 @@ def admit_measurement(envelope, arguments=None, *, already_interpreted=False):
                 reason = (f"status {status} is not established by the response ({derived})"
                           if derived else f"status {status} is not established by the response")
                 return inconsistent(reason)
-    if status == "ok" and isinstance(name, str) and name in OPERATIONS and OPERATIONS[name].collection in (
+    if status == "ok" and name in OPERATIONS and OPERATIONS[name].collection in (
             "array", "nullable_array"):
         # The original data remains untouched. The interpretation establishes
         # the canonical collection value and its source encoding.
@@ -985,7 +987,8 @@ def local(name, args):
 
 
 def interpret(name, value, arguments=None):
-    if not isinstance(name, str) or (name not in OPERATIONS and name not in LOCAL):
+    name = _operation_name(name)
+    if name not in OPERATIONS and name not in LOCAL:
         raise RemoteError("unknown operation")
     collection = OPERATIONS[name].collection if name in OPERATIONS else ""
     if collection in ("array", "nullable_array"):
@@ -1070,7 +1073,8 @@ def interpret(name, value, arguments=None):
 
 def _build_remote_plan(name, args, origin, scope):
     """Single canonical builder for remote plans, shared by plan() and authorized()."""
-    if not isinstance(name, str) or name not in OPERATIONS:
+    name = _operation_name(name)
+    if name not in OPERATIONS:
         raise ContractError("unknown operation")
     if (not isinstance(scope, dict) or "origin" in scope or
             set(scope) not in ({"workspace", "project"}, {"workspace", "project", "store_id"})):
@@ -1132,6 +1136,7 @@ def plan(name, args, client=None):
     Local operations are computed here because they are pure.
     """
     contract = describe(name)
+    name = contract["operation"]
     validate(args, contract["arguments"])
     try:
         require_json_value(args)
@@ -1254,17 +1259,19 @@ def acquire(admitted, client):
 
 EFFECTFUL_CLASSES = frozenset({"paid_or_compute", "write", "ongoing"})
 VALID_EFFECTS = EFFECTFUL_CLASSES | frozenset({"read", "local"})
+ATTESTED_STATUSES = frozenset((*INTERPRETED, "measurement_mismatch", "failed", "rejected", "effect_unknown"))
 
 
 def _admit_effect(effect, operation=None):
     if type(effect) is not str or effect not in VALID_EFFECTS:
         raise ContractError(f"unrecognized effect class: {safe_error_text(effect)!r}")
-    if type(operation) is str:
-        expected = (OPERATIONS[operation].effect if operation in OPERATIONS
-                    else "local" if operation in LOCAL else None)
+    op_name = _operation_name(operation)
+    if op_name is not None:
+        expected = (OPERATIONS[op_name].effect if op_name in OPERATIONS
+                    else "local" if op_name in LOCAL else None)
         if expected is not None and effect != expected:
             raise ContractError(
-                f"effect class {effect!r} differs from catalog effect {expected!r} for {operation!r}")
+                f"effect class {effect!r} differs from catalog effect {expected!r} for {safe_error_text(op_name)!r}")
     return effect
 
 
@@ -1279,7 +1286,7 @@ def _inconsistent_reason(decision):
 def interpret_acquired(envelope, arguments, effect):
     """The standalone CLI and Gamelan use the same response interpretation."""
     _admit_effect(effect, envelope.get("operation"))
-    if envelope.get("status") != "acquired":
+    if type(envelope.get("status")) is not str or envelope.get("status") != "acquired":
         return dict(envelope)
     result = dict(envelope)
     result.pop("error", None)
@@ -1316,6 +1323,7 @@ def derive_status(name, value, arguments):
     the expected-revision postcondition (a client-side check, so a response
     otherwise interpretable but for another revision is measurement_mismatch).
     The one derivation for acquired responses and attested envelopes alike."""
+    name = _operation_name(name)
     status = interpret(name, value, arguments)
     args = {} if arguments is None else arguments
     if not isinstance(args, dict):
@@ -1337,16 +1345,29 @@ def admit_observation(envelope, arguments, effect):
     data, not a second copy of the body. Generic decoding is deterministic.
     """
     _admit_effect(effect, envelope.get("operation"))
-    acquired = envelope.get("status") == "acquired"
+    raw_status = envelope.get("status")
+    acquired = type(raw_status) is str and raw_status == "acquired"
+    if not acquired:
+        bad_reason = None
+        if type(raw_status) is not str or raw_status not in ATTESTED_STATUSES:
+            bad_reason = "unrecognized observation status"
+        elif raw_status == "failed" and effect in EFFECTFUL_CLASSES:
+            bad_reason = "effectful operation does not report terminal failed"
+        elif raw_status in ("rejected", "effect_unknown") and effect not in EFFECTFUL_CLASSES:
+            bad_reason = f"read or local operation does not report {raw_status}"
+        elif raw_status == "rejected" and ("capture" in envelope or "data" in envelope):
+            # rejected establishes that nothing was sent; any response evidence
+            # (a capture or response data) contradicts it.
+            evidence = "HTTP capture" if "capture" in envelope else "response data"
+            bad_reason = f"{evidence} does not establish effect non-execution"
+        if bad_reason is not None:
+            decision = {"contract": INTERPRETATION_CONTRACT,
+                        "status_inconsistent": True, "status_reason": bad_reason}
+            if "measurement_projection" in envelope or "measurement_withhold" in envelope:
+                decision["projection_rejected"] = bad_reason
+            return decision
     observed = interpret_acquired(envelope, arguments, effect) if acquired else envelope
     decision = admit_measurement(observed, arguments, already_interpreted=acquired)
-    if observed.get("status") == "rejected" and effect in EFFECTFUL_CLASSES and (
-            "capture" in observed or "data" in observed):
-        # rejected establishes that nothing was sent; any response evidence
-        # (a capture or response data) contradicts it.
-        evidence = "HTTP capture" if "capture" in observed else "response data"
-        decision.update(status_inconsistent=True,
-                        status_reason=f"{evidence} does not establish effect non-execution")
     if acquired:
         if decision.get("status_inconsistent"):
             decision["observed_status"] = _unknown_status(effect)

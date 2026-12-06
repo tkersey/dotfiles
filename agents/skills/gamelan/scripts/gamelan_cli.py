@@ -31,7 +31,7 @@ RECEIPTS = {"resolve", "cat-observe", "abandon", "decline"}
 # Format 2: journal digests omit the view's observation contract. Format 1
 # came only from pre-release builds; it is refused, never reinterpreted.
 STORE_VERSION = 2
-INTERPRETATION_CONTRACT = "cat-cafe.observation/v11"
+INTERPRETATION_CONTRACT = "cat-cafe.observation/v12"
 # Statuses CAT Cafe derives from a response; its interpreter checks each.
 INTERPRETED = ("ok", "partial", "pending", "unverified_measurement", "inconclusive",
                "measurement_failed")
@@ -516,10 +516,14 @@ def cat_observation(item, envelope_json, interpretation):
     if "interpreter_sha256" in interpretation:
         require(hex_digest(interpretation["interpreter_sha256"]),
                 "invalid recorded interpreter digest")
+    pinned = binding.get("interpreter_sha256")
+    if pinned is not None:
+        require("expected_interpreter_sha256" in interpretation,
+                "recorded interpretation omits pinned expected interpreter digest")
     if "expected_interpreter_sha256" in interpretation:
         require(hex_digest(interpretation["expected_interpreter_sha256"]),
                 "invalid recorded expected interpreter digest")
-        require(interpretation["expected_interpreter_sha256"] == binding.get("interpreter_sha256"),
+        require(interpretation["expected_interpreter_sha256"] == pinned,
                 "recorded expected interpreter digest differs from claim binding")
     result = {"status": status, "envelope_json": envelope_json,
               "data_projected": False, "scope": binding["scope"],
@@ -557,7 +561,7 @@ def cat_observation(item, envelope_json, interpretation):
     if "status_reason" in interpretation:
         require(type(interpretation["status_reason"]) is str,
                 "invalid status_reason marker")
-    if "collection_encoding" in interpretation and interpretation["collection_encoding"] is not None:
+    if "collection_encoding" in interpretation:
         require(type(interpretation["collection_encoding"]) is str and
                 interpretation["collection_encoding"] in ("null", "array"),
                 "invalid collection_encoding marker")
@@ -598,6 +602,9 @@ def cat_observation(item, envelope_json, interpretation):
     # Job identity and the expected-revision postcondition are part of the
     # status CAT Cafe derives (its contract), checked there for acquired and
     # attested envelopes alike, not mirrored here.
+    if "collection_encoding" in interpretation:
+        require(status == "ok" and "data" in envelope,
+                "collection_encoding requires an ok observation with data")
     if "data" in envelope:
         # One representation for all data. Do not duplicate the same large
         # integer-only tree under both data and data_exact.
@@ -616,6 +623,8 @@ def cat_observation(item, envelope_json, interpretation):
             result["data_exact"] = exact
             result["data_projected"] = not exact["numbers"]
         else:
+            require("collection_encoding" not in interpretation,
+                    "collection interpretation differs from retained data")
             result["data_projection_rejected"] = "data cannot be projected; inspect retained envelope"
         if isinstance(envelope["data"], dict) and status not in ("failed", "rejected"):
             for field in ("id", "next_cursor", "revision_id"):
@@ -883,7 +892,12 @@ class Machine:
         self.fault = None
         self._fold_max_depth = MAX_NESTING
         self._fold_committed = False
+        self._tainted = False
         self.view()
+
+    def _require_untainted(self):
+        require(not self._tainted,
+                "machine state is invalidated after a rejected post-fold transition; reconstruct from journal")
 
     def disputes(self):
         affirmed = {rev for decision in self.affirmations for rev in decision["late_revisions"]}
@@ -891,6 +905,7 @@ class Machine:
                 if entry["requires_review"] and entry["revision"] not in affirmed]
 
     def view(self):
+        self._require_untainted()
         state = _call_kernel(self.runner.get_state)
         require_admitted(state)
         done = state[self.program["complete"]]
@@ -919,6 +934,7 @@ class Machine:
                 "cat_scopes": copy.deepcopy(self.cat_scopes)}
 
     def show(self, oid):
+        self._require_untainted()
         require(isinstance(oid, str), "occurrence id must be a string")
         item = self.work.get(oid) or next((i for i in self.completed if i["id"] == oid), None)
         require(item is not None, "unknown occurrence")
@@ -935,6 +951,7 @@ class Machine:
         return "additional"
 
     def fold(self, event_tag, data):
+        self._require_untainted()
         self._fold_committed = False
         require(isinstance(data, dict) and not self.slots.intersection(data),
                 "event must be an object without slot shadowing")
@@ -944,44 +961,49 @@ class Machine:
                 "inbound checks are not supported")
         result = _call_kernel(self.runner.fold_event, event_tag, data)
         self._fold_committed = True
-        require_admitted(_call_kernel(self.runner.get_state))
-        keys = {item["request"]["key"] for item in self.work.values()}
-        admitted = []
-        for i, action in enumerate(result.requests):
-            request = action.request
-            require(action.action == "Dispatch" and isinstance(request, dict),
-                    "unsupported checked or non-record request")
-            require_admitted(request)
-            if cat_request(request):
-                require(set(request) - {"scope"} in CAT_FORMS and name(request["operation"]) and
-                        ("arguments" in request or
-                         isinstance(request["arguments_json"], str)) and
-                        isinstance(cat_arguments(request), dict),
-                        "CAT Cafe request requires type, key, operation and exactly "
-                        "one of an arguments record or arguments_json object text")
-                if "scope" in request:
-                    validate_scope(request["scope"])
-            else:
-                require({"type", "key", "objective"} <= set(request) <=
-                        {"type", "key", "objective", "input", "skill"},
-                        "invalid intelligent-work request shape")
-                require(name(request["objective"]) and
-                        ("skill" not in request or name(request["skill"])),
-                        "objective and optional skill must be nonempty strings")
-            kind, key = request["type"], request["key"]
-            require(tag(kind) and kind in self.program["routes"], "unknown request route")
-            require(isinstance(key, str) and key.startswith(kind + ":") and
-                    name(key[len(kind) + 1:]) and key not in keys,
-                    "malformed or duplicate request key")
-            keys.add(key)
-            admitted.append((f"{self.revision}.{i}", request))
-        # Admit the whole batch or none of it.
-        for oid, request in admitted:
-            self.work[oid] = {"id": oid, "state": "ready", "request": request,
-                              "result_tag": self.program["routes"][request["type"]]}
+        try:
+            require_admitted(_call_kernel(self.runner.get_state))
+            keys = {item["request"]["key"] for item in self.work.values()}
+            admitted = []
+            for i, action in enumerate(result.requests):
+                request = action.request
+                require(action.action == "Dispatch" and isinstance(request, dict),
+                        "unsupported checked or non-record request")
+                require_admitted(request)
+                if cat_request(request):
+                    require(set(request) - {"scope"} in CAT_FORMS and name(request["operation"]) and
+                            ("arguments" in request or
+                             isinstance(request["arguments_json"], str)) and
+                            isinstance(cat_arguments(request), dict),
+                            "CAT Cafe request requires type, key, operation and exactly "
+                            "one of an arguments record or arguments_json object text")
+                    if "scope" in request:
+                        validate_scope(request["scope"])
+                else:
+                    require({"type", "key", "objective"} <= set(request) <=
+                            {"type", "key", "objective", "input", "skill"},
+                            "invalid intelligent-work request shape")
+                    require(name(request["objective"]) and
+                            ("skill" not in request or name(request["skill"])),
+                            "objective and optional skill must be nonempty strings")
+                kind, key = request["type"], request["key"]
+                require(tag(kind) and kind in self.program["routes"], "unknown request route")
+                require(isinstance(key, str) and key.startswith(kind + ":") and
+                        name(key[len(kind) + 1:]) and key not in keys,
+                        "malformed or duplicate request key")
+                keys.add(key)
+                admitted.append((f"{self.revision}.{i}", request))
+            # Admit the whole batch or none of it.
+            for oid, request in admitted:
+                self.work[oid] = {"id": oid, "state": "ready", "request": request,
+                                  "result_tag": self.program["routes"][request["type"]]}
+        except BaseException:
+            self._tainted = True
+            raise
 
     def receipt(self, operation, interpretation=None, *, attribution_only=False):
         """Validate attribution without evaluating a successor."""
+        self._require_untainted()
         require(isinstance(operation, dict), "operation must be an object")
         op = operation.get("op")
         fields = {
@@ -1036,6 +1058,8 @@ class Machine:
         return item, late, outcome, result, summary
 
     def apply(self, operation, rejection=None, interpretation=None):
+        self._require_untainted()
+        self._fold_committed = False
         require(isinstance(operation, dict), "operation must be an object")
         operation = decode(encode_admitted(operation))
         if interpretation is not None:
@@ -1071,7 +1095,9 @@ class Machine:
             try:
                 self.fold(operation["tag"], data)
             except BaseException:
-                if not self._fold_committed:
+                if self._fold_committed:
+                    self._tainted = True
+                else:
                     self.revision = prev_revision
                 raise
         elif op == "claim":
@@ -1169,13 +1195,22 @@ class Machine:
                     self.finish(operation["id"], outcome, result, operation["receipt"], summary,
                                 retained=rejection)
                 except BaseException:
-                    if not self._fold_committed:
+                    if self._fold_committed:
+                        self._tainted = True
+                    else:
                         self.revision = prev_revision
                         self.fault = prev_fault
                     raise
         else:
             raise ValueError("unknown operation")
-        return self.view()
+        try:
+            snapshot = self.view()
+        except BaseException:
+            if self._fold_committed:
+                self._tainted = True
+            raise
+        self._fold_committed = False
+        return snapshot
 
     def finish(self, oid, outcome, result, receipt, summary=None, retained=None):
         prev_work = dict(self.work)

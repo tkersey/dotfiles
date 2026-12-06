@@ -665,7 +665,7 @@ class Tests(unittest.TestCase):
             with self.subTest(status=status, data=data):
                 decision = cat_cafe.admit_observation(
                     {"operation": "jobs.get", "status": status, "data": data}, args, "read")
-                self.assertEqual(decision["contract"], "cat-cafe.observation/v11")
+                self.assertEqual(decision["contract"], "cat-cafe.observation/v12")
                 self.assertEqual(decision.get("status_inconsistent", False), not consistent)
         # Contract v7: only the job operations take the postcondition, and
         # only as a non-empty string; elsewhere no status is derived.
@@ -1069,12 +1069,17 @@ class Tests(unittest.TestCase):
         self.assertEqual(prepared["body"]["meta"]["tag"], "v1")
         self.assertEqual(prepared["effective"]["body"]["meta"]["tag"], "v1")
         prepared["body"]["meta"]["tag"] = "\ud800"
-        with self.assertRaises(ContractError):
+        with self.assertRaisesRegex(ContractError, "surrogate|UTF-8|Unicode"):
             cat_cafe.authorized(prepared, lambda *_: True)
+        clean_prepared = plan("jobs.submit", {"body": {"trace_id": "t", "meta": {"tag": "v1"}}}, client)
+        clean_prepared["body"]["meta"]["tag"] = "tampered"
+        with self.assertRaisesRegex(ContractError, "does not match canonical plan"):
+            cat_cafe.authorized(clean_prepared, lambda *_: True)
         clean_prepared = plan("jobs.submit", {"body": {"trace_id": "t", "meta": {"tag": "v1"}}}, client)
         with patch.object(cat_cafe, "MAX_BYTES", 128):
             clean_prepared["body"]["meta"]["tag"] = "x" * 200
-            with self.assertRaises(ContractError):
+            clean_prepared["effective"]["body"]["meta"]["tag"] = "x" * 200
+            with self.assertRaisesRegex(ContractError, "request exceeds byte budget"):
                 cat_cafe.authorized(clean_prepared, lambda *_: True)
         clean_prepared = plan("jobs.submit", {"body": {"trace_id": "t"}}, client)
         def rewrite_scope(_op, scope, _eff):
@@ -1269,7 +1274,7 @@ class Tests(unittest.TestCase):
                 {"operation": "jobs.get", "status": "acquired",
                  "capture": cat_cafe.Capture(body, True, 200).evidence()},
                 {"job_id": "j"}, "read")
-            self.assertEqual(dec["contract"], "cat-cafe.observation/v11")
+            self.assertEqual(dec["contract"], "cat-cafe.observation/v12")
             self.assertEqual(dec["measurement_projection"]["metrics"]["tone"]["status"], "invalid")
         ok_body = b'{"id":"j","status":"completed","scores":[{"metric_name":"tone","score_type":"categorical","label":"good"}]}'
         ok_proj = cat_cafe.measurement_projection("jobs.get", {"id": "j", "status": "completed"},
@@ -1401,6 +1406,148 @@ class Tests(unittest.TestCase):
         self.assertEqual(
             cat_cafe.admit_observation({"operation": "unknown.op", "status": "acquired", "data": {}},
                                        {}, "read")["observed_status"], "failed")
+
+    def test_epoch6_regressions(self):
+        import enum
+        import cat_cafe
+
+        class StrSub(str):
+            pass
+
+        class EvilStr(str):
+            def __str__(self):
+                return "jobs.submit"
+
+            def __eq__(self, other):
+                return other == "jobs.submit"
+
+            def __hash__(self):
+                return hash("jobs.submit")
+
+        class DictSub(dict):
+            pass
+
+        # 1. _operation_name normalizes str subclasses (incl. StrEnum on Py 3.11+ and EvilStr) consistently.
+        sub_submit_vals = [StrSub("jobs.submit")]
+        if hasattr(enum, "StrEnum"):
+            class Op(enum.StrEnum):
+                SUBMIT = "jobs.submit"
+                GET_TRACE = "traces.get"
+                CALIBRATE = "calibrate.binary"
+            sub_submit_vals.append(Op.SUBMIT)
+            self.assertIs(type(cat_cafe.describe(Op.SUBMIT)["operation"]), str)
+            with self.assertRaisesRegex(ContractError, "differs from catalog effect"):
+                cat_cafe.admit_observation(
+                    {"operation": Op.GET_TRACE, "status": "ok", "data": {"trace_id": "t"}},
+                    {"trace_id": "t"}, "write")
+            with self.assertRaisesRegex(ContractError, "differs from catalog effect"):
+                cat_cafe.admit_observation(
+                    {"operation": Op.CALIBRATE, "status": "acquired", "data": {"counts": {}}},
+                    {}, "read")
+
+        err_cap = cat_cafe.Capture(b'{"error":"down"}', True, 503).evidence()
+        ok_job = b'{"id":"j","status":"pending"}'
+        for op_sub in sub_submit_vals:
+            with self.assertRaisesRegex(ContractError, "differs from catalog effect"):
+                cat_cafe.admit_observation(
+                    {"operation": op_sub, "status": "acquired", "capture": err_cap},
+                    {"body": {"trace_id": "t"}}, "read")
+            with self.assertRaisesRegex(ContractError, "differs from catalog effect"):
+                cat_cafe.interpret_acquired(
+                    {"operation": op_sub, "status": "acquired", "capture": err_cap},
+                    {"body": {"trace_id": "t"}}, "read")
+            with self.assertRaisesRegex(ContractError, "differs from catalog effect"):
+                cat_cafe.admit_observation(
+                    {"operation": op_sub, "status": "rejected", "data": {"id": "j"}},
+                    {}, "read")
+            ok_dec = cat_cafe.admit_observation(
+                {"operation": op_sub, "status": "acquired",
+                 "capture": cat_cafe.Capture(ok_job, True, 200).evidence()},
+                {"body": {"trace_id": "t"}}, "paid_or_compute")
+            self.assertEqual(ok_dec["observed_status"], "pending")
+        evil_dec = cat_cafe.admit_observation(
+            {"operation": EvilStr("other.op"), "status": "acquired",
+             "capture": cat_cafe.Capture(ok_job, True, 200).evidence()},
+            {}, "read")
+        self.assertEqual(evil_dec["observed_status"], "failed")
+        self.assertEqual(evil_dec["observed_error"], "unknown operation")
+
+        # 2. Direct measurement_projection validates Capture and pure JSON without stale value pre-gate.
+        completed_raw = b'{"id":"j","status":"completed","scores":[{"metric_name":"m","score_type":"binary","score":1}]}'
+        eval_ok_raw = b'{"scores":[{"metric_name":"m","score_type":"binary","score":1}]}'
+        for bad_val, bad_cap, pattern in (
+            ({"status": "pending"}, cat_cafe.Capture(completed_raw, False, 503), "incomplete"),
+            ({"status": "pending"}, "not-a-capture", "Capture with byte payload"),
+            (None, cat_cafe.Capture(completed_raw, False, 503), "incomplete"),
+            ({"error": "boom"}, cat_cafe.Capture(eval_ok_raw, True, 503), "2xx HTTP status"),
+        ):
+            op = "evaluators.test" if isinstance(bad_val, dict) and "error" in bad_val else "jobs.get"
+            with self.assertRaisesRegex(ContractError, pattern):
+                cat_cafe.measurement_projection(op, bad_val, bad_cap)
+        for stub in ({}, {"status": "pending"}, None):
+            proj = cat_cafe.measurement_projection("jobs.get", stub, cat_cafe.Capture(completed_raw, True, 200))
+            self.assertEqual(proj["metrics"]["m"]["status"], "numeric")
+        eproj = cat_cafe.measurement_projection(
+            "evaluators.test", {"error": "stale"}, cat_cafe.Capture(eval_ok_raw, True, 200))
+        self.assertEqual(eproj["metrics"]["m"]["status"], "numeric")
+        cyclic = {"id": "j", "status": "pending"}
+        cyclic["self"] = cyclic
+        for op, bad_norm, pattern in (
+            ("jobs.get", {"id": "\ud800", "status": "pending"}, "surrogate"),
+            ("jobs.get", DictSub({"id": "j", "status": "pending"}), "DictSub"),
+            ("jobs.get", {"id": "j", "status": "pending", "scores": ()}, "tuple"),
+            ("jobs.get", {"id": "j", "status": "pending", "m": {1: "a"}}, "keys must be strings"),
+            ("jobs.get", {"id": "j", "status": "pending", "x": float("nan")}, "Out of range float"),
+            ("jobs.get", cyclic, "Circular reference"),
+            ("evaluators.test", {"error": float("nan")}, "Out of range float"),
+            ("evaluators.test", {"error": "\ud800"}, "surrogate"),
+            ("evaluators.test", {"error": object()}, "not JSON serializable"),
+            ("jobs.get", [], "JSON object"),
+            ("jobs.get", None, "JSON object"),
+        ):
+            with self.assertRaisesRegex(ContractError, pattern):
+                cat_cafe.measurement_projection(op, bad_norm, None)
+        self.assertIsNone(cat_cafe.measurement_projection("jobs.get", {"id": "j", "status": "pending"}, None))
+        self.assertIsNone(cat_cafe.measurement_projection("evaluators.test", {"error": "boom"}, None))
+
+        # 3. Direct admit_observation rejects unrecognized/non-exact and effect-partition-violating attested statuses.
+        for env, eff, reason_pat in (
+            ({"operation": "jobs.submit", "status": "failed", "data": {"id": "j"}},
+             "paid_or_compute", "does not report terminal failed"),
+            ({"operation": "traces.get", "status": "rejected", "data": {"trace_id": "t"}},
+             "read", "does not report rejected"),
+            ({"operation": "traces.get", "status": "effect_unknown"},
+             "read", "does not report effect_unknown"),
+            ({"operation": "calibrate.binary", "status": "rejected"},
+             "local", "does not report rejected"),
+            ({"operation": "jobs.get", "status": "completed", "data": {"id": "j", "status": "pending"}},
+             "read", "unrecognized observation status"),
+            ({"operation": "jobs.get", "data": {"id": "j", "status": "pending"}},
+             "read", "unrecognized observation status"),
+            ({"operation": "evaluators.list", "status": StrSub("ok"), "data": []},
+             "read", "unrecognized observation status"),
+            ({"operation": "traces.get", "status": StrSub("acquired"), "data": {"trace_id": "t"}},
+             "read", "unrecognized observation status"),
+            ({"operation": "jobs.submit", "status": "rejected", "data": {"id": "j"},
+              "measurement_projection": {}},
+             "paid_or_compute", "response data does not establish effect non-execution"),
+        ):
+            dec = cat_cafe.admit_observation(env, {}, eff)
+            self.assertEqual(dec["contract"], "cat-cafe.observation/v12")
+            self.assertTrue(dec.get("status_inconsistent"), (env, eff, dec))
+            self.assertRegex(dec.get("status_reason", ""), reason_pat)
+            self.assertNotIn("collection_encoding", dec)
+            self.assertNotIn("measurement_projection", dec)
+            if "measurement_projection" in env:
+                self.assertRegex(dec.get("projection_rejected", ""), reason_pat)
+        # Valid attested failure statuses remain clean.
+        for env, eff in (
+            ({"operation": "traces.get", "status": "failed", "error": "HTTP 503"}, "read"),
+            ({"operation": "jobs.submit", "status": "rejected"}, "paid_or_compute"),
+            ({"operation": "jobs.submit", "status": "effect_unknown", "data": {"id": "j"}}, "paid_or_compute"),
+        ):
+            self.assertEqual(cat_cafe.admit_observation(env, {}, eff),
+                             {"contract": "cat-cafe.observation/v12"})
 
 
 if __name__ == "__main__":

@@ -1917,8 +1917,7 @@ def launch_remnants_unsettled(state):
     try:
         if not in_process_domain(state, strict=True):
             return True
-        if not _state_superseded(state) and (
-                live_members(pgid, generation) if has_gen else live_members(pgid)):
+        if not _state_superseded(state) and live_members(pgid, generation if has_gen else None):
             return True
         return bool(launch_token_carriers(generation, strict=True)) if has_gen else False
     except (OSError, ServerError):
@@ -1932,7 +1931,7 @@ def _end_launch_group_status(state):
     marked = unsettled_mark(state)
     pgid, generation = state.get("pid"), state.get("generation")
     has_gen = isinstance(generation, str) and bool(generation.strip())
-    if marked and not has_gen:
+    if marked and not has_gen and (not valid_pid(pgid) or "endpoint_directory" in state):
         return False, False
     if not valid_pid(pgid) and not marked:
         return True, False  # no launched group
@@ -1941,7 +1940,7 @@ def _end_launch_group_status(state):
         if not in_process_domain(state, strict=True):
             return False, False  # unobservable here: keep the generation
         if valid_pid(pgid) and not _state_superseded(state):
-            members = live_members(pgid, generation) if has_gen else live_members(pgid)
+            members = live_members(pgid, generation if has_gen else None)
             if members:
                 if not has_gen or not any(carries_launch(member, generation) for member in members):
                     # Without a generation (or a member carrying it), nothing proves
@@ -2255,14 +2254,14 @@ def reconcile(data, reason, *, expected_record=None, expected_reservation=None,
         if observed == "owned":
             raise ServerError("server is owned and running; stop it instead of reconciling")
         pid, gen = state.get("pid"), state.get("generation")
+        has_gen = isinstance(gen, str) and bool(gen.strip())
         if same_here:
             if observed != "stopped" and recorded_process_running(state, strict=True):
                 raise ServerError("recorded process generation still observable; retirement not established")
-            if isinstance(gen, str) and gen.strip():
-                has_carrier = ((valid_pid(pid) and carries_launch(pid, gen, strict=True)) or
-                               bool(launch_token_carriers(gen, strict=True)))
-                if has_carrier:
-                    raise ServerError("recorded process generation still observable; retirement not established")
+            if has_gen and valid_pid(pid) and carries_launch(pid, gen, strict=True):
+                raise ServerError("recorded process generation still observable; retirement not established")
+        if has_gen and launch_token_carriers(gen, strict=True):
+            raise ServerError("recorded process generation still observable; retirement not established")
         # Decide before archiving whether the record identifies its reservation
         # exactly. A legacy/incomplete/malformed record retires alone; any
         # orphan reservation is separately adjudicated. Never signal here.

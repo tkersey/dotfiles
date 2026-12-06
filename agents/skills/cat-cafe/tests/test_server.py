@@ -3302,17 +3302,20 @@ class ServerTests(unittest.TestCase):
         #    so start_locked unlinks transient phase='reserving' server.json without spurious cleanup error.
         domain = server.observation_domain()
         ep_dir = server.endpoint_directory(domain)
-        bad_ep = self.data.parent / "should-not-exist" / server.network_domain_key(domain)
+        bad_root = self.data.parent / "should-not-exist"
+        bad_ep = bad_root / "endpoint-reservations" / server.network_domain_key(domain)
         ports = free_ports()
-        with self.assertRaises(server.ServerError):
-            server.reserve_endpoints({"ports": ports, "domain": domain,
-                                      "endpoint_directory": str(bad_ep), "data_dir": str(self.data)})
-        self.assertFalse(bad_ep.exists())
+        with patch.object(Path, "mkdir", side_effect=AssertionError("must not call mkdir")):
+            with self.assertRaisesRegex(server.ServerError, "invalid reservation owner"):
+                server.reserve_endpoints({"ports": ports, "domain": domain,
+                                          "endpoint_directory": str(bad_ep), "data_dir": str(self.data)})
+        self.assertFalse(bad_root.exists())
         valid_state = {"ports": ports, "domain": domain, "endpoint_directory": str(bad_ep),
                        "data_dir": str(self.data), "store_id": "a" * 32, "generation": "g1"}
-        with self.assertRaises(server.ServerError):
-            server.reserve_endpoints(valid_state, admission_timeout=-1)
-        self.assertFalse(bad_ep.exists())
+        with patch.object(Path, "mkdir", side_effect=AssertionError("must not call mkdir")):
+            with self.assertRaisesRegex(server.ServerError, "admission timeout"):
+                server.reserve_endpoints(valid_state, admission_timeout=-1)
+        self.assertFalse(bad_root.exists())
         # Pre-write owners.json ELOOP and .lock ELOOP both unlink reserving server.json cleanly.
         ep_dir.mkdir(parents=True, exist_ok=True)
         for bad_name in ("owners.json", ".lock"):
@@ -3387,6 +3390,126 @@ class ServerTests(unittest.TestCase):
                     patch.object(server, "live_members", return_value=[]):
                 self.assertFalse(server.launch_remnants_unsettled(legacy))
                 self.assertTrue(server.end_launch_group(legacy))
+
+    def test_epoch6_regressions(self):
+        # 1. Unmarked records without generation pass None (not _UNSET) to live_members(),
+        #    leaving unrelated generation-tagged LAUNCHED handles unpolled and unevicted.
+        domain = server.observation_domain()
+        polled = []
+
+        class TaggedHandle:
+            pid = 4242
+            returncode = None
+            _cat_cafe_generation = "gen-other-launch"
+
+            def poll(self):
+                polled.append("polled")
+                self.returncode = 0
+                return 0
+
+        legacy = {"pid": 4242, "domain": domain, "phase": "running"}
+        with server.LAUNCHED_LOCK:
+            prev = server.LAUNCHED.get(4242)
+            server.LAUNCHED[4242] = TaggedHandle()
+        try:
+            def probe_only_kill(pid, sig):
+                self.assertEqual(sig, 0)
+                return None
+
+            with patch.object(server, "in_process_domain", return_value=True), \
+                    patch.object(server, "superseded", return_value=False), \
+                    patch.object(server, "group_members", return_value=[4242]), \
+                    patch.object(server.os, "kill", side_effect=probe_only_kill):
+                with patch.object(server, "live_members", return_value=[4242]) as lm_spy:
+                    self.assertTrue(server.launch_remnants_unsettled(legacy))
+                    self.assertFalse(server.end_launch_group(legacy))
+                    self.assertEqual(lm_spy.call_args_list, [((4242, None), {}), ((4242, None), {})])
+                with patch.object(server, "linux_stat", return_value={"state": "S", "pgid": 4242, "start_ticks": "1"}), \
+                        patch.object(server, "ps", return_value=subprocess.CompletedProcess(["ps"], 0, "S\n", "")):
+                    self.assertTrue(server.launch_remnants_unsettled(legacy))
+                    self.assertFalse(server.end_launch_group(legacy))
+            self.assertEqual(polled, [])
+            with server.LAUNCHED_LOCK:
+                self.assertIn(4242, server.LAUNCHED)
+        finally:
+            with server.LAUNCHED_LOCK:
+                if prev is None:
+                    server.LAUNCHED.pop(4242, None)
+                else:
+                    server.LAUNCHED[4242] = prev
+
+        # 2. reconcile --expected-record runs launch_token_carriers(gen, strict=True) even when
+        #    in_process_domain() is False (pid_ns/net_ns mismatch or missing domain), without
+        #    inspecting foreign numeric PIDs.
+        self.data.mkdir(parents=True, exist_ok=True, mode=0o700)
+        child_dom = {"platform": "linux", "boot": "b1", "pid_ns": "pid:[100]", "net_ns": "net:[200]"}
+        ports = free_ports()
+        ep_linux = server.endpoint_directory(child_dom)
+        for label, cur_dom, rec_dom in (
+            ("parent_pid_ns", {**child_dom, "pid_ns": "pid:[1]"}, child_dom),
+            ("other_net_ns", {**child_dom, "net_ns": "net:[999]"}, child_dom),
+            ("missing_domain", child_dom, None),
+        ):
+            rec = {"pid": 4242, "phase": "running", "data_dir": str(self.data),
+                   "ports": ports, "generation": f"gen-{label}", "store_id": "a" * 32,
+                   "endpoint_directory": str(ep_linux)}
+            if rec_dom is not None:
+                rec["domain"] = rec_dom
+            server.atomic_json(self.data / "server.json", rec)
+            reserve_rec = {**rec, "domain": child_dom}
+            server.reserve_endpoints(reserve_rec)
+            try:
+                with patch.object(server.sys, "platform", "linux"), \
+                        patch.object(server, "observation_domain", return_value=cur_dom), \
+                        patch.object(server, "recorded_process_running",
+                                     side_effect=AssertionError("must not inspect foreign numeric PID")), \
+                        patch.object(server, "carries_launch",
+                                     side_effect=AssertionError("must not inspect foreign numeric PID")), \
+                        patch.object(server, "launch_token_carriers", return_value=[9999]) as ltc:
+                    with self.assertRaisesRegex(server.ServerError, "generation still observable"):
+                        server.reconcile(self.data, "attempt while live",
+                                         expected_record=server.record_digest(rec))
+                    ltc.assert_called_once_with(f"gen-{label}", strict=True)
+                self.assertIsNotNone(server.read_state(self.data))
+                self.assertTrue(server.endpoints_reserved(reserve_rec))
+                with patch.object(server.sys, "platform", "linux"), \
+                        patch.object(server, "observation_domain", return_value=cur_dom), \
+                        patch.object(server, "launch_token_carriers",
+                                     side_effect=server.ServerError("process inspection failed")):
+                    with self.assertRaisesRegex(server.ServerError, "process inspection failed"):
+                        server.reconcile(self.data, "inspection broken",
+                                         expected_record=server.record_digest(rec))
+            finally:
+                server.release_endpoints(reserve_rec)
+                (self.data / "server.json").unlink(missing_ok=True)
+        # Foreign record without generation still reconciles without scanning local token carriers.
+        no_gen = {"pid": 4242, "phase": "running", "data_dir": str(self.data), "domain": child_dom}
+        server.atomic_json(self.data / "server.json", no_gen)
+        with patch.object(server.sys, "platform", "linux"), \
+                patch.object(server, "observation_domain", return_value={**child_dom, "pid_ns": "pid:[1]"}), \
+                patch.object(server, "launch_token_carriers",
+                             side_effect=AssertionError("must not scan without generation")):
+            done = server.reconcile(self.data, "no-gen foreign ended",
+                                    expected_record=server.record_digest(no_gen))
+            self.assertEqual(done["status"], "reconciled")
+
+        # 3. Marked pre-reservation legacy records lacking generation re-examine live_members(pgid, None)
+        #    and settle once empty (without signalling), while missing-pid or endpoint-bearing records stay unsettled.
+        marked_legacy = {"pid": 4242, "domain": domain, "data_dir": str(self.data), "phase": "running",
+                         "unsettled": {"reason": "launch group not established ended", "at": "20261206T000000Z"}}
+        with patch.object(server, "in_process_domain", return_value=True), \
+                patch.object(server, "superseded", return_value=False), \
+                patch.object(server, "signal_group", side_effect=AssertionError("must not signal")):
+            with patch.object(server, "live_members", return_value=[4243]) as lm_busy:
+                self.assertFalse(server.end_launch_group(marked_legacy))
+                lm_busy.assert_called_once_with(4242, None)
+            with patch.object(server, "live_members", return_value=[]) as lm_done:
+                self.assertTrue(server.end_launch_group(marked_legacy))
+                lm_done.assert_called_once_with(4242, None)
+        marked_modern_damaged = {**marked_legacy, "endpoint_directory": str(server.endpoint_directory(domain))}
+        with patch.object(server, "live_members", side_effect=AssertionError("must stay unsettled")):
+            self.assertFalse(server.end_launch_group(marked_modern_damaged))
+            self.assertFalse(server.end_launch_group({**marked_legacy, "pid": None}))
 
 
 if __name__ == "__main__":

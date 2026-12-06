@@ -1283,7 +1283,7 @@ class ContractTests(unittest.TestCase):
                 db.execute("UPDATE journal SET interpretation=? WHERE revision=3",(cli.encode(record),))
             self.assertEqual(cli.stored(path),view)
             with patch.object(cli,"INTERPRETATION_CONTRACT","cat-cafe.observation/v99"):
-                with self.assertRaisesRegex(ValueError,"interpreted under 'cat-cafe.observation/v11'; "
+                with self.assertRaisesRegex(ValueError,"interpreted under 'cat-cafe.observation/v12'; "
                                                        "this version replays only cat-cafe.observation/v99"):
                     cli.stored(path)
             self.assertEqual(cli.receipts(path)["receipts"][0]["id"],pending["receipt_id"])
@@ -3022,6 +3022,200 @@ class ContractTests(unittest.TestCase):
                 conn.close()
             with self.assertRaisesRegex(ValueError, "nonblank run identity"):
                 cli.dispatch_cat_cafe(null_db_path, 1, "1.0", CAT_DIR)
+
+    def test_epoch6_regressions(self):
+        # 1. cat_observation and Machine.apply reject omitted expected_interpreter_sha256 on pinned claims.
+        pinned_sha = "a" * 64
+        item_pinned = {
+            "id": "1.0",
+            "request": {"type": "cat", "key": "cat:r", "operation": "traces.get",
+                        "arguments": {"trace_id": "t"}},
+            "binding": {"effect": "read", "scope": SCOPE, "authorization": None,
+                        "interpreter_sha256": pinned_sha},
+        }
+        item_unpinned = {
+            **item_pinned,
+            "binding": {"effect": "read", "scope": SCOPE, "authorization": None},
+        }
+        good_cap = self.cat.Capture(b'{"trace_id":"t"}', True, 200).evidence()
+        env_acq = cli.encode({"operation": "traces.get", "scope": {"workspace": "w", "project": "p"},
+                              "status": "acquired", "capture": good_cap})
+        base_acq = {"contract": cli.INTERPRETATION_CONTRACT,
+                    "envelope_sha256": cli.evidence_ref(env_acq)["sha256"],
+                    "observed_status": "ok", "data_from_capture": True,
+                    "interpreter_sha256": "b" * 64}
+        with self.assertRaisesRegex(ValueError, "omits pinned expected interpreter digest"):
+            cli.cat_observation(item_pinned, env_acq, base_acq)
+        res_u, _ = cli.cat_observation(item_unpinned, env_acq, base_acq)
+        self.assertNotIn("expected_interpreter_sha256", res_u["interpretation"])
+        res_p, _ = cli.cat_observation(item_pinned, env_acq,
+                                       {**base_acq, "expected_interpreter_sha256": pinned_sha})
+        self.assertEqual(res_p["interpretation"]["expected_interpreter_sha256"], pinned_sha)
+
+        prog_pin = self.cat_program("traces.get", {"trace_id": "t"})
+        mpin = cli.Machine(prog_pin, "r-pin")
+        mpin.apply(START)
+        mpin.apply({"op": "claim", "id": "1.0", "binding": item_pinned["binding"]})
+        with self.assertRaisesRegex(ValueError, "omits pinned expected interpreter digest"):
+            mpin.apply({"op": "cat-observe", "run": "r-pin", "id": "1.0",
+                        "receipt": "rc1", "envelope_json": env_acq},
+                       interpretation=base_acq)
+
+        # 2. cat_observation rejects JSON null, data-less, non-ok, and unprojectable collection_encoding markers.
+        eval_item = {
+            "id": "1.0",
+            "request": {"type": "cat", "key": "cat:e", "operation": "evaluators.list", "arguments": {}},
+            "binding": {"effect": "read", "scope": SCOPE, "authorization": None},
+        }
+        null_cap = self.cat.Capture(b"null", True, 200).evidence()
+        env_null = cli.encode({"operation": "evaluators.list", "scope": {"workspace": "w", "project": "p"},
+                               "status": "acquired", "capture": null_cap})
+        base_null = {"contract": cli.INTERPRETATION_CONTRACT,
+                     "envelope_sha256": cli.evidence_ref(env_null)["sha256"]}
+        with self.assertRaisesRegex(ValueError, "invalid collection_encoding marker"):
+            cli.cat_observation(eval_item, env_null,
+                                {**base_null, "observed_status": "ok",
+                                 "data_from_capture": True, "collection_encoding": None})
+        with self.assertRaisesRegex(ValueError, "requires an ok observation with data"):
+            cli.cat_observation(eval_item, env_null,
+                                {**base_null, "observed_status": "ok",
+                                 "collection_encoding": "null"})
+        with self.assertRaisesRegex(ValueError, "requires an ok observation with data"):
+            cli.cat_observation(eval_item, env_null,
+                                {**base_null, "observed_status": "failed", "observed_error": "boom",
+                                 "data_from_capture": True, "collection_encoding": "null"})
+        with patch.object(cli, "exact_projection", return_value=None):
+            with self.assertRaisesRegex(ValueError, "collection interpretation differs from retained data"):
+                cli.cat_observation(eval_item, env_null,
+                                    {**base_null, "observed_status": "ok",
+                                     "data_from_capture": True, "collection_encoding": "null"})
+        # End-to-end via execute_db with a non-conforming custom cat_module: keeps receipt pending.
+        class BadEncCat:
+            INTERPRETATION_CONTRACT = cli.INTERPRETATION_CONTRACT
+            __gamelan_source_sha256__ = "c" * 64
+
+            def __init__(self, payload):
+                self.payload = payload
+
+            def admit_observation(self, _env, _args, _eff):
+                return {"contract": cli.INTERPRETATION_CONTRACT, **self.payload}
+
+        for bad_payload, pat in (
+            ({"observed_status": "ok", "data_from_capture": True, "collection_encoding": None},
+             "invalid collection_encoding marker"),
+            ({"observed_status": "ok", "collection_encoding": "null"},
+             "requires an ok observation with data"),
+            ({"observed_status": "failed", "observed_error": "bad",
+              "data_from_capture": True, "collection_encoding": "null"},
+             "requires an ok observation with data"),
+        ):
+            db_ce = sqlite3.connect(":memory:")
+            try:
+                pe = self.cat_program("evaluators.list", {})
+                cli.initialize_db(db_ce, cli.Machine(pe, "r-ce"))
+                cli.execute_db(db_ce, START, 0)
+                cli.execute_db(db_ce, {"op": "claim", "id": "1.0", "binding": eval_item["binding"]}, 1)
+                out_ce = cli.execute_db(db_ce, {"op": "cat-observe", "run": "r-ce", "id": "1.0",
+                                                "receipt": "rc-ce", "envelope_json": env_null},
+                                        2, cat_module=BadEncCat(bad_payload))
+                self.assertEqual(out_ce["status"], "observation_retained")
+                self.assertRegex(out_ce["message"], pat)
+                self.assertEqual(len(cli.pending_receipts(db_ce)), 1)
+            finally:
+                db_ce.close()
+
+        # 3. Machine taints itself after post-fold_event validation failures (both fold() and trailing view()).
+        bad_route_prog = {
+            "version": 1,
+            "complete": "done",
+            "stimuli": ["Start"],
+            "routes": {"Work": "Done"},
+            "transducers": [{
+                "name": "bad_route",
+                "slots": [
+                    {"name": "done", "initial": {"type": "Bool", "value": False}},
+                    {"name": "x", "initial": {"type": "Int", "value": 0}},
+                ],
+                "rules": [
+                    {"on": "Start",
+                     "guard": {"op": "Lit", "value": {"type": "Bool", "value": True}},
+                     "updates": [],
+                     "emits": [
+                         rec(type=lit("Work"), key=lit("Work:1"), objective=lit("one")),
+                         rec(type=lit("Work"), key=lit("Work:2"), objective=lit("two")),
+                     ]},
+                    {"on": "Done",
+                     "guard": {"op": "Lit", "value": {"type": "Bool", "value": True}},
+                     "updates": [{"slot": "x", "expr": {"op": "Lit", "value": {"type": "Int", "value": 99}}}],
+                     "emits": [rec(type=lit("Unknown"), key=lit("Unknown:1"), objective=lit("bad"))]},
+                ],
+            }],
+        }
+        mr = cli.Machine(bad_route_prog, "r-br")
+        mr.apply({"op": "event", "tag": "Start", "data": {}})
+        mr.apply({"op": "claim", "id": "1.0"})
+        mr.apply({"op": "claim", "id": "1.1"})
+        # A pre-mutation invalid apply after a valid fold does NOT taint the machine.
+        with self.assertRaisesRegex(ValueError, "obligation is not ready"):
+            mr.apply({"op": "claim", "id": "1.0"})
+        self.assertEqual(mr.view()["revision"], 3)
+        with self.assertRaisesRegex(ValueError, "unknown request route"):
+            mr.apply({"op": "resolve", "run": "r-br", "id": "1.0",
+                      "receipt": "rc1", "outcome": "succeeded", "result": {}})
+        for fn in (
+            lambda: mr.show("1.0"),
+            lambda: mr.view(),
+            lambda: mr.receipt({"op": "resolve", "run": "r-br", "id": "1.1",
+                                "receipt": "rc2", "outcome": "succeeded", "result": {}}),
+            lambda: mr.fold("Done", {}),
+            lambda: mr.apply({"op": "resolve", "run": "r-br", "id": "1.1",
+                              "receipt": "rc2", "outcome": "succeeded", "result": {}},
+                             rejection="prior rejected"),
+        ):
+            with self.assertRaisesRegex(ValueError, "machine state is invalidated"):
+                fn()
+
+        non_bool_prog = {
+            "version": 1,
+            "complete": "done",
+            "stimuli": ["Start"],
+            "routes": {"Work": "Done"},
+            "transducers": [{
+                "name": "non_bool_done",
+                "slots": [
+                    {"name": "done", "initial": {"type": "Bool", "value": False}},
+                    {"name": "x", "initial": {"type": "Int", "value": 0}},
+                ],
+                "rules": [
+                    {"on": "Start",
+                     "guard": {"op": "Lit", "value": {"type": "Bool", "value": True}},
+                     "updates": [],
+                     "emits": [
+                         rec(type=lit("Work"), key=lit("Work:1"), objective=lit("one")),
+                         rec(type=lit("Work"), key=lit("Work:2"), objective=lit("two")),
+                     ]},
+                    {"on": "Done",
+                     "guard": {"op": "Lit", "value": {"type": "Bool", "value": True}},
+                     "updates": [
+                         {"slot": "x", "expr": {"op": "Lit", "value": {"type": "Int", "value": 999}}},
+                         {"slot": "done", "expr": {"op": "Ref", "name": "result"}},
+                     ],
+                     "emits": []},
+                ],
+            }],
+        }
+        mb = cli.Machine(non_bool_prog, "r-nb")
+        mb.apply({"op": "event", "tag": "Start", "data": {}})
+        mb.apply({"op": "claim", "id": "1.0"})
+        mb.apply({"op": "claim", "id": "1.1"})
+        with self.assertRaisesRegex(ValueError, "completion slot ceased to be Boolean"):
+            mb.apply({"op": "resolve", "run": "r-nb", "id": "1.0",
+                      "receipt": "rc1", "outcome": "succeeded", "result": 123})
+        with self.assertRaisesRegex(ValueError, "machine state is invalidated"):
+            mb.show("1.0")
+        with self.assertRaisesRegex(ValueError, "machine state is invalidated"):
+            mb.apply({"op": "resolve", "run": "r-nb", "id": "1.1",
+                      "receipt": "rc2", "outcome": "succeeded", "result": True})
 
     def test_parser(self):
         for text in ('{"a":1,"a":2}', '{"a":1.0}', '{"a":9223372036854775808}'):
