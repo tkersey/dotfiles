@@ -1283,7 +1283,7 @@ class ContractTests(unittest.TestCase):
                 db.execute("UPDATE journal SET interpretation=? WHERE revision=3",(cli.encode(record),))
             self.assertEqual(cli.stored(path),view)
             with patch.object(cli,"INTERPRETATION_CONTRACT","cat-cafe.observation/v99"):
-                with self.assertRaisesRegex(ValueError,"interpreted under 'cat-cafe.observation/v9'; "
+                with self.assertRaisesRegex(ValueError,"interpreted under 'cat-cafe.observation/v10'; "
                                                        "this version replays only cat-cafe.observation/v99"):
                     cli.stored(path)
             self.assertEqual(cli.receipts(path)["receipts"][0]["id"],pending["receipt_id"])
@@ -2451,20 +2451,29 @@ class ContractTests(unittest.TestCase):
 
         # 4. Unadmitted values (cycles, floats, deep nesting) rejected before Rust kernel in Machine/execute_db.
         m = cli.Machine(p, "r1")
+        stim_tag = START["tag"]
         cyc = {}
         cyc["self"] = cyc
-        with self.assertRaises(ValueError):
-            m.apply({"op": "event", "tag": "start", "data": cyc})
-        with self.assertRaises(ValueError):
-            m.apply({"op": "event", "tag": "start", "data": {"f": 1.5}})
+        with self.assertRaisesRegex(ValueError, "circular reference"):
+            m.apply({"op": "event", "tag": stim_tag, "data": cyc})
+        with self.assertRaisesRegex(ValueError, "unsupported numeric value"):
+            m.apply({"op": "event", "tag": stim_tag, "data": {"f": 1.5}})
         deep_ev = {}
         cur = deep_ev
         for _ in range(cli.MAX_NESTING + 5):
             nxt = {}
             cur["a"] = nxt
             cur = nxt
-        with self.assertRaises(ValueError):
-            m.apply({"op": "event", "tag": "start", "data": deep_ev})
+        with self.assertRaisesRegex(ValueError, "nested deeper"):
+            m.apply({"op": "event", "tag": stim_tag, "data": deep_ev})
+        with self.assertRaisesRegex(ValueError, "circular reference"):
+            m.fold(stim_tag, cyc)
+        with tempfile.TemporaryDirectory() as tmp:
+            xp = Path(tmp) / "unadmitted.sqlite"
+            cli.initialize(xp, p)
+            with contextlib.closing(cli.open_run(xp)) as db:
+                with self.assertRaisesRegex(ValueError, "unsupported numeric value"):
+                    cli.execute_db(db, {"op": "event", "tag": stim_tag, "data": {"f": 1.5}}, 0)
 
         # 5. Kernel-produced state and emitted request arguments exceeding MAX_NESTING are rejected before commit.
         fold_prog = {
@@ -2515,15 +2524,23 @@ class ContractTests(unittest.TestCase):
         }
         box = {}
         cb = box
-        for _ in range(cli.MAX_NESTING - 2):
+        for _ in range(cli.MAX_NESTING - 3):
             nxt = {}
             cb["k"] = nxt
             cb = nxt
         with tempfile.TemporaryDirectory() as tmp:
             ep = Path(tmp) / "deep-emit.sqlite"
             cli.initialize(ep, emit_prog)
-            with self.assertRaisesRegex(ValueError, "nested deeper"):
-                cli.stored(ep, {"op": "event", "tag": "go", "data": {"box": box}}, 0)
+            fold_calls = 0
+            orig_fold = cli.Machine.fold
+            def spy_fold(self_m, *a, **kw):
+                nonlocal fold_calls
+                fold_calls += 1
+                return orig_fold(self_m, *a, **kw)
+            with patch.object(cli.Machine, "fold", spy_fold):
+                with self.assertRaisesRegex(ValueError, "nested deeper"):
+                    cli.stored(ep, {"op": "event", "tag": "go", "data": {"box": box}}, 0)
+            self.assertEqual(fold_calls, 1)
 
         # 6. initialize() and write_private() reject blank/whitespace paths; write_private escapes surrogates.
         with tempfile.TemporaryDirectory() as tmp:
@@ -2579,6 +2596,210 @@ class ContractTests(unittest.TestCase):
         for bad_proj in ("bad", None, []):
             with self.assertRaises(ValueError):
                 cli.cat_observation(item, env_ok, {**interp, "measurement_projection": bad_proj})
+
+    def test_epoch4_regressions(self):
+        def nested_list(depth):
+            # Returns a value whose own JSON nesting depth is `depth` (>= 1).
+            val = 0
+            for _ in range(depth):
+                val = [val]
+            return val
+
+        # 1. Machine.finish() internal wrapper headroom admits depth-128 captures and abandon over effect_unknown.
+        for depth in (125, 126, 127, 128):
+            raw = ('{"trace_id":"t","x":' + "[" * (depth - 1) + "0" + "]" * (depth - 1) + "}").encode()
+            with self.subTest(read_depth=depth), self.remote(
+                    return_value=self.cat.Capture(raw, True, 200)) as (path, _):
+                cli.initialize(path, self.cat_program("traces.get", {"trace_id": "t"}))
+                self.store(path, START, 0)
+                view = cli.dispatch_cat_cafe(path, 1, "1.0", CAT_DIR)
+                self.assertEqual(view["completed"][0]["result"]["status"], "ok")
+                self.assertEqual(view, cli.stored(path))
+        # Depth 129 capture still downgrades to failed observation without crashing.
+        raw_129 = ('{"trace_id":"t","x":' + "[" * 128 + "0" + "]" * 128 + "}").encode()
+        with self.remote(return_value=self.cat.Capture(raw_129, True, 200)) as (path, _):
+            cli.initialize(path, self.cat_program("traces.get", {"trace_id": "t"}))
+            self.store(path, START, 0)
+            view = cli.dispatch_cat_cafe(path, 1, "1.0", CAT_DIR)
+            self.assertEqual(view["completed"][0]["result"]["status"], "failed")
+            self.assertEqual(view, cli.stored(path))
+        # Attested inline data up to depth 127 inside envelope (envelope depth 128) succeeds.
+        for depth in (125, 126, 127):
+            with self.subTest(inline_depth=depth), tempfile.TemporaryDirectory() as tmp:
+                path = Path(tmp) / "inline.sqlite"
+                run = cli.initialize(path, self.cat_program("traces.get", {"trace_id": "t"}))["run"]
+                self.store(path, START, 0)
+                self.store(path, {"op": "claim", "id": "1.0", "binding": {
+                    "effect": "read", "scope": SCOPE, "authorization": None}}, 1)
+                env_str = ('{"operation":"traces.get","scope":{"workspace":"w","project":"p"},'
+                           '"status":"ok","data":{"trace_id":"t","x":' +
+                           "[" * (depth - 1) + "0" + "]" * (depth - 1) + "}}")
+                with contextlib.closing(cli.open_run(path)) as db:
+                    cli.stage(db, {"op": "cat-observe", "run": run, "id": "1.0",
+                                   "receipt": "att", "envelope_json": env_str}, 2)
+                view = cli.assimilate(path, cat_module=self.cat)
+                self.assertEqual(view["completed"][0]["result"]["status"], "ok")
+                self.assertEqual(view, cli.stored(path))
+        # Abandon after effect_unknown carrying depth 122..128 (and downgraded 129) capture replays cleanly.
+        for depth in (122, 123, 125, 128, 129):
+            raw_eff = ('{"id":"j","status":"bogus","x":' + "[" * (depth - 1) + "0" + "]" * (depth - 1) + "}").encode()
+            args_eff = {"body": {"trace_id": "t"}}
+            with self.subTest(abandon_depth=depth), self.remote(
+                    return_value=self.cat.Capture(raw_eff, True, 200)) as (path, _):
+                run = cli.initialize(path, self.cat_program("jobs.submit", args_eff))["run"]
+                self.store(path, START, 0)
+                v1 = cli.dispatch_cat_cafe(path, 1, "1.0", CAT_DIR,
+                                           grant(run, "1.0", "jobs.submit", args_eff))
+                self.assertEqual(v1["claimed"][0]["observations"][0]["result"]["status"], "effect_unknown")
+                v2 = self.store(path, {"op": "abandon", "run": run, "id": "1.0",
+                                       "receipt": "ab", "reason": "reconciled"}, v1["revision"])
+                self.assertEqual(v2["completed"][0]["outcome"], "unresolved")
+                self.assertEqual(v2, cli.stored(path))
+
+        # 2. Effectful arguments_json at depth 128 is authorizable (outer envelope depth 129); depth 129 rejected.
+        args_128 = {"body": {"trace_id": "t", "x": nested_list(cli.MAX_NESTING - 2)}}  # depth 128
+        auth_128 = {"run": "r1", "occurrence": "1.0", "operation": "jobs.submit",
+                    "scope": dict(SCOPE), "arguments": args_128}
+        cli.admit_authorization(auth_128)
+        args_129 = {"body": {"trace_id": "t", "x": nested_list(cli.MAX_NESTING - 1)}}  # depth 129
+        auth_129 = {**auth_128, "arguments": args_129}
+        with self.assertRaisesRegex(ValueError, "nested deeper"):
+            cli.admit_authorization(auth_129)
+        raw_job = b'{"id":"j1","status":"pending"}'
+        with self.remote(return_value=self.cat.Capture(raw_job, True, 200)) as (path, _):
+            # Emit arguments via arguments_json so the program itself stays shallow.
+            prog_128 = {
+                "version": 1, "stimuli": ["Start"], "routes": {"cat": "Done"}, "complete": "done",
+                "transducers": [{"name": "t", "slots": [
+                    {"name": "done", "initial": {"type": "Bool", "value": False}}],
+                    "rules": [
+                        {"on": "Start", "guard": {"op": "Lit", "value": {"type": "Bool", "value": True}},
+                         "updates": [],
+                         "emits": [rec(type=lit("cat"), key=lit("cat:1"), operation=lit("jobs.submit"),
+                                       arguments_json=lit(cli.encode(args_128)))]},
+                        {"on": "Done", "guard": {"op": "Lit", "value": {"type": "Bool", "value": True}},
+                         "updates": [{"slot": "done", "expr": {"op": "Lit", "value": {"type": "Bool", "value": True}}}],
+                         "emits": []},
+                    ]}],
+            }
+            run = cli.initialize(path, prog_128)["run"]
+            self.store(path, START, 0)
+            auth_file = path.parent / "auth128.json"
+            auth_file.write_text(cli.encode({**auth_128, "run": run}), encoding="utf-8")
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                rc = cli.main(["cat-cafe", str(path), "--revision", "1", "--id", "1.0",
+                               "--cat-cafe-dir", str(CAT_DIR), "--authorization", str(auth_file)])
+            self.assertEqual(rc, 0, out.getvalue())
+            # Depth-129 arguments and non-authorization 129-level dict both rejected by CLI --authorization.
+            bad_auth = path.parent / "auth129.json"
+            bad_auth.write_text(cli.encode({**auth_129, "run": run}), encoding="utf-8")
+            bad_other = path.parent / "other129.json"
+            bad_other.write_text('{"x":' + "[" * cli.MAX_NESTING + "0" + "]" * cli.MAX_NESTING + "}", encoding="utf-8")
+            for bf in (bad_auth, bad_other):
+                err = io.StringIO()
+                with contextlib.redirect_stdout(err):
+                    self.assertNotEqual(cli.main(["cat-cafe", str(path), "--revision", "1", "--id", "1.0",
+                                                  "--cat-cafe-dir", str(CAT_DIR), "--authorization", str(bf)]), 0)
+                self.assertIn("nested deeper", err.getvalue())
+
+        # 3. public() skips deepcopy of overwritten result; public()/full() skip redundant deepcopy of observations.
+        class SpyVal:
+            def __init__(self, label, log):
+                self.label, self.log = label, log
+            def __deepcopy__(self, memo):
+                self.log.append(self.label)
+                return self.label
+        log_pub = []
+        rec_obj = {
+            "receipt": "r1",
+            "result": SpyVal("discarded-result", log_pub),
+            "summary": SpyVal("summary", log_pub),
+            "observations": [{"receipt": "o1", "result": SpyVal("obs-discarded", log_pub),
+                              "summary": SpyVal("obs-summary", log_pub)}],
+            "late_observations": [{"receipt": "l1", "result": SpyVal("late-kept", log_pub)}],
+        }
+        pub = cli.public(rec_obj)
+        self.assertEqual(pub["result"], "summary")
+        self.assertEqual(log_pub, ["summary", "obs-summary", "late-kept"])
+        log_full = []
+        rec_full = {
+            "receipt": "r1",
+            "result": SpyVal("top-result", log_full),
+            "summary": SpyVal("unused-summary", log_full),
+            "observations": [{"receipt": "o1", "result": SpyVal("obs-result", log_full)}],
+            "late_observations": [{"receipt": "l1", "result": SpyVal("late-result", log_full)}],
+        }
+        cli.full(rec_full)
+        self.assertEqual(log_full, ["top-result", "obs-result", "late-result"])
+
+        # 4. prepare_cat_cafe validates describe() shape & CAT_EFFECTS match and escapes ContractError surrogates.
+        req_r = {"type": "cat", "key": "cat:r", "operation": "traces.get", "arguments": {"trace_id": "t"}}
+        for bad_desc in ("read", None, [], {}, {"effect": 123}, {"effect": "write"}):
+            class BadDescCat:
+                ContractError = ValueError
+                def describe(self, op, _d=bad_desc): return _d
+            with self.assertRaises(ValueError):
+                cli.prepare_cat_cafe(BadDescCat(), "r1", "1.0", req_r, None)
+        class SurrogateDescCat:
+            ContractError = ValueError
+            def describe(self, op): raise ValueError("bad \ud800 op")
+        with self.assertRaises(ValueError) as cm_sur:
+            cli.prepare_cat_cafe(SurrogateDescCat(), "r1", "1.0", req_r, None)
+        str(cm_sur.exception).encode("utf-8")
+
+        # 5. Machine.__init__ rejects blank, lone/paired surrogate, and str-subclass run identities.
+        class StrSub(str):
+            pass
+        p = self.cat_program("traces.get", {"trace_id": "t"})
+        for bad_run in ("", "   ", "r-\ud800", "r-\ud83d\ude00", StrSub("r1")):
+            with self.assertRaisesRegex(ValueError, "invalid run identity"):
+                cli.Machine(p, bad_run)
+
+        # 6 & 7. Machine.apply validates rejection (including on affirm) and preserves revision on pre-fold failure.
+        m = cli.Machine(p, "r1")
+        for bad_op, kw in (
+            ({"op": "event", "tag": "Start", "data": {}}, {"rejection": "why"}),
+            ({"op": "affirm", "run": "r1", "late_revisions": [1], "reason": "ok", "receipt": "rc"}, {"rejection": "why"}),
+            ({"op": "event", "tag": "NoSuch", "data": {}}, {}),
+            ({"op": "claim", "id": "missing"}, {}),
+            ({"op": "admit-scope", "scope": "bad"}, {}),
+            ({"op": "affirm", "run": "wrong", "late_revisions": [1], "reason": "ok", "receipt": "rc"}, {}),
+            ({"op": "resolve", "run": "r1", "id": "1.0", "receipt": "rc", "outcome": "succeeded", "result": 1},
+             {"rejection": "bad \ud800"}),
+            ({"op": "resolve", "run": "r1", "id": "1.0", "receipt": "rc", "outcome": "succeeded", "result": 1},
+             {"rejection": "   "}),
+            ({"op": "resolve", "run": "r1", "id": "1.0", "receipt": "rc", "outcome": "succeeded", "result": 1},
+             {"rejection": StrSub("why")}),
+        ):
+            before_rev = m.revision
+            with self.assertRaises(ValueError):
+                m.apply(bad_op, **kw)
+            self.assertEqual(m.revision, before_rev, bad_op)
+
+        # 8. Machine.receipt rejects non-dict operation and non-str/unhashable op with ValueError.
+        for bad_rec in ([], None, "x", 1, {}, {"op": []}, {"op": {}}, {"op": 123}):
+            with self.assertRaises(ValueError):
+                m.receipt(bad_rec)
+
+        # 9. derive_interpretation validates retain_reason (blank, surrogate, non-str, str subclass).
+        env_ok = cli.encode({"operation": "traces.get", "scope": {"workspace": "w", "project": "p"},
+                             "status": "acquired", "data": {"trace_id": "t"}})
+        item = {"id": "1.0", "request": req_r,
+                "binding": {"effect": "read", "scope": SCOPE, "authorization": None}}
+        op_obs = {"op": "cat-observe", "run": "r1", "id": "1.0", "receipt": "rc1", "envelope_json": env_ok}
+        for bad_rr in ("", "   ", "bad \ud800", 123, StrSub("ok")):
+            with self.assertRaisesRegex(ValueError, "invalid retention reason"):
+                cli.derive_interpretation(op_obs, item, None, retain_reason=bad_rr)
+
+        # 10. cat_observation validates projection_rejected, observed_error, and status_reason are str.
+        base_interp = {"contract": cli.INTERPRETATION_CONTRACT,
+                       "envelope_sha256": cli.evidence_ref(env_ok)["sha256"],
+                       "observed_status": "ok"}
+        for field in ("projection_rejected", "observed_error", "status_reason"):
+            for bad_val in (123, None, [], {}, False):
+                with self.assertRaisesRegex(ValueError, f"invalid {field}"):
+                    cli.cat_observation(item, env_ok, {**base_interp, field: bad_val})
 
     def test_parser(self):
         for text in ('{"a":1,"a":2}', '{"a":1.0}', '{"a":9223372036854775808}'):

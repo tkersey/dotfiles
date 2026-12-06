@@ -2201,15 +2201,27 @@ class ServerTests(unittest.TestCase):
             {"pid": 4242, "data_dir": str(self.data), "domain": domain,
              "endpoint_directory": str(ep_dir), "phase": "running"},
             {"data_dir": str(self.data), "domain": None,
-             "endpoint_directory": str(ep_dir), "unsettled": {"reason": "x", "at": "t"}},
+             "endpoint_directory": str(ep_dir), "phase": "running"},
             {"data_dir": str(self.data), "domain": ["bad"],
-             "endpoint_directory": str(ep_dir), "unsettled": {"reason": "x", "at": "t"}},
+             "endpoint_directory": str(ep_dir), "phase": "running"},
         ):
             server.atomic_json(record_path, incomplete)
             with self.subTest(domain=incomplete["domain"]), \
                     patch.object(server, "ownership", return_value="stopped"):
                 with self.assertRaisesRegex(server.ServerError, re.escape(str(record_path))):
                     server.stop(self.data)
+        # Unsettled records lacking generation stay unsettled on stop() (never released/deleted),
+        # while direct release_endpoints() still names server.json on invalid domain values.
+        for bad_domain in (None, ["bad"]):
+            marked_bad = {"data_dir": str(self.data), "domain": bad_domain,
+                          "endpoint_directory": str(ep_dir), "unsettled": {"reason": "x", "at": "t"}}
+            server.atomic_json(record_path, marked_bad)
+            with self.subTest(unsettled_domain=bad_domain):
+                with self.assertRaisesRegex(server.ServerError, re.escape(str(record_path))):
+                    server.release_endpoints(marked_bad)
+                res = server.stop(self.data)
+                self.assertEqual(res.get("launch_group"), "unsettled")
+                self.assertIsNotNone(server.read_state(self.data))
 
     def test_healthy_and_describe_reject_missing_or_null_version(self):
         class EmptyInfoResp:
@@ -2950,6 +2962,23 @@ class ServerTests(unittest.TestCase):
         with self.assertRaises(server.ServerError) as ctx:
             server.verify_explicit_archive(Path("/tmp/bad-\ud800.tar.gz"), "0" * 64, "a.tar.gz")
         str(ctx.exception).encode("utf-8")
+        cold_cache = (Path(self.tmp.name) / "cold-cache").resolve()
+        with patch.dict(os.environ, {"XDG_CACHE_HOME": str(cold_cache)}), \
+                patch.object(server.shutil, "copyfile", side_effect=OSError(errno.EIO, "read error")):
+            with self.assertRaisesRegex(server.ServerError, "cannot read --archive"):
+                server.install(self.archive)
+        cold_cache_dl = (Path(self.tmp.name) / "cold-cache-dl").resolve()
+        def fake_gh(cmd, **kwargs):
+            out_dir = Path(cmd[cmd.index("--dir") + 1])
+            pat = cmd[cmd.index("--pattern") + 1]
+            (out_dir / pat).write_bytes(b"x")
+            return subprocess.CompletedProcess(cmd, 0, "", "")
+        with patch.dict(os.environ, {"XDG_CACHE_HOME": str(cold_cache_dl)}), \
+                patch.object(server.shutil, "which", return_value="/usr/bin/gh"), \
+                patch.object(server.subprocess, "run", side_effect=fake_gh), \
+                patch.object(server.shutil, "copyfile", side_effect=OSError(errno.EIO, "read error")):
+            with self.assertRaisesRegex(server.ServerError, "cannot read archive "):
+                server.install(None)
 
         # 9. start_locked runs owned_launch_integrity before config mismatch rejection.
         bad_own = (Path(self.tmp.name) / "bad-owners-mismatch").resolve()
@@ -2980,9 +3009,262 @@ class ServerTests(unittest.TestCase):
             def read(self, n): return b"{}"
         class FakeOpener:
             def open(self, url, timeout=2): return FakeResp()
-        with patch.object(server, "build_opener", return_value=FakeOpener()), \
-                patch.object(server.json, "loads", side_effect=RecursionError("deep")):
+        with patch.object(server, "same_domain", return_value=True), \
+                patch.object(server, "endpoints_reserved", return_value=True), \
+                patch.object(server, "build_opener", return_value=FakeOpener()) as bo, \
+                patch.object(server.json, "loads", side_effect=RecursionError("deep")) as jl:
             self.assertFalse(server.healthy({"ports": ports_a, "version": server.VERSION}))
+        self.assertEqual(bo.call_count, 1)
+        self.assertEqual(jl.call_count, 1)
+
+    def test_epoch4_regressions(self):
+        import ctypes
+        import struct
+        domain = server.observation_domain()
+        ep_dir = server.endpoint_directory(domain)
+
+        # Helper building a realistic pointer-aligned macOS KERN_PROCARGS2 payload.
+        align = ctypes.sizeof(ctypes.c_void_p)
+        def build_procargs2(exec_path, argv, envp):
+            pad_len = ((len(exec_path) + 1 + align - 1) & ~(align - 1)) - len(exec_path)
+            parts = [struct.pack("i", len(argv)), exec_path, b"\0" * pad_len]
+            for a in argv:
+                parts.extend((a, b"\0"))
+            for e in envp:
+                parts.extend((e, b"\0"))
+            return b"".join(parts)
+
+        # 1. darwin_process_environ retries short buffers (rc=0, out_size == buf_len) and fails closed under strict=True.
+        good_payload = build_procargs2(b"/usr/bin/python3", [b"python3", b"-c", b"x"],
+                                       [b"PATH=/usr/bin", b"CAT_CAFE_SKILL_GENERATION=tok1"])
+        calls = {"n": 0}
+        def fake_sysctl_retry(mib, mib_len, buf, size_ptr, newp, newlen):
+            sz = ctypes.cast(size_ptr, ctypes.POINTER(ctypes.c_size_t))
+            if buf is None:
+                sz[0] = 64
+                return 0
+            calls["n"] += 1
+            if calls["n"] <= 2:
+                # XNU returns 0 with out_size == buf_len on undersized buffers.
+                return 0
+            raw_dst = (ctypes.c_char * len(good_payload)).from_address(ctypes.addressof(buf))
+            raw_dst[:] = good_payload
+            sz[0] = len(good_payload)
+            return 0
+        with patch.object(server, "_HOST_IS_DARWIN", True), \
+                patch.object(server, "_darwin_sysctl", return_value=fake_sysctl_retry):
+            got = server.darwin_process_environ(4242, strict=True)
+        self.assertEqual(calls["n"], 3)
+        self.assertEqual(got, [b"PATH=/usr/bin", b"CAT_CAFE_SKILL_GENERATION=tok1"])
+
+        for label, bad_payload, fill_full in (
+            ("short-rc0", b"", True),
+            ("too-small-size", b"\x01\x00", False),
+            ("zero-filled-exec", struct.pack("i", 1) + b"\0" * 16, False),
+            ("bad-alignment-pad", struct.pack("i", 1) + b"/bin/a\0X" + b"a\0E=1\0", False),
+            ("truncated-argv", struct.pack("i", 2) + b"/bin/sh\0" + b"sh\0unterminated", False),
+            ("truncated-envp", build_procargs2(b"/bin/sh", [b"sh"], [b"A=1"])[:-1], False),
+        ):
+            def make_bad(payload=bad_payload, full=fill_full):
+                def _fn(mib, mib_len, buf, size_ptr, newp, newlen):
+                    sz = ctypes.cast(size_ptr, ctypes.POINTER(ctypes.c_size_t))
+                    if buf is None:
+                        sz[0] = 2 if label == "too-small-size" else max(len(payload), 64)
+                        return 0
+                    if full:
+                        return 0
+                    if payload:
+                        dst = (ctypes.c_char * len(payload)).from_address(ctypes.addressof(buf))
+                        dst[:] = payload
+                    sz[0] = len(payload)
+                    return 0
+                return _fn
+            with self.subTest(case=label), \
+                    patch.object(server, "_HOST_IS_DARWIN", True), \
+                    patch.object(server, "_darwin_sysctl", return_value=make_bad()):
+                self.assertIsNone(server.darwin_process_environ(4242, strict=False))
+                with self.assertRaisesRegex(server.ServerError, "process inspection failed"):
+                    server.darwin_process_environ(4242, strict=True)
+
+        # 2. Pointer-aligned argv preserves empty argv[0] = "" and empty envp entries don't stop scanning.
+        for extra_len in range(align):
+            ep = b"/bin/" + b"x" * (1 + extra_len)
+            payload = build_procargs2(ep, [b"", b"-c", b"pass"],
+                                      [b"CAT_CAFE_SKILL_GENERATION=first", b"", b"AFTER=1"])
+            def make_ok(p=payload):
+                def _fn(mib, mib_len, buf, size_ptr, newp, newlen):
+                    sz = ctypes.cast(size_ptr, ctypes.POINTER(ctypes.c_size_t))
+                    if buf is None:
+                        sz[0] = len(p)
+                        return 0
+                    dst = (ctypes.c_char * len(p)).from_address(ctypes.addressof(buf))
+                    dst[:] = p
+                    sz[0] = len(p)
+                    return 0
+                return _fn
+            with self.subTest(mod=extra_len), \
+                    patch.object(server, "_HOST_IS_DARWIN", True), \
+                    patch.object(server, "_darwin_sysctl", return_value=make_ok()):
+                self.assertEqual(server.darwin_process_environ(4242, strict=True),
+                                 [b"CAT_CAFE_SKILL_GENERATION=first", b"AFTER=1"])
+        if sys.platform == "darwin":
+            tok = f"e4empty-{secrets.token_hex(8)}"
+            proc = subprocess.Popen(
+                ["", "-c", "import time; time.sleep(5)"],
+                executable=sys.executable,
+                env={server.LAUNCH_ENV: tok, "PATH": os.environ.get("PATH", "/usr/bin:/bin")},
+            )
+            try:
+                time.sleep(0.15)
+                self.assertTrue(server.carries_launch(proc.pid, tok, strict=True))
+                self.assertEqual(server.launch_token_carriers(tok, strict=True), [proc.pid])
+            finally:
+                proc.kill()
+                proc.wait()
+
+        # 3. start_locked() cleanup refuses to mark live leader unsettled while REAPING suppresses signalling.
+        reap_dir = (Path(self.tmp.name) / "reap-race").resolve()
+        reap_dir.mkdir(mode=0o700)
+        class LiveReapingProc:
+            pid = 42429
+            returncode = None
+            def poll(self):
+                raise AssertionError("poll must not run during REAPING")
+        fake_proc = LiveReapingProc()
+        server.REAPING[id(fake_proc)] = 1
+        try:
+            with patch.object(server.subprocess, "Popen", return_value=fake_proc), \
+                    patch.object(server, "observe_identity", side_effect=server.ServerError("boom")), \
+                    patch.object(server, "retire_launch", side_effect=AssertionError("must not retire live leader")):
+                with self.assertRaisesRegex(server.ServerError, "exit not established"):
+                    server.start_locked(reap_dir, free_ports(), self.archive, 1, False)
+            retained = server.read_state(reap_dir)
+            self.assertIsNotNone(retained)
+            self.assertNotIn("unsettled", retained)
+            self.assertIs(server.LAUNCHED.get(fake_proc.pid), fake_proc)
+            server.release_endpoints(retained)
+        finally:
+            server.REAPING.pop(id(fake_proc), None)
+            server.LAUNCHED.pop(fake_proc.pid, None)
+
+        # 4 & 5. release_endpoints honors admission_timeout; stop/reconcile propagate Busy without stray archives;
+        # reconcile --expected-record leaves zero .reconciled-* files on damaged owners.json or busy lock.
+        rec_dir = (Path(self.tmp.name) / "rec-busy").resolve()
+        rec_dir.mkdir(mode=0o700)
+        rec_ports = free_ports()
+        rec_state = {"pid": 999991, "version": server.VERSION, "binary": "/bin/catcafe",
+                     "ports": rec_ports, "data_dir": str(rec_dir), "log": str(rec_dir / "server.log"),
+                     "store_id": "f" * 32, "provider_enabled": False, "generation": "gen-rec-busy",
+                     "domain": domain, "endpoint_directory": str(ep_dir), "phase": "running"}
+        server.reserve_endpoints(rec_state)
+        server.atomic_json(rec_dir / "server.json", rec_state)
+        rec_sha = server.record_digest(rec_state)
+        try:
+            with server.locked(ep_dir / ".lock"):
+                t0 = time.monotonic()
+                with self.assertRaises(server.Busy):
+                    server.release_endpoints(rec_state, admission_timeout=0, busy_as_error=False)
+                with self.assertRaises(server.ServerError) as cm_err:
+                    server.release_endpoints(rec_state, admission_timeout=0, busy_as_error=True)
+                self.assertNotIsInstance(cm_err.exception, server.Busy)
+                with patch.object(server, "ownership", return_value="stopped"), \
+                        patch.object(server, "live_members", return_value=[]), \
+                        patch.object(server, "launch_token_carriers", return_value=[]):
+                    with self.assertRaises(server.Busy):
+                        server.stop(rec_dir, admission_timeout=0)
+                with patch.object(server, "ownership", return_value="stopped"), \
+                        patch.object(server, "carries_launch", return_value=False), \
+                        patch.object(server, "launch_token_carriers", return_value=[]):
+                    with self.assertRaises(server.Busy):
+                        server.reconcile(rec_dir, "ended", expected_record=rec_sha, admission_timeout=0)
+                self.assertLess(time.monotonic() - t0, 5.0)
+            self.assertEqual(list(rec_dir.glob("server.json.reconciled-*")), [])
+            self.assertIsNotNone(server.read_state(rec_dir))
+            owners_path = ep_dir / "owners.json"
+            orig_owners = owners_path.read_bytes()
+            try:
+                owners_path.write_text("{corrupt")
+                with patch.object(server, "ownership", return_value="stopped"), \
+                        patch.object(server, "carries_launch", return_value=False), \
+                        patch.object(server, "launch_token_carriers", return_value=[]):
+                    with self.assertRaisesRegex(server.ServerError, "owners\\.json"):
+                        server.reconcile(rec_dir, "ended", expected_record=rec_sha, admission_timeout=0)
+                self.assertEqual(list(rec_dir.glob("server.json.reconciled-*")), [])
+                self.assertIsNotNone(server.read_state(rec_dir))
+            finally:
+                owners_path.write_bytes(orig_owners)
+        finally:
+            server.release_endpoints(rec_state)
+
+        # 6. start_locked converts Busy -> ServerError after retiring a stopped predecessor, keeping fresh-dir Busy.
+        fresh_dir = (Path(self.tmp.name) / "fresh-busy").resolve()
+        fresh_dir.mkdir(mode=0o700)
+        with patch.object(server, "install", side_effect=server.Busy("cache busy")):
+            with self.assertRaises(server.Busy):
+                server.start_locked(fresh_dir, free_ports(), self.archive, 1, False)
+        for target_fn in ("install", "reserve_endpoints"):
+            pred_dir = (Path(self.tmp.name) / f"pred-busy-{target_fn}").resolve()
+            pred_dir.mkdir(mode=0o700)
+            pred_rec = {"pid": 999992, "phase": "running", "data_dir": str(pred_dir),
+                        "domain": domain, "generation": f"g-{target_fn}"}
+            server.atomic_json(pred_dir / "server.json", pred_rec)
+            with patch.object(server, "ownership", return_value="stopped"), \
+                    patch.object(server, "retire_launch", return_value={}), \
+                    patch.object(server, target_fn, side_effect=server.Busy("lock busy")):
+                with self.assertRaises(server.ServerError) as cm_pred:
+                    server.start_locked(pred_dir, free_ports(), self.archive, 1, False)
+                self.assertNotIsInstance(cm_pred.exception, server.Busy)
+
+        # 7. read_json_record names the file path on post-open fd OSError (fstat / dup / read).
+        io_rec = fresh_dir / "fderr.json"
+        io_rec.write_text("{}")
+        with patch.object(server.os, "fstat", side_effect=OSError(errno.EIO, "fstat failed")):
+            with self.assertRaisesRegex(server.ServerError, "fderr\\.json"):
+                server.read_json_record(io_rec)
+        with patch.object(server.os, "dup", side_effect=OSError(errno.EMFILE, "too many files")):
+            with self.assertRaisesRegex(server.ServerError, "fderr\\.json"):
+                server.read_json_record(io_rec)
+        class FailingReader:
+            def __enter__(self): return self
+            def __exit__(self, *a): return False
+            def read(self): raise OSError(errno.EIO, "read failed")
+        def bad_fdopen(fd, *a, **kw):
+            server.os.close(fd)
+            return FailingReader()
+        with patch.object(server.os, "fdopen", side_effect=bad_fdopen):
+            with self.assertRaisesRegex(server.ServerError, "fderr\\.json"):
+                server.read_json_record(io_rec)
+
+        # 8. Single-owner is_reserving_intent: unsettled beats reserving; malformed reserving is checked;
+        # unsettled without generation remains unsettled.
+        valid_reserving = {"phase": "reserving", "pid": None, "data_dir": str(fresh_dir),
+                           "generation": "g-res", "store_id": "a" * 32,
+                           "endpoint_directory": str(ep_dir), "ports": free_ports(), "domain": domain}
+        self.assertTrue(server.is_reserving_intent(valid_reserving))
+        both = {**valid_reserving, "unsettled": {"reason": "x", "at": "20261206T000000Z"}}
+        self.assertFalse(server.is_reserving_intent(both))
+        self.assertEqual(server.ownership(both), "stopped")
+        self.assertTrue(server.launch_remnants_unsettled(both))
+        with patch.object(server, "in_process_domain", return_value=True), \
+                patch.object(server, "launch_token_carriers", return_value=[88888]):
+            self.assertFalse(server.end_launch_group(both))
+        malformed_reserving = {**valid_reserving, "pid": 4242}
+        self.assertFalse(server.is_reserving_intent(malformed_reserving))
+        self.assertEqual(server.ownership(malformed_reserving), "unknown")
+        with patch.object(server, "in_process_domain", return_value=True), \
+                patch.object(server, "superseded", return_value=False), \
+                patch.object(server, "live_members", return_value=[4242]), \
+                patch.object(server, "carries_launch", return_value=False):
+            self.assertTrue(server.launch_remnants_unsettled(malformed_reserving))
+            self.assertFalse(server.end_launch_group(malformed_reserving))
+        self.assertFalse(server.end_launch_group({"pid": None, "generation": "",
+                                                  "unsettled": {"reason": "x", "at": "20261206T000000Z"}}))
+
+        # 9. ServerError and Busy sanitize lone UTF-16 surrogates.
+        for exc_cls in (server.ServerError, server.Busy):
+            err = exc_cls("bad \ud800 segment")
+            self.assertEqual(str(err), "bad \\ud800 segment")
+            str(err).encode("utf-8")
 
 
 if __name__ == "__main__":

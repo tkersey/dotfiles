@@ -1,5 +1,5 @@
 {
-  "contract": "cat-cafe.observation/v9",
+  "contract": "cat-cafe.observation/v10",
   "cases": [
     {
       "name": "nil evaluator collection",
@@ -391,6 +391,46 @@
       "body": "{\"id\":\"   \",\"status\":\"pending\"}",
       "decision": {
         "observed_status": "effect_unknown"
+      }
+    },
+    {
+      "name": "empty categorical label invalid",
+      "operation": "jobs.get",
+      "arguments": {
+        "job_id": "j-1"
+      },
+      "body": "{\"id\":\"j-1\",\"status\":\"completed\",\"scores\":[{\"metric_name\":\"tone\",\"score_type\":\"categorical\",\"label\":\"\"}]}",
+      "decision": {
+        "observed_status": "unverified_measurement",
+        "data_from_capture": true,
+        "measurement_projection": {
+          "metrics": {
+            "tone": {
+              "status": "invalid",
+              "reason": "invalid categorical score"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "whitespace-only categorical label invalid",
+      "operation": "jobs.get",
+      "arguments": {
+        "job_id": "j-1"
+      },
+      "body": "{\"id\":\"j-1\",\"status\":\"completed\",\"scores\":[{\"metric_name\":\"tone\",\"score_type\":\"categorical\",\"label\":\"   \"}]}",
+      "decision": {
+        "observed_status": "unverified_measurement",
+        "data_from_capture": true,
+        "measurement_projection": {
+          "metrics": {
+            "tone": {
+              "status": "invalid",
+              "reason": "invalid categorical score"
+            }
+          }
+        }
       }
     }
   ]

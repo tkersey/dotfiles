@@ -31,7 +31,7 @@ RECEIPTS = {"resolve", "cat-observe", "abandon", "decline"}
 # Format 2: journal digests omit the view's observation contract. Format 1
 # came only from pre-release builds; it is refused, never reinterpreted.
 STORE_VERSION = 2
-INTERPRETATION_CONTRACT = "cat-cafe.observation/v9"
+INTERPRETATION_CONTRACT = "cat-cafe.observation/v10"
 # Statuses CAT Cafe derives from a response; its interpreter checks each.
 INTERPRETED = ("ok", "partial", "pending", "unverified_measurement", "inconclusive",
                "measurement_failed")
@@ -92,6 +92,10 @@ def unique(pairs):
 # integer literals of at most MAX_INTEGER_DIGITS digits, which int() accepts
 # under every int_max_str_digits setting Python permits.
 MAX_NESTING = 128
+# Machine.finish() wraps already-admitted documents inside internal event dicts
+# (+3 for cat-observe data_exact.value; +6 for abandon over retained effect_unknown).
+INTERNAL_RESULT_WRAPPER_DEPTH = 6
+AUTH_FIELDS = frozenset({"run", "occurrence", "operation", "scope", "arguments"})
 MAX_INTEGER_DIGITS = 640
 MAX_EXTERNAL_INT = 10**MAX_INTEGER_DIGITS
 # Unrolled string pattern: constant-memory on multi-megabyte strings (an
@@ -116,7 +120,7 @@ def require_text(value):
             stack.extend(node)
 
 
-def check_nesting(text):
+def check_nesting(text, max_depth=MAX_NESTING):
     depth = 0
     for match in JSON_TOKENS.finditer(text):
         token = match.group()
@@ -127,16 +131,16 @@ def check_nesting(text):
                 return
         elif token == "[" or token == "{":
             depth += 1
-            if depth > MAX_NESTING:
-                raise ValueError(f"JSON nested deeper than {MAX_NESTING} levels")
+            if depth > max_depth:
+                raise ValueError(f"JSON nested deeper than {max_depth} levels")
         elif token == "]" or token == "}":
             depth -= 1
 
 
-def admit_json(source, *, parse_int, parse_float):
+def admit_json(source, *, parse_int, parse_float, max_depth=MAX_NESTING):
     if isinstance(source, (bytes, bytearray)):
         source = bytes(source).decode("utf-8")  # strict; never sniff UTF-16/32
-    check_nesting(source)
+    check_nesting(source, max_depth=max_depth)
     value = json.loads(source, object_pairs_hook=unique, parse_int=parse_int,
                        parse_float=parse_float, parse_constant=unsupported)
     if SURROGATES.search(source):
@@ -160,17 +164,17 @@ def unsupported(text):
     raise ValueError("unsupported numeric value: " + text)
 
 
-def decode(text):
-    return admit_json(text, parse_int=integer, parse_float=unsupported)
+def decode(text, *, max_depth=MAX_NESTING):
+    return admit_json(text, parse_int=integer, parse_float=unsupported, max_depth=max_depth)
 
 
-def require_admitted(value, *, allow_float=False):
+def require_admitted(value, *, allow_float=False, max_depth=MAX_NESTING):
     """Ensure value is a pure JSON tree within Gamelan's structural bounds.
 
     Rejects non-string dict keys, tuples, subclasses, cycles, lone or paired
     UTF-16 surrogates (which json.dumps(ensure_ascii=True) would fuse on
     decode), floats (unless allow_float), out-of-range integers, and nesting
-    deeper than MAX_NESTING without recursion.
+    deeper than max_depth (default MAX_NESTING) without recursion.
     """
     active = set()
     stack = [(value, 0, False)]
@@ -197,7 +201,7 @@ def require_admitted(value, *, allow_float=False):
             continue
         if kind is list:
             next_depth = depth + 1
-            require(next_depth <= MAX_NESTING, f"JSON nested deeper than {MAX_NESTING} levels")
+            require(next_depth <= max_depth, f"JSON nested deeper than {max_depth} levels")
             nid = id(node)
             require(nid not in active, "circular reference in JSON value")
             active.add(nid)
@@ -207,7 +211,7 @@ def require_admitted(value, *, allow_float=False):
             continue
         if kind is dict:
             next_depth = depth + 1
-            require(next_depth <= MAX_NESTING, f"JSON nested deeper than {MAX_NESTING} levels")
+            require(next_depth <= max_depth, f"JSON nested deeper than {max_depth} levels")
             nid = id(node)
             require(nid not in active, "circular reference in JSON value")
             active.add(nid)
@@ -220,11 +224,11 @@ def require_admitted(value, *, allow_float=False):
         raise ValueError(f"unsupported JSON value type: {kind.__name__}")
 
 
-def encode_admitted(value):
+def encode_admitted(value, *, max_depth=MAX_NESTING):
     """Serialize only values decode() admits canonically, so every stored row replays."""
-    require_admitted(value)
+    require_admitted(value, max_depth=max_depth)
     text = encode(value)
-    decode(text)
+    decode(text, max_depth=max_depth)
     return text
 
 
@@ -255,8 +259,26 @@ def expanded(value):
             expanded(v)
 
 
-def external_json(text):
-    value = admit_json(text, parse_int=bounded_int, parse_float=float)
+def validate_utf8_name(value, message):
+    require(type(value) is str and bool(value.strip()), message)
+    try:
+        value.encode("utf-8")
+    except UnicodeEncodeError as exc:
+        raise ValueError(message) from exc
+    return value
+
+
+def admit_authorization(authorization):
+    """Validate an effect authorization envelope, allowing one outer wrapper
+    level so an admitted 128-level arguments_json value remains authorizable."""
+    shape(authorization, AUTH_FIELDS)
+    require_admitted(authorization, allow_float=True, max_depth=MAX_NESTING + 1)
+    for key in AUTH_FIELDS:
+        require_admitted(authorization[key], allow_float=True, max_depth=MAX_NESTING)
+
+
+def external_json(text, *, max_depth=MAX_NESTING):
+    value = admit_json(text, parse_int=bounded_int, parse_float=float, max_depth=max_depth)
     encode(value)
     return value
 
@@ -417,6 +439,7 @@ def derive_interpretation(operation, item, cat_module=None, retain_reason=None):
         if measurement:
             decision["projection_rejected"] = "capture integrity mismatch"
     elif retain_reason is not None:
+        validate_utf8_name(retain_reason, "invalid retention reason")
         decision["retained"] = "interpretation retained without evaluation: " + retain_reason
         if measurement:
             decision["projection_rejected"] = decision["retained"]
@@ -497,6 +520,8 @@ def cat_observation(item, envelope_json, interpretation):
                                      "expected_interpreter_sha256")
                                     if k in interpretation}}}
     if "projection_rejected" in interpretation:
+        require(isinstance(interpretation["projection_rejected"], str),
+                "invalid projection_rejected marker")
         result["projection_rejected"] = interpretation["projection_rejected"]
 
     def failed_observation(reason):
@@ -529,6 +554,8 @@ def cat_observation(item, envelope_json, interpretation):
                                       f"{'effectful' if effectful else 'read or local'} response")
         result["status"] = status
         if "observed_error" in interpretation:
+            require(isinstance(interpretation["observed_error"], str),
+                    "invalid observed_error marker")
             result["error"] = interpretation["observed_error"]
         if interpretation.get("data_from_capture") is True:
             require(result.get("capture_verified") is True and envelope["capture"]["complete"] is True,
@@ -539,6 +566,9 @@ def cat_observation(item, envelope_json, interpretation):
                 # Deterministic for admission and replay; the capture is retained.
                 return failed_observation(f"CAT Cafe data is not admissible: {safe_error_text(exc)}")
             envelope = {**envelope, "data": data}
+    if "status_reason" in interpretation:
+        require(isinstance(interpretation["status_reason"], str),
+                "invalid status_reason marker")
     if interpretation.get("status_inconsistent") is True:
         return failed_observation(interpretation.get("status_reason") or
                                   interpretation.get("projection_rejected") or
@@ -711,8 +741,11 @@ def cat_summary(result, envelope):
 
 def public(record):
     """A record as the view shows it: evidence summaries in place of results."""
-    out = copy.deepcopy({k: v for k, v in record.items() if k != "summary"})
     summary = record.get("summary")
+    skip = {"summary", "observations", "late_observations"}
+    if summary is not None:
+        skip.add("result")
+    out = {k: copy.deepcopy(v) for k, v in record.items() if k not in skip}
     if summary is not None:
         out["result"] = copy.deepcopy(summary)
     for key in ("observations", "late_observations"):
@@ -723,7 +756,8 @@ def public(record):
 
 def full(record):
     """A record with its complete results, as `show` returns it."""
-    out = copy.deepcopy({k: v for k, v in record.items() if k != "summary"})
+    skip = {"summary", "observations", "late_observations"}
+    out = {k: copy.deepcopy(v) for k, v in record.items() if k not in skip}
     for key in ("observations", "late_observations"):
         if key in record:
             out[key] = [full(x) for x in record[key]]
@@ -764,7 +798,8 @@ class Machine:
         program = decode(encode_admitted(program))
         require(type(program["version"]) is int and program["version"] == 1,
                 "unsupported program version")
-        require(run is None or name(run), "invalid run identity")
+        if run is not None:
+            validate_utf8_name(run, "invalid run identity")
         stimuli, routes = program["stimuli"], program["routes"]
         require(isinstance(stimuli, list) and all(map(tag, stimuli)) and
                 len(set(stimuli)) == len(stimuli), "invalid stimuli")
@@ -820,6 +855,7 @@ class Machine:
         # Set when the program cannot react to a real result. The result is
         # still recorded; the program admits no further stimuli or claims.
         self.fault = None
+        self._fold_max_depth = MAX_NESTING
         self.view()
 
     def disputes(self):
@@ -874,7 +910,8 @@ class Machine:
     def fold(self, event_tag, data):
         require(isinstance(data, dict) and not self.slots.intersection(data),
                 "event must be an object without slot shadowing")
-        data = decode(encode_admitted(data))
+        max_depth = self._fold_max_depth
+        data = decode(encode_admitted(data, max_depth=max_depth), max_depth=max_depth)
         require(_call_kernel(self.runner.check_inbound, event_tag, data) is None,
                 "inbound checks are not supported")
         result = _call_kernel(self.runner.fold_event, event_tag, data)
@@ -916,6 +953,7 @@ class Machine:
 
     def receipt(self, operation, interpretation=None, *, attribution_only=False):
         """Validate attribution without evaluating a successor."""
+        require(isinstance(operation, dict), "operation must be an object")
         op = operation.get("op")
         fields = {
             "resolve": {"outcome", "result"},
@@ -923,7 +961,7 @@ class Machine:
             "abandon": {"reason"},
             "decline": {"reason"},
         }
-        require(op in fields, "not a receipt operation")
+        require(isinstance(op, str) and op in fields, "not a receipt operation")
         shape(operation, {"op", "run", "id", "receipt"} | fields[op])
         require(operation["run"] == self.run, "receipt names a different run")
         oid = operation["id"]
@@ -978,9 +1016,11 @@ class Machine:
         require(isinstance(op, str), "unknown operation")
         require((op == "cat-observe") == (interpretation is not None),
                 "CAT Cafe observations require a recorded interpretation")
-        self.revision += 1
+        if rejection is not None:
+            require(op in RECEIPTS, "rejection applies only to receipt operations")
+            validate_utf8_name(rejection, "invalid rejection reason")
         if op in ("event", "claim", "admit-scope"):
-            require(rejection is None and self.fault is None,
+            require(self.fault is None,
                     "run is faulted; only receipts for previously claimed work are admitted")
             require(not self.disputes(),
                     "late evidence requires adjudication before admitting new work")
@@ -991,7 +1031,12 @@ class Machine:
             data = operation["data"]
             require(isinstance(data, dict) and not RESULT_FIELDS.intersection(data),
                     "stimulus cannot supply reserved result fields")
+            require(not self.slots.intersection(data),
+                    "event must be an object without slot shadowing")
             require(operation["tag"] in self.program["stimuli"], "undeclared stimulus")
+            require(_call_kernel(self.runner.check_inbound, operation["tag"], data) is None,
+                    "inbound checks are not supported")
+            self.revision += 1
             self.fold(operation["tag"], data)
         elif op == "claim":
             oid = operation.get("id")
@@ -1031,12 +1076,14 @@ class Machine:
                 item["binding"] = binding
             else:
                 shape(operation, {"op", "id"})
+            self.revision += 1
             item["state"] = "claimed"
         elif op == "admit-scope":
             shape(operation, {"op", "scope"})
             validate_binding({"effect": "read", "scope": operation["scope"],
                               "authorization": None})
             require(operation["scope"] not in self.cat_scopes, "scope already admitted")
+            self.revision += 1
             self.cat_scopes.append(operation["scope"])
         elif op == "affirm":
             shape(operation, {"op", "run", "late_revisions", "reason", "receipt"})
@@ -1047,9 +1094,11 @@ class Machine:
             require(isinstance(revisions, list) and revisions and
                     all(type(rev) is int for rev in revisions) and revisions == self.disputes(),
                     "affirmation must name exactly the current disputed revisions in order")
+            self.revision += 1
             self.affirmations.append({**operation, "revision": self.revision})
         elif op in RECEIPTS:
             item, late, outcome, result, summary = self.receipt(operation, interpretation)
+            self.revision += 1
             record = {"receipt": operation["receipt"], "result": result}
             if summary is not None:
                 record["summary"] = summary
@@ -1093,9 +1142,14 @@ class Machine:
             entry["retained"] = retained
         self.completed.append(entry)
         if self.fault is None:
-            self.fold(item["result_tag"], {"outcome": outcome, "result": result,
-                                           "receipt": receipt,
-                                           "key": item["request"]["key"]})
+            prev_depth = self._fold_max_depth
+            self._fold_max_depth = MAX_NESTING + INTERNAL_RESULT_WRAPPER_DEPTH
+            try:
+                self.fold(item["result_tag"], {"outcome": outcome, "result": result,
+                                               "receipt": receipt,
+                                               "key": item["request"]["key"]})
+            finally:
+                self._fold_max_depth = prev_depth
 
 
 def open_run(path):
@@ -1287,12 +1341,9 @@ def assimilate_db(db, retain_reason=None, receipt_id=None, *, cat_module=None, t
     require((retain_reason is None) == (receipt_id is None),
             "retention requires both a reason and the observed pending receipt id")
     if retain_reason is not None:
-        require(name(retain_reason) and type(receipt_id) is int and 0 < receipt_id < 2**63,
+        validate_utf8_name(retain_reason, "invalid retention reason or receipt id")
+        require(type(receipt_id) is int and 0 < receipt_id < 2**63,
                 "invalid retention reason or receipt id")
-        try:
-            retain_reason.encode("utf-8")
-        except UnicodeEncodeError as exc:
-            raise ValueError("invalid retention reason or receipt id") from exc
         through = receipt_id
     elif through is not None:
         require(type(through) is int and 0 < through < 2**63, "invalid receipt id")
@@ -1426,9 +1477,14 @@ def prepare_cat_cafe(module, run, oid, request, authorization):
     # close the occurrence. Environment and grant errors stay fixable.
     decline = "; the request itself is invalid, so decline the occurrence"
     try:
-        effect = module.describe(operation)["effect"]
+        described = module.describe(operation)
     except module.ContractError as exc:
-        raise ValueError(str(exc) + decline) from exc
+        raise ValueError(safe_error_text(exc) + decline) from exc
+    require(isinstance(described, dict) and isinstance(described.get("effect"), str),
+            "CAT Cafe returned an invalid operation description")
+    effect = described["effect"]
+    require(effect == CAT_EFFECTS.get(operation),
+            "CAT Cafe operation effect class differs from observation contract catalog")
     client = None if effect == "local" else module.Client.from_env()
     try:
         prepared = module.plan(operation, copy.deepcopy(cat_arguments(request)), client)
@@ -1440,8 +1496,7 @@ def prepare_cat_cafe(module, run, oid, request, authorization):
                 (decline + " (a local operation has no remote scope)" if client is None else ""))
     grant = None
     if effect in EFFECTS:
-        shape(authorization, {"run", "occurrence", "operation", "scope", "arguments"})
-        require_admitted(authorization, allow_float=True)
+        admit_authorization(authorization)
         require(authorization["run"] == run and authorization["occurrence"] == oid,
                 "CAT Cafe effect authorization names a different run or occurrence")
         require(authorization["operation"] == operation and authorization["scope"] == scope,
@@ -1618,8 +1673,13 @@ def main(argv=None):
         elif args.command == "cat-cafe":
             if args.authorization is not None:
                 require(name(args.authorization), "--authorization is empty")
-                authorization = external_json(Path(args.authorization).read_text(encoding="utf-8"))
+                authorization = external_json(Path(args.authorization).read_text(encoding="utf-8"),
+                                              max_depth=MAX_NESTING + 1)
                 require(isinstance(authorization, dict), "authorization must be an object")
+                if set(authorization) == AUTH_FIELDS:
+                    admit_authorization(authorization)
+                else:
+                    require_admitted(authorization, allow_float=True)
             else:
                 authorization = None
             result = dispatch_cat_cafe(args.run, args.revision, args.id,

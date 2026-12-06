@@ -80,7 +80,8 @@ def safe_error_text(value):
 
 
 class ServerError(Exception):
-    pass
+    def __init__(self, *args):
+        super().__init__(*(safe_error_text(arg) if isinstance(arg, str) else arg for arg in args))
 
 
 class Busy(ServerError):
@@ -292,7 +293,11 @@ def read_json_record(path):
     except FileNotFoundError:
         return None
     try:
-        if not stat.S_ISREG(os.fstat(fd).st_mode):
+        try:
+            mode = os.fstat(fd).st_mode
+        except OSError as exc:
+            raise ServerError(f"cannot read record {safe_error_text(path)}: {safe_error_text(exc)}") from exc
+        if not stat.S_ISREG(mode):
             raise ServerError("not a regular record: " + str(path))
         # Duplicate members and nonfinite constants are not valid record
         # representations. The digest identifies one unambiguous object.
@@ -313,6 +318,8 @@ def read_json_record(path):
             check_record_nesting(raw_text)
             value = json.loads(raw_text, object_pairs_hook=unique, parse_constant=reject_constant,
                                parse_float=reject_fraction)
+        except OSError as exc:
+            raise ServerError(f"cannot read record {safe_error_text(path)}: {safe_error_text(exc)}") from exc
         except (ValueError, ServerError, RecursionError) as exc:
             # Name the file: the operator must find and inspect it.
             raise ServerError(f"invalid record {safe_error_text(path)}: {safe_error_text(exc)}") from exc
@@ -528,7 +535,7 @@ def endpoints_reserved(state):
     return all(records.get(str(port)) == owner for port in ports.values())
 
 
-def release_endpoints(state):
+def release_endpoints(state, *, admission_timeout=ADMISSION_TIMEOUT, busy_as_error=True):
     # Caller holds the directory's exclusive lifecycle lease and has
     # established non-launch or termination. Never release another launch.
     if not isinstance(state, dict):
@@ -549,12 +556,14 @@ def release_endpoints(state):
     except (ServerError, KeyError, TypeError, ValueError, AttributeError) as exc:
         raise ServerError(f"invalid record {record}: {exc}") from exc
     try:
-        with locked(directory / ".lock", deadline=admission_deadline(ADMISSION_TIMEOUT)):
+        with locked(directory / ".lock", deadline=admission_deadline(admission_timeout)):
             records = endpoint_records(directory)
             remaining = {port: witness for port, witness in records.items() if witness != owner}
             if remaining != records:
                 atomic_json(directory / "owners.json", remaining)
     except Busy as exc:
+        if not busy_as_error:
+            raise
         # The process may already be stopped. Do not describe a failed
         # cleanup as failure to acquire the initial lifecycle lease.
         raise ServerError("endpoint reservation cleanup unavailable; retain launch record") from exc
@@ -650,14 +659,15 @@ def install(archive=None, *, admission_timeout=ADMISSION_TIMEOUT):
                 archive_path = Path(tmp) / name
             # Verification and extraction use the same private snapshot, not
             # two opens of a caller-controlled archive path.
+            src_label = "--archive" if archive is not None else "archive"
             try:
                 if not archive_path.is_file():
-                    raise ServerError(f"--archive is not a regular file: {safe_error_text(archive_path)}")
+                    raise ServerError(f"{src_label} is not a regular file: {safe_error_text(archive_path)}")
                 shutil.copyfile(archive_path, private_archive)
                 os.chmod(private_archive, 0o600)
             except OSError as exc:
                 raise ServerError(
-                    f"cannot read --archive {safe_error_text(archive_path)}: {safe_error_text(exc)}"
+                    f"cannot read {src_label} {safe_error_text(archive_path)}: {safe_error_text(exc)}"
                 ) from exc
             actual = sha256(private_archive)
             if actual != expected:
@@ -1145,10 +1155,13 @@ def _darwin_sysctl():
 def darwin_process_environ(pid, *, strict=False):
     """Read exact NUL-delimited envp entries on macOS via CTL_KERN/KERN_PROCARGS2.
 
-    Unlike `ps -wwE`, this skips exec_path and argc argv entries and stops at
-    the empty string terminating envp before apple[] vectors, so command-line
-    arguments and space-separated words inside unrelated variables never match.
-    Returns None when the process exited or its environment is unreadable.
+    Unlike `ps -wwE`, this skips exec_path, its pointer-aligned NUL padding,
+    and argc argv entries, so command-line arguments and space-separated words
+    inside unrelated variables never match. XNU places apple[] vectors directly
+    after envp without an empty-string terminator; those kernel-fixed keys never
+    match LAUNCH_ENV. Retries short or truncated buffers and returns None when
+    the process exited or its environment is unreadable (raising ServerError
+    under strict=True when inspection fails).
     """
     if not valid_pid(pid):
         return None
@@ -1164,7 +1177,8 @@ def darwin_process_environ(pid, *, strict=False):
         return None
     mib = (ctypes.c_int * 3)(1, 49, pid)  # CTL_KERN=1, KERN_PROCARGS2=49
     unreadable = (errno.ESRCH, errno.EPERM, errno.EACCES, errno.EINVAL)
-    for _ in range(4):
+    align = ctypes.sizeof(ctypes.c_void_p)
+    for attempt in range(4):
         size = ctypes.c_size_t(0)
         ctypes.set_errno(0)
         if sysctl(mib, 3, None, ctypes.byref(size), None, 0) != 0:
@@ -1175,8 +1189,8 @@ def darwin_process_environ(pid, *, strict=False):
                 raise ServerError("process inspection failed; retain record")
             return None
         if size.value < 4:
-            return None
-        buf_len = size.value + 1024
+            continue
+        buf_len = size.value + (1024 << attempt)
         buf = ctypes.create_string_buffer(buf_len)
         out_size = ctypes.c_size_t(buf_len)
         ctypes.set_errno(0)
@@ -1189,32 +1203,47 @@ def darwin_process_environ(pid, *, strict=False):
             if strict:
                 raise ServerError("process inspection failed; retain record")
             return None
+        # XNU returns 0 with out_size == buf_len (rather than ENOMEM) when a
+        # buffer is too small, zero-filling or truncating the payload.
+        if out_size.value >= buf_len:
+            continue
         raw = buf.raw[:out_size.value]
         if len(raw) < 4:
-            return None
+            continue
         argc = struct.unpack_from("i", raw, 0)[0]
         if argc < 0:
-            return None
+            continue
         pos = raw.find(b"\0", 4)
-        if pos < 0:
-            return None
-        while pos < len(raw) and raw[pos] == 0:
-            pos += 1
+        if pos <= 4:
+            continue
+        # XNU aligns argv[0] to sizeof(void *) bytes after exec_path plus its
+        # NUL terminator; scanning past all NULs would drop empty argv[0] = "".
+        padded = 4 + (((pos - 4) + 1 + align - 1) & ~(align - 1))
+        if padded > len(raw) or raw[pos:padded] != b"\0" * (padded - pos):
+            continue
+        pos = padded
+        truncated = False
         for _ in range(argc):
             nul = raw.find(b"\0", pos)
             if nul < 0:
-                return []
+                truncated = True
+                break
             pos = nul + 1
+        if truncated:
+            continue
         entries = []
         while pos < len(raw):
             nul = raw.find(b"\0", pos)
             if nul < 0:
+                truncated = True
                 break
             entry = raw[pos:nul]
             pos = nul + 1
             if not entry:
-                break
+                continue
             entries.append(entry)
+        if truncated:
+            continue
         return entries
     if strict:
         raise ServerError("process inspection failed; retain record")
@@ -1359,6 +1388,16 @@ def unsettled_mark(state):
     return isinstance(state.get("unsettled"), dict)
 
 
+def is_reserving_intent(state):
+    """Whether state is an admissible pre-launch reserving intent (never unsettled)."""
+    if unsettled_mark(state) or record_phase(state) != "reserving":
+        return False
+    owner = {k: state.get(k) for k in ("data_dir", "generation", "store_id")}
+    return ("pid" in state and state.get("pid") is None and "process" not in state and
+            valid_reservation_owner(owner) and "endpoint_directory" in state and
+            valid_ports(state.get("ports")))
+
+
 def ownership(state):
     """Classify recorded evidence, not merely the current occupant of a PID."""
     if unsettled_mark(state):
@@ -1372,12 +1411,7 @@ def ownership(state):
     phase = record_phase(state)
     if phase == "reserving":
         # Only an admissible pre-launch intent establishes non-launch.
-        owner = {k: state.get(k) for k in ("data_dir", "generation", "store_id")}
-        if ("pid" in state and pid is None and "process" not in state and
-                valid_reservation_owner(owner) and "endpoint_directory" in state and
-                valid_ports(state.get("ports"))):
-            return "stopped"
-        return "unknown"
+        return "stopped" if is_reserving_intent(state) else "unknown"
     if phase not in ("starting", "running", "stopping"):
         return "unknown"
     if phase == "starting" and (found := interrupted_launch_witness(state)) is not None:
@@ -1600,6 +1634,7 @@ def start(data, ports, archive=None, timeout=60, providers=False, *, admission_t
 
 def start_locked(data, ports, archive, timeout, providers, *, admission_timeout=ADMISSION_TIMEOUT):
     state = read_state(data)
+    retired_predecessor = False
     if state:
         observed = persist_witness(data, state)
         if observed == "owned":
@@ -1623,15 +1658,22 @@ def start_locked(data, ports, archive, timeout, providers, *, admission_timeout=
             raise ServerError("server ownership is unknown; do not overwrite the launch record")
         if providers:
             provider_credentials()
-        unsettled = retire_launch(data, state)  # its plugins may outlive a leader that died on its own
+        unsettled = retire_launch(data, state, admission_timeout=admission_timeout,
+                                  pre_signalled=False)  # its plugins may outlive a leader that died on its own
         if unsettled:
             raise ServerError("the previous launch's process group is unsettled (members may still run); "
                               "its record and endpoint reservation are kept. Once they have ended, retire "
                               f"it with reconcile --expected-record {unsettled['record_sha256']}")
+        retired_predecessor = True
     elif providers:
         provider_credentials()
-    binary = (install(archive, admission_timeout=admission_timeout)
-              if admission_timeout != ADMISSION_TIMEOUT else install(archive)).resolve()
+    try:
+        binary = (install(archive, admission_timeout=admission_timeout)
+                  if admission_timeout != ADMISSION_TIMEOUT else install(archive)).resolve()
+    except Busy as exc:
+        if retired_predecessor:
+            raise ServerError(str(exc)) from exc
+        raise
     identity = store_identity(data, create=True)
     env = local_environment(data, binary, ports, providers)
     log_path = data / "server.log"
@@ -1654,6 +1696,11 @@ def start_locked(data, ports, archive, timeout, providers, *, admission_timeout=
                 reserve_endpoints(state, admission_timeout=admission_timeout)
             else:
                 reserve_endpoints(state)
+        except Busy as exc:
+            refused = True  # raised before writing: nothing was reserved
+            if retired_predecessor:
+                raise ServerError(str(exc)) from exc
+            raise
         except ServerError:
             refused = True  # raised before writing: nothing was reserved
             raise
@@ -1740,9 +1787,12 @@ def start_locked(data, ports, archive, timeout, providers, *, admission_timeout=
                     # failed), it stays, so a later stop here still reaps it.
                     if getattr(process, "returncode", None) is not None:
                         forget_launched(process.pid, process)
+                if getattr(process, "returncode", None) is None:
+                    raise ServerError("launched process exit not established (possibly being reaped concurrently)")
             # Whatever survives the leader (it may have crashed after spawning
             # a plugin), where the group is provably the launch's.
-            unsettled = retire_launch(data, state, release=not refused)
+            unsettled = retire_launch(data, state, release=not refused,
+                                      admission_timeout=admission_timeout, pre_signalled=True)
         except Exception as cleanup:
             raise ServerError(f"launch cleanup failed ({cleanup}); launch record retained; "
                               f"launch failed first: {failure}") from failure
@@ -1839,7 +1889,7 @@ def launch_remnants_unsettled(state):
     """Non-signalling observation sharing end_launch_group()'s settlement rule."""
     if unsettled_mark(state):
         return True
-    if record_phase(state) == "reserving":
+    if is_reserving_intent(state):
         return False
     pgid, generation = state.get("pid"), state.get("generation")
     if not valid_pid(pgid) or not isinstance(generation, str) or not generation.strip():
@@ -1847,11 +1897,46 @@ def launch_remnants_unsettled(state):
     try:
         if not in_process_domain(state, strict=True):
             return True
-        if valid_pid(pgid) and not _state_superseded(state) and live_members(pgid, generation):
+        if not _state_superseded(state) and live_members(pgid, generation):
             return True
         return bool(launch_token_carriers(generation, strict=True))
     except (OSError, ServerError):
         return True
+
+
+def _end_launch_group_status(state):
+    """Return (settled, signalled) for end_launch_group()."""
+    if is_reserving_intent(state):
+        return True, False
+    marked = unsettled_mark(state)
+    pgid, generation = state.get("pid"), state.get("generation")
+    if not isinstance(generation, str) or not generation.strip():
+        return (False, False) if marked else (True, False)
+    if not valid_pid(pgid) and not marked:
+        return True, False  # no launched group
+    signalled = False
+    try:
+        if not in_process_domain(state, strict=True):
+            return False, False  # unobservable here: keep the generation
+        if valid_pid(pgid) and not _state_superseded(state):
+            members = live_members(pgid, generation)
+            if members:
+                if not any(carries_launch(member, generation) for member in members):
+                    # Members that exited while being read prove nothing and need
+                    # nothing: unsettled only while unproven members still live.
+                    if live_members(pgid, generation):
+                        return False, False
+                else:
+                    signalled = True
+                    signal_group(pgid, signal.SIGKILL)
+                    deadline = time.monotonic() + 2
+                    while live_members(pgid, generation):
+                        if time.monotonic() >= deadline:
+                            return False, True
+                        time.sleep(0.05)
+        return not launch_token_carriers(generation, strict=True), signalled
+    except (OSError, ServerError):
+        return False, signalled
 
 
 def end_launch_group(state):
@@ -1868,32 +1953,11 @@ def end_launch_group(state):
     generation token. Unsettled (False): members remain that no proof covers,
     a detached generation carrier still runs, inspection failed, or members
     outlived SIGKILL. Signals remain strictly scoped to the proven pgid."""
-    if record_phase(state) == "reserving":
-        return True
-    pgid, generation = state.get("pid"), state.get("generation")
-    if (not valid_pid(pgid) and not unsettled_mark(state)) or not isinstance(generation, str) or not generation.strip():
-        return True  # no launched group, or nothing that could ever prove one
-    try:
-        if not in_process_domain(state, strict=True):
-            return False  # unobservable here: keep the generation
-        if valid_pid(pgid) and not _state_superseded(state):
-            members = live_members(pgid, generation)
-            if members:
-                if not any(carries_launch(member, generation) for member in members):
-                    # Members that exited while being read prove nothing and need
-                    # nothing: unsettled only while unproven members still live.
-                    if live_members(pgid, generation):
-                        return False
-                else:
-                    signal_group(pgid, signal.SIGKILL)
-                    deadline = time.monotonic() + 2
-                    while live_members(pgid, generation):
-                        if time.monotonic() >= deadline:
-                            return False
-                        time.sleep(0.05)
-        return not launch_token_carriers(generation, strict=True)
-    except (OSError, ServerError):
-        return False
+    settled, _ = _end_launch_group_status(state)
+    return settled
+
+
+_DEFAULT_END_LAUNCH_GROUP = end_launch_group
 
 
 def live_members(pgid, generation=_UNSET):
@@ -1901,12 +1965,17 @@ def live_members(pgid, generation=_UNSET):
     return [member for member in group_members(pgid) if observe_liveness(member, generation) != "stopped"]
 
 
-def retire_launch(data, state, *, release=True):
+def retire_launch(data, state, *, release=True, admission_timeout=ADMISSION_TIMEOUT,
+                  pre_signalled=True):
     """The one retirement of an exited launch: end what remains of its group
     where provable, reap it, and, once the group is settled, release its
     endpoints and delete its record. Returns {} when settled, else the
     unsettled report."""
-    settled = end_launch_group(state)
+    if end_launch_group is _DEFAULT_END_LAUNCH_GROUP:
+        settled, did_signal = _end_launch_group_status(state)
+    else:
+        settled = end_launch_group(state)
+        did_signal = True
     if in_process_domain(state):
         try:
             is_superseded = superseded(state)
@@ -1915,7 +1984,12 @@ def retire_launch(data, state, *, release=True):
         if not is_superseded:
             reap_launched(state.get("pid"), state.get("generation"))
     if release and settled:
-        release_endpoints(state)
+        busy_as_error = pre_signalled or did_signal
+        if admission_timeout != ADMISSION_TIMEOUT or not busy_as_error:
+            release_endpoints(state, admission_timeout=admission_timeout,
+                              busy_as_error=busy_as_error)
+        else:
+            release_endpoints(state)
     return settle_record(data, state, settled)
 
 
@@ -2083,7 +2157,9 @@ def stop(data, timeout=15, *, admission_timeout=ADMISSION_TIMEOUT):
                     raise ServerError("server shutdown not established; retain record")
         # A plugin may outlive its leader (exited on SIGTERM, killed, or dead
         # on its own before this stop).
-        return {"status": "stopped", "data_dir": str(data), **retire_launch(data, state)}
+        return {"status": "stopped", "data_dir": str(data),
+                **retire_launch(data, state, admission_timeout=admission_timeout,
+                                pre_signalled=(observed == "owned"))}
 
 
 def retirement_archive(directory, prefix, record, reason, target):
@@ -2174,13 +2250,26 @@ def reconcile(data, reason, *, expected_record=None, expected_reservation=None,
         else:
             releasable = False  # the record predates endpoint reservations
         retained = not releasable and ("endpoint_directory" in state or not owner_known)
-        archived = retirement_archive(data, "server.json", state, reason.strip(),
-                                      {"record_sha256": expected_record})
-        # Persist the attestation before releasing the matching reservations.
-        # If cleanup fails, retain the active record; a retry must still name
-        # that predecessor.
+        # Validate the registry under its lock before archiving the attestation
+        # so lock contention or damaged owners.json never leaves stray files.
+        # The attestation is still persisted before rewriting owners.json.
         if releasable:
-            release_endpoints(state)
+            directory = reservation_directory(state)
+            owner = reservation_owner(state)
+            if existing_directory(directory):
+                with locked(directory / ".lock", deadline=admission_deadline(admission_timeout)):
+                    records = endpoint_records(directory)
+                    archived = retirement_archive(data, "server.json", state, reason.strip(),
+                                                  {"record_sha256": expected_record})
+                    remaining = {port: witness for port, witness in records.items() if witness != owner}
+                    if remaining != records:
+                        atomic_json(directory / "owners.json", remaining)
+            else:
+                archived = retirement_archive(data, "server.json", state, reason.strip(),
+                                              {"record_sha256": expected_record})
+        else:
+            archived = retirement_archive(data, "server.json", state, reason.strip(),
+                                          {"record_sha256": expected_record})
         (data / "server.json").unlink()
         return {"status": "reconciled", "data_dir": str(data),
                 "record_sha256": expected_record, "record": str(archived),

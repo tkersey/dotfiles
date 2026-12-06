@@ -665,7 +665,7 @@ class Tests(unittest.TestCase):
             with self.subTest(status=status, data=data):
                 decision = cat_cafe.admit_observation(
                     {"operation": "jobs.get", "status": status, "data": data}, args, "read")
-                self.assertEqual(decision["contract"], "cat-cafe.observation/v9")
+                self.assertEqual(decision["contract"], "cat-cafe.observation/v10")
                 self.assertEqual(decision.get("status_inconsistent", False), not consistent)
         # Contract v7: only the job operations take the postcondition, and
         # only as a non-empty string; elsewhere no status is derived.
@@ -1251,6 +1251,64 @@ class Tests(unittest.TestCase):
             with patch.object(sys, "stdout", buf):
                 self.assertEqual(main(argv), 2, argv)
             self.assertIn("--allow-effect", json.loads(buf.getvalue())["error"])
+
+    def test_epoch4_regressions(self):
+        import cat_cafe
+
+        # 1. Categorical score labels must be nonblank strings (contract v10).
+        for bad_label in ("", "   ", "\t\n"):
+            body = json.dumps({"id": "j", "status": "completed", "scores": [
+                {"metric_name": "tone", "score_type": "categorical", "label": bad_label}]}).encode()
+            proj = cat_cafe.measurement_projection("jobs.get", {"id": "j", "status": "completed"},
+                                                   cat_cafe.Capture(body, True, 200))
+            metric = proj["metrics"]["tone"]
+            self.assertEqual(metric["status"], "invalid", repr(bad_label))
+            self.assertEqual(metric["reason"], "invalid categorical score", repr(bad_label))
+            self.assertNotIn("label", metric)
+            dec = cat_cafe.admit_observation(
+                {"operation": "jobs.get", "status": "acquired",
+                 "capture": cat_cafe.Capture(body, True, 200).evidence()},
+                {"job_id": "j"}, "read")
+            self.assertEqual(dec["contract"], "cat-cafe.observation/v10")
+            self.assertEqual(dec["measurement_projection"]["metrics"]["tone"]["status"], "invalid")
+        ok_body = b'{"id":"j","status":"completed","scores":[{"metric_name":"tone","score_type":"categorical","label":"good"}]}'
+        ok_proj = cat_cafe.measurement_projection("jobs.get", {"id": "j", "status": "completed"},
+                                                  cat_cafe.Capture(ok_body, True, 200))
+        self.assertEqual(ok_proj["metrics"]["tone"],
+                         {"score_type": "categorical", "status": "categorical", "label": "good"})
+
+        # 2. Direct measurement_projection() rejects UTF-16 surrogates (value & capture escapes)
+        # and checks job completion / evaluators.test error against decoded capture bytes.
+        for bad_raw in (
+            b'{"id":"\\ud800","status":"completed","scores":[]}',
+            b'{"id":"\\udfff","status":"completed","scores":[]}',
+            b'{"\\ud800":1,"id":"j","status":"completed","scores":[]}',
+            b'{"id":"j","status":"completed","scores":[{"metric_name":"m","score_type":"categorical","label":"\\ud800"}]}',
+        ):
+            with self.assertRaisesRegex(ContractError, "surrogate"):
+                cat_cafe.measurement_projection("jobs.get", {"id": "j", "status": "completed"},
+                                                cat_cafe.Capture(bad_raw, True, 200))
+        for bad_val in (
+            {"id": "\ud800", "status": "completed", "scores": []},
+            {"id": "\ud83d\ude00", "status": "completed", "scores": []},
+            {"\ud800": 1, "id": "j", "status": "completed", "scores": []},
+        ):
+            with self.assertRaisesRegex(ContractError, "surrogate"):
+                cat_cafe.measurement_projection("jobs.get", bad_val, None)
+        # Valid JSON surrogate pair decodes to a Unicode scalar and remains accepted.
+        pair_raw = b'{"id":"\\ud83d\\ude00","status":"completed","scores":[]}'
+        pair_proj = cat_cafe.measurement_projection("jobs.get", {"id": "j", "status": "completed"},
+                                                    cat_cafe.Capture(pair_raw, True, 200))
+        self.assertEqual(pair_proj["id"], "\U0001f600")
+        # Completion/error gating checks decoded capture bytes even when caller passes a stub value.
+        for op in ("jobs.get", "jobs.submit", "jobs.replay"):
+            for status in ("pending", "failed"):
+                raw = json.dumps({"id": "j", "status": status, "scores": []}).encode()
+                self.assertIsNone(cat_cafe.measurement_projection(
+                    op, {"id": "j", "status": "completed"}, cat_cafe.Capture(raw, True, 200)))
+        err_raw = b'{"error":"boom","scores":[]}'
+        self.assertIsNone(cat_cafe.measurement_projection(
+            "evaluators.test", {}, cat_cafe.Capture(err_raw, True, 200)))
 
 
 if __name__ == "__main__":

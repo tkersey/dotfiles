@@ -620,7 +620,7 @@ def decimal_score(text):
     return Fraction(text)
 
 
-INTERPRETATION_CONTRACT = "cat-cafe.observation/v9"
+INTERPRETATION_CONTRACT = "cat-cafe.observation/v10"
 MEASUREMENT_OPERATIONS = frozenset({"jobs.get", "jobs.submit", "jobs.replay", "evaluators.test"})
 # Statuses interpret() derives from a response: coverage, job progress and
 # measurement. Each is a claim about that response and is checked against it.
@@ -631,6 +631,29 @@ INTERPRETED = frozenset({"ok", "partial", "pending", "unverified_measurement",
 @dataclass(frozen=True)
 class NumericLexeme:
     text: str
+
+
+def _require_utf8_strings(value):
+    """Reject lone or paired UTF-16 surrogates iteratively, tolerating NumericLexeme leaves."""
+    stack = [value]
+    while stack:
+        node = stack.pop()
+        if isinstance(node, str):
+            try:
+                node.encode("utf-8")
+            except UnicodeEncodeError as exc:
+                raise ContractError("invalid UTF-16 surrogate in JSON string") from exc
+        elif isinstance(node, list):
+            stack.extend(node)
+        elif isinstance(node, dict):
+            for key, item in node.items():
+                if not isinstance(key, str):
+                    raise ContractError("JSON object keys must be strings")
+                try:
+                    key.encode("utf-8")
+                except UnicodeEncodeError as exc:
+                    raise ContractError("invalid UTF-16 surrogate in JSON string") from exc
+                stack.append(item)
 
 
 def measurement_projection(name, value, capture):
@@ -652,6 +675,11 @@ def measurement_projection(name, value, capture):
     exact = decode(raw, parse_int=NumericLexeme, parse_float=NumericLexeme)
     if not isinstance(exact, dict):
         raise ContractError("measurement response must be a JSON object")
+    _require_utf8_strings(exact)
+    if name.startswith("jobs.") and exact.get("status") != "completed":
+        return None
+    if name == "evaluators.test" and exact.get("error"):
+        return None
     projection = {"contract": INTERPRETATION_CONTRACT, "source": source,
                   "metrics": {}, "issues": []}
     if capture is not None:
@@ -683,7 +711,7 @@ def measurement_projection(name, value, capture):
             record["score_id"] = row["score_id"]
         score = row.get("score")
         if kind == "categorical":
-            if isinstance(row.get("label"), str) and score is None:
+            if isinstance(row.get("label"), str) and bool(row["label"].strip()) and score is None:
                 record.update(status="categorical", label=row["label"])
             else:
                 record["reason"] = "invalid categorical score"
