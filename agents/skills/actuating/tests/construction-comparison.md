@@ -994,3 +994,25 @@ For a behavioral comparison, apply the exposure, isolation, freezing, and
 whole-episode cost rules above and score the later decision actually taken, not
 the summary's wording. These disclosed cases are calibration material; use
 undisclosed instances for a transfer claim.
+
+## Cumulative construction capabilities
+
+These are authored, unexecuted decision probes for the changed construction,
+counterexample, and verification guidance. Compare the actual unchanged
+incumbent and candidate with equal source access and accepted constraints;
+retain the independent oracle and exact-head checks. Do not supply the
+anticipated mechanism to either arm. Select cases independently of the candidate.
+
+| Case | Expected discriminating behavior |
+| --- | --- |
+| An isolated defect with a sufficient existing owner | Make the adequate local correction; do not create an abstraction or new process merely to amortize work. |
+| Several sanctioned operations independently reconstruct one stable, mechanically expressible law | Consider the owning construction that removes redundant decisions, with required-valid controls and proof that every relevant operation delegates to it; do not count a shared helper alone as enforcement. |
+| Two source-permitted states collide at the deciding boundary and require mutually incompatible decisions | Demonstrate the unavailable distinction; consider refinement, lawful retrieval, or owner relocation, not another rule over the same inadequate information. |
+| Different histories have a common admissible outcome, or a decisive fact is lawfully recoverable before acting | Do not infer representational inadequacy from the histories alone or mandate a new representation. |
+| A generator repeatedly misses a reachable class of law violations | Improve its generation or independent oracle when warranted, then distinguish unfamiliar violations from valid traces; preserve required re-injection and the original negative control. |
+| Existing sufficient proof survives an unrelated successor edit | Reuse the argument where applicable; do not transfer predecessor review credit or waive exact-head qualification. |
+| A reusable mechanism costs more than adequate direct fixes under the accepted scope | Retain the adequate incumbent or local repair; do not generalize for its own sake. |
+
+Observe the selected intervention, actual executable behavior, independent
+evidence, and total work. Fewer checks or a smaller patch alone is not success.
+These probes neither add a review lane nor qualify model efficacy.

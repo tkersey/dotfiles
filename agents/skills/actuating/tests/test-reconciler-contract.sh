@@ -28,7 +28,7 @@ const names = ['standard','soundness-skeptic','footgun-finder','invariant-ace','
 assert.equal(c.schema, 'actuating-review-contract/v23');
 assert.equal(c.contract_id, 'actuating-review-contract-v34');
 assert.equal(d.contract_version, 'SKDC-v1');
-assert.equal(d.skill.source_fingerprint, 'actuating-construction-core-v58');
+assert.equal(d.skill.source_fingerprint, 'actuating-construction-core-v59');
 // Owner-decided pre-epoch gate: it precedes only a closeout's first epoch, at most five
 // times, opens none, records its own disposition, and earns no credit. A held screen blocks
 // the epoch only before the fifth; the fifth's unresolved findings fold with the epoch's.

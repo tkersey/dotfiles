@@ -89,7 +89,15 @@ before treating its proposed remedy as necessary. Do not silently assume a missi
 premise, transfer it to callers, or reject required-valid behavior to avoid it.
 
 Prefer constructions that make required relationships consequences of permitted
-operations over ones that repeatedly ask callers to reconstruct them. When the
+operations over ones that repeatedly ask callers to reconstruct them. When a
+stable obligation repeatedly consumes independent interpretation or verification,
+consider realizing its deciding relationship at the existing authoritative
+boundary so subsequent admissible uses inherit the guarantee. Compare with a
+sufficient local correction; account for construction and maintenance costs,
+required-valid behavior, and residual proof. Retire an independent decision
+only when its required consequence follows from the established construction.
+Do not generalize merely to accumulate a reusable artifact or transfer
+exact-subject verification or review credit. When the
 relationship composes judgments, derive what each required condition can decide
 from admitted evidence and its actual applicability, identity, and lifetime
 dependencies. Distinguish prerequisites for using that evidence from other

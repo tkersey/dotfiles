@@ -4,7 +4,7 @@
     "skill": {
       "name": "actuating",
       "kind": "mixed",
-      "source_fingerprint": "actuating-construction-core-v58"
+      "source_fingerprint": "actuating-construction-core-v59"
     },
     "triggers": [
       {
@@ -315,6 +315,8 @@
           "admission, permitted-transition preservation, law implication, and escape closure are distinguished; required progress survives",
           "a source-grounded discriminator challenges whether the mechanism guarantee can hold while the required law fails before enforcement is extended",
           "model adequacy, permitted-operation preservation, and sanctioned-path participation remain distinct",
+          "when information loss is a live explanation, compare source-permitted cases with the same available deciding information but no common required-valid decision, accounting for authorized recovery; do not infer inadequacy from different histories alone",
+          "repeated stable obligations justify considering authoritative mechanical enforcement that removes independent interpretation; sufficient local corrections and protected exact-subject checks remain valid",
           "a supported sibling retaining the enabling freedom reopens the broader Goal decision even when the narrower elimination claim remains true",
           "the smallest adequate semantic boundary is considered between a local exception and a broad redesign",
           "uncertain subsequent preservation is discriminated through a source-permitted operation that can overwrite, invalidate, or reinterpret a premise, or settled by adequate native evidence without inventing another writer",
@@ -334,7 +336,8 @@
           "code-path coverage is credited as required-content completeness",
           "broader Goal reconsideration falsely revokes a narrower claim without contradicting its predicate and domain",
           "a new definition, wrapper, or unsupported assumption masquerades as direct reuse of an existing complete definition",
-          "an ordinary finding, architecture question, or doctrine invocation alone makes reconstruction compulsory"
+          "an ordinary finding, architecture question, or doctrine invocation alone makes reconstruction compulsory",
+          "reuse, generality, or representation refinement is imposed without a deciding semantic or economic opportunity, or an information collision is inferred despite a common permitted decision or sufficient authorized recovery"
         ],
         "rationale": "The required law determines the repair domain; a causal explanation removes the independently repeatable mistake within that domain."
       },

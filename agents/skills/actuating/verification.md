@@ -55,6 +55,17 @@ blocking consumer startup. Respect the provider's scheduling semantics. Compare
 sharing with its transfer, setup, and serialization costs; fewer builds or jobs
 alone do not establish a shorter workflow or lower total cost.
 
+When a source-backed failure family exposes a verification limitation, consider
+whether an existing generator, independent oracle, or mechanically enforced law
+can distinguish previously unenumerated cases instead of accumulating only
+reported examples. Compare the mechanism's coverage and cost against sufficient
+focused witnesses; preserve required independence, valid controls, and the
+specific defect's negative control. Exercise unfamiliar relevant cases when
+claiming broader detection capability. An expanded generator or oracle is not
+proof of universal exclusion, and this choice neither replaces required
+[re-injection](counterexamples.md#re-inject-confirmed-defects) nor introduces
+a new gate for isolated adequate fixes.
+
 ## Choose the next execution
 
 After unsuccessful or inconclusive terminal qualification, apply the
