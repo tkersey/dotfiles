@@ -70,12 +70,27 @@ Establish these before Round 1:
    which contracts stay frozen and which behavior changes).
 3. **Mode:** `parallel` *(default)* or `serial` *(opt-in)*.
 4. **Seats (`2` or `3`, default `3`):** ordered `(cli, model, effort)` list (and
-   optional explicit per-seat fallback). By default the invoking host plus the
-   other installed peer CLIs; prefer a **non-voting orchestrator** dispatching
-   all seats as fresh external sessions when the host model is not one of the
-   voting peers. Pin explicit `model` and `effort` for every external seat
-   before dispatch, labelling any disk default as configured rather than
-   requested.
+   optional explicit per-seat fallback). Unless explicitly overridden by the
+   caller at kickoff, the **default voting roster** selects the **latest
+   available release** of these three model lines—never substituting another
+   line (e.g. Opus for Fable or Neon for Carbon) from a disk default without an
+   explicit caller override or caller-named fallback:
+   - **Anthropic (`claude`):** latest available **Fable** (e.g. `claude-fable-5-2`)
+   - **OpenAI (`codex`):** latest available **Astra** (e.g. `gpt-6.2-astra`)
+   - **Google (`agy`):** latest available **Carbon** (e.g. `gemini-4-carbon-high`)
+
+   Resolve each seat's latest available version dynamically at kickoff (e.g.
+   `agy models`, Codex `model/list` or `$CODEX_HOME/models_cache.json`, Claude's
+   installed CLI model/alias inventory). For **effort**, pin **`xhigh`** when
+   supported by that model and permitted by managed policy; otherwise pin
+   **`high`** (never drop below `high` unless the caller explicitly requests
+   it). The invoking host holds a voting seat **only** when it is itself running
+   that target family's resolved model and effort; otherwise act as a
+   **non-voting orchestrator** dispatching all voting seats externally as fresh
+   CLI sessions. Pin explicit `model` and `effort` for every external seat
+   before dispatch, and verify the reported model in each seat's output or
+   transcript (also labelling any disk default as configured rather than
+   requested).
 5. **Edit-round cap:** default **`3` edit commits** (caller-configurable).
 6. **Required validation:** the exact test/lint/build/structural commands that
    must pass on each commit before reviewers inspect it. When a document-only
