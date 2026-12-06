@@ -3,7 +3,7 @@
 Use for generic APIs, type factories, reflection, generated types, parsers,
 serializer/schema derivation, diagnostics, layout checks and specialization.
 Consult only the sections that inform the live decision. Bundled examples target
-0.17.0; the repository's selected compiler and matching stdlib are authoritative.
+0.17.1; the repository's selected compiler and matching stdlib are authoritative.
 
 ## Construct the right representation
 
@@ -204,5 +204,5 @@ A successful file does not instantiate every possible generic body.
 Use the comptime locator for broad staging questions and the
 [0.17 locator](../scripts/zig_0_17_audit_rg.sh) for migration candidates. Neither
 proves completeness. Exclude dependencies/caches/outputs appropriately. Primary
-references: [0.17 language reference](https://ziglang.org/documentation/0.17.0/)
+references: [0.17 language reference](https://ziglang.org/documentation/0.17.1/)
 and [0.17 migration map](zig_0_17_migration.md).

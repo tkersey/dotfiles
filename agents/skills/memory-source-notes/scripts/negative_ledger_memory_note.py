@@ -88,23 +88,44 @@ def _parse_json(raw: bytes, stage: str) -> Any:
         raise AdapterError(f"{stage}: invalid JSON: {exc}") from exc
 
 
-def resolve_custody(repo: Path | None, store_id: str | None = None, *, catalog_root: str | None = None,
-                    ledger: str | None = None) -> dict[str, Any]:
+def resolve_custody(
+    repo: Path | None,
+    store_id: str | None = None,
+    *,
+    catalog_root: str | None = None,
+    ledger: str | None = None,
+    definition: Path | None = None,
+    owner_manifest: Path | None = None,
+) -> dict[str, Any]:
     """Consume the Ledger owner's read-only context; never duplicate its policy."""
     if not catalog_root or not Path(catalog_root).is_absolute():
         raise AdapterError('ledger context requires the explicit absolute --catalog-root selected by $ledger')
     binary = ledger or _resolve_binary(None, "LEDGER_BIN", "ledger")
     selector = ["--store-id", store_id] if store_id else ["--workspace", str(repo or Path.cwd())]
+    owner_args: list[str] = []
+    if definition is not None:
+        manifest = owner_manifest if owner_manifest is not None else definition.parents[2] / "migration.json"
+        owner_args = ["--read-only", "--definition", str(definition), "--owner-manifest", str(manifest)]
     raw = _require_success(
-        _run([binary, "context", "--catalog-root", catalog_root, *selector], cwd=repo or Path.cwd()),
+        _run([binary, "context", "--catalog-root", catalog_root, *selector, *owner_args], cwd=repo or Path.cwd()),
         "ledger context",
     )
     context = _parse_json(raw, "ledger context")
-    if not isinstance(context, dict) or context.get("schema") != "ledger-workspace-context/v1":
+    if not isinstance(context, dict):
+        raise AdapterError("ledger context: unexpected result schema")
+    if context.get("schema") == "ledger-workspace-context-error/v1":
+        code = context.get("error_code") or context.get("status") or "blocked"
+        coverage = context.get("source_coverage")
+        detail = f"{code} (source_coverage={coverage})" if coverage is not None else str(code)
+        raise AdapterError(f"ledger context: {detail}")
+    if context.get("schema") != "ledger-workspace-context/v1":
         raise AdapterError("ledger context: unexpected result schema")
     root, store_id = context.get("store_root"), context.get("store_id")
     if not isinstance(root, str) or not Path(root).is_absolute() or not isinstance(store_id, str) or not store_id:
         raise AdapterError("ledger context: invalid custody identity")
+    repository_id = context.get("repository_id")
+    if not isinstance(repository_id, str) or not repository_id:
+        raise AdapterError("ledger context: invalid repository_id")
     if context.get("native_args") != ["--store-root", root, "--store-id", store_id]:
         raise AdapterError("ledger context: invalid managed selector")
     if context.get("storage_mutated") is not False or context.get("authority_granted") is not False:
@@ -224,7 +245,14 @@ def inspect_projection(args: argparse.Namespace, *, transport: bool = True) -> t
     if not repo.is_dir():
         raise AdapterError(f"repo: not a directory: {repo}")
     ledger = _resolve_binary(args.ledger_bin, "LEDGER_BIN", "ledger")
-    context = resolve_custody(repo, getattr(args, "store_id", None), catalog_root=args.catalog_root, ledger=ledger)
+    context = resolve_custody(
+        repo,
+        getattr(args, "store_id", None),
+        catalog_root=args.catalog_root,
+        ledger=ledger,
+        definition=SOURCE_DEFINITION,
+        owner_manifest=SOURCE_DEFINITION.parents[2] / "migration.json",
+    )
     doctor_argv = [
         ledger,
         "doctor",

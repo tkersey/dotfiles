@@ -57,10 +57,16 @@ class TrustAuditTests(unittest.TestCase):
     def test_review_features_in_both_backends(self):
         # These are lexical fixtures, not claims that each line is a Lean proof.
         fixtures = (
-            "sorry", "admit", "axiom", "unsafe", "partial", "noncomputable",
+            "sorry", "sorryAx", "admit", "axiom", "unsafe", "partial", "noncomputable",
             "native_decide", "bv_decide", "bv_decide?",
             "grind => bv_decide", 'bv_check "proof.lrat"',
             "decide +native", "decide\t+native",
+            "decide +revert +native", "decide -kernel +revert +native",
+            "decide (config := { native := true })",
+            "decide (config := {native := true})",
+            "decide (config := { revert := true, native := true })",
+            "set_option debug.skipKernelTC true",
+            "Lean.trustCompiler", "Lean.ofReduceBool", "Lean.ofReduceNat",
             "@[implemented_by fast]", "@[csimp]", '@[extern "runtime_fn"]',
             "Lean.bv_decide", "(bv_check)",
         )
@@ -80,6 +86,10 @@ class TrustAuditTests(unittest.TestCase):
             "def native_decide_helper := 1\ndef my_axiom := 1\n"
             "def externally := 1\ndef csimple := 1\n"
             "def implemented_by_helper := 1\n"
+            "def sorryAx_helper := 1\n"
+            "-- decide +native_helper\n"
+            "-- decide (config := { my_native := true })\n"
+            "-- decide (config := { native := true_val })\n"
         )
         for backend in self.environments:
             with self.subTest(backend=backend):
@@ -135,6 +145,28 @@ class TrustAuditTests(unittest.TestCase):
                     self.assertEqual(0, result.returncode, result.stderr)
                     self.assertIn(".private/proof.lean", result.stdout)
                     self.assertIn("ignored/proof.lean", result.stdout)
+
+    def test_explicit_non_lean_file_is_ignored_and_single_lean_includes_filename(self):
+        doc = self.sources / "SKILL.md"
+        doc.write_text("Use sorry, native_decide, and axiom only when audited.\n")
+        skill_md = SCRIPT.parents[1] / "SKILL.md"
+        single = self.sources / "single.lean"
+        single.write_text("theorem t : True := by sorry\n")
+        for backend in self.environments:
+            with self.subTest(backend=backend):
+                for md in (doc, skill_md):
+                    result = self.run_scan(backend, md)
+                    self.assertEqual(0, result.returncode, result.stderr)
+                    self.assertEqual("", result.stdout)
+                result = self.run_scan(backend, single)
+                self.assertEqual(0, result.returncode, result.stderr)
+                self.assertIn("single.lean:1:", result.stdout)
+                build_dir = self.sources / "build"
+                build_dir.mkdir(exist_ok=True)
+                (build_dir / "ignored.lean").write_text("sorry\n")
+                result = self.run_scan(backend, build_dir)
+                self.assertEqual(0, result.returncode, result.stderr)
+                self.assertEqual("", result.stdout)
 
     def test_help(self):
         for flag in ("-h", "--help"):

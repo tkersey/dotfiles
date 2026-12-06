@@ -190,17 +190,26 @@ def load_eligibility(
         for record_id, decision in rows.items():
             disposition = decision.get("disposition") if isinstance(decision, dict) else None
             reason = decision.get("reason") if isinstance(decision, dict) else None
+            store_id = decision.get("store_id") if isinstance(decision, dict) else None
+            reviewed_fp = decision.get("reviewed_fingerprint") if isinstance(decision, dict) else None
             if (
                 not isinstance(record_id, str)
                 or disposition not in ("eligible", "not-eligible")
                 or not isinstance(reason, str)
                 or not reason.strip()
+                or not isinstance(store_id, str)
+                or not store_id.strip()
+                or (reviewed_fp is not None and (not isinstance(reviewed_fp, str) or not reviewed_fp.strip()))
             ):
                 raise ReconcileError(f"eligibility {source}: invalid decision")
-            result[source][record_id] = {
+            entry = {
+                "store_id": store_id.strip(),
                 "disposition": disposition,
                 "reason": reason.strip(),
             }
+            if reviewed_fp is not None:
+                entry["reviewed_fingerprint"] = reviewed_fp.strip()
+            result[source][record_id] = entry
     return result
 
 
@@ -601,14 +610,34 @@ def canonical_record_id(source: str, record: dict[str, Any]) -> str:
 def validate_eligibility_ids(
     eligibility: dict[str, dict[str, dict[str, str]]],
     records: dict[str, list[dict[str, Any]]],
+    *,
+    store_ids: dict[str, str] | None = None,
 ) -> None:
     for source in eligibility:
-        canonical = {canonical_record_id(source, row) for row in records[source]}
-        unknown = sorted(set(eligibility[source]) - canonical)
+        by_id = {canonical_record_id(source, row): row for row in records[source]}
+        unknown = sorted(set(eligibility[source]) - set(by_id))
         if unknown:
             raise ReconcileError(
                 f"eligibility {source}: unknown canonical ids: {', '.join(unknown)}"
             )
+        expected_store = store_ids.get(source) if store_ids else None
+        if eligibility[source] and (not isinstance(expected_store, str) or not expected_store):
+            raise ReconcileError(f"eligibility {source}: selected store_id unavailable")
+        for record_id, decision in eligibility[source].items():
+            if decision.get("store_id") != expected_store:
+                raise ReconcileError(
+                    f"eligibility {source} {record_id}: store_id {decision.get('store_id')!r} "
+                    f"does not match selected store {expected_store!r}"
+                )
+            reviewed_fp = decision.get("reviewed_fingerprint")
+            if reviewed_fp is not None:
+                row = by_id[record_id]
+                actual_fp = row.get("projection_fingerprint") or row.get("fingerprint") or row.get("version")
+                if actual_fp is not None and str(actual_fp) != reviewed_fp:
+                    raise ReconcileError(
+                        f"eligibility {source} {record_id}: reviewed_fingerprint {reviewed_fp!r} "
+                        f"does not match canonical record {actual_fp!r}"
+                    )
 
 
 def load_synesthesia_adapter(path: Path) -> Any:
@@ -654,6 +683,8 @@ def reconcile_guidance_graph(rows: list[dict[str, Any]], updates: dict[str, dict
             conflict_ids = next((conflicts[value] for value in existing_ids if value in conflicts), None)
         if conflict_ids is not None:
             row["status"] = "incomplete-projection"
+            if row.get("phase2_status") == "not-observed":
+                row["phase2_status"] = "not-applicable"
             row["export_error"] = "branching memory guidance updates require source review"
             row["memory_guidance"] = {"state": "unresolved", "update_note_ids": conflict_ids,
                                       "compiled_effect": "unverified"}
@@ -938,14 +969,6 @@ def reconcile(args: argparse.Namespace) -> dict[str, Any]:
     except LayoutError as exc:
         writer_error = str(exc)
 
-    managed_context, managed_error = None, None
-    if any(source != "synesthesia" for source in selected_sources):
-        try:
-            managed_context = resolve_custody(cwd, getattr(args, "store_id", None),
-                                              catalog_root=getattr(args, "catalog_root", None), ledger=ledger)
-        except (AdapterError, OSError) as exc:
-            managed_error = str(exc)
-
     pinned_home, pinned_version = args.codex_home, getattr(args, "memory_version", None)
     sources: dict[str, Any] = {}
     for source in selected_sources:
@@ -957,18 +980,32 @@ def reconcile(args: argparse.Namespace) -> dict[str, Any]:
         }
         records, notes, layout = None, None, None
         native_args, repository_identity = None, None
+        selected_store_id: str | None = None
         stage = "canonical-context"
         try:
             if source == "synesthesia":
                 native_args = ["--repo", str(cwd)]
                 repository_identity = canonical_repository(cwd)
+                selected_store_id = f"unmanaged:{repository_identity or cwd}"
                 result["storage_context"] = {"mode": "explicit-unmanaged", "root": str(cwd)}
             else:
-                if managed_error or managed_context is None:
-                    raise ReconcileError(managed_error or "managed context unavailable")
-                native_args = managed_context["native_args"]
-                repository_identity = managed_context["repository_id"]
-                result["storage_context"] = managed_context
+                try:
+                    owner_ctx = resolve_custody(
+                        cwd,
+                        getattr(args, "store_id", None),
+                        catalog_root=getattr(args, "catalog_root", None),
+                        ledger=ledger,
+                        definition=SOURCE_DEFINITIONS[source],
+                        owner_manifest=SOURCE_DEFINITIONS[source].parents[2] / "migration.json",
+                    )
+                except (AdapterError, OSError) as exc:
+                    raise ReconcileError(str(exc)) from exc
+                native_args = owner_ctx["native_args"]
+                repository_identity = owner_ctx["repository_id"]
+                selected_store_id = owner_ctx.get("store_id")
+                result["storage_context"] = owner_ctx
+                if "source_coverage" in owner_ctx:
+                    result["source_coverage"] = owner_ctx["source_coverage"]
             stage = "canonical-doctor"
             result["canonical_doctor"] = ledger_doctor(
                 run_json([ledger, "doctor", "--definition", str(SOURCE_DEFINITIONS[source]),
@@ -980,8 +1017,12 @@ def reconcile(args: argparse.Namespace) -> dict[str, Any]:
             result["canonical_records"] = len(records)
             result["repository_identity"] = repository_identity
             stage = "canonical-eligibility"
-            validate_eligibility_ids({source: eligibility[source]}, {source: records})
-        except (ReconcileError, OSError) as exc:
+            validate_eligibility_ids(
+                {source: eligibility[source]},
+                {source: records},
+                store_ids={source: selected_store_id} if selected_store_id is not None else None,
+            )
+        except (ReconcileError, AdapterError, KeyError, OSError) as exc:
             records = None
             result["diagnostics"].append({"stage": stage, "error": str(exc)})
 
@@ -1038,7 +1079,7 @@ def reconcile(args: argparse.Namespace) -> dict[str, Any]:
                     standalone_note_ids=standalone, fallback_show_count=show_count,
                     codex_home=layout, native_args=native_args,
                 ))
-            except (ReconcileError, LayoutError, OSError, ValueError) as exc:
+            except (ReconcileError, AdapterError, LayoutError, OSError, ValueError, KeyError) as exc:
                 result["diagnostics"].append({"stage": "reconciliation", "error": str(exc)})
         sources[source] = result
 

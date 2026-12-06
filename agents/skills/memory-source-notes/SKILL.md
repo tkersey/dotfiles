@@ -453,10 +453,12 @@ selected. For Synesthesia include `--source synesthesia --repo
 `--source` to avoid diagnosing a source that is outside the intended task.
 
 When source owners have reviewed historical rows, pass an explicit
-`source-memory-eligibility/v1` JSON file via `--eligibility`. Each decision must
-name one canonical ID, `eligible|not-eligible`, and a non-empty source-owned
-reason. The reconciler uses that input only to distinguish a real admission gap
-from an ineligible or unreviewed record.
+`source-memory-eligibility/v2` JSON file via `--eligibility`. Each decision must
+name one canonical ID bound to its `store_id` (and optional
+`reviewed_fingerprint`), `eligible|not-eligible`, and a non-empty source-owned
+reason. The reconciler verifies `store_id` (and `reviewed_fingerprint` when
+supplied) against the selected canonical store and uses that input only to
+distinguish a real admission gap from an ineligible or unreviewed record.
 
 After an owning source explicitly accepts a candidate, use its documented
 validated adapter. Keep backfill bounded and

@@ -14,8 +14,8 @@ evidence without duplicating them into a new report.
 ## Source anchors
 
 Use the selected compiler's language reference and stdlib. For the bundled 0.17
-baseline, consult [Illegal Behavior and builtins](https://ziglang.org/documentation/0.17.0/)
-and [release changes](https://ziglang.org/download/0.17.0/release-notes.html).
+baseline, consult [Illegal Behavior and builtins](https://ziglang.org/documentation/0.17.1/)
+and [release changes](https://ziglang.org/download/0.17.1/release-notes.html).
 [Migration](zig_0_17_migration.md) covers logical `@bitCast`, reflection and removed
 C-import facilities; [build/toolchain](build_toolchain_playbook.md) owns commands
 and translation dependencies. An older project pin still governs that project.

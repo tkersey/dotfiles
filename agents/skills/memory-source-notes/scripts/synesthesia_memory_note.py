@@ -140,18 +140,22 @@ def find_ledger_binary(explicit: str | Path | None = None) -> Path | None:
     return Path(discovered) if discovered else None
 
 
+def skills_root() -> Path:
+    return Path(__file__).resolve().parents[2]
+
+
 def synesthesia_definition_path() -> Path:
     return (
-        repo_root()
-        / "agents/skills/memory-source-notes/definitions/ledger"
+        skills_root()
+        / "memory-source-notes/definitions/ledger"
         / "synesthesia-memory-note-payload.json"
     )
 
 
 def synesthesia_source_definition_path() -> Path:
     return (
-        repo_root()
-        / "agents/skills/synesthesia/definitions/ledger"
+        skills_root()
+        / "synesthesia/definitions/ledger"
         / "synesthesia-protocol.json"
     )
 
@@ -481,9 +485,28 @@ def _existing_components(path: Path) -> list[Path]:
     return rows
 
 
+_DARWIN_SYSTEM_SYMLINKS = {
+    Path("/var"): "private/var",
+    Path("/tmp"): "private/tmp",
+    Path("/etc"): "private/etc",
+}
+
+
+def _is_darwin_system_symlink(component: Path) -> bool:
+    if sys.platform != "darwin":
+        return False
+    expected = _DARWIN_SYSTEM_SYMLINKS.get(component)
+    if expected is None:
+        return False
+    try:
+        return os.readlink(component) == expected
+    except OSError:
+        return False
+
+
 def ensure_no_symlink_components(path: Path) -> None:
     for component in _existing_components(path):
-        if component.is_symlink():
+        if component.is_symlink() and not _is_darwin_system_symlink(component):
             raise ValidationError(
                 f"live memory path contains symlink component: {component}"
             )
@@ -1516,16 +1539,19 @@ def doctor(home: Path, source_repo: Path | None = None) -> dict[str, Any]:
     source_ledger = _inspect_source_ledger((source_repo or Path.cwd()).resolve())
     source = source_instructions_path()
     live = live_instructions_path(home)
-    if live.is_symlink():
+    try:
+        ensure_no_symlink_components(live)
+    except ValidationError:
         adapter_status = "symlinked"
-    elif not live.exists():
-        adapter_status = "missing"
-    elif not live.is_file():
-        adapter_status = "not-file"
-    elif source.is_file() and sha256_file(source) == sha256_file(live):
-        adapter_status = "current"
     else:
-        adapter_status = "stale-or-local"
+        if not live.exists():
+            adapter_status = "missing"
+        elif not live.is_file():
+            adapter_status = "not-file"
+        elif source.is_file() and sha256_file(source) == sha256_file(live):
+            adapter_status = "current"
+        else:
+            adapter_status = "stale-or-local"
 
     projection = build_digest_projection(home)
     note_ids = [note.id for note in projection["notes"]]

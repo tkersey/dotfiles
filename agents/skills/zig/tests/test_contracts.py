@@ -34,7 +34,7 @@ class ContractTests(unittest.TestCase):
         self.assertIn("ZIG-ROUTE-SKIP", routes)
 
     def test_specialist_is_read_only_without_an_independent_effort_override(self):
-        path = ROOT.parents[1] / "agents" / "zig-semantic-failure-auditor.toml"
+        path = ROOT.parents[2] / "codex" / "agents" / "zig-semantic-failure-auditor.toml"
         with path.open("rb") as handle:
             agent = tomllib.load(handle)
         self.assertEqual(agent["sandbox_mode"], "read-only")
@@ -76,7 +76,7 @@ class RunnerTests(Fixture):
 
     def test_wrong_version_is_unavailable(self):
         self.stub("zig", FAKE_ZIG)
-        for version in ("0.15.2", "0.16.0", "0.17.0-dev.1+abc", "0.18.0"):
+        for version in ("0.15.2", "0.16.0", "0.17.0", "0.17.1-dev.1+abc", "0.18.0"):
             with self.subTest(version=version):
                 self.env["FAKE_VERSION"] = version
                 result = self.checker()

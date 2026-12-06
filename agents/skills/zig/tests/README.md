@@ -1,6 +1,6 @@
 # Zig skill regression checks
 
-Requirements: Python 3.11+, Git and `uv`; Zig 0.17.0 for compiler checks. The shared
+Requirements: Python 3.11+, Git and `uv`; Zig 0.17.1 for compiler checks. The shared
 `toolchain.py` owns the bundled example version and canonical optimize tags. This
 is not a mandate to upgrade consuming projects. Helpers use disposable temporary
 directories and stub compiler/process discovery, without production access.
@@ -32,8 +32,8 @@ zig test references/zig_0_17_regressions.zig -O safe \
 
 The latter contains comptime logical-bit/endian assertions. Neither command runs
 target machine code. Use the project's actual native/emulated harness when target
-execution is required. CI separates native debug/safe tests and the opposite-
-endian compile-only lane and verifies the official compiler archive's checksum.
+execution is required. Keep the native debug/safe test lanes separate from the
+opposite-endian compile-only lane when running these checks locally.
 
 The helper tests cover cache safety, repository closure and runner classification.
 Stub-compiler tests prove control flow/status handling, not Zig correctness. Source-

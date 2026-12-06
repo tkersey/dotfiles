@@ -339,6 +339,20 @@ class ClosureTests(Fixture):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(body["changes"][0]["path"], "new.zig")
 
+    def test_review_mode_reads_contracts_from_git_tree_not_ignored_files(self):
+        base = self.repo()
+        self.file(".gitignore", "ignored-registry.json\n")
+        self.file("registry.json", "[]")
+        self.file("extra.zig")
+        self.commit()
+        _, before = self.scan("--base", base)
+        self.file("ignored-registry.json", '["extra.zig"]')
+        result, after = self.scan("--base", base, "--strict")
+        self.assertEqual(result.returncode, 2)
+        self.assertEqual(after["contract_fingerprint"], before["contract_fingerprint"])
+        self.assertNotIn("ignored-registry.json", after["contract_candidates"])
+        self.assertIn("extra.zig", after["likely_unregistered_paths"])
+
     def test_invalid_ref_is_an_error_not_no_changes(self):
         self.repo()
         result, body = self.scan("--base", "missing")

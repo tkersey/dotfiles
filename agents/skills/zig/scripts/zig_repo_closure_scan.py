@@ -6,7 +6,7 @@ import argparse
 import hashlib
 import json
 import os
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 import re
 import subprocess
 import sys
@@ -87,13 +87,64 @@ def relevant_change(path_text: str) -> bool:
     return path.suffix in RELEVANT_SUFFIXES or any(x in path_text.lower() for x in ("testdata/", "fixtures/", "examples/", "generated/"))
 
 
-def is_contract_candidate(path: Path, root: Path) -> bool:
-    rel = path.relative_to(root).as_posix()
+def is_contract_candidate_rel(rel: str) -> bool:
+    path = PurePosixPath(rel)
     return bool(path.name in {"build.zig", "build.zig.zon", "AGENTS.md"} or CONTRACT_NAME_RE.search(rel)
                 or path.suffix in {".yml", ".yaml"} and (".github/workflows/" in rel or "ci" in rel.lower()))
 
 
-def read_contracts(root: Path, max_bytes: int) -> tuple[dict[str, str], list[dict[str, str]], str]:
+def is_contract_candidate(path: Path, root: Path) -> bool:
+    return is_contract_candidate_rel(path.relative_to(root).as_posix())
+
+
+def _fingerprint_contracts(texts: dict[str, str]) -> str:
+    digest = hashlib.sha256()
+    for rel, text in sorted(texts.items()):
+        for part in (os.fsencode(rel), text.encode("utf-8")):
+            digest.update(len(part).to_bytes(8, "big"))
+            digest.update(part)
+    return "sha256:" + digest.hexdigest()
+
+
+def read_contracts_from_tree(root: Path, tree_ref: str, max_bytes: int) -> tuple[dict[str, str], list[dict[str, str]], str]:
+    texts, skipped = {}, []
+    listing = run(root, "git", "ls-tree", "-r", "-l", "-z", "--full-tree", "--end-of-options", tree_ref).stdout
+    if listing and not listing.endswith(b"\0"):
+        raise ScanError("unterminated Git ls-tree record")
+    for entry in listing.split(b"\0"):
+        if not entry:
+            continue
+        meta_bytes, sep, path_bytes = entry.partition(b"\t")
+        if not sep:
+            raise ScanError("malformed Git ls-tree record")
+        parts = meta_bytes.decode("ascii").split()
+        if len(parts) != 4:
+            raise ScanError("malformed Git ls-tree metadata")
+        mode, obj_type, obj_sha, size_text = parts
+        rel = os.fsdecode(path_bytes)
+        if any(part in EXCLUDED_DIRS for part in PurePosixPath(rel).parts[:-1]):
+            continue
+        if not is_contract_candidate_rel(rel):
+            continue
+        try:
+            if mode == "120000":
+                raise ValueError("symlink not followed")
+            if obj_type != "blob":
+                raise ValueError(f"non-blob tree entry ({obj_type})")
+            if size_text == "-" or int(size_text) > max_bytes:
+                raise ValueError("exceeds --max-file-bytes")
+            raw = run(root, "git", "cat-file", "blob", obj_sha).stdout
+            if len(raw) > max_bytes:
+                raise ValueError("exceeds --max-file-bytes")
+            texts[rel] = raw.decode("utf-8")
+        except (ValueError, ScanError) as exc:
+            skipped.append({"path": rel, "reason": str(exc)})
+    return texts, skipped, _fingerprint_contracts(texts)
+
+
+def read_contracts(root: Path, max_bytes: int, tree_ref: str | None = None) -> tuple[dict[str, str], list[dict[str, str]], str]:
+    if tree_ref is not None:
+        return read_contracts_from_tree(root, tree_ref, max_bytes)
     texts, skipped = {}, []
     def walk_error(exc: OSError) -> None:
         skipped.append({"path": str(exc.filename), "reason": str(exc)})
@@ -122,12 +173,7 @@ def read_contracts(root: Path, max_bytes: int) -> tuple[dict[str, str], list[dic
                 texts[rel] = raw.decode("utf-8")
             except (ValueError, OSError) as exc:
                 skipped.append({"path": rel, "reason": str(exc)})
-    digest = hashlib.sha256()
-    for rel, text in sorted(texts.items()):
-        for part in (os.fsencode(rel), text.encode("utf-8")):
-            digest.update(len(part).to_bytes(8, "big"))
-            digest.update(part)
-    return texts, skipped, "sha256:" + digest.hexdigest()
+    return texts, skipped, _fingerprint_contracts(texts)
 
 
 def references_for(change: dict[str, str], texts: dict[str, str]) -> list[dict[str, str]]:
@@ -159,7 +205,8 @@ def main(argv: list[str] | None = None) -> int:
         root = discover_root(args.root)
         changes, scope = changed_paths(root, args.base, args.head)
         changes = [c for c in changes if relevant_change(c["path"]) or relevant_change(c.get("old_path", ""))]
-        texts, skipped, fingerprint = read_contracts(root, args.max_file_bytes)
+        tree_ref = scope["head"] if scope["kind"] == "review" else None
+        texts, skipped, fingerprint = read_contracts(root, args.max_file_bytes, tree_ref=tree_ref)
         rows, gaps = [], []
         registry_exists = any(CONTRACT_NAME_RE.search(p) for p in texts)
         for change in changes:

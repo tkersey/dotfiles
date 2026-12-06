@@ -419,5 +419,24 @@ class NativeNegativePredecessorTests(unittest.TestCase):
                 self.assertEqual(current["foreign_repo_note_ids"], [foreign_note["id"]])
 
 
+    def test_cross_store_eligibility_and_branching_phase2_status(self):
+        records = {"negative-ledger": [{"neg_id": "NEG-000001", "projection_fingerprint": "fp-1"}]}
+        ok = {"negative-ledger": {"NEG-000001": {"store_id": "store-a", "reviewed_fingerprint": "fp-1", "disposition": "eligible", "reason": "verified"}}}
+        MODULE.validate_eligibility_ids(ok, records, store_ids={"negative-ledger": "store-a"})
+        with self.assertRaisesRegex(MODULE.ReconcileError, "store_id"):
+            MODULE.validate_eligibility_ids(ok, records, store_ids={"negative-ledger": "store-b"})
+        stale = {"negative-ledger": {"NEG-000001": {"store_id": "store-a", "reviewed_fingerprint": "fp-old", "disposition": "eligible", "reason": "verified"}}}
+        with self.assertRaisesRegex(MODULE.ReconcileError, "reviewed_fingerprint"):
+            MODULE.validate_eligibility_ids(stale, records, store_ids={"negative-ledger": "store-a"})
+        rows = [{"note_id": "MSN-1", "status": "admitted", "phase2_status": "not-observed"}]
+        updates = {
+            "MSN-2": {"payload": {"memory_update": {"prior_note_id": "MSN-1"}}},
+            "MSN-3": {"payload": {"memory_update": {"prior_note_id": "MSN-1"}}},
+        }
+        MODULE.reconcile_guidance_graph(rows, updates)
+        self.assertEqual(rows[0]["status"], "incomplete-projection")
+        self.assertEqual(rows[0]["phase2_status"], "not-applicable")
+
+
 if __name__ == "__main__":
     unittest.main()

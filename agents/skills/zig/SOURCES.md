@@ -2,8 +2,8 @@
 
 ## Official sources
 
-- Zig 0.17.0 language reference: https://ziglang.org/documentation/0.17.0/
-- Zig 0.17.0 release notes: https://ziglang.org/download/0.17.0/release-notes.html
+- Zig 0.17.1 language reference: https://ziglang.org/documentation/0.17.1/
+- Zig 0.17.1 release notes: https://ziglang.org/download/0.17.1/release-notes.html
 - Zig download/release index: https://ziglang.org/download/index.json
 - Zig build system guide (match examples to the selected release): https://ziglang.org/learn/build-system/
 - LLVM LTO design: https://llvm.org/docs/LinkTimeOptimization.html

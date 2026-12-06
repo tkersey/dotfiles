@@ -10,7 +10,7 @@ owner-defined canonical Ledger projections
 native-selected extension notes_dir/*.md
 native-selected Synesthesia resources_dir/latest_synesthesia_digest.md
 selected-version Phase 2 compiled-memory files
-optional source-memory-eligibility/v1 decisions
+optional source-memory-eligibility/v2 decisions
 ```
 
 ## Procedure
@@ -28,7 +28,7 @@ optional source-memory-eligibility/v1 decisions
    Literal absence does not prove compiler lag, rejection, or absence of use.
 4. Ask the source owner to classify only rows that remain
    `needs-source-review`. Record accepted decisions in a bounded
-   `source-memory-eligibility/v1` input.
+   `source-memory-eligibility/v2` input.
 5. Rerun reconciliation. Only `eligible-unadmitted` rows are admission
    candidates; `stale-note` and `incomplete-projection` require diagnosis, not
    blind re-admission.
