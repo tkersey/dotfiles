@@ -1,0 +1,6 @@
+interface:
+  display_name: "Extract Taste"
+  short_description: "Capture a visual reference’s style in an editable canvas"
+  default_prompt: "Use $extract-taste to turn this reference into an editable canvas showing its colors, typography, and signature elements."
+policy:
+  allow_implicit_invocation: true
