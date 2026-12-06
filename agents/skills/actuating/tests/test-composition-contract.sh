@@ -22,7 +22,8 @@ const protectedSections = {
   // a closed invalidated epoch returns through the construction decision with retained attempt history;
   // the screen precedes only a closeout's first epoch (owner decision: no screens between epochs).
   "Review-epoch immutability and evidence acquisition": "17eddd4298a075515ca41190e8133f0806a40273e4b8e187e0928c5fcce49248",
-  "Review and closure": "7c13facdb3d36c9df88190a5cfecac3cdab23299f6ec02e95348c56e391a3aaa",
+  // Executor binding owns host selection. Closeout uses the rubric for the bound mode.
+  "Review and closure": "cde0646915fac504cf9087fac862275f875c0aac1fe50389624d86d7bdffcdfc",
   // Apply the same proof bar to initial construction; witnesses are conditional.
   "Realization and common proof obligations": "8f782e151a2c48cca2da1506830376ad597b689fde6985014f30c466f87be6e3"
 };

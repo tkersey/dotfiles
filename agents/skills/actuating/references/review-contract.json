@@ -1,6 +1,6 @@
 {
   "schema": "actuating-review-contract/v23",
-  "contract_id": "actuating-review-contract-v34",
+  "contract_id": "actuating-review-contract-v35",
   "required_lenses": [
     {
       "name": "standard",
@@ -36,11 +36,12 @@
     "default_mode": "host",
     "host_default_modes": {
       "codex": "codex",
-      "claude-code": "claude"
+      "claude-code": "claude",
+      "antigravity": "subagents"
     },
     "unrecognized_host_default_mode": "codex",
     "recorded_mode_survives_host_change": true,
-    "subagents_requires_explicit_selection": true,
+    "subagents_requires_explicit_selection_outside_host_default": true,
     "scheduling_independent": true,
     "bound_in_review_context": true,
     "mode_change_requires_new_campaign": true,

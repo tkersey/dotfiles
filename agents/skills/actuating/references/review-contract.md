@@ -21,12 +21,15 @@ Actuating derives credit and construction consequences from exact owner facts.
 ## Binding and owner authority
 
 Read the exact contract bytes and each custom instruction source without trimming
-or normalization. Bind `execution_mode` before dispatch. Without an explicit
-selection, the harness running this turn chooses: Codex selects `codex` and Claude
-Code selects `claude`; any other host keeps the previous `codex` default. Nested
-sessions can inherit a parent's markers (`CODEX_THREAD_ID`, `CLAUDECODE`), so the
-executing harness decides, not the environment alone. `subagents` only when
-explicitly requested. Scheduling and capacity are separate.
+or normalization. Bind `execution_mode` before dispatch. For a new campaign,
+honor an explicit executor selection on any host, including `with subagents`.
+Otherwise use the executing harness's default. Codex selects `codex`, Claude Code
+selects `claude`, and Antigravity (`agy`) selects `subagents`. Any other host
+defaults to `codex`.
+Nested sessions can inherit a parent's markers (`CODEX_THREAD_ID`, `CLAUDECODE`,
+`ANTIGRAVITY_AGENT`), so the executing harness determines the default.
+Outside hosts whose default is `subagents`, `subagents` requires explicit selection. Scheduling and capacity
+are separate.
 
 | Executor | Standard | Execution evidence |
 |---|---|---|
