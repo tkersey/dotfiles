@@ -1,0 +1,6 @@
+interface:
+  display_name: "Create Canvas"
+  short_description: "Build a freeform canvas to compare live design variations"
+  default_prompt: "Use $create-canvas to lay out these design variations side by side so I can compare and interact with them."
+policy:
+  allow_implicit_invocation: true
