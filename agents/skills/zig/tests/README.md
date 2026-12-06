@@ -8,9 +8,9 @@ directories and stub compiler/process discovery, without production access.
 From this skill directory:
 
 ```bash
-uv run python3 -m unittest discover -s tests -p 'test_*.py'
-uv run python3 tests/check_zig_examples.py --zig zig --optimize debug
-uv run python3 tests/check_zig_examples.py --zig zig --optimize safe
+uv run --no-project python3 -m unittest discover -s tests -p 'test_*.py'
+uv run --no-project python3 tests/check_zig_examples.py --zig zig --optimize debug
+uv run --no-project python3 tests/check_zig_examples.py --zig zig --optimize safe
 ```
 
 The compiler runner discovers every top-level `references/*.zig` file, rather
@@ -24,7 +24,7 @@ compiler error, crashing compiler or negative fixture that succeeds is not a pas
 For cross-compilation, require explicit compile-only scope:
 
 ```bash
-uv run python3 tests/check_zig_examples.py --optimize safe \
+uv run --no-project python3 tests/check_zig_examples.py --optimize safe \
   --compile-only --target aarch64-linux-musl
 zig test references/zig_0_17_regressions.zig -O safe \
   -target aarch64_be-linux-musl --test-no-exec
@@ -43,7 +43,7 @@ prose quality. Keep those evidence categories separate in reports.
 Optional build-cost experiment:
 
 ```bash
-uv run python3 tests/measure_comptime.py --zig zig --sizes 8 32 128 \
+uv run --no-project python3 tests/measure_comptime.py --zig zig --sizes 8 32 128 \
   --samples 3 --cpu baseline
 ```
 

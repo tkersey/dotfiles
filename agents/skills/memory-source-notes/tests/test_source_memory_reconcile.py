@@ -428,6 +428,97 @@ class NativeNegativePredecessorTests(unittest.TestCase):
         stale = {"negative-ledger": {"NEG-000001": {"store_id": "store-a", "reviewed_fingerprint": "fp-old", "disposition": "eligible", "reason": "verified"}}}
         with self.assertRaisesRegex(MODULE.ReconcileError, "reviewed_fingerprint"):
             MODULE.validate_eligibility_ids(stale, records, store_ids={"negative-ledger": "store-a"})
+        missing_fp = {"synesthesia": [{"syn_id": "SYN-1", "captured_at": "2026-01-01T00:00:00Z", "logical_kind": "mapping-endorsement", "kind": "mapping-endorsement"}]}
+        syn_dec = {"synesthesia": {"SYN-1": {"store_id": "unmanaged:/repo-a", "reviewed_fingerprint": "fp-1", "disposition": "eligible", "reason": "verified"}}}
+        with self.assertRaisesRegex(MODULE.ReconcileError, "canonical fingerprint unavailable"):
+            MODULE.validate_eligibility_ids(syn_dec, missing_fp, store_ids={"synesthesia": "unmanaged:/repo-a"})
+        MODULE.validate_eligibility_ids(
+            syn_dec, missing_fp,
+            store_ids={"synesthesia": "unmanaged:/repo-a"},
+            fingerprints={"synesthesia": {"SYN-1": "fp-1"}},
+        )
+        empty_fp = {"negative-ledger": [{"neg_id": "NEG-000001", "projection_fingerprint": "", "version": "fp-1"}]}
+        with self.assertRaisesRegex(MODULE.ReconcileError, "canonical fingerprint unavailable"):
+            MODULE.validate_eligibility_ids(ok, empty_fp, store_ids={"negative-ledger": "store-a"})
+        zero_fp = {"negative-ledger": [{"neg_id": "NEG-000001", "version": 0}]}
+        zero_ok = {"negative-ledger": {"NEG-000001": {"store_id": "store-a", "reviewed_fingerprint": "0", "disposition": "eligible", "reason": "verified"}}}
+        MODULE.validate_eligibility_ids(zero_ok, zero_fp, store_ids={"negative-ledger": "store-a"})
+        with self.assertRaisesRegex(MODULE.ReconcileError, "reviewed_fingerprint"):
+            MODULE.validate_eligibility_ids(ok, zero_fp, store_ids={"negative-ledger": "store-a"})
+        with tempfile.TemporaryDirectory() as tmp:
+            clone_a = Path(tmp) / "clone-a"
+            clone_b = Path(tmp) / "clone-b"
+            clone_a.mkdir(); clone_b.mkdir()
+            args_a = MODULE.argparse.Namespace(
+                repo=str(clone_a), store_id=None, catalog_root=None,
+                source=["synesthesia"], ledger_bin="/bin/true",
+                memory_note_bin=None, codex_home=None, memory_version=None,
+                eligibility=None, limit=10,
+            )
+            args_b = copy.copy(args_a)
+            args_b.repo = str(clone_b)
+            with (
+                patch.object(MODULE, "resolve_binary", return_value="/bin/true"),
+                patch.object(MODULE, "memory_note_binary", side_effect=MODULE.LayoutError("unavailable")),
+                patch.object(MODULE, "canonical_repository", return_value="owner/shared-origin"),
+                patch.object(MODULE, "run_json", return_value={}),
+                patch.object(MODULE, "ledger_doctor", return_value={"status": "ok"}),
+                patch.object(MODULE, "source_records", return_value=[]),
+            ):
+                rep_a = MODULE.reconcile(args_a)["sources"]["synesthesia"]["storage_context"]
+                rep_b = MODULE.reconcile(args_b)["sources"]["synesthesia"]["storage_context"]
+            self.assertEqual(rep_a["store_id"], f"unmanaged:{clone_a.resolve()}")
+            self.assertEqual(rep_b["store_id"], f"unmanaged:{clone_b.resolve()}")
+            self.assertNotEqual(rep_a["store_id"], rep_b["store_id"])
+            self.assertEqual(rep_a["root"], str(clone_a.resolve()))
+            neg_export = json.dumps({"payload": {"neg_id": "NEG-1", "projection_fingerprint": "neg-fp-live"}}).encode()
+            with patch.object(MODULE, "native_export", return_value=(neg_export, None)):
+                resolved_neg = MODULE._resolve_negative_ledger_fingerprints(
+                    "/bin/true",
+                    {"NEG-1": {"store_id": "store-a", "reviewed_fingerprint": "neg-fp-live", "disposition": "eligible", "reason": "ok"}},
+                    [{"neg_id": "NEG-1", "status": "active"}],
+                    cwd=clone_a,
+                    native_args=[],
+                )
+            self.assertEqual(resolved_neg, {"NEG-1": "neg-fp-live"})
+            with patch.object(MODULE, "native_export", return_value=(None, "export boom")):
+                with self.assertRaisesRegex(MODULE.ReconcileError, "export boom"):
+                    MODULE._resolve_negative_ledger_fingerprints(
+                        "/bin/true",
+                        {"NEG-1": {"store_id": "store-a", "reviewed_fingerprint": "neg-fp-live", "disposition": "eligible", "reason": "ok"}},
+                        [{"neg_id": "NEG-1", "status": "active"}],
+                        cwd=clone_a,
+                        native_args=[],
+                    )
+            class _FakeAdapter:
+                class AdmissionResolver:
+                    def __init__(self, cwd, layout, *, ledger_bin):
+                        pass
+                    def prepare(self, rid):
+                        return {"writer_fingerprint": f"syn-fp-{rid}"}
+            resolved_syn = MODULE._resolve_synesthesia_fingerprints(
+                _FakeAdapter,
+                {"SYN-1": {"store_id": f"unmanaged:{clone_a.resolve()}", "reviewed_fingerprint": "syn-fp-SYN-1", "disposition": "eligible", "reason": "ok"}},
+                [{"syn_id": "SYN-1", "captured_at": "2026-01-01T00:00:00Z", "logical_kind": "k", "kind": "k"}],
+                cwd=clone_a,
+                layout=object(),
+                ledger="/bin/true",
+            )
+            self.assertEqual(resolved_syn, {"SYN-1": "syn-fp-SYN-1"})
+            syn_elig = {"learnings": {}, "negative-ledger": {}, "synesthesia": {
+                "SYN-1": {"store_id": f"unmanaged:{clone_a.resolve()}", "reviewed_fingerprint": "syn-fp-stale", "disposition": "eligible", "reason": "ok"}
+            }}
+            with (
+                patch.object(MODULE, "resolve_binary", return_value="/bin/true"),
+                patch.object(MODULE, "load_eligibility", return_value=syn_elig),
+                patch.object(MODULE, "memory_note_binary", side_effect=MODULE.LayoutError("unavailable")),
+                patch.object(MODULE, "canonical_repository", return_value="owner/shared-origin"),
+                patch.object(MODULE, "run_json", return_value={}),
+                patch.object(MODULE, "ledger_doctor", return_value={"status": "ok"}),
+                patch.object(MODULE, "source_records", return_value=[{"syn_id": "SYN-1", "captured_at": "2026-01-01T00:00:00Z", "logical_kind": "k", "kind": "k"}]),
+            ):
+                syn_res = MODULE.reconcile(args_a)["sources"]["synesthesia"]
+            self.assertTrue(any(d["stage"] == "canonical-eligibility" for d in syn_res["diagnostics"]))
         rows = [{"note_id": "MSN-1", "status": "admitted", "phase2_status": "not-observed"}]
         updates = {
             "MSN-2": {"payload": {"memory_update": {"prior_note_id": "MSN-1"}}},

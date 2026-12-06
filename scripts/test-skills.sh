@@ -84,6 +84,11 @@ export PYTHONDONTWRITEBYTECODE=1
 LEDGER_BIN="${LEDGER_BIN:-$(command -v ledger 2>/dev/null || true)}"
 MEMORY_NOTE_BIN="${MEMORY_NOTE_BIN:-$(command -v memory-note 2>/dev/null || true)}"
 SEQ_BIN="${SEQ_BIN:-$(command -v seq 2>/dev/null || true)}"
+if [[ -n "$SEQ_BIN" ]]; then
+  if [[ ! -x "$SEQ_BIN" ]] || [[ "$("$SEQ_BIN" capabilities --format json 2>/dev/null || true)" != *'"seq-capabilities/v1"'* ]]; then
+    SEQ_BIN=""
+  fi
+fi
 ZIG_BIN="${ZIG_BIN:-$(command -v zig 2>/dev/null || true)}"
 JAQ_BIN="${JAQ_BIN:-$(command -v jaq 2>/dev/null || true)}"
 CODEX_BIN="${CODEX_BIN:-$(command -v codex 2>/dev/null || true)}"
@@ -171,19 +176,28 @@ for mpath in sorted(skills_dir.glob("*/definitions/manifest.json")):
             assert target.exists(), f"missing manifest target: {mpath.relative_to(root)} -> {item['path']}"
             manifest_entries.add(target)
 
-for dpath in sorted(skills_dir.glob("*/definitions/ledger/*.json")):
+skipped_native = []
+ledger_defs = sorted(skills_dir.glob("*/definitions/ledger/*.json"))
+ledger_ok = bool(ledger_bin and os.access(ledger_bin, os.X_OK))
+for dpath in ledger_defs:
     resolved = dpath.resolve()
     assert resolved in manifest_entries, f"unlisted ledger definition: {dpath.relative_to(root)}"
-    if ledger_bin and os.access(ledger_bin, os.X_OK):
+    if ledger_ok:
         res = json.loads(subprocess.check_output([ledger_bin, "definition", "check", "--definition", str(resolved), "--format", "json"]))
         assert res["valid"] is True, f"invalid ledger definition: {dpath.relative_to(root)}"
+if ledger_defs and not ledger_ok:
+    skipped_native.append(f"ledger ({len(ledger_defs)} definitions)")
 
-for dpath in sorted(skills_dir.glob("*/definitions/seq/*.json")):
+seq_defs = sorted(skills_dir.glob("*/definitions/seq/*.json"))
+seq_ok = bool(seq_bin and os.access(seq_bin, os.X_OK))
+for dpath in seq_defs:
     resolved = dpath.resolve()
     assert resolved in manifest_entries, f"unlisted seq definition: {dpath.relative_to(root)}"
-    if seq_bin and os.access(seq_bin, os.X_OK):
+    if seq_ok:
         res = json.loads(subprocess.check_output([seq_bin, "definition", "check", "--definition", str(resolved), "--format", "json"]))
         assert res["valid"] is True, f"invalid seq definition: {dpath.relative_to(root)}"
+if seq_defs and not seq_ok:
+    skipped_native.append(f"seq ({len(seq_defs)} definitions)")
 
 def gfm_slug(text: str) -> str:
     s = re.sub(r"`([^`]*)`", r"\1", text.strip().lower())
@@ -245,6 +259,13 @@ for p in md_files:
                 )
     assert fence is None, f"unclosed fence in {p.relative_to(root)}"
 
+if skipped_native:
+    print(
+        f"SKIP: integrity structural checks ok ({len(md_files)} markdown files, "
+        f"{len(manifest_entries)} manifest definitions), native definition checks skipped: "
+        + ", ".join(skipped_native)
+    )
+    sys.exit(77)
 print(f"integrity ok ({len(md_files)} markdown files, {len(manifest_entries)} manifest definitions)")
 PY
 }
@@ -259,7 +280,10 @@ dispatch_suite() {
       node "$SKILLS/cas/tests/test-native-contract.mjs"
       ;;
     cybernating) node "$SKILLS/cybernating/tests/test-codec-handoff-fixture.mjs" ;;
-    elenctic) run_pytest elenctic --ignore-glob='*browser*' "$SKILLS/elenctic/tests" ;;
+    elenctic)
+      run_pytest elenctic --ignore-glob='*browser*' \
+        --ignore="$SKILLS/elenctic/tests/test_report_dom.py" "$SKILLS/elenctic/tests"
+      ;;
     extract-taste)
       uv run --no-project --with pytest --with pillow --with playwright pytest -q \
         -o "cache_dir=$CACHE_ROOT/pytest-extract-taste" "$SKILLS/extract-taste/tests"
@@ -309,8 +333,9 @@ dispatch_suite() {
         JAQ_BIN="$JAQ_BIN" sh "$SKILLS/actuating/tests/test-semantic-hotspot-scenarios.sh"
       ;;
     actuating-reconciler)
+      require_bin ledger "$LEDGER_BIN" || return 77
       require_bin jaq "$JAQ_BIN" || return 77
-      JAQ_BIN="$JAQ_BIN" bash "$SKILLS/actuating/tests/test-reconciler-contract.sh"
+      LEDGER_BIN="$LEDGER_BIN" JAQ_BIN="$JAQ_BIN" bash "$SKILLS/actuating/tests/test-reconciler-contract.sh"
       ;;
     zig-examples)
       require_bin zig "$ZIG_BIN" || return 77
@@ -321,8 +346,26 @@ dispatch_suite() {
       require_bin ledger "$LEDGER_BIN" || return 77
       LEDGER_BIN="$LEDGER_BIN" run_pytest ledger-upgrade "$SKILLS/ledger/tests/test_owner_upgrade.py"
       ;;
-    elenctic-browser) run_pytest elenctic-browser "$SKILLS/elenctic/tests" -k browser ;;
-    cc) run_pytest cc "$SKILLS/cc/tests/test_cc.py" ;;
+    elenctic-browser)
+      if ! uv run --no-project --with playwright python -c '
+import os, sys
+from playwright.sync_api import sync_playwright
+with sync_playwright() as p:
+    exe = os.environ.get("ELENCTIC_CHROMIUM") or p.chromium.executable_path
+    sys.exit(0 if exe and os.path.exists(exe) else 1)
+' >/dev/null 2>&1; then
+        echo "SKIP: Chromium browser unavailable for Playwright (set ELENCTIC_CHROMIUM or install playwright chromium)"
+        return 77
+      fi
+      uv run --no-project --with pytest --with playwright pytest -q \
+        -o "cache_dir=$CACHE_ROOT/pytest-elenctic-browser" \
+        "$SKILLS/elenctic/tests/test_browser_cleanup.py" \
+        "$SKILLS/elenctic/tests/test_construction_browser.py" \
+        "$SKILLS/elenctic/tests/test_report_browser.py" \
+        "$SKILLS/elenctic/tests/test_report_dom.py" \
+        "$SKILLS/elenctic/tests/test_resolution_browser.py"
+      ;;
+    cc) uv run --no-project python -I "$SKILLS/cc/tests/test_cc.py" ;;
     cas-native)
       require_bin codex "$CODEX_BIN" || return 77
       uv run --no-project --with aiohttp==3.13.3 python \

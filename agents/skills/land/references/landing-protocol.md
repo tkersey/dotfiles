@@ -605,18 +605,27 @@ current worktree is on the updated base branch
 cleanup policy requests deletion
 ```
 
-Under squash or rebase merge, avoid unconditional `git branch -D` (which races
-with a concurrent ref advance after inspection). Delete the local branch ref
-atomically conditioned on the verified landed head OID:
+Under every merge strategy (squash, rebase, or merge commit), preserve **both**
+safety guarantees: (1) no worktree has `refs/heads/$head_ref` checked out, and
+(2) the deleted ref equals the exact verified `$landed_oid`. Re-verify
+`git worktree list --porcelain` immediately before deleting and hold deletion if
+concurrent worktree checkout cannot be excluded (since `git update-ref -d`
+checks expected OID but not worktree checkout, while `git branch -d` checks
+worktree/merge reachability but not expected OID).
+
+For merge commits, verify `git merge-base --is-ancestor "$landed_oid" "$base_ref"`
+first; then delete atomically conditioned on `$landed_oid` (for any strategy)
+and clean up stale `branch.<name>` tracking config only when the ref remains
+absent (protecting any concurrently recreated branch):
 
 ```bash
-git update-ref -d "refs/heads/$head_ref" "$landed_oid"
-```
-
-For a merge commit, prefer ordinary safe deletion when possible:
-
-```bash
-git branch -d -- "$head_ref"
+# Require no worktree checks out refs/heads/$head_ref, then delete compare-and-swap.
+if ! git worktree list --porcelain | grep -Fqx "branch refs/heads/$head_ref"; then
+  if git update-ref -d "refs/heads/$head_ref" "$landed_oid" &&
+     ! git show-ref --verify --quiet "refs/heads/$head_ref"; then
+    git config --remove-section "branch.$head_ref" 2>/dev/null || true
+  fi
+fi
 ```
 
 Never rely on `gh pr merge --delete-branch` for these decisions.

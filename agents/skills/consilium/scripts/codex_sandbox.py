@@ -63,9 +63,14 @@ def _resolved_toolchains(toolchains: tuple[str, ...] = DEFAULT_TOOLCHAINS) -> li
     return [os.path.realpath(tc) for tc in toolchains if os.path.exists(tc)]
 
 
-def _resolved_denies(tmp_phys: str, extra_denies: list[str]) -> list[str]:
+def _resolved_denies(
+    tmp_phys: str,
+    extra_denies: list[str],
+    *,
+    deny_tmp: tuple[str, ...] = DEFAULT_DENY_TMP,
+) -> list[str]:
     seen: list[str] = []
-    for path in (*DEFAULT_DENY_TMP, tmp_phys, *extra_denies):
+    for path in (*deny_tmp, tmp_phys, *extra_denies):
         if path and os.path.exists(path):
             real = os.path.realpath(path)
             if real not in seen:
@@ -94,6 +99,7 @@ def build_fs_override(
     extra_denies: list[str],
     *,
     toolchains: tuple[str, ...] = DEFAULT_TOOLCHAINS,
+    deny_tmp: tuple[str, ...] = DEFAULT_DENY_TMP,
 ) -> str:
     if mode not in {"ro", "rw"}:
         raise SandboxError(f"unsupported mode {mode!r}; expected 'ro' or 'rw'")
@@ -108,7 +114,7 @@ def build_fs_override(
         mapping[repo_real] = "write"
         for protected in (os.path.join(repo_real, ".git"), git_dir, git_common):
             mapping[os.path.realpath(protected)] = "read"
-    denies = _resolved_denies(tmp_phys, extra_denies)
+    denies = _resolved_denies(tmp_phys, extra_denies, deny_tmp=deny_tmp)
     _check_no_grant_in_deny(grants, denies)
     for deny in denies:
         mapping[deny] = "none"
@@ -143,6 +149,7 @@ def verify_prompt_input(
     *,
     codex_home: str | None = None,
     toolchains: tuple[str, ...] = DEFAULT_TOOLCHAINS,
+    deny_tmp: tuple[str, ...] = DEFAULT_DENY_TMP,
 ) -> dict[str, Any]:
     if mode not in {"ro", "rw"}:
         raise SandboxError(f"unsupported mode {mode!r}; expected 'ro' or 'rw'")
@@ -161,7 +168,7 @@ def verify_prompt_input(
         for protected in (os.path.join(repo_real, ".git"), git_dir, git_common):
             allowed_reads.add(os.path.realpath(protected))
 
-    expected_denies = set(_resolved_denies(tmp_phys, extra_denies))
+    expected_denies = set(_resolved_denies(tmp_phys, extra_denies, deny_tmp=deny_tmp))
     _check_no_grant_in_deny(sorted(allowed_reads | allowed_writes), sorted(expected_denies))
 
     home = codex_home or os.environ.get("CODEX_HOME") or os.path.expanduser("~/.codex")

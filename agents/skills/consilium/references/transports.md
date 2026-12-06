@@ -44,9 +44,9 @@ jq -n --arg repo "$repo" --arg git_dir "$git_dir" --arg git_common "$git_common"
      autoAllowBashIfSandboxed: false, allowUnsandboxedCommands: false,
      excludedCommands: [],
      filesystem: {disabled: false,
-       denyWrite: [$repo, $git_dir, $git_common, $scratch],
+       denyWrite: ([$repo, $git_dir, $git_common, $scratch] + $ARGS.positional),
        denyRead: ([$scratch] + $ARGS.positional)}}}
-' --args "${peer_state[@]}" >"$settings"   # edit pass: denyWrite: [$git_dir, $git_common, ($repo + "/.git"), $scratch]
+' --args "${peer_state[@]}" >"$settings"   # edit pass: denyWrite: ([$git_dir, $git_common, ($repo + "/.git"), $scratch] + $ARGS.positional)
 
 sid=$(uuidgen | tr '[:upper:]' '[:lower:]')
 read_tools=(Read Grep Glob
@@ -145,8 +145,9 @@ mcp_json=$(cd "$repo" && codex mcp list --json "${codex_disable[@]}") || exit 1
 mcp_override=$(printf '%s' "$mcp_json" | uv run --no-project python -I "$consilium_sandbox" mcp-override) || exit 1
 
 # Require valid JSON and every listed server disabled by exact name (hold seat otherwise).
+json_tool=$(command -v jaq 2>/dev/null || command -v jq 2>/dev/null) || exit 1
 verified_json=$(cd "$repo" && codex mcp list --json "${codex_disable[@]}" -c "$mcp_override") || exit 1
-printf '%s' "$verified_json" | jaq -e --argjson orig "$mcp_json" '
+printf '%s' "$verified_json" | "$json_tool" -e --argjson orig "$mcp_json" '
   type == "array"
   and (map(.name) | sort) == ($orig | map(.name) | sort)
   and all(.[]; .enabled == false)

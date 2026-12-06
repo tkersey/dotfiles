@@ -356,6 +356,35 @@ class AdmissionTests(unittest.TestCase):
             with self.subTest(kwargs=kwargs), self.assertRaises(A.ValidationError):
                 A.generate_memory_digest(self.home, output=default_path, **kwargs)
 
+    def test_digest_output_rejects_symlink_parent_traversal_and_case_aliases(self):
+        default_path = A.default_digest_path(self.home)
+        outside = Path(self.temp.name) / "outside" / "nested"
+        outside.mkdir(parents=True, exist_ok=True)
+        link = Path(self.temp.name) / "sym"
+        link.symlink_to(outside, target_is_directory=True)
+        with self.assertRaisesRegex(A.ValidationError, "symlink"):
+            A.generate_memory_digest(self.home, output=link / ".." / "escape.md")
+        case_forbidden = (
+            self.home / "MEMORIES" / "MEMORY.md",
+            self.home / "MEMORIES_V2" / "memory_summary.md",
+            self.layout.memory_root / "EXTENSIONS" / "synesthesia" / "NOTES" / "MSN-1.md",
+            self.repo / ".LEDGER" / "synesthesia" / "events.jsonl",
+        )
+        for target in case_forbidden:
+            with self.subTest(target=target), self.assertRaises(A.ValidationError):
+                A.generate_memory_digest(self.home, output=target)
+        case_default = default_path.parent / default_path.name.upper()
+        for kwargs in ({"include_inactive": False}, {"limit": 1}):
+            with self.subTest(kwargs=kwargs, phase="missing"), self.assertRaises(A.ValidationError):
+                A.generate_memory_digest(self.home, output=case_default, **kwargs)
+        default_path.parent.mkdir(parents=True, exist_ok=True)
+        default_path.write_text("existing\n", encoding="utf-8")
+        hardlink = Path(self.temp.name) / "default-hardlink.md"
+        hardlink.hardlink_to(default_path)
+        for target in (case_default, hardlink):
+            with self.subTest(target=target, phase="existing"), self.assertRaises(A.ValidationError):
+                A.generate_memory_digest(self.home, output=target, include_inactive=False)
+
     def test_digest_cache_checks_requested_render_mode_and_limit(self):
         self.layout.notes_dir.mkdir(parents=True, exist_ok=True)
         export = Path(self.temp.name) / "export.md"

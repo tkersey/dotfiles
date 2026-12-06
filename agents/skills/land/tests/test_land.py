@@ -242,6 +242,28 @@ class EvaluatorTests(unittest.TestCase):
         self.assertIn("REVIEW_DECISION_CONTRADICTION", codes(result, "blockers"))
         self.assertEqual("fail", result["gates"]["review_decision"])
 
+    def test_contradictory_changes_requested_blocks_before_reconcile_route(self):
+        value = snapshot()
+        value["reviews"].update(
+            unresolved_thread_ids=["T1"],
+            requested_changes_active=False,
+            review_decision="CHANGES_REQUESTED",
+        )
+        value["reviews"]["reconciliation"]["initial_unresolved_thread_ids"] = ["T1"]
+        result = report(value)
+        self.assertEqual("block", result["verdict"])
+        self.assertIn("REVIEW_DECISION_CONTRADICTION", codes(result, "blockers"))
+        self.assertEqual("fail", result["gates"]["review_decision"])
+
+    def test_boolean_head_oid_fails_exact_head_gate(self):
+        value = snapshot()
+        value["expected"]["head_oid"] = True
+        value["observed"]["head_oid"] = True
+        result = report(value)
+        self.assertEqual("block", result["verdict"])
+        self.assertIn("TARGET_HEAD_MISMATCH", codes(result, "blockers"))
+        self.assertEqual("fail", result["gates"]["exact_head"])
+
     def test_boolean_pr_number_cannot_match_integer_one(self):
         value = snapshot()
         value["expected"]["pr_number"] = 1

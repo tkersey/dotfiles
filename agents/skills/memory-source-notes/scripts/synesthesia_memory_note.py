@@ -1412,6 +1412,71 @@ def now_utc() -> str:
     return datetime.now(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
 
 
+def _safe_samefile(left: Path, right: Path) -> bool:
+    try:
+        return os.path.samefile(left, right)
+    except OSError:
+        return False
+
+
+def _split_existing_ancestor(path: Path) -> tuple[Path, tuple[str, ...]]:
+    current = path
+    tail: list[str] = []
+    while not current.exists():
+        parent = current.parent
+        if parent == current:
+            break
+        tail.append(current.name)
+        current = parent
+    tail.reverse()
+    return current, tuple(tail)
+
+
+def _same_path_identity(left: Path, right: Path, *, casefold_missing: bool) -> bool:
+    if left.exists() and right.exists():
+        return _safe_samefile(left, right)
+    left_anc, left_tail = _split_existing_ancestor(left)
+    right_anc, right_tail = _split_existing_ancestor(right)
+    if len(left_tail) != len(right_tail) or not _safe_samefile(left_anc, right_anc):
+        return False
+    if casefold_missing:
+        return all(a.casefold() == b.casefold() for a, b in zip(left_tail, right_tail))
+    return left_tail == right_tail
+
+
+def _is_under_path(
+    candidate: Path,
+    root: Path,
+    *,
+    allow_equal: bool,
+    casefold_missing: bool,
+) -> bool:
+    if allow_equal and _same_path_identity(candidate, root, casefold_missing=casefold_missing):
+        return True
+    return any(
+        _same_path_identity(parent, root, casefold_missing=casefold_missing)
+        for parent in candidate.parents
+    )
+
+
+def _ensure_no_parent_through_symlink(path: Path) -> None:
+    absolute = path.absolute()
+    parts = absolute.parts
+    if not parts:
+        return
+    current = Path(parts[0])
+    for idx, part in enumerate(parts[1:], start=1):
+        current = current / part
+        if current.is_symlink():
+            next_is_parent = idx + 1 < len(parts) and parts[idx + 1] == ".."
+            if next_is_parent or not _is_darwin_system_symlink(current):
+                raise ValidationError(
+                    f"live memory path contains symlink component: {current}"
+                )
+        elif not current.exists():
+            break
+
+
 def _validate_digest_destination(
     home: Path,
     destination: Path,
@@ -1427,13 +1492,13 @@ def _validate_digest_destination(
     layout = layout_for(home)
     dest_real = Path(os.path.realpath(destination))
     default_real = Path(os.path.realpath(default_digest_path(home)))
-    is_default = dest_real == default_real
+    is_default = _same_path_identity(dest_real, default_real, casefold_missing=True)
     if is_default and (not include_inactive or limit != 0):
         raise ValidationError(
             "partial digest options require a distinct --output path; "
             "the default latest digest must be complete"
         )
-    if ".ledger" in dest_real.parts:
+    if any(part.casefold() == ".ledger" for part in dest_real.parts):
         raise ValidationError(
             f"digest destination cannot target a canonical .ledger store: {destination}"
         )
@@ -1445,8 +1510,8 @@ def _validate_digest_destination(
         codex_real / "memories_v2",
     }
     for mroot in memory_roots:
-        if dest_real == mroot or mroot in dest_real.parents:
-            if resources_real not in dest_real.parents:
+        if _is_under_path(dest_real, mroot, allow_equal=True, casefold_missing=True):
+            if not _is_under_path(dest_real, resources_real, allow_equal=False, casefold_missing=False):
                 raise ValidationError(
                     "digest destination inside memory root must stay under "
                     f"synesthesia resources ({layout.resources_dir}): {destination}"
@@ -1466,6 +1531,7 @@ def generate_memory_digest(
     if limit < 0:
         raise ValidationError("limit: expected zero or a positive integer")
     raw_dest = output.expanduser().absolute() if output else default_digest_path(home)
+    _ensure_no_parent_through_symlink(raw_dest)
     destination = Path(os.path.normpath(str(raw_dest)))
     is_default = _validate_digest_destination(
         home,

@@ -124,11 +124,12 @@ def read_contracts_from_tree(root: Path, tree_ref: str, max_bytes: int) -> tuple
         rel = os.fsdecode(path_bytes)
         if any(part in EXCLUDED_DIRS for part in PurePosixPath(rel).parts[:-1]):
             continue
+        if mode == "120000":
+            skipped.append({"path": rel, "reason": "symlink not followed"})
+            continue
         if not is_contract_candidate_rel(rel):
             continue
         try:
-            if mode == "120000":
-                raise ValueError("symlink not followed")
             if obj_type != "blob":
                 raise ValueError(f"non-blob tree entry ({obj_type})")
             if size_text == "-" or int(size_text) > max_bytes:

@@ -456,8 +456,12 @@ When source owners have reviewed historical rows, pass an explicit
 `source-memory-eligibility/v2` JSON file via `--eligibility`. Each decision must
 name one canonical ID bound to its `store_id` (and optional
 `reviewed_fingerprint`), `eligible|not-eligible`, and a non-empty source-owned
-reason. The reconciler verifies `store_id` (and `reviewed_fingerprint` when
-supplied) against the selected canonical store and uses that input only to
+reason. Managed sources use their catalog `store_id`; explicit-unmanaged
+Synesthesia uses `unmanaged:<physical-root>`, emitted in
+`storage_context.store_id`. When `reviewed_fingerprint` is supplied, the
+reconciler verifies it fail-closed against the selected canonical source
+(`fingerprint` for Learnings, `projection_fingerprint` for Negative Ledger,
+adapter `writer_fingerprint` for Synesthesia), and uses that input only to
 distinguish a real admission gap from an ineligible or unreviewed record.
 
 After an owning source explicitly accepts a candidate, use its documented

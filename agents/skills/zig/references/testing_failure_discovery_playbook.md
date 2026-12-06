@@ -75,8 +75,8 @@ or its reference examples, the existing maintenance commands are:
 
 ```bash
 uv run --no-project python3 -m unittest discover -s "$zig_skill_root/tests" -p 'test_*.py'
-uv run python3 "$zig_skill_root/tests/check_zig_examples.py" --zig zig --optimize debug
-uv run python3 "$zig_skill_root/tests/check_zig_examples.py" --zig zig --optimize safe
+uv run --no-project python3 "$zig_skill_root/tests/check_zig_examples.py" --zig zig --optimize debug
+uv run --no-project python3 "$zig_skill_root/tests/check_zig_examples.py" --zig zig --optimize safe
 ```
 
 The Python suite tests helpers, contracts, documented runner arguments and failure

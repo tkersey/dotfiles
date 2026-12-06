@@ -73,7 +73,7 @@ class FsOverrideAndVerifyTests(unittest.TestCase):
             parts.append(f'<entry access="write"><path>{self.repo}</path></entry>')
             for p in (self.repo / ".git", self.git_dir, self.git_common, self.ref_dir):
                 parts.append(f'<entry access="read"><path>{p}</path></entry>')
-        for d in ("/private/tmp", "/tmp", str(self.tmp_phys), str(self.scratch)):
+        for d in (str(self.tmp_phys), str(self.scratch)):
             if os.path.exists(d):
                 parts.append(f'<entry access="deny" escalatable="{escalatable}"><path>{os.path.realpath(d)}</path></entry>')
         if extra:
@@ -83,7 +83,8 @@ class FsOverrideAndVerifyTests(unittest.TestCase):
     def test_fs_override_ro_and_rw_protect_git_dirs(self) -> None:
         ro = MOD.build_fs_override(
             "ro", str(self.repo), str(self.git_dir), str(self.git_common),
-            str(self.tmp_phys), [str(self.ref_dir)], [str(self.scratch)], toolchains=(),
+            str(self.tmp_phys), [str(self.ref_dir)], [str(self.scratch)],
+            toolchains=(), deny_tmp=(),
         )
         self.assertTrue(ro.startswith("permissions.consilium_ro.filesystem={"))
         self.assertIn('":minimal"="read"', ro)
@@ -92,7 +93,8 @@ class FsOverrideAndVerifyTests(unittest.TestCase):
 
         rw = MOD.build_fs_override(
             "rw", str(self.repo), str(self.git_dir), str(self.git_common),
-            str(self.tmp_phys), [], [str(self.scratch)], toolchains=(),
+            str(self.tmp_phys), [], [str(self.scratch)],
+            toolchains=(), deny_tmp=(),
         )
         self.assertTrue(rw.startswith("permissions.consilium_rw.filesystem={"))
         self.assertIn(f'"{self.repo}"="write"', rw)
@@ -103,18 +105,27 @@ class FsOverrideAndVerifyTests(unittest.TestCase):
     def test_fs_override_fails_closed_when_grant_inside_denied_root(self) -> None:
         nested = self.scratch / "repo-inside-scratch"
         nested.mkdir()
-        with self.assertRaises(MOD.SandboxError):
+        with self.assertRaisesRegex(MOD.SandboxError, "sits inside denied root"):
             MOD.build_fs_override(
                 "ro", str(nested), str(self.git_dir), str(self.git_common),
-                str(self.tmp_phys), [], [str(self.scratch)], toolchains=(),
+                str(self.tmp_phys), [], [str(self.scratch)],
+                toolchains=(), deny_tmp=(),
             )
         symlink_ref = self.root / "symlink-into-scratch"
         symlink_ref.symlink_to(nested)
-        with self.assertRaises(MOD.SandboxError):
+        with self.assertRaisesRegex(MOD.SandboxError, "sits inside denied root"):
             MOD.build_fs_override(
                 "ro", str(self.repo), str(self.git_dir), str(self.git_common),
-                str(self.tmp_phys), [str(symlink_ref)], [str(self.scratch)], toolchains=(),
+                str(self.tmp_phys), [str(symlink_ref)], [str(self.scratch)],
+                toolchains=(), deny_tmp=(),
             )
+        if os.path.exists("/tmp"):
+            with self.assertRaisesRegex(MOD.SandboxError, "sits inside denied root"):
+                MOD.build_fs_override(
+                    "ro", "/tmp/consilium-disallowed-repo", "/consilium-nonexistent/gd",
+                    "/consilium-nonexistent/gc", str(self.tmp_phys), [], [str(self.scratch)],
+                    toolchains=(),
+                )
 
     def test_verify_profile_accepts_valid_ro_rw_and_single_arg0(self) -> None:
         arg0 = self.codex_home / "tmp" / "arg0-abc" / "codex-arg0-bin"
@@ -124,7 +135,7 @@ class FsOverrideAndVerifyTests(unittest.TestCase):
         res = MOD.verify_prompt_input(
             payload_ro, "ro", str(self.repo), str(self.git_dir), str(self.git_common),
             str(self.tmp_phys), [str(self.ref_dir)], [str(self.scratch)],
-            codex_home=str(self.codex_home), toolchains=(),
+            codex_home=str(self.codex_home), toolchains=(), deny_tmp=(),
         )
         self.assertEqual(res["arg0_helpers"], [str(arg0)])
         self.assertEqual(res["writes"], [])
@@ -133,7 +144,7 @@ class FsOverrideAndVerifyTests(unittest.TestCase):
         res_rw = MOD.verify_prompt_input(
             payload_rw, "rw", str(self.repo), str(self.git_dir), str(self.git_common),
             str(self.tmp_phys), [str(self.ref_dir)], [str(self.scratch)],
-            codex_home=str(self.codex_home), toolchains=(),
+            codex_home=str(self.codex_home), toolchains=(), deny_tmp=(),
         )
         self.assertEqual(res_rw["writes"], [str(self.repo)])
 
@@ -141,44 +152,53 @@ class FsOverrideAndVerifyTests(unittest.TestCase):
         arg0_a = self.codex_home / "tmp" / "arg0-1" / "codex-arg0-a"
         arg0_b = self.codex_home / "tmp" / "arg0-2" / "codex-arg0-b"
         cases = {
-            "missing_profile": json.dumps({"messages": []}),
-            "duplicate_profile": json.dumps([
-                _profile_payload(self._base_entries()),
-                _profile_payload(self._base_entries()),
-            ]),
-            "unrestricted_type": _profile_payload(self._base_entries(), fs_type="full"),
-            "missing_minimal": _profile_payload(self._base_entries(include_minimal=False)),
-            "root_special": _profile_payload(
-                self._base_entries(extra='<entry access="read"><special>:root</special></entry>')
+            "missing_profile": (json.dumps({"messages": []}), "expected 1 permission_profile"),
+            "duplicate_profile": (
+                json.dumps([
+                    _profile_payload(self._base_entries()),
+                    _profile_payload(self._base_entries()),
+                ]),
+                "expected 1 permission_profile",
             ),
-            "unexpected_read": _profile_payload(
-                self._base_entries(extra=f'<entry access="read"><path>{self.root}</path></entry>')
+            "unrestricted_type": (_profile_payload(self._base_entries(), fs_type="full"), "type='restricted'"),
+            "missing_minimal": (_profile_payload(self._base_entries(include_minimal=False)), "missing required :minimal"),
+            "root_special": (
+                _profile_payload(self._base_entries(extra='<entry access="read"><special>:root</special></entry>')),
+                "disallowed special entry",
             ),
-            "unexpected_write": _profile_payload(
-                self._base_entries(extra=f'<entry access="write"><path>{self.repo}</path></entry>')
+            "unexpected_read": (
+                _profile_payload(self._base_entries(extra=f'<entry access="read"><path>{self.root}</path></entry>')),
+                "unexpected read grant",
             ),
-            "escalatable_deny": _profile_payload(self._base_entries(escalatable="true")),
-            "multiple_arg0": _profile_payload(
-                self._base_entries(
-                    extra=f'<entry access="read"><path>{arg0_a}</path></entry>'
-                          f'<entry access="read"><path>{arg0_b}</path></entry>'
-                )
+            "unexpected_write": (
+                _profile_payload(self._base_entries(extra=f'<entry access="write"><path>{self.repo}</path></entry>')),
+                "unexpected write grant",
+            ),
+            "escalatable_deny": (_profile_payload(self._base_entries(escalatable="true")), "escalatable deny"),
+            "multiple_arg0": (
+                _profile_payload(
+                    self._base_entries(
+                        extra=f'<entry access="read"><path>{arg0_a}</path></entry>'
+                              f'<entry access="read"><path>{arg0_b}</path></entry>'
+                    )
+                ),
+                "multiple arg0 helpers",
             ),
         }
-        for name, payload in cases.items():
-            with self.subTest(case=name), self.assertRaises(MOD.SandboxError):
+        for name, (payload, expected_msg) in cases.items():
+            with self.subTest(case=name), self.assertRaisesRegex(MOD.SandboxError, expected_msg):
                 MOD.verify_prompt_input(
                     payload, "ro", str(self.repo), str(self.git_dir), str(self.git_common),
                     str(self.tmp_phys), [str(self.ref_dir)], [str(self.scratch)],
-                    codex_home=str(self.codex_home), toolchains=(),
+                    codex_home=str(self.codex_home), toolchains=(), deny_tmp=(),
                 )
 
     def test_cli_enforces_checks_under_python_optimized_mode(self) -> None:
         proc = subprocess.run(
             [
                 sys.executable, "-O", "-I", str(SCRIPT), "verify-profile",
-                "ro", str(self.repo), str(self.git_dir), str(self.git_common),
-                str(self.tmp_phys), "--", str(self.scratch),
+                "ro", "/consilium-nonexistent/repo", "/consilium-nonexistent/gd",
+                "/consilium-nonexistent/gc", str(self.tmp_phys), "--", str(self.scratch),
             ],
             input=json.dumps({"messages": []}),
             text=True,

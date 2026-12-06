@@ -147,7 +147,15 @@ def evaluate(snapshot: dict[str, Any]) -> dict[str, Any]:
             code = "TARGET_HEAD_MISMATCH" if field == "head_oid" else "TARGET_IDENTITY_MISMATCH"
             issue(blockers, code, f"{field} expected {want!r} but observed {got!r}")
     gate(gates, "target_identity", identity_ok)
-    gate(gates, "exact_head", bool(expected.get("head_oid")) and expected.get("head_oid") == observed.get("head_oid"))
+    want_head, got_head = expected.get("head_oid"), observed.get("head_oid")
+    exact_head = (
+        bool(want_head)
+        and not isinstance(want_head, bool)
+        and not isinstance(got_head, bool)
+        and type(want_head) is type(got_head)
+        and want_head == got_head
+    )
+    gate(gates, "exact_head", exact_head)
 
     state = observed.get("state")
     if state not in {"OPEN", "MERGED", "CLOSED"}:
@@ -201,6 +209,12 @@ def evaluate(snapshot: dict[str, Any]) -> dict[str, Any]:
     unbound = sorted((live | done) - started)
     if unbound:
         issue(blockers, "REVIEW_RECONCILIATION_SCOPE_MISMATCH", f"threads are absent from initial unresolved set: {unbound!r}")
+    if reviews.get("review_decision") == "CHANGES_REQUESTED" and requested is False:
+        issue(
+            blockers,
+            "REVIEW_DECISION_CONTRADICTION",
+            "reviews.review_decision is 'CHANGES_REQUESTED' while requested_changes_active is false",
+        )
 
     if blockers:
         gate(gates, "review_reconciliation", False)
@@ -228,14 +242,7 @@ def evaluate(snapshot: dict[str, Any]) -> dict[str, Any]:
         return result("continue", "continue", "not-ready", "reconcile-reviews",
                       expected.get("head_oid"), gates, reasons, blockers)
 
-    if reviews.get("review_decision") == "CHANGES_REQUESTED" and requested is False:
-        issue(
-            blockers,
-            "REVIEW_DECISION_CONTRADICTION",
-            "reviews.review_decision is 'CHANGES_REQUESTED' while requested_changes_active is false",
-        )
-        gate(gates, "review_decision", False)
-    elif approvals is True and reviews.get("review_decision") != "APPROVED":
+    if approvals is True and reviews.get("review_decision") != "APPROVED":
         issue(blockers, "APPROVAL_MISSING", f"approval required but review_decision is {reviews.get('review_decision')!r}")
         gate(gates, "review_decision", False)
 

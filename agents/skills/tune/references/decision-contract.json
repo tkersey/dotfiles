@@ -4,7 +4,7 @@
     "skill": {
       "name": "tune",
       "kind": "mixed",
-      "source_fingerprint": "unified-create-edit-evidence-tune-v20-deliberative-economy"
+      "source_fingerprint": "unified-create-edit-evidence-tune-v21-cybernating-split"
     },
     "triggers": [
       {
@@ -75,7 +75,7 @@
       },
       {
         "trigger_id": "TUNE-AGENT-PERFORMANCE",
-        "description": "The user requests better agent-system task quality, reliability, latency, cost, or execution efficiency, including mixed prompt/tool/harness targets.",
+        "description": "The user requests eval failure attribution or iterative prompt/skill/agent-system eval optimization (quality, accuracy, prompt caching, orchestration overhead); routes to $cybernating while keeping deterministic tool/harness code profiling in Tune.",
         "cue_literals": [
           "agent performance",
           "agent effectiveness",
@@ -138,8 +138,16 @@
         "terminal": true
       },
       {
+        "route_id": "TUNE-HANDOFF-CYBERNATING",
+        "description": "Hand off eval failure attribution and iterative prompt, skill, or agent eval optimization to $cybernating (without running a parallel optimizer inside Tune).",
+        "aliases": [
+          "handoff-cybernating"
+        ],
+        "terminal": true
+      },
+      {
         "route_id": "TUNE-PERFORMANCE-EXPERIMENT",
-        "description": "Baseline and diagnose the selected software or agent target, then execute one authorized attributable experiment with protected-contract validation.",
+        "description": "Baseline and diagnose the selected software (or deterministic tool/harness code) target, then execute one authorized attributable experiment with protected-contract validation.",
         "aliases": [
           "performance-experiment"
         ],
@@ -305,8 +313,7 @@
       {
         "clause_id": "TUNE-PERFORMANCE-001",
         "trigger_refs": [
-          "TUNE-SOFTWARE-PERFORMANCE",
-          "TUNE-AGENT-PERFORMANCE"
+          "TUNE-SOFTWARE-PERFORMANCE"
         ],
         "expected_routes": [
           "TUNE-PERFORMANCE-EXPERIMENT",
@@ -382,20 +389,14 @@
           "TUNE-AGENT-PERFORMANCE"
         ],
         "expected_routes": [
+          "TUNE-HANDOFF-CYBERNATING",
           "TUNE-PERFORMANCE-EXPERIMENT",
-          "TUNE-PERFORMANCE-ACCEPT",
-          "TUNE-PERFORMANCE-REJECT",
-          "TUNE-PERFORMANCE-INCONCLUSIVE",
-          "TUNE-PERFORMANCE-COMPLETE",
-          "TUNE-PROPOSE",
           "TUNE-NO-ACTION",
           "TUNE-BLOCKED"
         ],
         "prohibited_routes": [],
         "required_artifacts": [
-          "matched task evaluations and model/tool/configuration provenance",
-          "quality and reliability guards alongside latency/cost",
-          "attempt/failure denominators and relevant cache-state conditions"
+          "handoff to $cybernating for eval attribution and iterative prompt/skill/agent optimization, using Tune's software route only when profiling deterministic tool/harness code"
         ],
         "success_signals": [
           "task outcomes and resource costs jointly adjudicated",

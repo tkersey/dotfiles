@@ -183,7 +183,7 @@ kernels and an independent formula in its tests. The optional driver builds
 exported kernels at several sizes:
 
 ```bash
-uv run python3 "$zig_skill_root/tests/measure_comptime.py" --zig zig --sizes 8 32 128
+uv run --no-project python3 "$zig_skill_root/tests/measure_comptime.py" --zig zig --sizes 8 32 128
 ```
 
 Compare compiler version, target/CPU/mode and cache state. The driver records cold
