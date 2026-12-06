@@ -32,6 +32,7 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+import threading
 import time
 from pathlib import Path
 from urllib.error import HTTPError, URLError
@@ -63,13 +64,31 @@ class Busy(ServerError):
     pass
 
 
+def xdg_home(var, *default):
+    raw = os.environ.get(var)
+    if raw is None or raw == "":
+        try:
+            base = Path.home().joinpath(*default)
+        except RuntimeError as exc:
+            raise ServerError(f"cannot resolve home directory for {var}") from exc
+    else:
+        if not raw.strip() or "\x00" in raw:
+            raise ServerError(f"{var} must be an absolute path")
+        try:
+            base = Path(raw).expanduser()
+        except RuntimeError as exc:
+            raise ServerError(f"cannot expand {var}") from exc
+        if not base.is_absolute():
+            raise ServerError(f"{var} must be an absolute path")
+    return (base / "cat-cafe-skill").resolve()
+
+
 def cache_home():
-    return Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache") / "cat-cafe-skill"
+    return xdg_home("XDG_CACHE_HOME", ".cache")
 
 
 def state_home():
-    base = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local" / "state")
-    return (base / "cat-cafe-skill").expanduser().resolve()
+    return xdg_home("XDG_STATE_HOME", ".local", "state")
 
 
 def default_data_dir():
@@ -80,13 +99,18 @@ def nonblank_path(value, label):
     if not (isinstance(value, (str, os.PathLike)) and isinstance(os.fspath(value), str) and
             os.fspath(value).strip()):
         raise ServerError(f"{label} is empty")
+    if "\x00" in os.fspath(value):
+        raise ServerError(f"{label} contains NUL byte")
     return value
 
 
 def canonical_data_dir(data):
     """The one identity of a data directory: every command and the record's
     data_dir name it this way."""
-    return Path(nonblank_path(data, "--data-dir")).expanduser().resolve()
+    try:
+        return Path(nonblank_path(data, "--data-dir")).expanduser().resolve()
+    except (RuntimeError, ValueError) as exc:
+        raise ServerError(f"invalid --data-dir: {exc}") from exc
 
 
 def target():
@@ -129,9 +153,19 @@ def locked(path, *, shared=False, deadline=None):
         os.close(fd)
 
 
+def validate_timeout(timeout, label, *, low=0, high=600, allow_low=False):
+    if (type(timeout) is bool or not isinstance(timeout, (int, float)) or
+            (isinstance(timeout, float) and not math.isfinite(timeout))):
+        bracket = "[" if allow_low else "("
+        raise ServerError(f"{label} must be in {bracket}{low}, {high}] seconds")
+    if not ((low <= timeout <= high) if allow_low else (low < timeout <= high)):
+        bracket = "[" if allow_low else "("
+        raise ServerError(f"{label} must be in {bracket}{low}, {high}] seconds")
+    return timeout
+
+
 def admission_deadline(timeout):
-    if not math.isfinite(timeout) or not 0 <= timeout <= 600:
-        raise ServerError("admission timeout must be in [0, 600] seconds")
+    validate_timeout(timeout, "admission timeout", low=0, high=600, allow_low=True)
     return time.monotonic() + timeout
 
 
@@ -254,9 +288,19 @@ def observation_domain():
     raise ServerError("unsupported process observation domain")
 
 
+def same_process_domain(state, *, strict=False):
+    try:
+        current = observation_domain()
+    except (OSError, ValueError, KeyError, TypeError, ServerError) as exc:
+        if strict:
+            raise ServerError(f"observation domain unavailable: {exc}") from exc
+        return False
+    return isinstance(state, dict) and state.get("domain") == current
+
+
 def same_domain(state):
     try:
-        if state.get("domain") != observation_domain():
+        if not same_process_domain(state):
             return False
         if "endpoint_directory" in state:
             reservation_directory(state)
@@ -266,17 +310,20 @@ def same_domain(state):
         return False
 
 
-def endpoint_directory(domain):
+def network_domain_key(domain):
     # Competing PID namespaces can share a network namespace. Do not include
     # pid_ns in this key: the resource is a TCP endpoint, not a PID.
     network = {k: v for k, v in domain.items() if k != "pid_ns"}
-    key = hashlib.sha256(json.dumps(network, sort_keys=True).encode()).hexdigest()
-    return state_home() / "endpoint-reservations" / key
+    return hashlib.sha256(json.dumps(network, sort_keys=True, allow_nan=False).encode()).hexdigest()
+
+
+def endpoint_directory(domain):
+    return state_home() / "endpoint-reservations" / network_domain_key(domain)
 
 
 def valid_reservation_owner(owner):
     return (isinstance(owner, dict) and set(owner) == {"data_dir", "generation", "store_id"} and
-            all(isinstance(v, str) and v.strip() for v in owner.values()) and
+            all(isinstance(v, str) and v.strip() and "\x00" not in v for v in owner.values()) and
             Path(owner["data_dir"]).is_absolute())
 
 
@@ -305,11 +352,16 @@ def reservation_directory(state):
     if not isinstance(domain, dict):
         raise ServerError("invalid reservation domain")
     raw = state.get("endpoint_directory")
-    if not isinstance(raw, str) or not raw:
+    if not isinstance(raw, str) or not raw or "\x00" in raw:
         raise ServerError("managed endpoint reservation root changed")
-    expected = endpoint_directory(domain)
+    try:
+        os.fsencode(raw)
+        key = network_domain_key(domain)
+    except (TypeError, ValueError, UnicodeError) as exc:
+        raise ServerError("managed endpoint reservation root changed") from exc
     recorded = Path(raw)
-    if not recorded.is_absolute() or recorded.parts[-3:] != expected.parts[-3:]:
+    if (not recorded.is_absolute() or ".." in recorded.parts or
+            len(recorded.parts) < 3 or recorded.parts[-2:] != ("endpoint-reservations", key)):
         raise ServerError("managed endpoint reservation root changed")
     return recorded
 
@@ -358,6 +410,11 @@ def reserve_endpoints(state):
     owner = reservation_owner(state)
     with locked(directory / ".lock", deadline=admission_deadline(ADMISSION_TIMEOUT)):
         records = endpoint_records(directory)
+        for previous in records.values():
+            if previous != owner and (previous["data_dir"] == owner["data_dir"] or
+                                      previous["store_id"] == owner["store_id"]):
+                raise ServerError(f"data directory {owner['data_dir']} already reserved by {previous['data_dir']}; "
+                                  "inspect its launch or reservations and reconcile before reuse")
         for port in state["ports"].values():
             previous = records.get(str(port))
             if previous is not None and previous != owner:
@@ -396,7 +453,9 @@ def release_endpoints(state):
         raise ServerError("invalid record server.json: expected object")
     if "endpoint_directory" not in state:
         return
-    record = Path(state["data_dir"]) / "server.json" if isinstance(state.get("data_dir"), str) else "server.json"
+    record = (Path(state["data_dir"]) / "server.json"
+              if isinstance(state.get("data_dir"), str) and state["data_dir"].strip() and "\x00" not in state["data_dir"]
+              else "server.json")
     try:
         directory = reservation_directory(state)
     except (ServerError, KeyError, TypeError, ValueError, AttributeError) as exc:
@@ -542,6 +601,11 @@ def describe(state, status="running"):
 
 
 class NoRedirect(HTTPRedirectHandler):
+    def http_error_302(self, req, fp, code, msg, headers):
+        return None
+
+    http_error_301 = http_error_303 = http_error_307 = http_error_308 = http_error_302
+
     def redirect_request(self, *args, **kwargs):
         return None
 
@@ -616,11 +680,21 @@ def ps(pid, *columns):
 # background reaping, so no entry outlives its child and a reused PID is
 # never mistaken for it.
 LAUNCHED = {}
+LAUNCHED_LOCK = threading.RLock()
 
 
 def forget_launched(pid, handle):
-    if LAUNCHED.get(pid) is handle:
-        del LAUNCHED[pid]
+    with LAUNCHED_LOCK:
+        if LAUNCHED.get(pid) is handle:
+            del LAUNCHED[pid]
+
+
+def child_exited(process):
+    with LAUNCHED_LOCK:
+        if process.poll() is not None:
+            forget_launched(process.pid, process)
+            return True
+        return False
 
 
 def reap_launched(pid, generation=None):
@@ -630,26 +704,39 @@ def reap_launched(pid, generation=None):
     the process can be reaped), so wait briefly. Unreaped, the handle stays
     for a later observation to reap.
     """
-    launched = LAUNCHED.get(pid) if valid_pid(pid) else None
+    with LAUNCHED_LOCK:
+        launched = LAUNCHED.get(pid) if valid_pid(pid) else None
     if launched is not None:
         recorded = getattr(launched, "_cat_cafe_generation", None)
         if recorded is not None and generation != recorded:
             return
-        with contextlib.suppress(subprocess.TimeoutExpired):
-            launched.wait(timeout=5)
-        if launched.returncode is not None:
-            forget_launched(pid, launched)
+        try:
+            with contextlib.suppress(subprocess.TimeoutExpired):
+                launched.wait(timeout=5)
+        finally:
+            if getattr(launched, "returncode", None) is not None:
+                forget_launched(pid, launched)
 
 
-def alive(pid):
+def alive(pid, generation=None):
     if not valid_pid(pid):
         return False
-    launched = LAUNCHED.get(pid)
-    if launched is not None and launched.poll() is not None:
-        # Our child has exited (reaped now or earlier): whatever holds the
-        # PID later is not the launch.
-        forget_launched(pid, launched)
-        return False
+    with LAUNCHED_LOCK:
+        launched = LAUNCHED.get(pid)
+        if launched is not None:
+            recorded = getattr(launched, "_cat_cafe_generation", None)
+            same_gen = generation is None or recorded is None or generation == recorded
+            if getattr(launched, "returncode", None) is not None:
+                forget_launched(pid, launched)
+                # Manager-launched handles always carry _cat_cafe_generation;
+                # once reaped, never vouch for an untagged or other-generation query.
+                if recorded is None or generation == recorded:
+                    return False
+            elif same_gen and launched.poll() is not None:
+                # Reaped just now from unreaped state: the OS could not have
+                # reused the PID while our child remained unreaped.
+                forget_launched(pid, launched)
+                return False
     try:
         os.kill(pid, 0)
         return True
@@ -667,7 +754,7 @@ def linux_stat(pid):
     fields = suffix.decode("ascii").split()
     if not sep or int(prefix.split(b" ", 1)[0]) != pid or len(fields) < 20:
         raise ValueError("invalid procfs process observation")
-    return {"state": fields[0], "pgid": int(fields[2]), "start_ticks": str(int(fields[19]))}
+    return {"state": fields[0], "pgid": int(fields[2]), "start_ticks": fields[19]}
 
 
 def generation_key(boot, ticks):
@@ -764,7 +851,7 @@ def recorded_generation(state, witness=None):
 
 def generation_relation(state):
     """Compare only admitted generation keys from the same observation domain."""
-    if sys.platform != "linux" or not same_domain(state):
+    if sys.platform != "linux" or not (same_domain(state) or same_process_domain(state)):
         return "unknown"
     recorded = recorded_generation(state)
     if recorded is None:
@@ -798,7 +885,8 @@ def complete_process_witness(state, witness):
 
 def ours(state):
     witness = state.get("process")
-    if (not same_domain(state) or record_phase(state) not in ("starting", "running", "stopping") or
+    if (unsettled_mark(state) or not same_domain(state) or
+            record_phase(state) not in ("starting", "running", "stopping") or
             not complete_process_witness(state, witness)):
         return False
     current = process_identity(state["pid"])
@@ -809,12 +897,16 @@ def ours(state):
 def launch_token_carriers(generation):
     """PIDs of visible processes whose environment carries this launch's generation."""
     token = f"{LAUNCH_ENV}={generation}"
+    try:
+        token_bytes = token.encode("utf-8")
+    except UnicodeEncodeError:
+        return []
     if sys.platform == "linux":
         found = []
         for entry in Path("/proc").iterdir():
             if entry.name.isdigit():
                 try:
-                    if token.encode() in (entry / "environ").read_bytes().split(b"\0"):
+                    if token_bytes in (entry / "environ").read_bytes().split(b"\0"):
                         found.append(int(entry.name))
                 except OSError:
                     continue
@@ -843,8 +935,15 @@ def interrupted_launch_witness(state):
     generation, binary = state.get("generation"), state.get("binary")
     if (not same_domain(state) or record_phase(state) != "starting" or
             not isinstance(generation, str) or not isinstance(binary, str) or
+            not binary.strip() or "\x00" in binary or not Path(binary).is_absolute() or
             complete_process_witness(state, state.get("process"))):
         return None
+    escaped = None
+    if sys.platform != "linux":
+        try:
+            escaped = ps_escape(binary)
+        except UnicodeEncodeError:
+            return None
     pid = state.get("pid")
     found = []
     for candidate in ([pid] if valid_pid(pid) else launch_token_carriers(generation)):
@@ -853,7 +952,8 @@ def interrupted_launch_witness(state):
         if not complete_process_witness(trial, current):
             continue  # also requires a session leader (pgid == pid)
         command = current["command"]
-        if not (command[-1] == binary if isinstance(command, list) else command.endswith(ps_escape(binary))):
+        if not (command[-1] == binary if isinstance(command, list) else
+                (command == escaped or command.endswith(" " + escaped))):
             continue
         recorded = recorded_generation(state)
         if sys.platform == "linux" and recorded is not None and recorded_generation(trial, current) != recorded:
@@ -983,8 +1083,10 @@ def managed_source(data, url, expected=None, *, check_health=True):
     if not data.is_dir():
         raise ServerError("managed CAT Cafe data directory is unavailable")
     state = read_state(data)
-    if (not state or record_phase(state) != "running" or not ours(state) or
-            not endpoints_reserved(state) or endpoints(state)["url"] != url.rstrip("/") or
+    if not state or record_phase(state) != "running" or not ours(state):
+        raise ServerError("managed CAT Cafe source is not established")
+    require_launch_metadata(state, data)
+    if (not endpoints_reserved(state) or endpoints(state)["url"] != url.rstrip("/") or
             state.get("store_id") != store_identity(data) or (check_health and not healthy(state))):
         raise ServerError("managed CAT Cafe source is not established")
     if expected is not None and state["store_id"] != expected:
@@ -1051,6 +1153,8 @@ def tail(path, lines=20, limit=64 * 1024):
 
 
 def local_environment(data, binary, ports, providers=False):
+    if type(providers) is not bool:
+        raise ServerError("providers must be a boolean")
     # Ambient DB/plugin/collector configuration and credentials are not
     # authority. Select the entire local profile explicitly.
     env = {k: os.environ[k] for k in ("PATH", "HOME", "TMPDIR", "TMP", "TEMP",
@@ -1078,8 +1182,11 @@ def local_environment(data, binary, ports, providers=False):
 def start(data, ports, archive=None, timeout=60, providers=False, *, admission_timeout=ADMISSION_TIMEOUT):
     if not valid_ports(ports):
         raise ServerError("choose four distinct nonzero TCP ports")
-    if not math.isfinite(timeout) or not 0 < timeout <= 600:
-        raise ServerError("startup timeout must be in (0, 600] seconds")
+    if type(providers) is not bool:
+        raise ServerError("providers must be a boolean")
+    if archive is not None:
+        nonblank_path(archive, "--archive")
+    validate_timeout(timeout, "startup timeout", low=0, high=600)
     admission_deadline(admission_timeout)
     data = canonical_data_dir(data)
     if any(ch in str(data) for ch in ("?", "#", "\n", "\r")):
@@ -1100,7 +1207,8 @@ def start_locked(data, ports, archive, timeout, providers):
         observed = persist_witness(data, state)
         if observed == "owned":
             require_launch_metadata(state, data)
-            if state["ports"] != ports or state.get("provider_enabled") != providers:
+            if (state["version"] != VERSION or state["ports"] != ports or
+                    state.get("provider_enabled") != providers):
                 raise ServerError("server already runs with different configuration; stop it first")
             if (record_phase(state) == "starting" and state.get("store_id") == store_identity(data)
                     and healthy(state)):
@@ -1172,13 +1280,13 @@ def start_locked(data, ports, archive, timeout, providers):
         while True:
             if not same_domain(state):
                 raise ServerError("launch observation domain changed")
-            if sys.platform == "linux" and recorded_generation(state) is None and process.poll() is None:
+            if sys.platform == "linux" and recorded_generation(state) is None and not child_exited(process):
                 key = linux_generation(process.pid)
-                if key is not None and key[0] == domain["boot"] and process.poll() is None:
+                if key is not None and key[0] == domain["boot"] and not child_exited(process):
                     state["process"] = {"boot": key[0], "start_ticks": key[1]}
                     atomic_json(data / "server.json", state)
             candidate = process_identity(process.pid)
-            if process.poll() is not None:
+            if child_exited(process):
                 raise ServerError(f"CAT Cafe exited with status {process.returncode}:\n" + tail(log_path))
             if complete_process_witness(state, candidate):
                 prior = recorded_generation(state)
@@ -1191,7 +1299,7 @@ def start_locked(data, ports, archive, timeout, providers):
                 raise ServerError("cannot establish identity of launched server")
             time.sleep(0.05)
         while time.monotonic() < deadline:
-            if process.poll() is not None:
+            if child_exited(process):
                 raise ServerError(f"CAT Cafe exited with status {process.returncode}:\n" + tail(log_path))
             if healthy(state) and ours(state):
                 state["phase"] = "running"
@@ -1212,20 +1320,25 @@ def start_locked(data, ports, archive, timeout, providers):
             if process is not None:
                 state["pid"] = process.pid
                 process._cat_cafe_generation = state["generation"]
-                LAUNCHED.setdefault(process.pid, process)
-                if process.poll() is None:
-                    # Its own session's group, so a plugin it spawned is not
-                    # orphaned: safe while the unreaped leader holds the pgid.
-                    signal_group(process.pid, signal.SIGTERM)
-                    try:
-                        process.wait(timeout=10)
-                    except subprocess.TimeoutExpired:
-                        signal_group(process.pid, signal.SIGKILL)
-                        process.wait(timeout=10)
-                # Reaped by its own Popen: drop the handle at once, so it can
-                # never vouch for a later holder of the PID. Unreaped (cleanup
-                # failed), it stays, so a later stop here still reaps it.
-                forget_launched(process.pid, process)
+                with LAUNCHED_LOCK:
+                    if getattr(process, "returncode", None) is None:
+                        LAUNCHED.setdefault(process.pid, process)
+                try:
+                    if not child_exited(process):
+                        # Its own session's group, so a plugin it spawned is not
+                        # orphaned: safe while the unreaped leader holds the pgid.
+                        signal_group(process.pid, signal.SIGTERM)
+                        try:
+                            process.wait(timeout=10)
+                        except subprocess.TimeoutExpired:
+                            signal_group(process.pid, signal.SIGKILL)
+                            process.wait(timeout=10)
+                finally:
+                    # Reaped by its own Popen: drop the handle at once, so it can
+                    # never vouch for a later holder of the PID. Unreaped (cleanup
+                    # failed), it stays, so a later stop here still reaps it.
+                    if getattr(process, "returncode", None) is not None:
+                        forget_launched(process.pid, process)
             # Whatever survives the leader (it may have crashed after spawning
             # a plugin), where the group is provably the launch's.
             unsettled = retire_launch(data, state, release=not refused)
@@ -1297,10 +1410,11 @@ def carries_launch(pid, generation):
     generation. Anything else (gone, unreadable, without it) proves nothing."""
     token = f"{LAUNCH_ENV}={generation}"
     try:
+        token_bytes = token.encode("utf-8")
         if sys.platform == "linux":
-            return token.encode() in (Path("/proc") / str(pid) / "environ").read_bytes().split(b"\0")
+            return token_bytes in (Path("/proc") / str(pid) / "environ").read_bytes().split(b"\0")
         done = run_ps(["-wwE", "-o", "command=", "-p", str(pid)])
-    except OSError:
+    except (OSError, UnicodeEncodeError):
         return False
     return done.returncode == 0 and token in done.stdout.split()
 
@@ -1324,7 +1438,7 @@ def end_launch_group(state):
     pgid, generation = state.get("pid"), state.get("generation")
     if not valid_pid(pgid) or not isinstance(generation, str):
         return True  # no launched group, or nothing that could ever prove one
-    if not same_domain(state):
+    if not (same_domain(state) or same_process_domain(state)):
         return False  # unobservable here: keep the generation
     try:
         if superseded(state):
@@ -1464,7 +1578,8 @@ def same_darwin_start(state):
     the recorded start time, even while its command is unreadable mid-exit.
     Enough for continued observation, never authority to signal."""
     witness = state.get("process")
-    if (sys.platform != "darwin" or not same_domain(state) or not isinstance(witness, dict) or
+    if (sys.platform != "darwin" or not (same_domain(state) or same_process_domain(state)) or
+            not isinstance(witness, dict) or
             not isinstance(witness.get("started"), str) or not witness["started"].strip() or
             not valid_pid(state.get("pid"))):
         return False
@@ -1497,8 +1612,8 @@ def shutdown_observation(state):
 
 
 def stop(data, timeout=15, *, admission_timeout=ADMISSION_TIMEOUT):
-    if not math.isfinite(timeout) or not 0 < timeout <= 600:
-        raise ServerError("stop timeout must be in (0, 600] seconds")
+    validate_timeout(timeout, "stop timeout", low=0, high=600)
+    admission_deadline(admission_timeout)
     data = canonical_data_dir(data)
     if not existing_directory(data):
         return {"status": "unrecorded", "data_dir": str(data)}
@@ -1563,6 +1678,7 @@ def reconcile(data, reason, *, expected_record=None, expected_reservation=None,
     if ((expected_record is None) == (expected_reservation is None) or
             not valid_digest(expected_record if expected_record is not None else expected_reservation)):
         raise ServerError("reconcile requires exactly one valid expected record or reservation digest")
+    admission_deadline(admission_timeout)
     data = canonical_data_dir(data)
     if expected_reservation is not None:
         if not existing_directory(data):
@@ -1582,10 +1698,14 @@ def reconcile(data, reason, *, expected_record=None, expected_reservation=None,
         state = read_state(data)
         if state is None or record_digest(state) != expected_record:
             raise ServerError("launch record changed or unavailable; inspect status again")
+        same_here = True if same_domain(state) else same_process_domain(state, strict=True)
         observed = ownership(state)
         if observed == "owned":
             raise ServerError("server is owned and running; stop it instead of reconciling")
-        if observed != "stopped" and recorded_process_running(state):
+        pid, gen = state.get("pid"), state.get("generation")
+        starting_carrier = (same_here and record_phase(state) == "starting" and isinstance(gen, str) and
+                            (carries_launch(pid, gen) if valid_pid(pid) else bool(launch_token_carriers(gen))))
+        if observed != "stopped" and (recorded_process_running(state) or starting_carrier):
             raise ServerError("recorded process generation still observable; retirement not established")
         # Decide before archiving whether the record identifies its reservation
         # exactly. A legacy/incomplete/malformed record retires alone; any
@@ -1611,6 +1731,7 @@ def reconcile(data, reason, *, expected_record=None, expected_reservation=None,
 
 
 def status(data, *, admission_timeout=ADMISSION_TIMEOUT):
+    admission_deadline(admission_timeout)
     data = canonical_data_dir(data)
     if not existing_directory(data):
         return {"status": "unrecorded", "data_dir": str(data)}
@@ -1629,8 +1750,22 @@ def status(data, *, admission_timeout=ADMISSION_TIMEOUT):
             return {"status": "stopped", "data_dir": str(data), **on_disk,
                     **({"launch_group": "unsettled"} if unsettled_mark(state) else {})}
         require_launch_metadata(state, data)
-        return {**describe(state, "running" if record_phase(state) == "running" and healthy(state) and
-                        store_identity(data) == state["store_id"] else "unhealthy"), **on_disk}
+        reserved = endpoints_reserved(state)
+        identity = store_identity(data)
+        return {**describe(state, "running" if record_phase(state) == "running" and reserved and
+                        identity == state["store_id"] and healthy(state) else "unhealthy"), **on_disk}
+
+
+COMMAND_OPTIONS = {
+    "start": frozenset({"data_dir", "archive", "timeout", "admission_timeout",
+                        "enable_providers", *(label + "_port" for label in PORTS)}),
+    "stop": frozenset({"data_dir", "timeout", "admission_timeout"}),
+    "status": frozenset({"data_dir", "admission_timeout"}),
+    "env": frozenset({"data_dir", "admission_timeout"}),
+    "reservations": frozenset(),
+    "reconcile": frozenset({"data_dir", "admission_timeout", "reason",
+                            "expected_record", "expected_reservation"}),
+}
 
 
 def build_parser(lenient=False):
@@ -1639,22 +1774,25 @@ def build_parser(lenient=False):
     parser = argparse.ArgumentParser(description=__doc__, add_help=not lenient,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("command", choices=["start", "status", "env", "stop", "reservations", "reconcile"])
-    parser.add_argument("--data-dir", help=f"server state, logs and data (default: STATE_ROOT/{VERSION})")
-    parser.add_argument("--archive", help=f"a downloaded release archive for this platform ({VERSION})")
+    parser.add_argument("--data-dir",
+                        help=f"start/status/env/stop/reconcile: server state, logs and data (default: STATE_ROOT/{VERSION})")
+    parser.add_argument("--archive",
+                        help=f"start: a downloaded release archive for this platform ({VERSION})")
     parser.add_argument("--timeout", type=str if lenient else float,
                         help="start: seconds to wait for health (default 60); "
                              "stop: seconds of SIGTERM grace before SIGKILL (default 15)")
-    parser.add_argument("--admission-timeout", type=str if lenient else float, default=ADMISSION_TIMEOUT,
-                        help="seconds to wait for gate and lifecycle lease (0: nonblocking)")
+    parser.add_argument("--admission-timeout", type=str if lenient else float, default=None,
+                        help=f"start/status/env/stop/reconcile: seconds to wait for gate and lease (default {ADMISSION_TIMEOUT}, 0: nonblocking)")
     parser.add_argument("--enable-providers", action="store_true",
-                        help="explicitly enable provider credentials (queued jobs may then realize "
+                        help="start: explicitly enable provider credentials (queued jobs may then realize "
                              "paid work; online rule evaluations stay disabled)")
     parser.add_argument("--reason", help="reconcile: why the exact recorded launch no longer runs")
     target = parser.add_mutually_exclusive_group()
-    target.add_argument("--expected-record", help="record_sha256 from status")
-    target.add_argument("--expected-reservation", help="reservation_sha256 from reservations")
+    target.add_argument("--expected-record", help="reconcile: record_sha256 from status")
+    target.add_argument("--expected-reservation", help="reconcile: reservation_sha256 from reservations")
     for label, port in PORTS.items():
-        parser.add_argument("--" + label.replace("_", "-") + "-port", type=str if lenient else int, default=port)
+        parser.add_argument("--" + label.replace("_", "-") + "-port", type=str if lenient else int,
+                            default=None, help=f"start: {label} loopback port (default {port})")
     return parser
 
 
@@ -1693,8 +1831,10 @@ def env_boundary(raw):
         captured.write(f"\n{type(exc).__name__}: {exc}")
         code, exported = 130 if isinstance(exc, KeyboardInterrupt) else 1, False
     if exported:
-        # The output is env's product: losing it is a failure.
-        return emit(captured.getvalue().rstrip("\n"), 0, lost=1)
+        # The output is env's product: losing it is a failure. If stdout is
+        # writable but cannot encode the export text, emit ASCII `false` so
+        # `eval "$(server.py env)"` fails instead of succeeding silently.
+        return emit(captured.getvalue().rstrip("\n"), 0, lost=1, fallback="false")
     warn(captured.getvalue().rstrip("\n"))
     return emit("false", code or 2)  # no export reached stdout: never 0, help included
 
@@ -1706,32 +1846,40 @@ def run(raw):
     args, extras = parser.parse_known_args(raw)
     if extras:
         parser.error("unrecognized arguments: " + " ".join(extras))
-    data = None
+    allowed = COMMAND_OPTIONS[args.command]
+    for dest, value in vars(args).items():
+        if dest == "command" or dest in allowed:
+            continue
+        if (dest == "enable_providers" and value) or (dest != "enable_providers" and value is not None):
+            parser.error(f"option --{dest.replace('_', '-')} is not valid for {args.command}")
+    admission_timeout = ADMISSION_TIMEOUT if args.admission_timeout is None else args.admission_timeout
     try:
-        if args.archive is not None:
-            nonblank_path(args.archive, "--archive")
-        data = canonical_data_dir(default_data_dir() if args.data_dir is None else args.data_dir)
-        ports = {label: getattr(args, label + "_port") for label in PORTS}
-        if args.command == "start":
-            result = start(data, ports, args.archive, 60 if args.timeout is None else args.timeout,
-                           args.enable_providers, admission_timeout=args.admission_timeout)
-        elif args.command == "stop":
-            result = stop(data, 15 if args.timeout is None else args.timeout,
-                          admission_timeout=args.admission_timeout)
-        elif args.command == "reservations":
+        if args.command == "reservations":
             result = reservations()
-        elif args.command == "reconcile":
-            result = reconcile(data, args.reason, expected_record=args.expected_record,
-                               expected_reservation=args.expected_reservation,
-                               admission_timeout=args.admission_timeout)
         else:
-            result = status(data, admission_timeout=args.admission_timeout)
-            if args.command == "env":
-                if result["status"] != "running":
-                    raise ServerError(f"no running CAT Cafe server for {data} "
-                                      f"(status: {result['status']}); see status")
-                print("\n".join(f"export {k}={shlex.quote(v)}" for k, v in result["env"].items()))
-                return 0  # env_boundary releases it
+            if args.archive is not None:
+                nonblank_path(args.archive, "--archive")
+            data = canonical_data_dir(default_data_dir() if args.data_dir is None else args.data_dir)
+            if args.command == "start":
+                ports = {label: port if getattr(args, label + "_port") is None else getattr(args, label + "_port")
+                         for label, port in PORTS.items()}
+                result = start(data, ports, args.archive, 60 if args.timeout is None else args.timeout,
+                               args.enable_providers, admission_timeout=admission_timeout)
+            elif args.command == "stop":
+                result = stop(data, 15 if args.timeout is None else args.timeout,
+                              admission_timeout=admission_timeout)
+            elif args.command == "reconcile":
+                result = reconcile(data, args.reason, expected_record=args.expected_record,
+                                   expected_reservation=args.expected_reservation,
+                                   admission_timeout=admission_timeout)
+            else:
+                result = status(data, admission_timeout=admission_timeout)
+                if args.command == "env":
+                    if result["status"] != "running":
+                        raise ServerError(f"no running CAT Cafe server for {data} "
+                                          f"(status: {result['status']}); see status")
+                    print("\n".join(f"export {k}={shlex.quote(v)}" for k, v in result["env"].items()))
+                    return 0  # env_boundary releases it
         return emit(json.dumps(result, indent=2, sort_keys=True), 0)
     except Busy as exc:
         failure = {"status": "busy", "message": str(exc)}
@@ -1750,12 +1898,18 @@ def warn(text):
     """Write to stderr only. With stderr closed (None), print(file=sys.stderr)
     would write to stdout, which for env would reach `eval`."""
     if text and sys.stderr is not None:
-        with contextlib.suppress(OSError, ValueError):
+        try:
             print(text, file=sys.stderr)
             sys.stderr.flush()
+        except UnicodeEncodeError:
+            with contextlib.suppress(OSError, ValueError):
+                print(text.encode("ascii", "backslashreplace").decode("ascii"), file=sys.stderr)
+                sys.stderr.flush()
+        except (OSError, ValueError):
+            pass
 
 
-def emit(text, code, lost=None):
+def emit(text, code, lost=None, fallback=None):
     """Write a result; the exit status reflects the command, not delivery
     (unless the output is the product: then `lost` is the status). Flushed
     here, so a loss is known now; settle_streams keeps interpreter exit from
@@ -1763,8 +1917,12 @@ def emit(text, code, lost=None):
     try:
         print(text)
         sys.stdout.flush()
-    except (OSError, ValueError, AttributeError):  # closed, or no stdout at all
+    except (OSError, ValueError, AttributeError) as exc:  # closed, or no stdout at all
         warn("result could not be written to stdout; it follows:\n" + text)
+        if fallback is not None and isinstance(exc, UnicodeEncodeError):
+            with contextlib.suppress(OSError, ValueError, AttributeError):
+                print(fallback)
+                sys.stdout.flush()
         return code if lost is None else lost
     return code
 
@@ -1779,11 +1937,13 @@ def settle_streams():
             stream.flush()
         except (OSError, ValueError, AttributeError):  # closed pipe or file, or None
             with contextlib.suppress(OSError, ValueError, AttributeError):
+                target_fd = stream.fileno()
                 devnull = os.open(os.devnull, os.O_WRONLY)
-                try:
-                    os.dup2(devnull, stream.fileno())
-                finally:
-                    os.close(devnull)
+                if devnull != target_fd:
+                    try:
+                        os.dup2(devnull, target_fd)
+                    finally:
+                        os.close(devnull)
 
 
 if __name__ == "__main__":

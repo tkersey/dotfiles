@@ -10,13 +10,16 @@ from dataclasses import dataclass
 import hashlib
 import importlib.metadata
 import importlib.util
+import ipaddress
 import json
+import math
 import re
 import os
 from pathlib import Path
 import secrets
 import sqlite3
 import sys
+from urllib.parse import urlsplit
 
 VERSION = "0.0.11"
 RESULT_FIELDS = {"key", "outcome", "result", "receipt"}
@@ -85,6 +88,7 @@ def unique(pairs):
 # under every int_max_str_digits setting Python permits.
 MAX_NESTING = 128
 MAX_INTEGER_DIGITS = 640
+MAX_EXTERNAL_INT = 10**MAX_INTEGER_DIGITS
 # Unrolled string pattern: constant-memory on multi-megabyte strings (an
 # alternation inside the repeat keeps backtracking state per character). The
 # closing quote is optional, so an unterminated string ends the scan instead
@@ -155,8 +159,65 @@ def decode(text):
     return admit_json(text, parse_int=integer, parse_float=unsupported)
 
 
+def require_admitted(value, *, allow_float=False):
+    """Ensure value is a pure JSON tree within Gamelan's structural bounds.
+
+    Rejects non-string dict keys, tuples, subclasses, cycles, lone or paired
+    UTF-16 surrogates (which json.dumps(ensure_ascii=True) would fuse on
+    decode), floats (unless allow_float), out-of-range integers, and nesting
+    deeper than MAX_NESTING without recursion.
+    """
+    active = set()
+    stack = [(value, 0, False)]
+    while stack:
+        node, depth, leaving = stack.pop()
+        if leaving:
+            active.remove(node)
+            continue
+        kind = type(node)
+        if node is None or kind is bool:
+            continue
+        if kind is int:
+            if allow_float:
+                require(-MAX_EXTERNAL_INT < node < MAX_EXTERNAL_INT,
+                        f"integer literal longer than {MAX_INTEGER_DIGITS} digits")
+            else:
+                require(-(2**63) <= node < 2**63, "integer outside signed 64-bit range")
+            continue
+        if kind is float:
+            require(allow_float and math.isfinite(node), f"unsupported numeric value: {node}")
+            continue
+        if kind is str:
+            node.encode("utf-8")
+            continue
+        if kind is list:
+            next_depth = depth + 1
+            require(next_depth <= MAX_NESTING, f"JSON nested deeper than {MAX_NESTING} levels")
+            nid = id(node)
+            require(nid not in active, "circular reference in JSON value")
+            active.add(nid)
+            stack.append((nid, depth, True))
+            for item in node:
+                stack.append((item, next_depth, False))
+            continue
+        if kind is dict:
+            next_depth = depth + 1
+            require(next_depth <= MAX_NESTING, f"JSON nested deeper than {MAX_NESTING} levels")
+            nid = id(node)
+            require(nid not in active, "circular reference in JSON value")
+            active.add(nid)
+            stack.append((nid, depth, True))
+            for key, item in node.items():
+                require(type(key) is str, "JSON object keys must be strings")
+                key.encode("utf-8")
+                stack.append((item, next_depth, False))
+            continue
+        raise ValueError(f"unsupported JSON value type: {kind.__name__}")
+
+
 def encode_admitted(value):
-    """Serialize only values decode() admits, so every stored row replays."""
+    """Serialize only values decode() admits canonically, so every stored row replays."""
+    require_admitted(value)
     text = encode(value)
     decode(text)
     return text
@@ -230,11 +291,50 @@ def hex_digest(value, length=64):
     return isinstance(value, str) and len(value) == length and set(value) <= set("0123456789abcdef")
 
 
+def validate_canonical_origin(origin):
+    """Require one canonical bare HTTP(S) origin spelling matching cat_cafe.scope_of()."""
+    require(isinstance(origin, str) and not any(
+        ord(ch) <= 0x20 or ord(ch) == 0x7f or ch.isspace() for ch in origin),
+        "CAT Cafe scope origin must not contain whitespace or controls")
+    u = urlsplit(origin)
+    require(u.scheme in {"http", "https"} and bool(u.hostname) and
+            u.username is None and u.password is None and
+            not u.query and not u.fragment and u.path == "",
+            "CAT Cafe scope origin must be a bare HTTP(S) origin without trailing slash")
+    require(u.port != 0, "CAT Cafe scope origin port must be nonzero")
+    u.hostname.encode("idna").decode("ascii")
+    require(u.hostname.isascii(), "CAT Cafe scope origin host must use ASCII (IDNA) form")
+    require(origin == u.scheme + "://" + u.netloc, "CAT Cafe scope origin must be spelled canonically")
+    host = u.hostname
+    if ":" in host:
+        require("%" not in host and u.netloc.startswith("["), "ambiguous IPv6 origin")
+        addr = ipaddress.IPv6Address(host)
+        require(addr.ipv4_mapped is None and not addr.is_unspecified, "invalid IPv6 origin")
+        canonical = "[" + addr.compressed + "]"
+    else:
+        labels = host.split(".")
+        if all(re.fullmatch(r"[0-9]+|0[xX][0-9a-fA-F]*", label) for label in labels):
+            require(not ipaddress.IPv4Address(host).is_unspecified, "unspecified IPv4 origin")
+        require(all(re.fullmatch(r"[A-Za-z0-9_](?:[A-Za-z0-9_-]{0,61}[A-Za-z0-9_])?", label)
+                    for label in labels) and len(host) <= 253,
+                "invalid CAT Cafe scope origin hostname")
+        canonical = host
+    if u.port is not None and u.port != {"http": 80, "https": 443}[u.scheme]:
+        canonical += f":{u.port}"
+    require(u.netloc == canonical, f"CAT Cafe scope origin must be spelled canonically: {u.scheme}://{canonical}")
+
+
 def validate_scope(scope):
     require(isinstance(scope, dict) and set(scope) in (
         {"origin", "workspace", "project"}, {"origin", "workspace", "project", "store_id"}),
         "invalid CAT Cafe scope")
     require(all(map(name, scope.values())), "incomplete CAT Cafe scope")
+    validate_canonical_origin(scope["origin"])
+    for field in ("workspace", "project"):
+        val = scope[field]
+        require(all(0x20 <= ord(c) <= 0x7e for c in val) and val == val.strip() and
+                val not in {".", ".."} and not any(c in val for c in "/\\\r\n"),
+                f"invalid CAT Cafe scope {field}")
     if "store_id" in scope:
         require(hex_digest(scope["store_id"], 32), "invalid managed store identity")
 
@@ -307,21 +407,20 @@ def derive_interpretation(operation, item, cat_module=None, retain_reason=None):
     pinned = item["binding"].get("interpreter_sha256")
     if pinned is not None:
         decision["expected_interpreter_sha256"] = pinned
-    if retain_reason is not None:
+    if "capture" in envelope and not capture_integrity(envelope):
+        # Match cat_observation(): custody failure takes precedence over retention.
+        if measurement:
+            decision["projection_rejected"] = "capture integrity mismatch"
+    elif retain_reason is not None:
         decision["retained"] = "interpretation retained without evaluation: " + retain_reason
         if measurement:
             decision["projection_rejected"] = decision["retained"]
-    elif "capture" in envelope and not capture_integrity(envelope):
-        # The observation itself fails on custody; record why no
-        # measurement was interpreted.
-        if measurement:
-            decision["projection_rejected"] = "capture integrity mismatch"
     else:
         # Resolve an explicitly supplied directory only after custody.
         # The automatic dispatch path already holds the loaded module.
         if cat_module is None:
             module = load_cat_cafe(Path(__file__).resolve().parents[2] / "cat-cafe")
-        elif isinstance(cat_module, (str, Path)):
+        elif isinstance(cat_module, (str, os.PathLike)):
             module = load_cat_cafe(cat_module)
         else:
             module = cat_module
@@ -329,8 +428,32 @@ def derive_interpretation(operation, item, cat_module=None, retain_reason=None):
                 "CAT Cafe interpretation contract is incompatible; receipt remains retained")
         actual = getattr(module, "__gamelan_source_sha256__", None)
         require(hex_digest(actual), "interpreter implementation identity is unavailable")
-        decision = decode(encode(module.admit_observation(
-            envelope, cat_arguments(item["request"]), item["binding"]["effect"])))
+        # Enforce Gamelan's 128-level / 640-digit structural bound on complete 2xx
+        # acquired captures before calling cat_cafe.decode(), so recorded decisions
+        # never depend on ambient int_max_str_digits or call-stack depth.
+        structural_error = None
+        if envelope["status"] == "acquired" and "capture" in envelope and "data" not in envelope:
+            cap = envelope["capture"]
+            code = cap.get("http_status")
+            if cap.get("complete") is True and type(code) is int and 200 <= code < 300:
+                try:
+                    external_json(base64.b64decode(cap["body"], validate=True))
+                except ValueError as exc:
+                    msg = str(exc)
+                    if msg.startswith(("JSON nested deeper than ", "integer literal longer than ")):
+                        structural_error = msg
+        if structural_error is not None:
+            effect = item["binding"]["effect"]
+            decision = {
+                "contract": INTERPRETATION_CONTRACT,
+                "observed_status": "effect_unknown" if effect in EFFECTS else "failed",
+                "observed_error": f"CAT Cafe data is not admissible: {structural_error}",
+                **({"projection_rejected": "operation or status carries no measurement"}
+                   if "measurement_projection" in envelope or "measurement_withhold" in envelope else {}),
+            }
+        else:
+            decision = decode(encode(module.admit_observation(
+                envelope, cat_arguments(item["request"]), item["binding"]["effect"])))
         require(isinstance(decision, dict) and decision.get("contract") == INTERPRETATION_CONTRACT,
                 "CAT Cafe did not return the required interpretation contract")
         decision["interpreter_sha256"] = actual
@@ -555,8 +678,12 @@ def cat_summary(result, envelope):
     if isinstance(capture, dict):
         summary["capture"] = {
             k: capture[k] for k in ("bytes", "sha256", "complete", "http_status")
-            if k in capture and (type(capture[k]) in (int, bool, type(None)) or
-                                 (type(capture[k]) is str and len(capture[k]) <= 128))}
+            if k in capture and (
+                (k == "bytes" and type(capture[k]) is int and -(2**63) <= capture[k] < 2**63) or
+                (k == "http_status" and (capture[k] is None or
+                                         (type(capture[k]) is int and -(2**63) <= capture[k] < 2**63))) or
+                (k == "complete" and type(capture[k]) is bool) or
+                (k == "sha256" and type(capture[k]) is str and len(capture[k]) <= 128))}
     return summary
 
 
@@ -801,6 +928,7 @@ class Machine:
     def apply(self, operation, rejection=None, interpretation=None):
         require(isinstance(operation, dict), "operation must be an object")
         op = operation.get("op")
+        require(isinstance(op, str), "unknown operation")
         require((op == "cat-observe") == (interpretation is not None),
                 "CAT Cafe observations require a recorded interpretation")
         self.revision += 1
@@ -1051,19 +1179,32 @@ def write_private(path, value):
     """Write evidence to a new owner-only file instead of the transcript."""
     data = encode(value).encode()
     fd = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
-    with os.fdopen(fd, "wb") as f:
-        f.write(data)
+    try:
+        try:
+            f = os.fdopen(fd, "wb")
+        except BaseException:
+            os.close(fd)
+            raise
+        with f:
+            f.write(data)
+    except BaseException:
+        with contextlib.suppress(OSError):
+            os.unlink(path)
+        raise
     return {"status": "written", "path": str(Path(path).absolute()), "bytes": len(data),
             "sha256": hashlib.sha256(data).hexdigest()}
 
 
-def stage(db, operation, revision, correlated=False):
+def stage(db, operation, revision, correlated=False, *, expected_run=None):
     """Commit attributable evidence before any attempt to assimilate it."""
+    require(isinstance(operation, dict) and isinstance(operation.get("op"), str),
+            "operation must be an object with a string op")
     with db:
         db.execute("BEGIN IMMEDIATE")
         machine = reconstruct(db)
+        require(expected_run is None or expected_run == machine.run, "run identity changed")
         if correlated:
-            require(operation.get("op") == "cat-observe", "not a correlated observation")
+            require(operation["op"] == "cat-observe", "not a correlated observation")
         else:
             require(revision == machine.revision, "stale revision; inspect and reconcile")
         # Decisions depend on the admitted predecessor. Serialize them
@@ -1134,10 +1275,13 @@ def assimilate_db(db, retain_reason=None, receipt_id=None, *, cat_module=None, t
                     successor = state_digest(machine.apply(operation, rejection, interpretation))
                 except Exception as exc:
                     raise ValueError(f"receipt {entry['id']} remains pending: {exc}") from exc
+            try:
+                encoded_interp = encode_admitted(interpretation) if interpretation is not None else None
+            except Exception as exc:
+                raise ValueError(f"receipt {entry['id']} remains pending: {exc}") from exc
             db.execute("""INSERT INTO journal(revision, successor, receipt_id, rejection, interpretation)
                           VALUES (?, ?, ?, ?, ?)""",
-                       (machine.revision, successor, entry["id"], rejection,
-                        encode_admitted(interpretation) if interpretation is not None else None))
+                       (machine.revision, successor, entry["id"], rejection, encoded_interp))
             if entry["id"] == through:
                 return inspect_db(db, machine)
 
@@ -1145,8 +1289,8 @@ def assimilate_db(db, retain_reason=None, receipt_id=None, *, cat_module=None, t
 def execute_db(db, operation=None, revision=None, *, correlated=False, expected_run=None, cat_module=None):
     if operation is not None:
         require(isinstance(operation, dict), "operation must be an object")
-    if operation is not None and operation.get("op") in RECEIPTS:
-        receipt_id = stage(db, operation, revision, correlated)
+    if operation is not None and isinstance(operation.get("op"), str) and operation["op"] in RECEIPTS:
+        receipt_id = stage(db, operation, revision, correlated, expected_run=expected_run)
         try:
             return assimilate_db(db, cat_module=cat_module, through=receipt_id)
         except Exception as exc:
@@ -1155,10 +1299,10 @@ def execute_db(db, operation=None, revision=None, *, correlated=False, expected_
     with db:
         db.execute("BEGIN IMMEDIATE" if operation is not None else "BEGIN")
         machine = reconstruct(db)
+        require(expected_run is None or expected_run == machine.run, "run identity changed")
         if operation is None:
             return inspect_db(db, machine)
         require(not correlated, "not a correlated observation")
-        require(expected_run is None or expected_run == machine.run, "run identity changed")
         require(revision == machine.revision, "stale revision; inspect and reconcile")
         require(not pending_receipts(db), "assimilate retained receipts before new work")
         view = machine.apply(operation)
@@ -1236,6 +1380,7 @@ def prepare_cat_cafe(module, run, oid, request, authorization):
     grant = None
     if effect in EFFECTS:
         shape(authorization, {"run", "occurrence", "operation", "scope", "arguments"})
+        require_admitted(authorization, allow_float=True)
         require(authorization["run"] == run and authorization["occurrence"] == oid,
                 "CAT Cafe effect authorization names a different run or occurrence")
         require(authorization["operation"] == operation and authorization["scope"] == scope,
@@ -1390,6 +1535,7 @@ def main(argv=None):
             if args.authorization is not None:
                 require(name(args.authorization), "--authorization is empty")
                 authorization = external_json(Path(args.authorization).read_text(encoding="utf-8"))
+                require(isinstance(authorization, dict), "authorization must be an object")
             else:
                 authorization = None
             result = dispatch_cat_cafe(args.run, args.revision, args.id,
@@ -1437,11 +1583,13 @@ def settle_streams():
             stream.flush()
         except (OSError, ValueError, AttributeError):  # closed pipe or file, or None
             with contextlib.suppress(OSError, ValueError, AttributeError):
+                target_fd = stream.fileno()
                 devnull = os.open(os.devnull, os.O_WRONLY)
-                try:
-                    os.dup2(devnull, stream.fileno())
-                finally:
-                    os.close(devnull)
+                if devnull != target_fd:
+                    try:
+                        os.dup2(devnull, target_fd)
+                    finally:
+                        os.close(devnull)
 
 
 if __name__ == "__main__":

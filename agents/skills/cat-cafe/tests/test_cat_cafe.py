@@ -138,13 +138,17 @@ class Tests(unittest.TestCase):
         client = Client("https://example.invalid", "w", "p")
         # JSON is UTF-8 only: a BOM or UTF-16 body is not interpreted here,
         # exactly as Gamelan's admission refuses the same bytes.
+        class OkResponse(io.BytesIO):
+            status = 200
         for raw in (b'{"id":"j","status":"pending","status":"completed"}',
                     b'{"id":"j","status":[]}', b'{"score":1e400}', b'\xff',
                     b'\xef\xbb\xbf{"id":"j","status":"pending"}',
                     '{"id":"j","status":"pending"}'.encode("utf-16")):
-            with patch("urllib.request.OpenerDirector.open", return_value=io.BytesIO(raw)):
+            with patch("urllib.request.OpenerDirector.open", return_value=OkResponse(raw)):
                 observed = execute("jobs.get", {"job_id": "j"}, client)
             self.assertEqual(observed["status"], "failed")
+            self.assertEqual(observed["error"], "response is not admissible JSON/capture"
+                             if raw != b'{"id":"j","status":[]}' else "unrecognized job status")
             self.assertEqual(base64.b64decode(observed["capture"]["body"]), raw)
             self.assertTrue(observed["capture"]["complete"])
 
@@ -464,9 +468,11 @@ class Tests(unittest.TestCase):
         from urllib.request import ProxyHandler
         client = Client("http://127.0.0.1:8000", "w", "p")
         raw = b'{"trace_id":"t"}'
+        class OkResponse(io.BytesIO):
+            status = 200
         with patch.dict(os.environ, {"http_proxy":"http://proxy.invalid:8000","no_proxy":""}), \
                 patch("cat_cafe.build_opener", wraps=cat_cafe.build_opener) as opener, \
-                patch("urllib.request.OpenerDirector.open", return_value=io.BytesIO(raw)):
+                patch("urllib.request.OpenerDirector.open", return_value=OkResponse(raw)):
             result = execute("traces.get", {"trace_id":"t"}, client)
         self.assertEqual(result["status"], "ok")
         self.assertTrue(any(isinstance(h, ProxyHandler) and h.proxies == {}
@@ -809,6 +815,164 @@ class Tests(unittest.TestCase):
                     {"job_id": "j1"})
                 self.assertTrue(decision.get("status_inconsistent"), decision)
                 self.assertIn("projection_rejected", decision)
+
+    def test_epoch1_client_plan_interpret_capture_and_cli_boundaries(self):
+        import cat_cafe
+        import socket
+        import threading
+
+        # 1. Lone surrogates in Client workspace/project and segment() raise ContractError (not bare UnicodeEncodeError).
+        for bad_w, bad_p in (("\ud800", "p"), ("w", "p\udcff")):
+            with self.assertRaises(ContractError):
+                Client("https://example.invalid", bad_w, bad_p)
+        with self.assertRaises(ContractError):
+            cat_cafe.segment("\ud800")
+
+        # 2. describe() rejects unhashable names with ContractError and returns fresh LOCAL schemas.
+        for bad_op in ([], {}, set()):
+            with self.assertRaises(ContractError):
+                cat_cafe.describe(bad_op)
+            with self.assertRaises(ContractError):
+                cat_cafe.plan(bad_op, {})
+        d = cat_cafe.describe("compare.paired")
+        d["arguments"]["additionalProperties"] = True
+        self.assertIs(cat_cafe.describe("compare.paired")["arguments"]["additionalProperties"], False)
+
+        # 3. plan() rejects comparable non-string dict keys and tuples and blank backfill bounds.
+        client = Client("https://example.invalid", "w", "p")
+        for bad_args in ({"examples": [{10: "a", 2: "b"}]}, {"examples": [{True: "a", 2: "b"}]},
+                         {"examples": [{"k": (1, 2)}]}, {"examples": [{"k": "\ud800\udc00"}]}):
+            with self.assertRaises(ContractError):
+                cat_cafe.plan("datasets.fingerprint", bad_args)
+        with self.assertRaises(ContractError):
+            cat_cafe.plan("jobs.submit", {"body": {10: "a", 2: "b"}}, client)
+        for op in ("rules.preview", "rules.backfill"):
+            for frm, to in (("", "2026-01-02"), ("2026-01-01", ""), ("   ", "\t")):
+                with self.assertRaises(ContractError):
+                    cat_cafe.plan(op, {"rule_id": "r1", "body": {"from": frm, "to": to, "limit": 1}}, client)
+
+        # 4. interpret() requires non-empty string trace_id and traces.node id.
+        for args, data in (({"trace_id": "t", "node_id": None}, {"trace_id": "t"}),
+                           ({"trace_id": "t"}, {"trace_id": "t"}),
+                           ({"trace_id": "t", "node_id": 1}, {"trace_id": "t", "id": True}),
+                           ({"trace_id": "", "node_id": ""}, {"trace_id": "", "id": ""})):
+            with self.assertRaises(cat_cafe.RemoteError):
+                cat_cafe.interpret("traces.node", data, args)
+        with self.assertRaises(cat_cafe.RemoteError):
+            cat_cafe.interpret("traces.get", {"trace_id": ""}, {"trace_id": ""})
+
+        # 5. Unified capture and data admissibility (incl. non-measurement corrupt capture, data mismatch,
+        #    bytes body, lone surrogate, non-captured NaN, and null/omitted http_status).
+        corrupt = {"encoding": "base64", "body": "!!!bad!!!", "bytes": 1,
+                   "sha256": "0" * 64, "complete": True, "http_status": 200}
+        self.assertTrue(cat_cafe.admit_observation(
+            {"operation": "evaluators.list", "status": "ok", "data": None, "capture": corrupt},
+            {}, "read").get("status_inconsistent"))
+        wrong_cap = cat_cafe.Capture(b'{"trace_id":"WRONG"}', True, 200).evidence()
+        self.assertTrue(cat_cafe.admit_observation(
+            {"operation": "traces.get", "status": "ok", "data": {"trace_id": "t"}, "capture": wrong_cap},
+            {"trace_id": "t"}, "read").get("status_inconsistent"))
+        self.assertEqual(cat_cafe.admit_observation(
+            {"operation": "traces.get", "status": "acquired", "data": {"trace_id": "WRONG"},
+             "capture": cat_cafe.Capture(b'{"trace_id":"t"}', True, 200).evidence()},
+            {"trace_id": "t"}, "read")["observed_status"], "failed")
+        bytes_cap = {**cat_cafe.Capture(b'{"trace_id":"t"}', True, 200).evidence(),
+                     "body": base64.b64encode(b'{"trace_id":"t"}')}
+        self.assertEqual(cat_cafe.admit_observation(
+            {"operation": "traces.get", "status": "acquired", "capture": bytes_cap},
+            {"trace_id": "t"}, "read")["observed_status"], "failed")
+        raw_s = b'{"id":"j","status":"completed","scores":[{"metric_name":"\\ud800","score_type":"binary","score":1}]}'
+        self.assertTrue(cat_cafe.admit_observation(
+            {"operation": "jobs.get", "status": "unverified_measurement",
+             "data": json.loads(raw_s), "capture": cat_cafe.Capture(raw_s, True, 200).evidence()},
+            {"job_id": "j"}, "read").get("status_inconsistent"))
+        nan_data = {"id": "j", "status": "completed",
+                    "scores": [{"metric_name": "m", "score_type": "continuous", "score": float("nan")}]}
+        self.assertTrue(cat_cafe.admit_measurement(
+            {"operation": "jobs.get", "status": "unverified_measurement", "data": nan_data},
+            {"job_id": "j"}).get("status_inconsistent"))
+        # Null or omitted http_status must fail closed.
+        no_status_cap = cat_cafe.Capture(b'{"trace_id":"t"}', True, None).evidence()
+        for cap_variant in (no_status_cap, {k: v for k, v in no_status_cap.items() if k != "http_status"}):
+            self.assertEqual(cat_cafe.admit_observation(
+                {"operation": "traces.get", "status": "acquired", "capture": cap_variant},
+                {"trace_id": "t"}, "read")["observed_status"], "failed")
+            self.assertTrue(cat_cafe.admit_observation(
+                {"operation": "traces.get", "status": "ok", "data": {"trace_id": "t"}, "capture": cap_variant},
+                {"trace_id": "t"}, "read").get("status_inconsistent"))
+
+        # 6. interpret_acquired drops preexisting envelope['error'] on success.
+        obs = cat_cafe.admit_observation(
+            {"operation": "calibrate.binary", "status": "acquired", "data": {"counts": {}}, "error": 1.5},
+            {}, "local")
+        self.assertEqual(obs["observed_status"], "ok")
+        self.assertNotIn("observed_error", obs)
+
+        # 7. select_measurements does not partially mutate projection on rejection.
+        proj_data = {"id": "j", "status": "completed",
+                     "scores": [{"metric_name": "m", "score_type": "continuous", "score": 0.5}]}
+        proj = cat_cafe.measurement_projection("jobs.get", proj_data, None)
+        with self.assertRaises(ContractError):
+            cat_cafe.select_measurements(proj, {"m": "valid", "missing": "boom"})
+        self.assertEqual(proj["metrics"]["m"]["status"], "numeric")
+        self.assertEqual(proj["coverage"]["counts"]["numeric"], 1)
+
+        # 8. compare.paired formats exact rationals under lowered sys.set_int_max_str_digits(640).
+        if hasattr(sys, "set_int_max_str_digits"):
+            prev = sys.get_int_max_str_digits()
+            sys.set_int_max_str_digits(640)
+            try:
+                p = cat_cafe.plan("compare.paired", {
+                    "measurement_id": "m", "direction": "higher",
+                    "cases": [{"id": "c1",
+                               "baseline": {"status": "observed", "measurement_id": "m", "score": "1e-700"},
+                               "candidate": {"status": "observed", "measurement_id": "m", "score": "2e-700"}}],
+                })
+                self.assertEqual(p["data"]["rows"][0]["delta"], "1/1" + "0" * 700)
+                self.assertEqual(p["data"]["mean_delta"], "1/1" + "0" * 700)
+            finally:
+                sys.set_int_max_str_digits(prev)
+
+        # 9. NoRedirect preserves 3xx status and capture even with malformed Location header.
+        srv = socket.socket()
+        srv.bind(("127.0.0.1", 0))
+        srv.listen(1)
+        port = srv.getsockname()[1]
+        def serve_once():
+            conn, _ = srv.accept()
+            with conn:
+                conn.recv(4096)
+                body = b'{"id":"job-302"}'
+                conn.sendall(b"HTTP/1.1 302 Found\r\nLocation: http://[::1\r\n"
+                             + f"Content-Length: {len(body)}\r\nConnection: close\r\n\r\n".encode()
+                             + body)
+        t = threading.Thread(target=serve_once, daemon=True)
+        t.start()
+        try:
+            res = execute("jobs.submit", {"body": {"trace_id": "t"}},
+                          Client(f"http://127.0.0.1:{port}", "w", "p"), lambda *_: True)
+            self.assertEqual(res["status"], "effect_unknown")
+            self.assertEqual(res["capture"]["http_status"], 302)
+            self.assertEqual(base64.b64decode(res["capture"]["body"]), b'{"id":"job-302"}')
+        finally:
+            t.join(timeout=5)
+            srv.close()
+
+        # 10. CLI list/describe reject unexpected positional args and flags; duplicate surrogate key prints JSON on UTF-8 stdout.
+        for argv in (["list", "traces.search"], ["list", "--args", "{}"],
+                     ["describe", "traces.search", "--args-file", ""],
+                     ["describe", "traces.search", "--allow-effect"]):
+            out = io.StringIO()
+            with self.subTest(argv=argv), redirect_stdout(out):
+                self.assertEqual(main(argv), 2)
+                self.assertEqual(json.loads(out.getvalue())["status"], "rejected")
+        utf8_out = io.TextIOWrapper(io.BytesIO(), encoding="utf-8", errors="strict")
+        with redirect_stdout(utf8_out), patch("sys.stderr", io.StringIO()):
+            rc = main(["traces.search", "--args", '{"\\ud800":1,"\\ud800":2}'])
+        utf8_out.flush()
+        self.assertEqual(rc, 2)
+        payload = json.loads(utf8_out.buffer.getvalue().decode("utf-8"))
+        self.assertEqual(payload["status"], "rejected")
 
 
 if __name__ == "__main__":

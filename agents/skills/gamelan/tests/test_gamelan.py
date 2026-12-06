@@ -620,10 +620,12 @@ class ContractTests(unittest.TestCase):
         second["fields"][1]["val_expr"] = lit("Research:second")
         emits.append(second)
         payload = cli.encode({"trace_id": "t", "spans": ["x" * 100] * 2000}).encode()
+        class OkResponse(io.BytesIO):
+            status = 200
         with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, ENV, clear=True), \
                 patch.object(cli, "load_cat_cafe", return_value=self.cat), \
                 patch("urllib.request.OpenerDirector.open",
-                      side_effect=lambda *a, **k: io.BytesIO(payload)):
+                      side_effect=lambda *a, **k: OkResponse(payload)):
             path = Path(tmp) / "run.sqlite"
             cli.initialize(path, p)
             view = self.store(path, START, 0)
@@ -1005,10 +1007,12 @@ class ContractTests(unittest.TestCase):
             raw = (b'{"id":"j","status":"completed","revision_id":"r1","scores":['
                    b'{"metric_name":"m","score_type":"continuous","score":' + token +
                    b'}' + extra + b']}')
+            class OkResponse(io.BytesIO):
+                status = 200
             with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, ENV, clear=True), \
                     patch.object(cli, "load_cat_cafe", return_value=self.cat), \
                     patch("urllib.request.OpenerDirector.open",
-                          side_effect=lambda *a, **k: io.BytesIO(raw)):
+                          side_effect=lambda *a, **k: OkResponse(raw)):
                 path = Path(tmp) / "run.sqlite"
                 cli.initialize(path, program)
                 self.store(path, START, 0)
@@ -1099,10 +1103,12 @@ class ContractTests(unittest.TestCase):
         raw = (b'{"trace_id":"t","total_nodes":1,"all_nodes":[{"id":"n1","children":["n2"],'
                b'"status_message":null,"raw_attributes":{"gen_ai.request.temperature":0.70,'
                b'"gen_ai.request.model":"m"}}]}')
+        class OkResponse(io.BytesIO):
+            status = 200
         with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, ENV, clear=True), \
                 patch.object(cli, "load_cat_cafe", return_value=self.cat), \
                 patch("urllib.request.OpenerDirector.open",
-                      side_effect=lambda *a, **k: io.BytesIO(raw)):
+                      side_effect=lambda *a, **k: OkResponse(raw)):
             path = Path(tmp) / "run.sqlite"
             cli.initialize(path, program)
             view = self.store(path, START, 0)
@@ -1127,7 +1133,7 @@ class ContractTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, ENV, clear=True), \
                 patch.object(cli, "load_cat_cafe", return_value=self.cat), \
                 patch("urllib.request.OpenerDirector.open",
-                      side_effect=lambda *a, **k: io.BytesIO(integer_raw)):
+                      side_effect=lambda *a, **k: OkResponse(integer_raw)):
             path = Path(tmp) / "run.sqlite"
             cli.initialize(path, program)
             self.store(path, START, 0)
@@ -2063,17 +2069,159 @@ class ContractTests(unittest.TestCase):
         with self.subTest(path="assimilate_db"):
             db = sqlite3.connect(":memory:")
             try:
-                run = cli.initialize_db(db, cli.Machine(prog, "run1"))["run"]
-                cli.execute_db(db, {"op": "event", "tag": "Start", "data": {}}, 0)
-                cli.execute_db(db, {"op": "claim", "id": "1.0"}, 1)
-                rid = cli.stage(db, {"op": "resolve", "run": run, "id": "1.0",
-                                     "outcome": "succeeded", "result": {"ok": True}, "receipt": "r1"}, 2)
-                with patch.object(cli, "derive_interpretation", return_value={"bad": 0.5}):
-                    with self.assertRaises(ValueError):
+                p_cat = self.cat_program("calibrate.binary", {"cases": []})
+                run = cli.initialize_db(db, cli.Machine(p_cat, "run1"))["run"]
+                cli.execute_db(db, START, 0)
+                cli.execute_db(db, {"op": "claim", "id": "1.0",
+                                    "binding": {"effect": "local", "scope": None, "authorization": None}}, 1)
+                env_json = cli.encode({"operation": "calibrate.binary", "status": "ok", "data": {"counts": {}}})
+                rid = cli.stage(db, {"op": "cat-observe", "run": run, "id": "1.0",
+                                     "receipt": "r1", "envelope_json": env_json}, 2)
+                bad_interp = {"contract": cli.INTERPRETATION_CONTRACT,
+                              "envelope_sha256": cli.evidence_ref(env_json)["sha256"],
+                              "bad": 0.5}
+                with patch.object(cli, "derive_interpretation", return_value=bad_interp):
+                    with self.assertRaisesRegex(ValueError, f"receipt {rid} remains pending"):
                         cli.assimilate_db(db, through=rid)
                 self.assertEqual([e["id"] for e in cli.pending_receipts(db)], [rid])
             finally:
                 db.close()
+
+    def test_epoch1_admission_scope_bounds_summary_and_cli_boundaries(self):
+        prog = cli.read(ROOT / "assets" / "two-researchers.json")
+
+        # 1. encode_admitted rejects non-string dict keys, tuples, and adjacent UTF-16 surrogate pairs.
+        for label, bad in (("int_keys", {2: "b", 10: "a"}), ("bool_key", {True: "a"}),
+                           ("tuple", (1, 2)), ("surrogate_pair", "\ud800\udc00"),
+                           ("surrogate_pair_key", {"\ud800\udc00": 1})):
+            with self.subTest(case=label), self.assertRaises(ValueError):
+                cli.encode_admitted(bad)
+
+        # prepare_cat_cafe rejects non-string dict keys in authorization['arguments'].
+        req = {"type": "Research", "key": "Research:1", "operation": "jobs.submit",
+               "arguments": {"body": {"trace_id": "t", "meta": {"1": "a"}}}}
+        with patch.dict(os.environ, ENV, clear=True):
+            auth = {"run": "r1", "occurrence": "1.0", "operation": "jobs.submit",
+                    "scope": SCOPE, "arguments": {"body": {"trace_id": "t", "meta": {1: "a"}}}}
+            with self.assertRaises(ValueError):
+                cli.prepare_cat_cafe(self.cat, "r1", "1.0", req, auth)
+
+        # 2. validate_scope rejects non-canonical origins (including trailing slash) and bad workspace/project.
+        for bad_scope in (
+            {"origin": "http://localhost/", "workspace": "w", "project": "p"},
+            {"origin": "http://LOCALHOST:8000", "workspace": "w", "project": "p"},
+            {"origin": "https://example.com:443", "workspace": "w", "project": "p"},
+            {"origin": "https://example.com/api", "workspace": "w", "project": "p"},
+            {"origin": "ftp://example.com", "workspace": "w", "project": "p"},
+            {"origin": "http://0.0.0.0:8000", "workspace": "w", "project": "p"},
+            {"origin": "https://example.invalid", "workspace": " w ", "project": "p"},
+            {"origin": "https://example.invalid", "workspace": "w", "project": "a/b"},
+        ):
+            with self.subTest(scope=bad_scope), self.assertRaises(ValueError):
+                cli.validate_scope(bad_scope)
+
+        # 3. derive_interpretation enforces 640-digit / 128-level capture bounds independently of int_max_str_digits.
+        if hasattr(sys, "set_int_max_str_digits"):
+            p_job = self.cat_program("jobs.get", {"job_id": "j"})
+            raw_big = (b'{"id":"j","status":"completed","scores":'
+                       b'[{"metric_name":"m","score_type":"continuous","score":0.5}],"extra":'
+                       + b"9" * 700 + b"}")
+            cap = self.cat.Capture(raw_big, True, 200).evidence()
+            env_json = cli.encode({"operation": "jobs.get", "scope": {"workspace": "w", "project": "p"},
+                                   "status": "acquired", "capture": cap,
+                                   "measurement_projection": {"forged": True}})
+            trace = [START,
+                     {"op": "claim", "id": "1.0", "binding": {"effect": "read", "scope": SCOPE, "authorization": None}},
+                     {"op": "cat-observe", "run": "fixed", "id": "1.0", "receipt": "r", "envelope_json": env_json}]
+            prev = sys.get_int_max_str_digits()
+            try:
+                sys.set_int_max_str_digits(640)
+                v640 = cli.simulate(p_job, trace, run="fixed", cat_module=self.cat)
+                sys.set_int_max_str_digits(4300)
+                v4300 = cli.simulate(p_job, trace, run="fixed", cat_module=self.cat)
+            finally:
+                sys.set_int_max_str_digits(prev)
+            self.assertEqual(v640, v4300)
+
+        # 4. Precedence between capture_integrity and retain_reason matches between derive_interpretation and cat_observation.
+        bad_cap = {**self.cat.Capture(b'{"id":"j","status":"completed"}', True, 200).evidence(), "sha256": "0" * 64}
+        bad_env = cli.encode({"operation": "jobs.get", "scope": {"workspace": "w", "project": "p"},
+                              "status": "unverified_measurement",
+                              "data": {"id": "j", "status": "completed"}, "capture": bad_cap})
+        item = {"request": {"operation": "jobs.get", "arguments": {"job_id": "j"}},
+                "binding": {"effect": "read", "scope": SCOPE, "authorization": None}}
+        op_obs = {"op": "cat-observe", "envelope_json": bad_env}
+        interp = cli.derive_interpretation(op_obs, item, cat_module=self.cat, retain_reason="unsafe")
+        res, _ = cli.cat_observation(item, bad_env, interp)
+        self.assertEqual(res["error"], "CAT Cafe capture integrity mismatch")
+        self.assertEqual(res.get("projection_rejected"), "capture integrity mismatch")
+
+        # 5. cat_summary rejects >64-bit ints and mistyped capture fields.
+        _, summary = cli.cat_observation(
+            {"request": {"operation": "traces.get", "arguments": {"trace_id": "t"}},
+             "binding": {"effect": "read", "scope": SCOPE, "authorization": None}},
+            cli.encode({"operation": "traces.get", "scope": {"workspace": "w", "project": "p"},
+                        "status": "failed",
+                        "capture": {"bytes": True, "sha256": 10**25, "complete": "no", "http_status": 2**63}}),
+            {"contract": cli.INTERPRETATION_CONTRACT,
+             "envelope_sha256": cli.evidence_ref(cli.encode({
+                 "operation": "traces.get", "scope": {"workspace": "w", "project": "p"},
+                 "status": "failed",
+                 "capture": {"bytes": True, "sha256": 10**25, "complete": "no", "http_status": 2**63}}))["sha256"]})
+        self.assertEqual(summary["capture"], {})
+        cli.decode(cli.encode(summary))
+
+        # 6. write_private unlinks partial O_EXCL file on write failure.
+        with tempfile.TemporaryDirectory() as tmp:
+            out_path = Path(tmp) / "out.json"
+            class FailingWriter:
+                def __init__(self, fd):
+                    self.fd = fd
+                def __enter__(self):
+                    return self
+                def __exit__(self, *a):
+                    os.close(self.fd)
+                def write(self, _data):
+                    raise OSError("disk full")
+            with patch.object(cli.os, "fdopen", side_effect=lambda fd, mode: FailingWriter(fd)):
+                with self.assertRaises(OSError):
+                    cli.write_private(out_path, {"a": 1})
+            self.assertFalse(out_path.exists())
+
+        # 7. stage() validates dict/str op as ValueError; execute_db enforces expected_run on receipts and inspect.
+        db = sqlite3.connect(":memory:")
+        try:
+            cli.initialize_db(db, cli.Machine(prog, "run_actual"))
+            for bad_op in ({}, None, [], {"op": []}):
+                with self.assertRaises(ValueError):
+                    cli.stage(db, bad_op, 0)
+            with self.assertRaises(ValueError):
+                cli.execute_db(db, {"op": []}, 0)
+            with self.assertRaisesRegex(ValueError, "run identity changed"):
+                cli.execute_db(db, expected_run="run_other")
+            cli.execute_db(db, START, 0)
+            cli.execute_db(db, {"op": "claim", "id": "1.0"}, 1)
+            with self.assertRaisesRegex(ValueError, "run identity changed"):
+                cli.execute_db(db, {"op": "resolve", "run": "run_actual", "id": "1.0",
+                                    "outcome": "succeeded", "result": {}, "receipt": "r1"},
+                               2, expected_run="run_other")
+        finally:
+            db.close()
+
+        # 8. CLI --authorization containing JSON null fails closed on read/local ops.
+        with tempfile.TemporaryDirectory() as tmp:
+            run_path = Path(tmp) / "run.sqlite"
+            null_auth = Path(tmp) / "null.json"
+            null_auth.write_text("null", encoding="utf-8")
+            cli.initialize(run_path, cli.read(ROOT / "assets" / "calibration.json"))
+            self.store(run_path, cli.read(ROOT / "assets" / "calibration.start.json"), 0)
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                rc = cli.main(["cat-cafe", str(run_path), "--revision", "1", "--id", "1.0",
+                               "--cat-cafe-dir", str(CAT_DIR), "--authorization", str(null_auth)])
+            self.assertEqual(rc, 1)
+            self.assertEqual(cli.decode(out.getvalue())["status"], "error")
+            self.assertEqual(cli.stored(run_path)["revision"], 1)
 
     def test_parser(self):
         for text in ('{"a":1,"a":2}', '{"a":1.0}', '{"a":9223372036854775808}'):

@@ -1935,7 +1935,8 @@ class ServerTests(unittest.TestCase):
             out = io.StringIO()
             with patch.object(server, target, side_effect=AttributeError("boom")), \
                     contextlib.redirect_stdout(out):
-                self.assertEqual(server.main([command, "--data-dir", str(self.data)]), 1, command)
+                argv = [command] if command == "reservations" else [command, "--data-dir", str(self.data)]
+                self.assertEqual(server.main(argv), 1, command)
             self.assertEqual(json.loads(out.getvalue()),
                              {"status": "error", "message": "unexpected AttributeError: boom"}, command)
 
@@ -2334,6 +2335,219 @@ class ServerTests(unittest.TestCase):
         with patch.object(server.sys, "platform", "win32"):
             with self.assertRaisesRegex(server.ServerError, "no pinned CAT Cafe release"):
                 server.target()
+
+    def test_epoch1_domain_reservation_nul_and_surrogate_boundaries(self):
+        # 1. reservation_directory does not depend on ambient state_home() / Path.home() / symlink basename.
+        domain = server.observation_domain()
+        ep_dir = server.endpoint_directory(domain)
+        renamed = ep_dir.parent.parent.parent / "custom-link-name" / "endpoint-reservations" / ep_dir.name
+        state = {"domain": domain, "endpoint_directory": str(renamed)}
+        with patch.object(server, "state_home", side_effect=AssertionError("must not read ambient state_home")), \
+                patch.object(server.Path, "home", side_effect=RuntimeError("no home")):
+            self.assertEqual(server.reservation_directory(state), renamed)
+
+        # 2. Embedded NUL bytes rejected cleanly as ServerError (never bare ValueError).
+        nul_ep = str(ep_dir).replace("endpoint-reservations", "x\x00y/endpoint-reservations")
+        with self.assertRaises(server.ServerError):
+            server.reservation_directory({"domain": domain, "endpoint_directory": nul_ep})
+        self.assertFalse(server.reservation_identified({"domain": domain, "endpoint_directory": nul_ep}))
+        with self.assertRaises(server.ServerError):
+            server.canonical_data_dir("/tmp/bad\x00dir")
+        with self.assertRaises(server.ServerError):
+            server.nonblank_path("/tmp/bad\x00.tar.gz", "--archive")
+
+        # 3. reconcile refuses live same-domain server even if endpoint_directory is malformed,
+        #    and fails closed if observation_domain() raises.
+        started = server.start(self.data, free_ports(), self.archive)
+        try:
+            live = server.read_state(self.data)
+            damaged = {**live, "endpoint_directory": 7}
+            server.atomic_json(self.data / "server.json", damaged)
+            self.assertFalse(server.same_domain(damaged))
+            with self.assertRaisesRegex(server.ServerError, "still observable|owned and running"):
+                server.reconcile(self.data, "attempt on live", expected_record=server.record_digest(damaged))
+            self.assertIsNotNone(server.read_state(self.data))
+            server.atomic_json(self.data / "server.json", live)
+            with patch.object(server, "observation_domain", side_effect=server.ServerError("procfs mismatch")):
+                with self.assertRaisesRegex(server.ServerError, "observation domain unavailable"):
+                    server.reconcile(self.data, "attempt without domain",
+                                     expected_record=server.record_digest(live))
+            self.assertIsNotNone(server.read_state(self.data))
+        finally:
+            server.stop(self.data)
+
+        # 4. Lone UTF-16 surrogates in generation or binary never leak bare UnicodeEncodeError.
+        self.assertEqual(server.launch_token_carriers("\ud800"), [])
+        self.assertFalse(server.carries_launch(os.getpid(), "\ud800"))
+        surrogate_state = {"domain": domain, "phase": "starting", "pid": None,
+                           "data_dir": str(self.data), "generation": "\ud800",
+                           "binary": "/tmp/\ud800/catcafe"}
+        self.assertIsNone(server.interrupted_launch_witness(surrogate_state))
+
+        # 5. interrupted_launch_witness rejects empty or relative binary on macOS.
+        for bad_bin in ("", "   ", "relative/catcafe"):
+            rec = {"domain": domain, "phase": "starting", "pid": os.getpid(),
+                   "data_dir": str(self.data), "generation": "g", "binary": bad_bin}
+            with patch.object(server, "process_identity",
+                              return_value={"pgid": os.getpid(), "started": "Mon Jan 1 00:00:00 2026",
+                                            "command": "/usr/bin/python3 /tmp/relative/catcafe"}), \
+                    patch.object(server, "carries_launch", return_value=True):
+                self.assertIsNone(server.interrupted_launch_witness(rec), repr(bad_bin))
+
+        # 6. linux_stat preserves raw start_ticks without str(int(...)) normalization.
+        fake_stat = b"4242 (catcafe) S 1 4242 " + b"0 " * 16 + b"033 0\n"
+        with patch.object(server.Path, "read_bytes", return_value=fake_stat):
+            self.assertEqual(server.linux_stat(4242)["start_ticks"], "033")
+
+        # 7. cache_home expands ~ and both XDG_*_HOME reject blank/relative paths.
+        with patch.dict(os.environ, {"XDG_CACHE_HOME": "~/mycache"}):
+            self.assertEqual(server.cache_home(), (Path.home() / "mycache" / "cat-cafe-skill").resolve())
+        for var in ("XDG_CACHE_HOME", "XDG_STATE_HOME"):
+            fn = server.cache_home if var == "XDG_CACHE_HOME" else server.state_home
+            for bad in ("   ", "relative/path", "/tmp/a\x00b"):
+                with self.subTest(var=var, bad=bad), patch.object(server.os, "environ", {var: bad}):
+                    with self.assertRaisesRegex(server.ServerError, var):
+                        fn()
+
+    def test_epoch1_env_encode_error_launched_ours_status_and_validation(self):
+        # 1. env_boundary emits ASCII false on stdout and non-empty diagnostic on strict stderr on UnicodeEncodeError.
+        ascii_out = io.TextIOWrapper(io.BytesIO(), encoding="ascii", errors="strict")
+        ascii_err = io.TextIOWrapper(io.BytesIO(), encoding="ascii", errors="strict")
+        started = server.start(self.data, free_ports(), self.archive)
+        try:
+            with patch.dict(os.environ, {"NO_PROXY": "caf\u00e9.local"}), \
+                    contextlib.redirect_stdout(ascii_out), contextlib.redirect_stderr(ascii_err):
+                rc = server.main(["env", "--data-dir", str(self.data)])
+            ascii_out.flush()
+            ascii_err.flush()
+            self.assertEqual(rc, 1)
+            self.assertEqual(ascii_out.buffer.getvalue(), b"false\n")
+            self.assertIn(b"caf\\xe9.local", ascii_err.buffer.getvalue())
+
+            # 2. ours() rejects unsettled records even when phase == "running".
+            live = server.read_state(self.data)
+            self.assertTrue(server.ours(live))
+            self.assertFalse(server.ours({**live, "unsettled": {"reason": "x", "at": "t"}}))
+
+            # 3. managed_source() checks require_launch_metadata and names server.json.
+            bad_meta = {**live, "log": ""}
+            server.atomic_json(self.data / "server.json", bad_meta)
+            with self.assertRaisesRegex(server.ServerError, "server\\.json"):
+                server.managed_source(self.data, started["url"], check_health=False)
+            server.atomic_json(self.data / "server.json", live)
+
+            # 4. start_locked() rejects already-running server with different version.
+            old_ver = {**live, "version": "v0.10.0"}
+            server.atomic_json(self.data / "server.json", old_ver)
+            with patch.object(server, "healthy", return_value=True):
+                with self.assertRaisesRegex(server.ServerError, "different configuration"):
+                    server.start(self.data, live["ports"], self.archive)
+            server.atomic_json(self.data / "server.json", live)
+
+            # 5. status() fails closed on damaged store/identity.json even when healthy() is False or phase == starting.
+            ident = self.data / "store" / "identity.json"
+            orig_ident = ident.read_bytes()
+            try:
+                ident.write_text("{damaged")
+                with patch.object(server, "healthy", return_value=False):
+                    with self.assertRaisesRegex(server.ServerError, "identity\\.json"):
+                        server.status(self.data)
+                server.atomic_json(self.data / "server.json", {**live, "phase": "starting"})
+                with self.assertRaisesRegex(server.ServerError, "identity\\.json"):
+                    server.status(self.data)
+            finally:
+                ident.write_bytes(orig_ident)
+                server.atomic_json(self.data / "server.json", live)
+        finally:
+            server.stop(self.data)
+
+        # 6. alive() never reports a live PID stopped based on an already-reaped LAUNCHED handle.
+        class AlreadyReaped:
+            returncode = 0
+            _cat_cafe_generation = "gen-old"
+            def poll(self):
+                return 0
+        try:
+            with patch.object(server.os, "kill", return_value=None):
+                server.LAUNCHED[4242] = AlreadyReaped()
+                self.assertTrue(server.alive(4242))
+                self.assertNotIn(4242, server.LAUNCHED)
+                server.LAUNCHED[4242] = AlreadyReaped()
+                self.assertTrue(server.alive(4242, generation="gen-other"))
+                server.LAUNCHED[4242] = AlreadyReaped()
+                self.assertFalse(server.alive(4242, generation="gen-old"))
+                # Different generation is ignored without polling.
+                class OtherGen:
+                    returncode = None
+                    _cat_cafe_generation = "gen-other"
+                    def poll(self):
+                        raise AssertionError("must not poll another generation")
+                server.LAUNCHED[4242] = OtherGen()
+                self.assertTrue(server.alive(4242, generation="gen-mine"))
+        finally:
+            server.LAUNCHED.pop(4242, None)
+
+        # 7. reserve_endpoints() rejects a second launch for same data_dir or store_id on alternate ports.
+        domain = server.observation_domain()
+        ep = str(server.endpoint_directory(domain))
+        r1 = {"domain": domain, "data_dir": str(self.data), "store_id": "a" * 32,
+              "generation": "g1", "ports": free_ports(), "endpoint_directory": ep}
+        r2 = {**r1, "generation": "g2", "ports": free_ports()}
+        server.reserve_endpoints(r1)
+        try:
+            with self.assertRaisesRegex(server.ServerError, "reserved by"):
+                server.reserve_endpoints(r2)
+        finally:
+            server.release_endpoints(r1)
+
+        # 8. Upfront validation: non-bool providers, blank archive, bool/non-numeric/huge timeouts, no mkdir on reconcile.
+        absent = self.data.parent / "never-created"
+        for bad_providers in ("false", 1, 0, None):
+            with self.subTest(providers=bad_providers), self.assertRaisesRegex(server.ServerError, "boolean"):
+                server.start(absent, free_ports(), self.archive, providers=bad_providers)
+        with self.assertRaisesRegex(server.ServerError, "--archive is empty"):
+            server.start(absent, free_ports(), archive="   ")
+        self.assertFalse(absent.exists())
+        for bad_t in (True, False, "5", None, 10**400, -1, 601, float("nan")):
+            with self.subTest(timeout=bad_t):
+                with self.assertRaises(server.ServerError):
+                    server.admission_deadline(bad_t)
+                with self.assertRaises(server.ServerError):
+                    server.status(absent, admission_timeout=bad_t)
+                with self.assertRaises(server.ServerError):
+                    server.stop(absent, admission_timeout=bad_t)
+        with self.assertRaises(server.ServerError):
+            server.start(absent, free_ports(), self.archive, timeout=True)
+        with self.assertRaises(server.ServerError):
+            server.stop(absent, timeout=10**400)
+        # reconcile validates admission_timeout before mkdir even for matching orphan reservation.
+        orphan_dir = self.data.parent / "orphan-dir"
+        r_orph = {"domain": domain, "data_dir": str(orphan_dir), "store_id": "b" * 32,
+                  "generation": "go", "ports": free_ports(), "endpoint_directory": ep}
+        server.reserve_endpoints(r_orph)
+        try:
+            group, = [g for g in server.reservations()["reservations"] if g["owner"]["generation"] == "go"]
+            with self.assertRaises(server.ServerError):
+                server.reconcile(orphan_dir, "ended", expected_reservation=group["reservation_sha256"],
+                                 admission_timeout=-1)
+            self.assertFalse(orphan_dir.exists())
+        finally:
+            server.release_endpoints(r_orph)
+
+        # 9. Flat CLI rejects inapplicable flags per command (exit 2).
+        for argv in (["stop", "--data-dir", str(self.data), "--expected-record", "0" * 64],
+                     ["stop", "--http-port", "9000"],
+                     ["status", "--enable-providers"],
+                     ["reservations", "--data-dir", str(self.data)]):
+            with self.subTest(argv=argv), contextlib.redirect_stdout(io.StringIO()), \
+                    contextlib.redirect_stderr(io.StringIO()):
+                with self.assertRaises(SystemExit) as cm:
+                    server.main(argv)
+                self.assertEqual(cm.exception.code, 2)
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(server.main(["env", "--http-port", "9000"]), 2)
+        self.assertEqual(out.getvalue(), "false\n")
 
 
 if __name__ == "__main__":
