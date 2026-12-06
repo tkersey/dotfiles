@@ -76,10 +76,17 @@ def default_data_dir():
     return state_home() / VERSION
 
 
+def nonblank_path(value, label):
+    if not (isinstance(value, (str, os.PathLike)) and isinstance(os.fspath(value), str) and
+            os.fspath(value).strip()):
+        raise ServerError(f"{label} is empty")
+    return value
+
+
 def canonical_data_dir(data):
     """The one identity of a data directory: every command and the record's
     data_dir name it this way."""
-    return Path(data).expanduser().resolve()
+    return Path(nonblank_path(data, "--data-dir")).expanduser().resolve()
 
 
 def target():
@@ -379,10 +386,17 @@ def release_endpoints(state):
     # established non-launch or termination. Never release another launch.
     if "endpoint_directory" not in state:
         return
-    directory = reservation_directory(state)
+    record = Path(state["data_dir"]) / "server.json" if isinstance(state.get("data_dir"), str) else "server.json"
+    try:
+        directory = reservation_directory(state)
+    except (ServerError, KeyError, TypeError, ValueError) as exc:
+        raise ServerError(f"invalid record {record}: {exc}") from exc
     if not existing_directory(directory):
         return
-    owner = reservation_owner(state)
+    try:
+        owner = reservation_owner(state)
+    except (ServerError, KeyError, TypeError, ValueError) as exc:
+        raise ServerError(f"invalid record {record}: {exc}") from exc
     try:
         with locked(directory / ".lock", deadline=admission_deadline(ADMISSION_TIMEOUT)):
             records = endpoint_records(directory)
@@ -421,10 +435,8 @@ def verify_install(home, expected):
 
 def install(archive=None):
     """Publish one verified archive and members; verify bytes again on reuse."""
-    if archive is not None and not (
-            isinstance(archive, (str, os.PathLike)) and isinstance(os.fspath(archive), str) and
-            os.fspath(archive).strip()):
-        raise ServerError("--archive is empty")
+    if archive is not None:
+        nonblank_path(archive, "--archive")
     system, machine = target()
     expected = ARCHIVES[(system, machine)]
     # Distinguish this layout from the old marker-only experimental cache.
@@ -481,6 +493,11 @@ def endpoints(state):
 
 
 def describe(state, status="running"):
+    record = Path(state["data_dir"]) / "server.json" if isinstance(state.get("data_dir"), str) else "server.json"
+    required = ("version", "pid", "store_id", "provider_enabled", "data_dir", "log")
+    if (not valid_ports(state.get("ports")) or any(k not in state for k in required) or
+            not isinstance(state["data_dir"], str) or not isinstance(state["store_id"], str)):
+        raise ServerError(f"invalid record {record}: missing or invalid launch metadata")
     where = endpoints(state)
     env = {"CAT_CAFE_URL": where["url"], "CAT_CAFE_WORKSPACE": WORKSPACE,
            "CAT_CAFE_PROJECT": PROJECT, "CAT_CAFE_MANAGED_DATA": state["data_dir"],
@@ -576,7 +593,7 @@ def ps(pid, *columns):
 LAUNCHED = {}
 
 
-def reap_launched(pid):
+def reap_launched(pid, generation=None):
     """Once exit is established, reap our child (if it is one) and forget it.
 
     Its last threads may still be exiting (Linux shows a zombie leader before
@@ -585,10 +602,13 @@ def reap_launched(pid):
     """
     launched = LAUNCHED.get(pid) if valid_pid(pid) else None
     if launched is not None:
+        recorded = getattr(launched, "_cat_cafe_generation", None)
+        if recorded is not None and generation != recorded:
+            return
         with contextlib.suppress(subprocess.TimeoutExpired):
             launched.wait(timeout=5)
         if launched.returncode is not None:
-            del LAUNCHED[pid]
+            LAUNCHED.pop(pid, None)
 
 
 def alive(pid):
@@ -1049,6 +1069,8 @@ def start_locked(data, ports, archive, timeout, providers):
     if state:
         observed = persist_witness(data, state)
         if observed == "owned":
+            if not valid_ports(state.get("ports")):
+                raise ServerError(f"invalid record {data / 'server.json'}: invalid ports")
             if state["ports"] != ports or state.get("provider_enabled") != providers:
                 raise ServerError("server already runs with different configuration; stop it first")
             if (record_phase(state) == "starting" and state.get("store_id") == store_identity(data)
@@ -1110,6 +1132,7 @@ def start_locked(data, ports, archive, timeout, providers):
                 spawn_uncertain = True  # interrupted, perhaps after the fork
                 raise
         state["pid"] = process.pid
+        process._cat_cafe_generation = state["generation"]
         LAUNCHED[process.pid] = process
         deadline = time.monotonic() + timeout
         # Retain the successful spawn before attempting its interpretation.
@@ -1159,6 +1182,7 @@ def start_locked(data, ports, archive, timeout, providers):
         try:
             if process is not None:
                 state["pid"] = process.pid
+                process._cat_cafe_generation = state["generation"]
                 LAUNCHED.setdefault(process.pid, process)
                 if process.poll() is None:
                     # Its own session's group, so a plugin it spawned is not
@@ -1308,7 +1332,13 @@ def retire_launch(data, state, *, release=True):
     endpoints and delete its record. Returns {} when settled, else the
     unsettled report."""
     settled = end_launch_group(state)
-    reap_launched(state.get("pid"))
+    if same_domain(state):
+        try:
+            is_superseded = superseded(state)
+        except (OSError, ValueError, KeyError):
+            is_superseded = False
+        if not is_superseded:
+            reap_launched(state.get("pid"), state.get("generation"))
     if release and settled:
         release_endpoints(state)
     return settle_record(data, state, settled)
@@ -1570,7 +1600,7 @@ def status(data, *, admission_timeout=ADMISSION_TIMEOUT):
             return {"status": "stopped", "data_dir": str(data), **on_disk,
                     **({"launch_group": "unsettled"} if unsettled_mark(state) else {})}
         return {**describe(state, "running" if record_phase(state) == "running" and healthy(state) and
-                        store_identity(data) == state["store_id"] else "unhealthy"), **on_disk}
+                        store_identity(data) == state.get("store_id") else "unhealthy"), **on_disk}
 
 
 def build_parser(lenient=False):
@@ -1648,11 +1678,8 @@ def run(raw):
         parser.error("unrecognized arguments: " + " ".join(extras))
     data = None
     try:
-        if args.data_dir is not None and not args.data_dir.strip():
-            # An unset variable must not silently select the default server.
-            raise ServerError("--data-dir is empty")
-        if args.archive is not None and not args.archive.strip():
-            raise ServerError("--archive is empty")
+        if args.archive is not None:
+            nonblank_path(args.archive, "--archive")
         data = canonical_data_dir(default_data_dir() if args.data_dir is None else args.data_dir)
         ports = {label: getattr(args, label + "_port") for label in PORTS}
         if args.command == "start":

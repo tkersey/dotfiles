@@ -847,6 +847,10 @@ def plan(name, args, client=None):
     """
     contract = describe(name)
     validate(args, contract["arguments"])
+    try:
+        canonical(args).encode("utf-8")
+    except UnicodeEncodeError as exc:
+        raise ContractError("arguments must be valid Unicode text") from exc
     if name in LOCAL:
         return {"operation": name, "effect": "local", "data": local(name, args)}
     op = OPERATIONS[name]

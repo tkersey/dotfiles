@@ -690,6 +690,21 @@ class Tests(unittest.TestCase):
         for name in ("cat_cafe.py", "server.py"):
             self.assertIn('# requires-python = ">=3.11"', (scripts / name).read_text().splitlines()[:5])
 
+    def test_plan_rejects_lone_utf16_surrogates_locally(self):
+        client = Client("http://127.0.0.1:8000", "w", "p")
+        with self.assertRaises(ContractError):
+            plan("calibrate.binary", {"cases": [{"id": "\ud800", "reference": "pass", "candidate": "fail"}]})
+        with self.assertRaises(ContractError):
+            plan("compare.paired", {"measurement_id": "\ud800", "direction": "higher", "cases": []})
+        with self.assertRaises(ContractError):
+            plan("jobs.get", {"job_id": "j1", "expected_revision_id": "\ud800"}, client)
+        out = io.StringIO()
+        with redirect_stdout(out):
+            code = main(["calibrate.binary", "--args",
+                         '{"cases":[{"id":"\\ud800","reference":"pass","candidate":"fail"}]}'])
+        self.assertEqual(code, 2)
+        self.assertEqual(json.loads(out.getvalue())["status"], "rejected")
+
     def test_client_refuses_insecure_credentials(self):
         with self.assertRaises(ContractError):
             Client("http://example.com", "w", "p", "token")

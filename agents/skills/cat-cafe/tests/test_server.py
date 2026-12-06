@@ -2174,6 +2174,69 @@ class ServerTests(unittest.TestCase):
         finally:
             server.stop(self.data)
 
+    def test_damaged_owned_and_release_records_name_server_json(self):
+        self.data.mkdir(mode=0o700)
+        record_path = self.data / "server.json"
+        domain = server.observation_domain()
+        # Owned record missing ports / metadata fields must fail naming server.json, not bare KeyError/TypeError.
+        ports = free_ports()
+        for bad, check_start in (
+            ({"pid": 4242, "data_dir": str(self.data), "domain": domain, "phase": "running"}, True),
+            ({"pid": 4242, "data_dir": str(self.data), "domain": domain, "phase": "running", "ports": {}}, True),
+            ({"pid": 4242, "data_dir": str(self.data), "domain": domain, "phase": "running", "ports": None}, True),
+            ({"pid": 4242, "data_dir": str(self.data), "domain": domain, "phase": "running", "ports": ports}, False),
+        ):
+            server.atomic_json(record_path, bad)
+            with self.subTest(bad=sorted(bad)), patch.object(server, "ownership", return_value="owned"):
+                with self.assertRaisesRegex(server.ServerError, re.escape(str(record_path))):
+                    server.status(self.data)
+                if check_start:
+                    with self.assertRaisesRegex(server.ServerError, re.escape(str(record_path))):
+                        server.start(self.data, ports, self.archive)
+        # Exited record carrying endpoint_directory without store_id/generation must name server.json on release.
+        ep_dir = server.endpoint_directory(domain)
+        ep_dir.mkdir(parents=True, exist_ok=True)
+        incomplete = {"pid": 4242, "data_dir": str(self.data), "domain": domain,
+                      "endpoint_directory": str(ep_dir), "phase": "running"}
+        server.atomic_json(record_path, incomplete)
+        with patch.object(server, "ownership", return_value="stopped"):
+            with self.assertRaisesRegex(server.ServerError, re.escape(str(record_path))):
+                server.stop(self.data)
+
+    def test_retire_launch_skips_reaping_foreign_or_superseded_or_other_generation(self):
+        self.data.mkdir(mode=0o700)
+        class LiveHandle:
+            returncode = None
+            _cat_cafe_generation = "live-gen"
+            def wait(self, timeout=None):
+                raise AssertionError("must not wait on unrelated LAUNCHED handle")
+        handle = LiveHandle()
+        server.LAUNCHED[4242] = handle
+        try:
+            foreign = {"pid": 4242, "data_dir": str(self.data), "generation": "old-gen",
+                       "domain": {"platform": "other"}, "unsettled": {"reason": "x", "at": "t"}}
+            server.atomic_json(self.data / "server.json", foreign)
+            server.retire_launch(self.data, foreign, release=False)
+            self.assertIs(server.LAUNCHED.get(4242), handle)
+            same = {"pid": 4242, "data_dir": str(self.data), "generation": "old-gen",
+                    "domain": server.observation_domain()}
+            server.atomic_json(self.data / "server.json", same)
+            with patch.object(server, "superseded", return_value=True):
+                server.retire_launch(self.data, same, release=False)
+            self.assertIs(server.LAUNCHED.get(4242), handle)
+            server.atomic_json(self.data / "server.json", same)
+            with patch.object(server, "superseded", return_value=False), \
+                    patch.object(server, "end_launch_group", return_value=True):
+                server.retire_launch(self.data, same, release=False)
+            self.assertIs(server.LAUNCHED.get(4242), handle)
+        finally:
+            server.LAUNCHED.pop(4242, None)
+
+    def test_canonical_data_dir_rejects_empty_and_blank_paths(self):
+        for bad in ("", "   ", Path("   ")):
+            with self.subTest(bad=bad), self.assertRaisesRegex(server.ServerError, "--data-dir is empty"):
+                server.canonical_data_dir(bad)
+
     def test_unsupported_platform_is_reported(self):
         with patch.object(server.sys, "platform", "win32"):
             with self.assertRaisesRegex(server.ServerError, "no pinned CAT Cafe release"):
