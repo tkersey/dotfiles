@@ -260,13 +260,13 @@ function check(src) {
     'binds_exact_reviewable_head','held_screen_blocks_epoch_before_maximum',
     'final_screen_unresolved_findings_fold_with_epoch'])
     assert.equal(screenPolicy[key],true,key);
-  assert.equal(policy.contract_id,'actuating-review-contract-v36');
+  assert.equal(policy.contract_id,'actuating-review-contract-v37');
   assert.equal(policy.construction_selection.reasoning_sequence_required,false);
   assert.equal(policy.construction_selection.metanoetic_before_universalist_when_triggered,false);
   assert.equal(policy.universalist_compilation.nomination_result_required,false);
   assert.equal(policy.universalist_compilation.nomination_is_executed_proof,false);
   assert.equal(policy.efficacy.policy_unit_tests_prove_model_efficacy,false);
-  assert.equal(contract.skill.source_fingerprint,'actuating-construction-core-v61');
+  assert.equal(contract.skill.source_fingerprint,'actuating-construction-core-v62');
   const clauses=Object.fromEntries(contract.clauses.map(c=>[c.clause_id,c]));
   assert(clauses['ACT-IMPLEMENT-ENTRY-001'].success_signals.some(s=>s.includes('without a fixed reasoning sequence')));
   const initial=clauses['ACT-IMPLEMENT-ENTRY-001'];
@@ -284,7 +284,13 @@ function check(src) {
   assert(clauses['ACT-UNIVERSALIST-COMPILATION-001'].success_signals.some(s=>s.includes('optional presentation')));
   const routeIds=new Set(contract.routes.map(r=>r.route_id));
   const triggerIds=new Set(contract.triggers.map(t=>t.trigger_id));
-  assert.equal(routeIds.size,4); assert.equal(triggerIds.size,5);
+  assert.equal(routeIds.size,4); assert.equal(triggerIds.size,6);
+  const epochTrigger = contract.triggers.find(t => t.trigger_id === 'ACT-STANDARD-EPOCH');
+  assert.deepEqual(clauses['ACT-REVIEW-EPOCH-001'].trigger_refs, [epochTrigger.trigger_id]);
+  assert(epochTrigger.exclusions.includes('The bound closeout policy is Consilium.'));
+  for (const cue of contract.triggers.find(t => t.trigger_id === 'ACT-REVIEW').cue_literals)
+    assert(epochTrigger.cue_literals.includes(cue), 'lost standard epoch cue: ' + cue);
+  assert(clauses['ACT-REVIEW-EVIDENCE-001'].trigger_refs.includes('ACT-REVIEW'));
   assert.deepEqual(Object.keys(clauses).sort(),["ACT-CLOSURE-001","ACT-CONSTRUCTION-COMPILER-001","ACT-IMPLEMENT-ENTRY-001","ACT-LAW-AUTHORITY-001","ACT-METANOETIC-ADMISSIBILITY-001","ACT-OWNER-FACTS-001","ACT-REVIEW-EPOCH-001","ACT-REVIEW-EVIDENCE-001","ACT-SIMULATION-001","ACT-UNIVERSALIST-COMPILATION-001"]);
   const sim=clauses['ACT-SIMULATION-001'];
   assert(sim.failure_signals.includes('a pure library is required to build a simulator'));

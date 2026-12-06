@@ -12,35 +12,38 @@ in convergence mode on the complete base-to-head change. Its panel replaces the
 standard pre-epoch screen, changeset and file lens inventory, and five-clean
 streak described below. Preserve any additional verification the caller explicitly
 requires. Use [Consilium's kickoff rules](../consilium/SKILL.md#freeze-kickoff-parameters)
-to resolve the Fable, Astra, and Carbon roster, seat efforts, and host role at
-dispatch. Honor explicit caller overrides. Consilium owns parallel or serial
-execution, isolation, fallback, quorum, round caps, and stopping conditions.
+for the Fable, Astra, and Carbon roster, effort, overrides, and availability.
+Use its [Actuating panel rules](../consilium/SKILL.md#actuating-panel) for voting,
+scheduling, rebuttal, quorum, and selection of a separate writer.
 
-Give every reviewer the **same substantive instructions**. By default, read the
-exact bytes of Actuating's [pinned standard review rubric](references/upstream/codex-review-rubric.md)
-and include them inline in each review assignment. A caller-supplied replacement
-review prompt takes its place. A requested focus supplements it. Bind the
-delivered instructions and digest in the frozen premise and verdict key alongside
-the exact Git subject, Goal, proof and validation evidence. For Ship's
-`adopt-existing` route, bind the [pre-review publication observation](../ship/existing-publication.md#existing-publication-observation)
-before dispatch. Require evidence that each reviewing seat inspected the complete
-patch. With the default rubric, preserve its JSON schema by instructing seats to
-begin `overall_explanation` with `APPROVE` or `REQUEST_CHANGES` and each finding's
-`body` with `BLOCKING` or `NON-BLOCKING`. Keep all findings. An inconsistent
-verdict or incomplete required observation cannot discharge review.
+Give every reviewer the same substantive instructions. Inline the exact bytes of
+Actuating's [pinned standard rubric](references/upstream/codex-review-rubric.md)
+by default. A caller's replacement prompt takes its place. Append any requested
+focus. With the default rubric, preserve its JSON schema. Begin
+`overall_explanation` with `APPROVE` or `REQUEST_CHANGES` and each finding's
+`body` with `BLOCKING` or `NON-BLOCKING`.
 
-Start from a locally proved, reviewable head. Fold findings against the accepted
-Goal through Review Fold before selecting a repair. Use Actuating's
-[construction decision](construction.md#construction-decision) for an admitted
-liability and give the authorized Consilium writer that assignment. The parent
-owns validation and commits. Apply Actuating's full proof and applicable defect
-re-injection to each successor before another review or publication. In serial
-mode apply the same admission and proof to proposed edits before accepting them.
-The rubric governs review output. Consilium's writer assignment governs edits.
-For a combined serial pass, report the verdict on the frozen head. If the seat
-edits, also state whether blockers remain on the proposed successor (in
-`overall_explanation` for the default rubric). Only that successor assessment
-can support Consilium's author-implied approval after validation and commit.
+For a replacement, bind how the seat will express its verdict and classify each
+finding **before dispatch**. Use Consilium's labels directly where the format
+allows them. For a findings-only array, for example, the seat can return `[]`
+for clean and label each finding in its body. The verdict is `REQUEST_CHANGES`
+exactly when the array contains a blocking finding. Preserve every finding,
+including non-blocking ones. If the caller's format cannot distinguish the
+required outcomes, surface the conflict at kickoff and ask which constraint to
+change. Reject malformed responses, unclassified findings, and verdicts that
+contradict their findings. Silence supplies no vote.
+
+Freeze the delivered instructions, output convention and their digest in the
+premise and verdict key with the exact Git subject, Goal and proof. For
+`adopt-existing`, include [Ship's observation](../ship/existing-publication.md#existing-publication-observation)
+in every reviewing seat's assignment. Require original dispatch and result
+evidence that the seat inspected the complete patch on that head.
+
+Start from a locally proved, reviewable head. At tally, fold the complete round's
+findings against the Goal through Review Fold. Give the writer only the
+[construction assignment](construction.md#construction-decision) for admitted
+liabilities. The parent owns validation and commits. Apply full Actuating proof
+and applicable defect re-injection before a successor enters review or publication.
 
 Close the review obligation only on Consilium's verified `CONVERGED` result
 for the exact final head, with every active seat accounted for, adequate review

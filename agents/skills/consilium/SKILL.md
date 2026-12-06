@@ -72,12 +72,27 @@ Establish these before Round 1:
    which contracts stay frozen and which behavior changes).
 3. **Mode:** `parallel` *(default)* or `serial` *(opt-in)*.
 4. **Seats (`2` or `3`, default `3`):** ordered `(cli, model, effort)` list (and
-   optional explicit per-seat fallback). By default the invoking host plus the
-   other installed peer CLIs; prefer a **non-voting orchestrator** dispatching
-   all seats as fresh external sessions when the host model is not one of the
-   voting peers. Pin explicit `model` and `effort` for every external seat
-   before dispatch, labelling any disk default as configured rather than
-   requested.
+   optional explicit per-seat fallback). Unless explicitly overridden by the
+   caller at kickoff, the **default voting roster** selects the **latest
+   available release** of these three model lines—never substituting another
+   line (e.g. Opus for Fable or Neon for Carbon) from a disk default without an
+   explicit caller override or caller-named fallback:
+   - **Anthropic (`claude`):** latest available **Fable** (e.g. `claude-fable-5-2`)
+   - **OpenAI (`codex`):** latest available **Astra** (e.g. `gpt-6.2-astra`)
+   - **Google (`agy`):** latest available **Carbon** (e.g. `gemini-4-carbon-high`)
+
+   Resolve each seat's latest available version dynamically at kickoff (e.g.
+   `agy models`, Codex `model/list` or `$CODEX_HOME/models_cache.json`, Claude's
+   installed CLI model/alias inventory). For **effort**, pin **`xhigh`** when
+   supported by that model and permitted by managed policy; otherwise pin
+   **`high`** (never drop below `high` unless the caller explicitly requests
+   it). The invoking host holds a voting seat **only** when it is itself running
+   that target family's resolved model and effort; otherwise act as a
+   **non-voting orchestrator** dispatching all voting seats externally as fresh
+   CLI sessions. Pin explicit `model` and `effort` for every external seat
+   before dispatch, and verify the reported model in each seat's output or
+   transcript (also labelling any disk default as configured rather than
+   requested).
 5. **Edit-round cap:** default **`3` edit commits** (caller-configurable).
 6. **Required validation:** the exact test/lint/build/structural commands that
    must pass on each commit before reviewers inspect it. When a document-only
@@ -113,14 +128,15 @@ unchanged.
 Read [transports](references/transports.md) before launching any peer CLI: it
 owns the verified flags, enforced read-only and edit boundaries, and failure
 classification. Run every external pass in a **fresh session** on the exact
-frozen SHA; the host seat reviews in its own context or, when available,
-through a fresh subagent or CLI pass. Verify reported model metadata wherever
+frozen SHA. In standalone campaigns the host seat may review in its own
+context or through a fresh subagent or CLI pass. An [Actuating panel](#actuating-panel)
+requires an isolated reviewer for that seat. Verify reported model metadata wherever
 the CLI exposes it.
 
 Track for the current head `C`:
 - `active_seats` — configured seats not marked `unavailable`.
 - `approved_on_head` — seats whose `APPROVE` is bound to exact `C`, including
-  the **author-implied** approval of a seat that authored `C`.
+  an **author-implied** approval only where the bound policy permits it.
 - `pending_seats = active_seats - approved_on_head`.
 
 Resolve any declared fallback first. Recompute `active_seats` and
@@ -136,16 +152,43 @@ then drops must not block convergence (if `C`'s author drops after two other
 seats approved `C`, the subset test still holds). Only active seats count, so
 an independent approval always backs a converged `C`.
 
-Initialize `approved_on_head` to `{author}` (author-implied) if a current
+For standalone campaigns, initialize `approved_on_head` to `{author}` (author-implied) if a current
 active seat authored the initial `head_sha` in this task, else `{}` so every
 seat reviews a pre-existing human or external commit. On resume or rejoin,
 reuse each prior verdict whose verdict key is unchanged and dispatch only the
 remaining seats (a returning seat upgrades `2/3` to `3/3`).
 
-For Actuating's `adopt-existing` handoff, bind Ship's current observation to
-the reviewed head before dispatch. Keep even its author pending until an actual
-seat verdict binds that observation. Reuse only votes with that same binding.
-A successor needs its own matching observation to qualify for adoption.
+## Actuating panel
+
+When an Actuating closeout explicitly selects Consilium, run the [parallel
+review, rebuttal and writer loop](#mode-1-parallel-default) under either
+schedule. For serial, dispatch step 2 one seat at a time on the same frozen
+head. Collect the complete round before tally. Review assignments are read-only.
+Only a separate writer assignment after Actuating's fold and construction
+decision grants edits. New findings from a writer return to the parent for
+adjudication before any additional repair. A writer cannot widen its assignment.
+Discard or repair unassigned edits under the commit path. If none of the
+assigned repair remains, apply the declined-edit rule. Keep a rejected
+objection on the original head for step 5 when no verified blocker remains.
+Its single rebuttal ends in an actual approval or a reported policy split.
+The edit-round cap, declined edits, validation, and oscillation rules still apply.
+
+Every counted vote requires a fresh, independent read-only review of that head,
+including the implementing host's seat and the author of a successor. Start
+each head with no approvals. Writer assessments carry forward open findings
+but award no vote. Dispatch even a matching host-family reviewer in a fresh
+CLI or independently attributed, no-history seat context with the bound model,
+effort and verified read boundary. Keep the parent's deliberation, writer
+rationale and sibling verdicts out of initial review assignments. Use the
+availability rules if the seat cannot be isolated. Reuse on resume only an
+original dispatch and verdict with the same key that meets these requirements.
+
+Decode original responses only under the output convention bound at kickoff
+by [Actuating](../actuating/review-closeout.md#consilium-review). This includes
+an unambiguous verdict encoded by the caller's replacement format.
+For `adopt-existing`, every approving seat's dispatch and result must bind
+[Ship's observation](../ship/existing-publication.md#existing-publication-observation)
+on that head. Obtain a matching observation for a successor before its review.
 
 ## Shared loop rules
 
@@ -163,7 +206,8 @@ A successor needs its own matching observation to qualify for adoption.
   regression, contradiction, broken contract/test, or safety/authority
   violation, with file:line or command evidence) or **`NON-BLOCKING`** (style,
   nuance, optional follow-up; never resets convergence). Accept only a nonblank
-  response with one of those verdicts and no blocking `denied_actions`. Classify
+  response with one of those verdicts (as bound for an [Actuating panel](#actuating-panel))
+  and no blocking `denied_actions`. Classify
   unusable output under [transport failures](references/transports.md#failure-classification).
 - **One review verdict per seat per `C`.** Repeat contact on unchanged `C`
   is limited to a separate writer assignment (even if all seats reviewed a
@@ -189,10 +233,13 @@ A successor needs its own matching observation to qualify for adoption.
   2. Run required validation. On failure the same seat may repair once within
      scope and repeat the checks. If validation still fails or no repair is
      made, restore `C` and stop as `HALTED (validation-failed)`.
-  3. Commit `C+1` with round and author-model attribution. Set
-     `approved_on_head = {author}` **only if** the author reports zero
-     remaining `BLOCKING` findings on `C+1`; otherwise set it to `{}` and carry
-     the open blockers forward as that seat's `REQUEST_CHANGES` on `C+1`.
+  3. Commit `C+1` with round and author-model attribution. Carry forward open
+     findings. For an [Actuating panel](#actuating-panel), every seat starts
+     pending on the successor. Writer output is evidence for adjudication and
+     consumes no review verdict. For standalone convergence, initialize
+     `approved_on_head = {author}` if the author reports zero remaining blockers.
+     Otherwise start with no approvals and record the author's `REQUEST_CHANGES`
+     on `C+1` for its open blockers.
 - **Declined edit:** a seat has declined a blocker once it had edit access and
   left it unresolved, whether the blocker was handed to it or its own. Never
   fabricate a commit: offer open blockers to the next active seat that has not
@@ -236,7 +283,8 @@ Parallel read-only review, then a single rotating writer:
 
 ## Mode 2: `serial` (opt-in)
 
-One seat at a time reviews and may edit directly:
+For standalone convergence, one seat at a time reviews and may edit directly.
+An [Actuating panel](#actuating-panel) serializes the read-only review step instead.
 1. **Admit `C`** as in `parallel` step 1.
 2. **Pick `S`.** At the cap, stop immediately as `STOPPED (round-cap)` for
    any open verified or author-reported `BLOCKING` finding or existing

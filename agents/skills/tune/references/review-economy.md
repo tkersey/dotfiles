@@ -59,9 +59,9 @@ accepted budget or a safety/authority boundary, not at the first favorable resul
 ## Actuating: additional standard confirmations
 
 Read `$actuating`'s current review contract (`references/review-contract.md`)
-for the standard closeout baseline. Explicit Consilium closeout uses a separate
-review policy and falls outside these comparison arms. Do not change its JSON, lens prompts, native default
-review, or credit rules for this experiment.
+for the standard closeout baseline. Preserve the standard contract's JSON, lens
+prompts, native default review, and credit rules in both arms. Consilium
+closeout falls outside this comparison.
 
 | Arm | Evaluation inventory on an unchanged candidate |
 |---|---|

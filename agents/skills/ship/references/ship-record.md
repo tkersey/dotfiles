@@ -153,16 +153,12 @@ ship_adoption_record:
 
 Ship resolves `publication_observation_ref`, recomputes its digest, and
 exact-matches repository, canonical ref, base/head, Goal context, and Review
-Contract. Actuating supplies the exact current review context whose digest
-contains the same observation reference; credited execution evidence binds request
-fingerprints derived from that context through native Codex invocation/result association or native
-subagent dispatch/result attribution. Consilium adoption uses the same
-[pre-review observation binding](../existing-publication.md#existing-publication-observation)
-in each approving seat's actual dispatch and verdict.
+Contract. Verify the [pre-review observation binding](../existing-publication.md#existing-publication-observation)
+for the selected review policy against its original dispatch and result evidence.
+The same rule covers a standard executor and each approving seat of a Consilium
+quorum. The digest identifies the observation. Its presence in the actual
+assignment establishes that it preceded review.
 
-The observed publication-read and native dispatch/result facts establish
-observation-before-review; equality of caller-authored hashes alone does not.
-No Actuating event log is introduced.
 A campaign lacking the bound observation is ineligible; obtain a fresh
 observation and fresh review.
 

@@ -9,8 +9,8 @@ const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const paths = ['SKILL.md', 'construction.md', 'architecture.md', 'counterexamples.md', 'agents/openai.yaml',
   'review-closeout.md', 'references/review-contract.md',
   'references/review-contract.json', 'references/closure.md', 'recurrence.md',
-  '../universalist/references/claim-appropriate-proof.md',
-  'tests/construction-comparison.md'];
+  '../universalist/references/claim-appropriate-proof.md', '../consilium/SKILL.md',
+  '../ship/existing-publication.md', '../ship/references/ship-record.md', 'tests/construction-comparison.md'];
 const sources = Object.fromEntries(paths.map(path =>
   [path, readFileSync(resolve(root, path), 'utf8')]));
 const hash = source => createHash('sha256').update(source).digest('hex');
@@ -74,11 +74,24 @@ function check(src) {
   const core = src['construction.md'];
   const review = src['references/review-contract.md'];
   const routes = normalized(section(entry, 'Public routes'));
-  const consiliumSelector = JSON.parse(src['references/review-contract.json']).closeout_review.consilium.explicit_selection;
-  assert(routes.includes('`$actuating ' + consiliumSelector + '`'), 'explicit Consilium selection is unreachable');
+  const consilium = JSON.parse(src['references/review-contract.json']).closeout_review.consilium;
+  assert(routes.includes('`$actuating ' + consilium.explicit_selection + '`'), 'explicit Consilium selection is unreachable');
   assert(routes.includes('(review-closeout.md#consilium-review)'), 'missing Consilium review branch');
   assert(routes.includes('Without that selection a new closeout uses the standard review policy'),
     'ordinary closeout must retain standard review');
+  const panelPath = '../consilium/SKILL.md';
+  assert.equal(consilium.panel_rules_ref, 'agents/skills/consilium/SKILL.md#actuating-panel');
+  assert(section(src['review-closeout.md'], 'Consilium review').includes('(' + panelPath + '#actuating-panel)'));
+  const panel = normalized(section(src[panelPath], 'Actuating panel'));
+  assert(panel.includes('(#mode-1-parallel-default) under either schedule'), 'serial bypasses the review and rebuttal loop');
+  assert(panel.includes('Review assignments are read-only.'), 'reviewer can edit before adjudication');
+  assert(panel.includes('Start each head with no approvals.'), 'implicit vote on a successor');
+  assert(panel.includes('no-history seat context'), 'reviewer inherits prior deliberation');
+  const shared = normalized(section(src[panelPath], 'Shared loop rules'));
+  assert(shared.includes('consumes no review verdict'), 'writer report displaces independent review');
+  const adoption = normalized(section(src['../ship/existing-publication.md'], 'Existing-publication observation'));
+  assert(adoption.includes('each approving seat of the active quorum'), 'Ship lacks a panel evidence alternative');
+  assert(src['../ship/references/ship-record.md'].includes('(../existing-publication.md#existing-publication-observation)'));
   const metadata = src['agents/openai.yaml'];
   for (const [heading, digest] of Object.entries(coreHashes)) {
     assert.equal(hash(section(core, heading)), digest, heading);
@@ -105,10 +118,8 @@ function check(src) {
     assert.equal(hash(section(review, heading)), digest, heading);
   // Pin the authorized construction-return routing and screen-hold basis; the epoch,
   // supersession, and convergence sections stay hash-protected in test-composition-contract.sh.
-  // Re-pinned for the owner-decided screen cap (at most five screens, only before the first epoch)
-  // and the explicit Consilium policy alongside the standard host defaults (contract v36).
-  assert.equal(blob(src['review-closeout.md']), '27b9d74e850781b6faf14071068f8a76e6ff853d');
-  assert.equal(blob(src['references/review-contract.json']), 'fbf65215b02466117ca8f93f64d36a1d551e8f44');
+  assert.equal(blob(src['review-closeout.md']), '89bf32278492760bf4abfa15f6b2311617def7ee');
+  assert.equal(blob(src['references/review-contract.json']), '6749aa211fdc403f380ca2686995060c207841d1');
   for (const route of ['(construction.md#construction-rules)',
     '(construction.md#simulation-first-correctness)',
     '(counterexamples.md#re-inject-confirmed-defects)',
@@ -149,6 +160,12 @@ function check(src) {
 
 check(sources);
 const mutations = [
+  ['serial uses combined edit passes', '../consilium/SKILL.md', '(#mode-1-parallel-default) under either', '(#mode-1-parallel-default) only under the parallel'],
+  ['new finding allows immediate edits', '../consilium/SKILL.md', 'Review assignments are read-only.', 'Review assignments permit edits.'],
+  ['writer finding spends the author review', '../consilium/SKILL.md', 'consumes no review verdict', 'counts as its review verdict'],
+  ['author starts approved', '../consilium/SKILL.md', 'each head with no approvals.', 'each head with author approval.'],
+  ['host seat inherits orchestration', '../consilium/SKILL.md', 'no-history seat context', 'existing parent context'],
+  ['adoption requires a particular model', '../ship/existing-publication.md', 'each approving seat of the active quorum', 'the native Codex seat'],
   ['Consilium is selected implicitly', 'SKILL.md', 'Without that selection a new closeout uses the standard review policy', 'Without that selection a new closeout uses Consilium'],
   ['explicit Consilium selection is unreachable', 'SKILL.md', '$actuating review-closeout with consilium', '$actuating review-closeout with something else'],
   ['initial decision route lost', 'SKILL.md', 'Initial work enters the [construction decision](construction.md#construction-decision)', 'Initial work enters the [construction decision](construction.md#missing)'],

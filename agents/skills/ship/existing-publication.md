@@ -27,14 +27,21 @@ observed time
 mutation_performed = false
 ```
 
-Actuating computes the receipt digest and includes it in the review context and
-every review request fingerprint before dispatch. Require the selected executor's
-binding to that dispatch and result: the native Codex invocation/thread/turn and original result, or native subagent
-assignment/result attribution. For an explicitly bound Consilium closeout,
-require the observation in each approving seat's frozen premise and its actual
-dispatch and verdict on that head. An author-implied vote alone cannot
-establish this ordering. A digest alone does not establish that the exact
-observation preceded review.
+Actuating computes the observation digest and includes it in the review
+context used to fingerprint every review request before dispatch.
+Verify observation-before-review using the original evidence for the bound policy.
+
+- **Standard review.** Verify the selected executor's [request and result
+  binding](../actuating/references/review-contract.md#binding-and-owner-authority) for
+  the native Codex invocation and result, the pinned Claude session and readback,
+  or the native subagent assignment and result. Bind the observation in the
+  dispatch context even when the native standard accepts no custom prompt.
+- **Consilium.** For each approving seat of the active quorum, verify its original
+  CLI session or isolated host dispatch and returned verdict on the observed
+  head. Check that its actual assignment carried the same frozen observation
+  and that the result belongs to that dispatch. Apply this to a valid
+  degraded quorum as well. An author-implied vote or a matching digest alone
+  cannot establish this ordering.
 
 No Actuating event ordering or wall-clock comparison is needed.
 
