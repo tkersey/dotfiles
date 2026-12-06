@@ -75,22 +75,13 @@ merely to inspect a goal. Native goal state is not semantic Goal Contract author
 
 ## Retired routes
 
-This migration removes the skill's automation CRUD/scheduler and capsule-based
-historical-inquiry routes, along with CAS-only smoke, fanout, and conformance
-requirements. A native fork is not historical workspace reconstruction. Use `$seq`
-for independently answerable historical observations, not fabricated replay proof.
-
-There is no assumed native automation CRUD or scheduler command. Existing local
-schedules, rows, files, run records, memories, and installed scheduler jobs are
-unchanged. Before the later executable removal, inventory and explicitly migrate
-or retire any active scheduler or external caller that still depends on it.
-Do not edit the database, install another scheduler, migrate a task to hosted
-reminders, uninstall a binary, or delete historical evidence as part of this route.
-
-Old execution records keep their original attribution and contract. New native
-results are not CAS receipts, and old credit is not native credit. Finish/drain
-old campaigns before cutover, or resolve possibly live attempts and start a newly
-bound native campaign without transferring their review credit. Preserve findings.
+Automation CRUD/scheduler and capsule-based historical-inquiry routes are
+retired; use `$seq` for historical observations. There is no assumed native
+automation CRUD or scheduler command. Existing local schedules, rows, files, run records, memories, and installed
+scheduler jobs are unchanged. Before the later executable removal, inventory
+and migrate any active scheduler caller.
+Old execution records keep their original attribution: new native results are
+not CAS receipts, and old credit is not native credit.
 
 ## Hard rules
 

@@ -6,9 +6,12 @@ description: >-
   responsible; when asked, iteratively revise that text, or the eval itself, to
   raise accuracy and cut latency against a measured baseline. Use when eval or
   benchmark scores for a prompt, skill, or agent dropped or shifted after an
-  edit, results are mixed or surprising, or someone asks to make a prompt or
-  skill more accurate or faster on its evals. Read-only unless improvement is
-  requested. Not for a specified text edit (use tune).
+  edit, results are mixed or surprising, a skill fails to trigger or triggers
+  wrongly on evals, or someone asks to make a prompt, skill, or agent more
+  accurate, cheaper, or faster on its evals (including prompt caching and
+  orchestration/critical-path latency). Read-only unless improvement is
+  requested. Not for creating a skill, specified text edits, or software
+  profiling/optimization (use tune).
 ---
 
 # cybernating
@@ -43,22 +46,27 @@ audit of every passing check. A specified mechanical edit remains Tune's domain.
 
 ## Authority and collaborators
 
-For a selected optimization campaign, cybernating owns selection, candidate adoption,
-continuation, and closure. The native runner owns execution results; the accepted
-task and evaluation contract own correctness. Reuse Tune's methods without starting
-a second optimizer. The root edits skill packages; Ship owns requested PR effects.
+For a selected optimization campaign, cybernating owns eval attribution,
+matched agent-system comparison, selection, candidate adoption, continuation,
+and closure. The native runner owns execution results; the accepted task and
+evaluation contract own correctness. The root edits skill packages; Ship owns
+requested PR effects.
 
-Read [source investigation](references/source-investigation.md) before interpreting
-evaluation evidence. Read [Tune authoring](../tune/authoring.md) and its applicable
-references before any skill-package mutation, and before selecting or proposing a
-substantive skill-package intervention even when edits are not requested. Pure
-source explanation or a supported no-change finding need not load authoring guidance.
-For optimization measurements, use [Tune performance](../tune/performance.md) and
-its agent guide.
-Load [evaluation discipline](references/evaluation.md) when designing or interpreting
+Read [source investigation](references/source-investigation.md) before
+interpreting evaluation evidence. Load
+[evaluation discipline](references/evaluation.md) (the single source of truth
+for matched agent comparisons, critical-path levers, cache-aware experiments,
+joint accuracy/latency, and confirmation) when designing or interpreting
 behavioral comparisons, timing claims, or confirmation, including an authorized
 analysis experiment. Pure inspection need not load campaign measurement guidance.
-Use relevant language skills for changed fixtures, scripts, or code.
+Read [Tune authoring](../tune/authoring.md) and its applicable references only
+before a skill-package structural mutation, or before proposing a substantive
+skill-package intervention. Pure source explanation or a supported no-change
+finding need not load authoring guidance. If a deterministic tool or runtime
+turns out to be the bottleneck, use
+[Tune software performance](../tune/references/software-performance.md) rather
+than forcing a prompt fix. Use relevant language skills for changed fixtures,
+scripts, or code.
 
 Inference cost, network/tool effects, data disclosure, production load, model
 changes, installation, commits, pushes, and PRs retain their existing permissions

@@ -237,6 +237,79 @@ instead. Keep permitted degradation, evidence uncertainty, and claim domain
 distinct. Do not invent a loss margin or require a stronger guarantee than the
 accepted task.
 
+## Critical-path levers
+
+Separate time to first output from time to useful output and full completion.
+Attribute model prefill/generation, queueing, tool calls, retries, retrieval,
+serialization, context construction, subagent scheduling, and human waits where
+observable. Do not add overlapping span durations as if they were serial. Track
+unobserved provider time honestly rather than assigning it to invented causes.
+
+| Observed mechanism | Candidate lever | Guard/discriminator |
+|---|---|---|
+| Repeated work or avoidable model round trips | Reuse verified results, deterministic computation, batch compatible tools | Preserve task coverage, freshness, semantics, and recovery; test full completion |
+| Serial independent tool spans | Bounded concurrency or dependency restructuring | Side-effect independence, ordering, cancellation, quotas, backpressure |
+| Oversized context/retrieval | Better selection, indexing, incremental context, result shaping | Recall, provenance, hard-case success, and invalidation |
+| Repeated prompt prefill | Stable reusable prefixes and supported cache controls | Measure actual cache hits under realistic traffic; protect tenant isolation |
+| Output generation dominates | Remove unnecessary output or choose a suitable permitted configuration | Preserve required content and reasoning/task quality; distinguish perceived from total latency |
+| Retry/recovery dominates | Repair schemas, tool errors, stale state, brittle routing | Count avoided failures and changed success rate, not merely fewer attempts |
+| Subagent overhead dominates | Change granularity, remove redundant delegation, reuse scoped results | Preserve useful parallel work and independent checks; do not delete required reviews |
+| Decision quality limits success | Clarify contracts, tools, evidence, or reasoning at the actual decision | Matched outcome tests plus positive, near-miss, and characteristic failure cases |
+| Adaptive routing or allocation changes later evidence | Inspect pending effects and policy-dependent exposure using [feedback-dynamics.md](../../tune/references/feedback-dynamics.md) | Distinguish capability from allocation history and genuine deployed-policy benefits |
+
+Batching external inference can trade latency for cost; parallelism can increase
+contention and retries. Neither is universally better. Keep deterministic tool
+correctness separate from stochastic agent-quality evidence. If a deterministic
+tool or runtime is the bottleneck, use
+[software-performance.md](../../tune/references/software-performance.md); do not
+force a prompt remedy.
+
+## Cognitive prescription and deliberative economy
+
+When optimizing an agentic system, distinguish mechanisms that expand available
+capabilities from prescriptions that substitute for model judgment.
+
+Investigate unnecessary model invocations, forced reasoning sequences,
+specialized action vocabularies, premature strategy selection, repeated
+reconstruction of established facts, and polling of unavailable computations
+where traces or a concrete mechanism implicate them.
+
+Compare removing a prescription with improving its implementation. Preserve
+semantic obligations, authority, required verification and task adequacy; do
+not confuse procedural freedom with permission to violate them.
+
+Evaluate interventions against the actual model capability and task distribution.
+Scaffolding that improves one model may impede another. Measure adequate
+outcomes, inference expenditure, unnecessary inference boundaries, and total
+realization cost where relevant to the objective. [Freehand](https://arxiv.org/html/2612.02442v1)
+motivates this comparison, not an unconditional preference for less scaffolding.
+
+Prefer eliminating a deliberative obligation over accelerating its discharge.
+Do not introduce a new optimization workflow merely to assess these
+opportunities.
+
+## Cache-aware experiments
+
+Treat prefix/KV caching, retrieval caches, and semantic/answer caches as different
+mechanisms. Prefix reuse does not authorize reusing an answer or stale tool output.
+Inspect the actual serialized request layout, tool definitions, dynamic content,
+cache key/partitioning, retention, and observed cached-token usage supported by the
+provider. Preserve instruction precedence and tool availability when reordering
+content. Do not equate textual similarity with a measured cache hit.
+
+Measure cold starts, warm steady state, evolving conversations, and realistic
+concurrency/arrival rates separately when material. Alternating candidates can
+cross-warm a shared cache; isolate or record that interference. Compare prefix
+compression against lost reuse and total cost/latency, not bytes alone. Version
+and scope cached artifacts; account for invalidation, eviction, capacity, stale
+results, and cross-tenant exposure. Never put secrets into routing keys.
+
+Provider rules and SDK fields change. Consult current primary documentation for
+the pinned provider/model before using controls. For OpenAI, start with the
+[official prompt-caching guide](https://developers.openai.com/api/docs/guides/prompt-caching).
+Do not hardcode universal retention times, thresholds, hit-rate promises, or
+routing-key formulas into a general optimization policy.
+
 ## Confirmation and continuation
 
 Diagnostic deletion may remove the symptom by removing a required behavior. Such
