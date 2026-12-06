@@ -15,7 +15,7 @@ import time
 import unittest
 from pathlib import Path
 from unittest.mock import patch
-from urllib.request import Request, urlopen
+from urllib.request import ProxyHandler, Request, build_opener
 
 ROOT = Path(__file__).resolve().parents[1]
 CAT_DIR = ROOT.parent / "cat-cafe"
@@ -82,9 +82,10 @@ class LiveGamelanTests(unittest.TestCase):
                 "kind": 3, "startTimeUnixNano": str(now - 50_000_000),
                 "endTimeUnixNano": str(now), "attributes": [
                     {"key": "gen_ai.request.temperature", "value": {"doubleValue": 0.7}}]}]}]}]}
-        with urlopen(Request(cls.server["otlp_http"] + "/v1/traces", data=json.dumps(body).encode(),
-                             headers={"Content-Type": "application/json"}, method="POST"),
-                     timeout=10) as response:
+        with build_opener(ProxyHandler({})).open(
+                Request(cls.server["otlp_http"] + "/v1/traces", data=json.dumps(body).encode(),
+                        headers={"Content-Type": "application/json"}, method="POST"),
+                timeout=10) as response:
             assert response.status == 200
         for _ in range(80):
             page = cls.cat.execute("traces.search", {"limit": 50}, client)

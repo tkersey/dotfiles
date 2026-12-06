@@ -2010,7 +2010,9 @@ class ServerTests(unittest.TestCase):
         record = {"pid": pid, "data_dir": str(self.data), "domain": domain, "process": witness}
         server.atomic_json(self.data / "server.json", record)
         with patch.object(server, "alive", return_value=True), \
-                patch.object(server, "linux_stat", return_value={"state": "Z"}), \
+                patch.object(server, "linux_stat",
+                             side_effect=lambda p: {"state": "Z", "pgid": pid, "start_ticks": "33"}
+                             if p == pid else {"state": "S", "pgid": p, "start_ticks": "1"}), \
                 patch.object(server.subprocess, "run",
                              return_value=subprocess.CompletedProcess([], 0, "Z", "")), \
                 patch.object(server, "signal_owned") as signal_:
@@ -2207,7 +2209,8 @@ class ServerTests(unittest.TestCase):
         ):
             server.atomic_json(record_path, incomplete)
             with self.subTest(domain=incomplete["domain"]), \
-                    patch.object(server, "ownership", return_value="stopped"):
+                    patch.object(server, "ownership", return_value="stopped"), \
+                    patch.object(server, "live_members", return_value=[]):
                 with self.assertRaisesRegex(server.ServerError, re.escape(str(record_path))):
                     server.stop(self.data)
         # Unsettled records lacking generation stay unsettled on stop() (never released/deleted),
@@ -3265,6 +3268,125 @@ class ServerTests(unittest.TestCase):
             err = exc_cls("bad \ud800 segment")
             self.assertEqual(str(err), "bad \\ud800 segment")
             str(err).encode("utf-8")
+
+    def test_epoch5_regressions(self):
+        # 1. read_json_record wraps open-time OSError and UnicodeEncodeError as ServerError naming file.
+        missing = self.data / "absent.json"
+        self.assertIsNone(server.read_json_record(missing))
+        target = self.data / "owners.json"
+        for exc in (
+            PermissionError(errno.EACCES, "Permission denied"),
+            OSError(errno.ELOOP, "Too many levels of symbolic links"),
+            NotADirectoryError(errno.ENOTDIR, "Not a directory"),
+            OSError(errno.EIO, "I/O error"),
+        ):
+            with patch.object(server.os, "open", side_effect=exc):
+                with self.assertRaisesRegex(server.ServerError, re.escape(str(target))):
+                    server.read_json_record(target)
+        surrogate_path = Path("/nonexistent/\ud800/server.json")
+        with self.assertRaisesRegex(server.ServerError, r"\\ud800/server\.json") as cm_sur:
+            server.read_json_record(surrogate_path)
+        str(cm_sur.exception).encode("utf-8")
+        # Real dangling symlink fails closed with ServerError naming the symlink path.
+        dangling = self.data / "dangling.json"
+        dangling.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+        dangling.parent.chmod(0o700)
+        dangling.symlink_to(self.data / "nowhere")
+        try:
+            with self.assertRaisesRegex(server.ServerError, re.escape(str(dangling))):
+                server.read_json_record(dangling)
+        finally:
+            dangling.unlink()
+
+        # 2. reserve_endpoints validates owner/timeout before mkdir and wraps pre-write mkdir/.lock OSError,
+        #    so start_locked unlinks transient phase='reserving' server.json without spurious cleanup error.
+        domain = server.observation_domain()
+        ep_dir = server.endpoint_directory(domain)
+        bad_ep = self.data.parent / "should-not-exist" / server.network_domain_key(domain)
+        ports = free_ports()
+        with self.assertRaises(server.ServerError):
+            server.reserve_endpoints({"ports": ports, "domain": domain,
+                                      "endpoint_directory": str(bad_ep), "data_dir": str(self.data)})
+        self.assertFalse(bad_ep.exists())
+        valid_state = {"ports": ports, "domain": domain, "endpoint_directory": str(bad_ep),
+                       "data_dir": str(self.data), "store_id": "a" * 32, "generation": "g1"}
+        with self.assertRaises(server.ServerError):
+            server.reserve_endpoints(valid_state, admission_timeout=-1)
+        self.assertFalse(bad_ep.exists())
+        # Pre-write owners.json ELOOP and .lock ELOOP both unlink reserving server.json cleanly.
+        ep_dir.mkdir(parents=True, exist_ok=True)
+        for bad_name in ("owners.json", ".lock"):
+            bad_file = ep_dir / bad_name
+            bad_file.unlink(missing_ok=True)
+            bad_file.symlink_to(ep_dir / "missing-target")
+            try:
+                with self.assertRaises(server.ServerError) as cm_pre:
+                    server.start(self.data, ports, self.archive)
+                self.assertNotIn("launch cleanup failed", str(cm_pre.exception))
+                self.assertIn(str(bad_file), str(cm_pre.exception))
+                self.assertIsNone(server.read_state(self.data))
+                self.assertEqual(server.status(self.data)["status"], "unrecorded")
+            finally:
+                bad_file.unlink(missing_ok=True)
+        # Regular file occupying endpoint_directory also unlinks reserving server.json cleanly.
+        if ep_dir.exists():
+            shutil.rmtree(ep_dir)
+        ep_dir.write_text("not a dir")
+        try:
+            with self.assertRaises(server.ServerError) as cm_dir:
+                server.start(self.data, ports, self.archive)
+            self.assertNotIn("launch cleanup failed", str(cm_dir.exception))
+            self.assertIn(str(ep_dir), str(cm_dir.exception))
+            self.assertIsNone(server.read_state(self.data))
+        finally:
+            ep_dir.unlink(missing_ok=True)
+        # Write-phase atomic_json OSError remains unwrapped (so start_locked still runs release_endpoints).
+        ep_dir.mkdir(parents=True, exist_ok=True)
+        with patch.object(server, "atomic_json", side_effect=OSError(errno.EIO, "sync failed")):
+            with self.assertRaises(OSError):
+                server.reserve_endpoints({**valid_state, "endpoint_directory": str(ep_dir)})
+
+        # 3. store_identity() names the exact offending path when store, identity.json, or a member is a symlink.
+        sym_dir = self.data.parent / "sym-store-case"
+        sym_dir.mkdir()
+        (sym_dir / "store").symlink_to(self.data.parent / "elsewhere")
+        with self.assertRaisesRegex(server.ServerError, re.escape(str(sym_dir / "store"))):
+            server.store_identity(sym_dir)
+        (sym_dir / "store").unlink()
+        (sym_dir / "store").mkdir()
+        (sym_dir / "store" / "identity.json").symlink_to(self.data.parent / "other.json")
+        with self.assertRaisesRegex(server.ServerError, re.escape(str(sym_dir / "store" / "identity.json"))):
+            server.store_identity(sym_dir)
+        (sym_dir / "store" / "identity.json").unlink()
+        (sym_dir / "store" / "traces").symlink_to(self.data.parent / "other-traces")
+        with self.assertRaisesRegex(server.ServerError, re.escape(str(sym_dir / "store" / "traces"))):
+            server.store_identity(sym_dir, create=True)
+
+        # 4. Unmarked records with valid pid but missing/blank generation inspect domain and live_members.
+        for legacy in (
+            {"pid": 4242, "domain": domain, "phase": "running"},
+            {"pid": 4242, "domain": domain, "generation": "   ", "phase": "running"},
+        ):
+            with patch.object(server, "in_process_domain", return_value=True), \
+                    patch.object(server, "superseded", return_value=False), \
+                    patch.object(server, "live_members", return_value=[4243]) as lm, \
+                    patch.object(server, "signal_group", side_effect=AssertionError("must not signal")):
+                self.assertTrue(server.launch_remnants_unsettled(legacy))
+                self.assertFalse(server.end_launch_group(legacy))
+                self.assertGreaterEqual(lm.call_count, 2)
+            with patch.object(server, "in_process_domain", return_value=False):
+                self.assertTrue(server.launch_remnants_unsettled(legacy))
+                self.assertFalse(server.end_launch_group(legacy))
+            with patch.object(server, "in_process_domain", return_value=True), \
+                    patch.object(server, "superseded", return_value=False), \
+                    patch.object(server, "live_members", side_effect=server.ServerError("ps failed")):
+                self.assertTrue(server.launch_remnants_unsettled(legacy))
+                self.assertFalse(server.end_launch_group(legacy))
+            with patch.object(server, "in_process_domain", return_value=True), \
+                    patch.object(server, "superseded", return_value=False), \
+                    patch.object(server, "live_members", return_value=[]):
+                self.assertFalse(server.launch_remnants_unsettled(legacy))
+                self.assertTrue(server.end_launch_group(legacy))
 
 
 if __name__ == "__main__":

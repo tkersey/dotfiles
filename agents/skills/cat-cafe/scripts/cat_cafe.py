@@ -65,7 +65,7 @@ def check_nesting(text, limit=MAX_NESTING):
             depth -= 1
 
 
-def require_json_value(value, *, max_depth=MAX_NESTING):
+def require_json_value(value, *, max_depth=MAX_NESTING, allow_lexeme=False):
     """Ensure value is a pure JSON tree (string dict keys, lists not tuples,
     finite numbers, valid UTF-8 strings without lone or paired surrogates,
     and bounded nesting checked without recursion)."""
@@ -77,7 +77,7 @@ def require_json_value(value, *, max_depth=MAX_NESTING):
             active.remove(node)
             continue
         kind = type(node)
-        if node is None or kind is bool or kind is int:
+        if node is None or kind is bool or kind is int or (allow_lexeme and kind is NumericLexeme):
             continue
         if kind is float:
             if not math.isfinite(node):
@@ -620,7 +620,7 @@ def decimal_score(text):
     return Fraction(text)
 
 
-INTERPRETATION_CONTRACT = "cat-cafe.observation/v10"
+INTERPRETATION_CONTRACT = "cat-cafe.observation/v11"
 MEASUREMENT_OPERATIONS = frozenset({"jobs.get", "jobs.submit", "jobs.replay", "evaluators.test"})
 # Statuses interpret() derives from a response: coverage, job progress and
 # measurement. Each is a claim about that response and is checked against it.
@@ -632,28 +632,22 @@ INTERPRETED = frozenset({"ok", "partial", "pending", "unverified_measurement",
 class NumericLexeme:
     text: str
 
+    def __bool__(self):
+        # Match decode()'s int/binary64 truthiness (0, -0, 0.0, -0.0, 0e0, and
+        # binary64-underflowing decimals like 1e-325 are falsy; all other JSON
+        # numbers are truthy, without hitting sys.int_max_str_digits).
+        return float(self.text) != 0.0
 
-def _require_utf8_strings(value):
-    """Reject lone or paired UTF-16 surrogates iteratively, tolerating NumericLexeme leaves."""
-    stack = [value]
-    while stack:
-        node = stack.pop()
-        if isinstance(node, str):
-            try:
-                node.encode("utf-8")
-            except UnicodeEncodeError as exc:
-                raise ContractError("invalid UTF-16 surrogate in JSON string") from exc
-        elif isinstance(node, list):
-            stack.extend(node)
-        elif isinstance(node, dict):
-            for key, item in node.items():
-                if not isinstance(key, str):
-                    raise ContractError("JSON object keys must be strings")
-                try:
-                    key.encode("utf-8")
-                except UnicodeEncodeError as exc:
-                    raise ContractError("invalid UTF-16 surrogate in JSON string") from exc
-                stack.append(item)
+
+def _require_projection_json(value, *, allow_lexeme=False):
+    try:
+        require_json_value(value, allow_lexeme=allow_lexeme)
+    except UnicodeEncodeError as exc:
+        raise ContractError("invalid UTF-16 surrogate in JSON string") from exc
+    except ContractError:
+        raise
+    except (ValueError, TypeError) as exc:
+        raise ContractError(safe_error_text(exc)) from exc
 
 
 def measurement_projection(name, value, capture):
@@ -668,14 +662,30 @@ def measurement_projection(name, value, capture):
         return None
     if name == "evaluators.test" and value.get("error"):
         return None
-    source = "capture" if capture is not None else "normalized"
-    raw = capture.raw if capture is not None else canonical(value)
+    if capture is not None:
+        if not isinstance(capture, Capture) or not isinstance(capture.raw, (bytes, bytearray)):
+            raise ContractError("measurement capture must be a Capture with byte payload")
+        if capture.complete is not True:
+            raise ContractError("measurement capture is incomplete")
+        if type(capture.http_status) is not int or not 200 <= capture.http_status < 300:
+            raise ContractError("measurement capture requires a 2xx HTTP status")
+        source = "capture"
+        raw = bytes(capture.raw) if isinstance(capture.raw, bytearray) else capture.raw
+    else:
+        source = "normalized"
+        _require_projection_json(value)
+        try:
+            raw = _canonical_with_headroom(value)
+        except ContractError:
+            raise
+        except (ValueError, TypeError, RecursionError, UnicodeError) as exc:
+            raise ContractError(safe_error_text(exc)) from exc
     # Reuse decode()'s strict UTF-8, duplicate-member (with surrogate escaping),
     # and finite binary64 rules while keeping original numeric lexemes.
     exact = decode(raw, parse_int=NumericLexeme, parse_float=NumericLexeme)
     if not isinstance(exact, dict):
         raise ContractError("measurement response must be a JSON object")
-    _require_utf8_strings(exact)
+    _require_projection_json(exact, allow_lexeme=True)
     if name.startswith("jobs.") and exact.get("status") != "completed":
         return None
     if name == "evaluators.test" and exact.get("error"):
@@ -683,7 +693,7 @@ def measurement_projection(name, value, capture):
     projection = {"contract": INTERPRETATION_CONTRACT, "source": source,
                   "metrics": {}, "issues": []}
     if capture is not None:
-        projection["capture_sha256"] = hashlib.sha256(capture.raw).hexdigest()
+        projection["capture_sha256"] = hashlib.sha256(raw).hexdigest()
     for key in ("id", "trace_id", "span_id", "evaluator_template_id", "revision_id"):
         if isinstance(exact.get(key), str):
             projection[key] = exact[key]
@@ -1242,8 +1252,24 @@ def acquire(admitted, client):
     return {**envelope, "status": "acquired", "data": received}
 
 
+EFFECTFUL_CLASSES = frozenset({"paid_or_compute", "write", "ongoing"})
+VALID_EFFECTS = EFFECTFUL_CLASSES | frozenset({"read", "local"})
+
+
+def _admit_effect(effect, operation=None):
+    if type(effect) is not str or effect not in VALID_EFFECTS:
+        raise ContractError(f"unrecognized effect class: {safe_error_text(effect)!r}")
+    if type(operation) is str:
+        expected = (OPERATIONS[operation].effect if operation in OPERATIONS
+                    else "local" if operation in LOCAL else None)
+        if expected is not None and effect != expected:
+            raise ContractError(
+                f"effect class {effect!r} differs from catalog effect {expected!r} for {operation!r}")
+    return effect
+
+
 def _unknown_status(effect):
-    return "effect_unknown" if effect in ("paid_or_compute", "write", "ongoing") else "failed"
+    return "effect_unknown" if _admit_effect(effect) in EFFECTFUL_CLASSES else "failed"
 
 
 def _inconsistent_reason(decision):
@@ -1252,6 +1278,7 @@ def _inconsistent_reason(decision):
 
 def interpret_acquired(envelope, arguments, effect):
     """The standalone CLI and Gamelan use the same response interpretation."""
+    _admit_effect(effect, envelope.get("operation"))
     if envelope.get("status") != "acquired":
         return dict(envelope)
     result = dict(envelope)
@@ -1309,10 +1336,11 @@ def admit_observation(envelope, arguments, effect):
     For acquired captures, retain only a decision to decode the captured
     data, not a second copy of the body. Generic decoding is deterministic.
     """
+    _admit_effect(effect, envelope.get("operation"))
     acquired = envelope.get("status") == "acquired"
     observed = interpret_acquired(envelope, arguments, effect) if acquired else envelope
     decision = admit_measurement(observed, arguments, already_interpreted=acquired)
-    if observed.get("status") == "rejected" and effect in ("paid_or_compute", "write", "ongoing") and (
+    if observed.get("status") == "rejected" and effect in EFFECTFUL_CLASSES and (
             "capture" in observed or "data" in observed):
         # rejected establishes that nothing was sent; any response evidence
         # (a capture or response data) contradicts it.

@@ -31,7 +31,7 @@ RECEIPTS = {"resolve", "cat-observe", "abandon", "decline"}
 # Format 2: journal digests omit the view's observation contract. Format 1
 # came only from pre-release builds; it is refused, never reinterpreted.
 STORE_VERSION = 2
-INTERPRETATION_CONTRACT = "cat-cafe.observation/v10"
+INTERPRETATION_CONTRACT = "cat-cafe.observation/v11"
 # Statuses CAT Cafe derives from a response; its interpreter checks each.
 INTERPRETED = ("ok", "partial", "pending", "unverified_measurement", "inconclusive",
                "measurement_failed")
@@ -315,7 +315,7 @@ def state_digest(view):
 
 
 def hex_digest(value, length=64):
-    return isinstance(value, str) and len(value) == length and set(value) <= set("0123456789abcdef")
+    return type(value) is str and len(value) == length and set(value) <= set("0123456789abcdef")
 
 
 def validate_canonical_origin(origin):
@@ -422,6 +422,8 @@ def derive_interpretation(operation, item, cat_module=None, retain_reason=None):
     dispatching and interpreting implementations are provenance, not a gate:
     an edit that keeps the contract must not strand a pending receipt.
     """
+    if retain_reason is not None:
+        validate_utf8_name(retain_reason, "invalid retention reason")
     if operation["op"] != "cat-observe":
         return None
     text = operation["envelope_json"]
@@ -439,7 +441,6 @@ def derive_interpretation(operation, item, cat_module=None, retain_reason=None):
         if measurement:
             decision["projection_rejected"] = "capture integrity mismatch"
     elif retain_reason is not None:
-        validate_utf8_name(retain_reason, "invalid retention reason")
         decision["retained"] = "interpretation retained without evaluation: " + retain_reason
         if measurement:
             decision["projection_rejected"] = decision["retained"]
@@ -512,6 +513,14 @@ def cat_observation(item, envelope_json, interpretation):
             "recorded interpretation does not identify the receipt")
     binding = item["binding"]
     status = envelope["status"]
+    if "interpreter_sha256" in interpretation:
+        require(hex_digest(interpretation["interpreter_sha256"]),
+                "invalid recorded interpreter digest")
+    if "expected_interpreter_sha256" in interpretation:
+        require(hex_digest(interpretation["expected_interpreter_sha256"]),
+                "invalid recorded expected interpreter digest")
+        require(interpretation["expected_interpreter_sha256"] == binding.get("interpreter_sha256"),
+                "recorded expected interpreter digest differs from claim binding")
     result = {"status": status, "envelope_json": envelope_json,
               "data_projected": False, "scope": binding["scope"],
               "interpretation": {"contract": interpretation["contract"],
@@ -520,7 +529,7 @@ def cat_observation(item, envelope_json, interpretation):
                                      "expected_interpreter_sha256")
                                     if k in interpretation}}}
     if "projection_rejected" in interpretation:
-        require(isinstance(interpretation["projection_rejected"], str),
+        require(type(interpretation["projection_rejected"]) is str,
                 "invalid projection_rejected marker")
         result["projection_rejected"] = interpretation["projection_rejected"]
 
@@ -536,14 +545,29 @@ def cat_observation(item, envelope_json, interpretation):
     if "retained" in interpretation:
         # The status needed interpretation and was explicitly not evaluated:
         # any claimed status (ok, rejected, ...) is unverified.
-        require(isinstance(interpretation["retained"], str) and bool(interpretation["retained"].strip()),
+        require(type(interpretation["retained"]) is str and bool(interpretation["retained"].strip()),
                 "invalid retained interpretation marker")
         return failed_observation(interpretation["retained"])
-    if status == "acquired":
+    if "data_from_capture" in interpretation:
+        require(type(interpretation["data_from_capture"]) is bool,
+                "invalid data_from_capture marker")
+    if "status_inconsistent" in interpretation:
+        require(type(interpretation["status_inconsistent"]) is bool,
+                "invalid status_inconsistent marker")
+    if "status_reason" in interpretation:
+        require(type(interpretation["status_reason"]) is str,
+                "invalid status_reason marker")
+    if "collection_encoding" in interpretation and interpretation["collection_encoding"] is not None:
+        require(type(interpretation["collection_encoding"]) is str and
+                interpretation["collection_encoding"] in ("null", "array"),
+                "invalid collection_encoding marker")
+    acquired = status == "acquired"
+    if acquired:
         status = interpretation.get("observed_status")
         if status is None:
             return failed_observation("acquired evidence not interpreted")
-        require(status in (*INTERPRETED, "measurement_mismatch", "failed", "rejected", "effect_unknown"),
+        require(type(status) is str and
+                status in (*INTERPRETED, "measurement_mismatch", "failed", "rejected", "effect_unknown"),
                 "invalid recorded observation status")
         effectful = binding["effect"] in EFFECTS
         if status == "rejected" or status in (NON_EFFECT_ONLY if effectful else EFFECT_ONLY):
@@ -554,25 +578,23 @@ def cat_observation(item, envelope_json, interpretation):
                                       f"{'effectful' if effectful else 'read or local'} response")
         result["status"] = status
         if "observed_error" in interpretation:
-            require(isinstance(interpretation["observed_error"], str),
+            require(type(interpretation["observed_error"]) is str,
                     "invalid observed_error marker")
             result["error"] = interpretation["observed_error"]
         if interpretation.get("data_from_capture") is True:
             require(result.get("capture_verified") is True and envelope["capture"]["complete"] is True,
                     "recorded data lacks a verified capture")
-            try:
-                data = external_json(base64.b64decode(envelope["capture"]["body"], validate=True))
-            except ValueError as exc:
-                # Deterministic for admission and replay; the capture is retained.
-                return failed_observation(f"CAT Cafe data is not admissible: {safe_error_text(exc)}")
-            envelope = {**envelope, "data": data}
-    if "status_reason" in interpretation:
-        require(isinstance(interpretation["status_reason"], str),
-                "invalid status_reason marker")
     if interpretation.get("status_inconsistent") is True:
         return failed_observation(interpretation.get("status_reason") or
                                   interpretation.get("projection_rejected") or
                                   "CAT Cafe status is inconsistent with evidence")
+    if acquired and interpretation.get("data_from_capture") is True:
+        try:
+            data = external_json(base64.b64decode(envelope["capture"]["body"], validate=True))
+        except ValueError as exc:
+            # Deterministic for admission and replay; the capture is retained.
+            return failed_observation(f"CAT Cafe data is not admissible: {safe_error_text(exc)}")
+        envelope = {**envelope, "data": data}
     # Job identity and the expected-revision postcondition are part of the
     # status CAT Cafe derives (its contract), checked there for acquired and
     # attested envelopes alike, not mirrored here.
@@ -601,9 +623,11 @@ def cat_observation(item, envelope_json, interpretation):
                 if isinstance(value, str):
                     result[field] = value
     if "measurement_projection" in interpretation:
-        require(isinstance(interpretation["measurement_projection"], dict),
+        projection = interpretation["measurement_projection"]
+        require(isinstance(projection, dict) and type(projection.get("source")) is str and
+                projection["source"] in ("capture", "normalized"),
                 "invalid measurement projection")
-        result["measurement_projection"] = interpretation["measurement_projection"]
+        result["measurement_projection"] = projection
     return result, cat_summary(result, envelope)
 
 
@@ -706,8 +730,10 @@ def cat_summary(result, envelope):
         summary["capture_verified"] = result["capture_verified"]
     if "measurement_projection" in result:
         projection = result["measurement_projection"]
+        source = projection.get("source")
         summary["measurement_projection"] = {
-            "source": projection.get("source"), "sha256": digest(projection)}
+            "source": source if type(source) is str and source in ("capture", "normalized") else None,
+            "sha256": digest(projection)}
     if "projection_rejected" in result:
         summary["projection_rejected"] = result["projection_rejected"]
     if "data_exact" in result:
@@ -856,6 +882,7 @@ class Machine:
         # still recorded; the program admits no further stimuli or claims.
         self.fault = None
         self._fold_max_depth = MAX_NESTING
+        self._fold_committed = False
         self.view()
 
     def disputes(self):
@@ -908,6 +935,7 @@ class Machine:
         return "additional"
 
     def fold(self, event_tag, data):
+        self._fold_committed = False
         require(isinstance(data, dict) and not self.slots.intersection(data),
                 "event must be an object without slot shadowing")
         max_depth = self._fold_max_depth
@@ -915,6 +943,7 @@ class Machine:
         require(_call_kernel(self.runner.check_inbound, event_tag, data) is None,
                 "inbound checks are not supported")
         result = _call_kernel(self.runner.fold_event, event_tag, data)
+        self._fold_committed = True
         require_admitted(_call_kernel(self.runner.get_state))
         keys = {item["request"]["key"] for item in self.work.values()}
         admitted = []
@@ -1036,8 +1065,15 @@ class Machine:
             require(operation["tag"] in self.program["stimuli"], "undeclared stimulus")
             require(_call_kernel(self.runner.check_inbound, operation["tag"], data) is None,
                     "inbound checks are not supported")
-            self.revision += 1
-            self.fold(operation["tag"], data)
+            prev_revision = self.revision
+            self.revision = prev_revision + 1
+            self._fold_committed = False
+            try:
+                self.fold(operation["tag"], data)
+            except BaseException:
+                if not self._fold_committed:
+                    self.revision = prev_revision
+                raise
         elif op == "claim":
             oid = operation.get("id")
             require(name(oid) and oid in self.work and
@@ -1121,18 +1157,28 @@ class Machine:
             elif unknown:
                 item.setdefault("observations", []).append(record)
             else:
+                prev_revision = self.revision - 1
+                prev_fault = self.fault
                 if rejection is not None and self.fault is None:
                     self.fault = {"revision": self.revision, "id": operation["id"],
                                   "error": rejection}
-                # Retained without evaluation, it never folds (even in an
-                # already-faulted run): keep its own reason on its record.
-                self.finish(operation["id"], outcome, result, operation["receipt"], summary,
-                            retained=rejection)
+                self._fold_committed = False
+                try:
+                    # Retained without evaluation, it never folds (even in an
+                    # already-faulted run): keep its own reason on its record.
+                    self.finish(operation["id"], outcome, result, operation["receipt"], summary,
+                                retained=rejection)
+                except BaseException:
+                    if not self._fold_committed:
+                        self.revision = prev_revision
+                        self.fault = prev_fault
+                    raise
         else:
             raise ValueError("unknown operation")
         return self.view()
 
     def finish(self, oid, outcome, result, receipt, summary=None, retained=None):
+        prev_work = dict(self.work)
         item = self.work.pop(oid)
         entry = {**item, "state": "resolved", "outcome": outcome, "receipt": receipt,
                  "result": result, "folded": self.fault is None}
@@ -1144,10 +1190,16 @@ class Machine:
         if self.fault is None:
             prev_depth = self._fold_max_depth
             self._fold_max_depth = MAX_NESTING + INTERNAL_RESULT_WRAPPER_DEPTH
+            self._fold_committed = False
             try:
                 self.fold(item["result_tag"], {"outcome": outcome, "result": result,
                                                "receipt": receipt,
                                                "key": item["request"]["key"]})
+            except BaseException:
+                if not self._fold_committed:
+                    self.completed.pop()
+                    self.work = prev_work
+                raise
             finally:
                 self._fold_max_depth = prev_depth
 
@@ -1376,7 +1428,8 @@ def assimilate_db(db, retain_reason=None, receipt_id=None, *, cat_module=None, t
                 try:
                     successor = state_digest(machine.apply(operation, interpretation=interpretation))
                 except Exception as exc:
-                    rejection = safe_error_text(exc) or type(exc).__name__
+                    err_text = safe_error_text(exc)
+                    rejection = err_text if err_text.strip() else type(exc).__name__
             if rejection is not None:
                 # Discard the mutated candidate. Record a non-assimilated
                 # disposition against the last admitted projection.
@@ -1469,6 +1522,8 @@ def prepare_cat_cafe(module, run, oid, request, authorization):
 
     A rejection here leaves the obligation ready: no claim, no ambiguity.
     """
+    validate_utf8_name(run, "CAT Cafe dispatch requires a nonblank run identity")
+    validate_utf8_name(oid, "invalid occurrence identity")
     operation = request["operation"]
     require(getattr(module, "INTERPRETATION_CONTRACT", None) == INTERPRETATION_CONTRACT and
             hex_digest(getattr(module, "__gamelan_source_sha256__", None)),
@@ -1480,7 +1535,7 @@ def prepare_cat_cafe(module, run, oid, request, authorization):
         described = module.describe(operation)
     except module.ContractError as exc:
         raise ValueError(safe_error_text(exc) + decline) from exc
-    require(isinstance(described, dict) and isinstance(described.get("effect"), str),
+    require(isinstance(described, dict) and type(described.get("effect")) is str,
             "CAT Cafe returned an invalid operation description")
     effect = described["effect"]
     require(effect == CAT_EFFECTS.get(operation),
@@ -1559,6 +1614,7 @@ def invoke_cat_cafe(module, request, prepared, client, binding):
 
 def dispatch_cat_cafe(path, revision, oid, skill_dir, authorization=None):
     view = stored(path)
+    validate_utf8_name(view.get("run"), "durable run dispatch requires a nonblank run identity")
     require(type(revision) is int and view["revision"] == revision,
             "stale revision; inspect and reconcile")
     require(view["status"] not in ("faulted", "observation_pending", "disputed"),

@@ -665,7 +665,7 @@ class Tests(unittest.TestCase):
             with self.subTest(status=status, data=data):
                 decision = cat_cafe.admit_observation(
                     {"operation": "jobs.get", "status": status, "data": data}, args, "read")
-                self.assertEqual(decision["contract"], "cat-cafe.observation/v10")
+                self.assertEqual(decision["contract"], "cat-cafe.observation/v11")
                 self.assertEqual(decision.get("status_inconsistent", False), not consistent)
         # Contract v7: only the job operations take the postcondition, and
         # only as a non-empty string; elsewhere no status is derived.
@@ -1255,7 +1255,7 @@ class Tests(unittest.TestCase):
     def test_epoch4_regressions(self):
         import cat_cafe
 
-        # 1. Categorical score labels must be nonblank strings (contract v10).
+        # 1. Categorical score labels must be nonblank strings (contract v10+).
         for bad_label in ("", "   ", "\t\n"):
             body = json.dumps({"id": "j", "status": "completed", "scores": [
                 {"metric_name": "tone", "score_type": "categorical", "label": bad_label}]}).encode()
@@ -1269,7 +1269,7 @@ class Tests(unittest.TestCase):
                 {"operation": "jobs.get", "status": "acquired",
                  "capture": cat_cafe.Capture(body, True, 200).evidence()},
                 {"job_id": "j"}, "read")
-            self.assertEqual(dec["contract"], "cat-cafe.observation/v10")
+            self.assertEqual(dec["contract"], "cat-cafe.observation/v11")
             self.assertEqual(dec["measurement_projection"]["metrics"]["tone"]["status"], "invalid")
         ok_body = b'{"id":"j","status":"completed","scores":[{"metric_name":"tone","score_type":"categorical","label":"good"}]}'
         ok_proj = cat_cafe.measurement_projection("jobs.get", {"id": "j", "status": "completed"},
@@ -1309,6 +1309,98 @@ class Tests(unittest.TestCase):
         err_raw = b'{"error":"boom","scores":[]}'
         self.assertIsNone(cat_cafe.measurement_projection(
             "evaluators.test", {}, cat_cafe.Capture(err_raw, True, 200)))
+
+    def test_epoch5_regressions(self):
+        import cat_cafe
+
+        # 1. NumericLexeme truthiness matches decode() on evaluators.test error values.
+        for zero_lit in ("0", "-0", "0.0", "-0.0", "0e0", "0.000", "1e-325", "2e-324", "-1e-400"):
+            raw = (f'{{"error":{zero_lit},"scores":[{{"metric_name":"m","score_type":"binary","score":1}}]}}').encode()
+            val = cat_cafe.decode(raw)
+            cap = cat_cafe.Capture(raw, True, 200)
+            self.assertEqual(cat_cafe.derive_status("evaluators.test", val, {}), "unverified_measurement", zero_lit)
+            proj_cap = cat_cafe.measurement_projection("evaluators.test", val, cap)
+            proj_norm = cat_cafe.measurement_projection("evaluators.test", val, None)
+            self.assertIsNotNone(proj_cap, zero_lit)
+            self.assertIsNotNone(proj_norm, zero_lit)
+            self.assertEqual(proj_cap["metrics"]["m"]["status"], "numeric")
+            dec_acq = cat_cafe.admit_observation(
+                {"operation": "evaluators.test", "status": "acquired", "capture": cap.evidence()},
+                {"body": {}}, "paid_or_compute")
+            self.assertEqual(dec_acq["observed_status"], "unverified_measurement", zero_lit)
+            self.assertTrue(dec_acq.get("data_from_capture"), zero_lit)
+            self.assertNotIn("status_inconsistent", dec_acq, zero_lit)
+            dec_att = cat_cafe.admit_observation(
+                {"operation": "evaluators.test", "status": "unverified_measurement",
+                 "data": val, "capture": cap.evidence()},
+                {"body": {}}, "paid_or_compute")
+            self.assertNotIn("status_inconsistent", dec_att, zero_lit)
+        for nz_lit in ("1", "-1", "3e-324", "1" + "0" * 400):
+            raw_nz = f'{{"error":{nz_lit},"scores":[{{"metric_name":"m","score_type":"binary","score":1}}]}}'.encode()
+            self.assertIsNone(cat_cafe.measurement_projection(
+                "evaluators.test", {}, cat_cafe.Capture(raw_nz, True, 200)), nz_lit)
+        prev_digits = sys.get_int_max_str_digits()
+        try:
+            sys.set_int_max_str_digits(640)
+            self.assertTrue(bool(cat_cafe.NumericLexeme("1" + "0" * 700)))
+            self.assertFalse(bool(cat_cafe.NumericLexeme("0." + "0" * 700)))
+        finally:
+            sys.set_int_max_str_digits(prev_digits)
+
+        # 2. Direct measurement_projection() enforces complete 2xx Capture and pure-JSON normalized values.
+        good_raw = b'{"id":"j","status":"completed","scores":[{"metric_name":"m","score_type":"binary","score":1}]}'
+        stub = {"id": "j", "status": "completed"}
+        for bad_cap, pattern in (
+            ("not-a-capture", "Capture with byte payload"),
+            (cat_cafe.Capture("str-raw", True, 200), "Capture with byte payload"),
+            (cat_cafe.Capture(good_raw, False, 200), "incomplete"),
+            (cat_cafe.Capture(good_raw, 1, 200), "incomplete"),
+            (cat_cafe.Capture(good_raw), "2xx HTTP status"),
+            (cat_cafe.Capture(good_raw, True, None), "2xx HTTP status"),
+            (cat_cafe.Capture(good_raw, True, 503), "2xx HTTP status"),
+            (cat_cafe.Capture(good_raw, True, 302), "2xx HTTP status"),
+            (cat_cafe.Capture(good_raw, True, True), "2xx HTTP status"),
+        ):
+            with self.assertRaisesRegex(ContractError, pattern):
+                cat_cafe.measurement_projection("jobs.get", stub, bad_cap)
+
+        class DictSub(dict):
+            pass
+
+        for bad_val, pattern in (
+            ({"id": "j", "status": "completed",
+              "scores": ({"metric_name": "m", "score_type": "binary", "score": 1},)}, "tuple"),
+            ({"id": "j", "status": "completed", "scores": [], "m": {1: "a", 2: "b"}}, "keys must be strings"),
+            ({"id": "j", "status": "completed", "scores": [], "m": {True: 1}}, "keys must be strings"),
+            (DictSub({"id": "j", "status": "completed", "scores": []}), "DictSub"),
+        ):
+            with self.assertRaisesRegex(ContractError, pattern):
+                cat_cafe.measurement_projection("jobs.get", bad_val, None)
+
+        # 3. _unknown_status, interpret_acquired, and admit_observation reject unknown/mismatched effects.
+        class StrSub(str):
+            pass
+
+        err_cap = cat_cafe.Capture(b'{"error":"down"}', True, 503).evidence()
+        acq_job = {"operation": "jobs.submit", "status": "acquired", "capture": err_cap}
+        att_rej = {"operation": "jobs.submit", "status": "rejected", "data": {"id": "j"}}
+        for bad_eff in ("paid", "", None, 123, StrSub("read"), "bad \ud800"):
+            with self.assertRaisesRegex(ContractError, "unrecognized effect class") as cm_eff:
+                cat_cafe.admit_observation(acq_job, {"body": {"trace_id": "t"}}, bad_eff)
+            str(cm_eff.exception).encode("utf-8")
+            with self.assertRaisesRegex(ContractError, "unrecognized effect class"):
+                cat_cafe.interpret_acquired(acq_job, {"body": {"trace_id": "t"}}, bad_eff)
+        for mismatch_env, mismatch_eff in (
+            (acq_job, "read"),
+            (att_rej, "read"),
+            ({"operation": "traces.get", "status": "acquired", "data": {"trace_id": "t"}}, "write"),
+            ({"operation": "calibrate.binary", "status": "acquired", "data": {"counts": {}}}, "read"),
+        ):
+            with self.assertRaisesRegex(ContractError, "differs from catalog effect"):
+                cat_cafe.admit_observation(mismatch_env, {}, mismatch_eff)
+        self.assertEqual(
+            cat_cafe.admit_observation({"operation": "unknown.op", "status": "acquired", "data": {}},
+                                       {}, "read")["observed_status"], "failed")
 
 
 if __name__ == "__main__":

@@ -1,5 +1,5 @@
 {
-  "contract": "cat-cafe.observation/v10",
+  "contract": "cat-cafe.observation/v11",
   "cases": [
     {
       "name": "nil evaluator collection",
@@ -428,6 +428,30 @@
             "tone": {
               "status": "invalid",
               "reason": "invalid categorical score"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "evaluator test numeric zero error yields measurement projection",
+      "operation": "evaluators.test",
+      "arguments": {
+        "body": {}
+      },
+      "body": "{\"error\":0,\"scores\":[{\"metric_name\":\"m\",\"score_type\":\"binary\",\"score\":1}]}",
+      "decision": {
+        "observed_status": "unverified_measurement",
+        "data_from_capture": true,
+        "measurement_projection": {
+          "metrics": {
+            "m": {
+              "status": "numeric",
+              "score_type": "binary",
+              "value": {
+                "kind": "decimal",
+                "text": "1"
+              }
             }
           }
         }

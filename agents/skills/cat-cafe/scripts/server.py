@@ -292,6 +292,8 @@ def read_json_record(path):
         fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
     except FileNotFoundError:
         return None
+    except (OSError, UnicodeEncodeError, ValueError) as exc:
+        raise ServerError(f"cannot read record {safe_error_text(path)}: {safe_error_text(exc)}") from exc
     try:
         try:
             mode = os.fstat(fd).st_mode
@@ -495,9 +497,24 @@ def reserve_endpoints(state, *, admission_timeout=ADMISSION_TIMEOUT):
     if not valid_ports(state.get("ports")):
         raise ServerError("invalid reservation ports")
     directory = reservation_directory(state)
-    directory.mkdir(parents=True, exist_ok=True, mode=0o700)
     owner = reservation_owner(state)
-    with locked(directory / ".lock", deadline=admission_deadline(admission_timeout)):
+    deadline = admission_deadline(admission_timeout)
+    lock_path = directory / ".lock"
+    with contextlib.ExitStack() as stack:
+        try:
+            directory.mkdir(parents=True, exist_ok=True, mode=0o700)
+        except (OSError, UnicodeEncodeError, ValueError) as exc:
+            raise ServerError(
+                f"cannot access reservation registry {safe_error_text(directory)}: "
+                f"{safe_error_text(exc)}") from exc
+        try:
+            stack.enter_context(locked(lock_path, deadline=deadline))
+        except Busy:
+            raise
+        except (OSError, UnicodeEncodeError, ValueError) as exc:
+            raise ServerError(
+                f"cannot lock reservation registry {safe_error_text(lock_path)}: "
+                f"{safe_error_text(exc)}") from exc
         records = endpoint_records(directory)
         for previous in records.values():
             if previous != owner and (previous["data_dir"] == owner["data_dir"] or
@@ -1461,17 +1478,19 @@ def read_state(data):
 def store_identity(data, create=False):
     store = data / "store"
     path = store / "identity.json"
-    if store.is_symlink() or path.is_symlink():
-        raise ServerError("managed storage must not be a symlink")
+    for target in (store, path):
+        if target.is_symlink():
+            raise ServerError(f"managed storage must not be a symlink: {safe_error_text(target)}")
     if create:
         store.mkdir(exist_ok=True, mode=0o700)
         for name in ("cat_cafe.db", "cat_cafe.db-wal", "cat_cafe.db-shm", "traces", "messages", "wasm-cache"):
             if (store / name).is_symlink():
-                raise ServerError("managed storage path must not be a symlink: " + name)
+                raise ServerError(f"managed storage path must not be a symlink: {safe_error_text(store / name)}")
         if not path.exists():
             atomic_json(path, {"store_id": secrets.token_hex(16)})
-    if store.is_symlink() or path.is_symlink():
-        raise ServerError("managed storage must not be a symlink")
+    for target in (store, path):
+        if target.is_symlink():
+            raise ServerError(f"managed storage must not be a symlink: {safe_error_text(target)}")
     # The strict record reader fails closed, naming the file, on any damage.
     record = read_json_record(path)
     if record is None:
@@ -1892,14 +1911,16 @@ def launch_remnants_unsettled(state):
     if is_reserving_intent(state):
         return False
     pgid, generation = state.get("pid"), state.get("generation")
-    if not valid_pid(pgid) or not isinstance(generation, str) or not generation.strip():
+    if not valid_pid(pgid):
         return False
+    has_gen = isinstance(generation, str) and bool(generation.strip())
     try:
         if not in_process_domain(state, strict=True):
             return True
-        if not _state_superseded(state) and live_members(pgid, generation):
+        if not _state_superseded(state) and (
+                live_members(pgid, generation) if has_gen else live_members(pgid)):
             return True
-        return bool(launch_token_carriers(generation, strict=True))
+        return bool(launch_token_carriers(generation, strict=True)) if has_gen else False
     except (OSError, ServerError):
         return True
 
@@ -1910,8 +1931,9 @@ def _end_launch_group_status(state):
         return True, False
     marked = unsettled_mark(state)
     pgid, generation = state.get("pid"), state.get("generation")
-    if not isinstance(generation, str) or not generation.strip():
-        return (False, False) if marked else (True, False)
+    has_gen = isinstance(generation, str) and bool(generation.strip())
+    if marked and not has_gen:
+        return False, False
     if not valid_pid(pgid) and not marked:
         return True, False  # no launched group
     signalled = False
@@ -1919,12 +1941,13 @@ def _end_launch_group_status(state):
         if not in_process_domain(state, strict=True):
             return False, False  # unobservable here: keep the generation
         if valid_pid(pgid) and not _state_superseded(state):
-            members = live_members(pgid, generation)
+            members = live_members(pgid, generation) if has_gen else live_members(pgid)
             if members:
-                if not any(carries_launch(member, generation) for member in members):
-                    # Members that exited while being read prove nothing and need
+                if not has_gen or not any(carries_launch(member, generation) for member in members):
+                    # Without a generation (or a member carrying it), nothing proves
+                    # ownership to SIGKILL. Members that exited while being read prove
                     # nothing: unsettled only while unproven members still live.
-                    if live_members(pgid, generation):
+                    if not has_gen or live_members(pgid, generation):
                         return False, False
                 else:
                     signalled = True
@@ -1934,7 +1957,7 @@ def _end_launch_group_status(state):
                         if time.monotonic() >= deadline:
                             return False, True
                         time.sleep(0.05)
-        return not launch_token_carriers(generation, strict=True), signalled
+        return (not launch_token_carriers(generation, strict=True) if has_gen else True), signalled
     except (OSError, ServerError):
         return False, signalled
 

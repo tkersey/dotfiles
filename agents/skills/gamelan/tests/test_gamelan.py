@@ -1283,7 +1283,7 @@ class ContractTests(unittest.TestCase):
                 db.execute("UPDATE journal SET interpretation=? WHERE revision=3",(cli.encode(record),))
             self.assertEqual(cli.stored(path),view)
             with patch.object(cli,"INTERPRETATION_CONTRACT","cat-cafe.observation/v99"):
-                with self.assertRaisesRegex(ValueError,"interpreted under 'cat-cafe.observation/v10'; "
+                with self.assertRaisesRegex(ValueError,"interpreted under 'cat-cafe.observation/v11'; "
                                                        "this version replays only cat-cafe.observation/v99"):
                     cli.stored(path)
             self.assertEqual(cli.receipts(path)["receipts"][0]["id"],pending["receipt_id"])
@@ -2734,23 +2734,43 @@ class ContractTests(unittest.TestCase):
         self.assertEqual(log_full, ["top-result", "obs-result", "late-result"])
 
         # 4. prepare_cat_cafe validates describe() shape & CAT_EFFECTS match and escapes ContractError surrogates.
+        class StrSub(str):
+            pass
         req_r = {"type": "cat", "key": "cat:r", "operation": "traces.get", "arguments": {"trace_id": "t"}}
-        for bad_desc in ("read", None, [], {}, {"effect": 123}, {"effect": "write"}):
+        for bad_desc, pattern in (
+            ("read", "invalid operation description"),
+            (None, "invalid operation description"),
+            ([], "invalid operation description"),
+            ({}, "invalid operation description"),
+            ({"effect": 123}, "invalid operation description"),
+            ({"effect": StrSub("read")}, "invalid operation description"),
+            ({"effect": "write"}, "effect class differs"),
+        ):
+            called = []
             class BadDescCat:
+                INTERPRETATION_CONTRACT = cli.INTERPRETATION_CONTRACT
+                __gamelan_source_sha256__ = "a" * 64
                 ContractError = ValueError
-                def describe(self, op, _d=bad_desc): return _d
-            with self.assertRaises(ValueError):
+                def describe(self, op, _d=bad_desc, _c=called):
+                    _c.append(op)
+                    return _d
+            with self.assertRaisesRegex(ValueError, pattern):
                 cli.prepare_cat_cafe(BadDescCat(), "r1", "1.0", req_r, None)
+            self.assertEqual(called, ["traces.get"], bad_desc)
+        sur_called = []
         class SurrogateDescCat:
+            INTERPRETATION_CONTRACT = cli.INTERPRETATION_CONTRACT
+            __gamelan_source_sha256__ = "a" * 64
             ContractError = ValueError
-            def describe(self, op): raise ValueError("bad \ud800 op")
-        with self.assertRaises(ValueError) as cm_sur:
+            def describe(self, op):
+                sur_called.append(op)
+                raise ValueError("bad \ud800 op")
+        with self.assertRaisesRegex(ValueError, r"bad \\ud800 op; the request itself is invalid") as cm_sur:
             cli.prepare_cat_cafe(SurrogateDescCat(), "r1", "1.0", req_r, None)
+        self.assertEqual(sur_called, ["traces.get"])
         str(cm_sur.exception).encode("utf-8")
 
         # 5. Machine.__init__ rejects blank, lone/paired surrogate, and str-subclass run identities.
-        class StrSub(str):
-            pass
         p = self.cat_program("traces.get", {"trace_id": "t"})
         for bad_run in ("", "   ", "r-\ud800", "r-\ud83d\ude00", StrSub("r1")):
             with self.assertRaisesRegex(ValueError, "invalid run identity"):
@@ -2758,24 +2778,41 @@ class ContractTests(unittest.TestCase):
 
         # 6 & 7. Machine.apply validates rejection (including on affirm) and preserves revision on pre-fold failure.
         m = cli.Machine(p, "r1")
-        for bad_op, kw in (
-            ({"op": "event", "tag": "Start", "data": {}}, {"rejection": "why"}),
-            ({"op": "affirm", "run": "r1", "late_revisions": [1], "reason": "ok", "receipt": "rc"}, {"rejection": "why"}),
-            ({"op": "event", "tag": "NoSuch", "data": {}}, {}),
-            ({"op": "claim", "id": "missing"}, {}),
-            ({"op": "admit-scope", "scope": "bad"}, {}),
-            ({"op": "affirm", "run": "wrong", "late_revisions": [1], "reason": "ok", "receipt": "rc"}, {}),
-            ({"op": "resolve", "run": "r1", "id": "1.0", "receipt": "rc", "outcome": "succeeded", "result": 1},
-             {"rejection": "bad \ud800"}),
-            ({"op": "resolve", "run": "r1", "id": "1.0", "receipt": "rc", "outcome": "succeeded", "result": 1},
-             {"rejection": "   "}),
-            ({"op": "resolve", "run": "r1", "id": "1.0", "receipt": "rc", "outcome": "succeeded", "result": 1},
-             {"rejection": StrSub("why")}),
+        for bad_op, kw, pattern in (
+            ({"op": "event", "tag": "Start", "data": {}}, {"rejection": "why"},
+             "rejection applies only to receipt operations"),
+            ({"op": "event", "tag": "NoSuch", "data": {}}, {}, "undeclared stimulus"),
+            ({"op": "claim", "id": "missing"}, {}, "obligation is not ready"),
+            ({"op": "admit-scope", "scope": "bad"}, {}, "CAT Cafe scope"),
+            ({"op": "affirm", "run": "wrong", "late_revisions": [1], "reason": "ok", "receipt": "rc"}, {},
+             "affirmation requires"),
         ):
             before_rev = m.revision
-            with self.assertRaises(ValueError):
+            with self.assertRaisesRegex(ValueError, pattern):
                 m.apply(bad_op, **kw)
             self.assertEqual(m.revision, before_rev, bad_op)
+        # Exercise resolve bad-rejection guards against a genuinely claimed obligation (where valid resolve succeeds).
+        p_res = cli.read(ROOT / "assets" / "two-researchers.json")
+        m_res = cli.Machine(p_res, "r1")
+        m_res.apply({"op": "event", "tag": "Start", "data": {"topic": "t"}})
+        m_res.apply({"op": "claim", "id": "1.0"})
+        valid_res = {"op": "resolve", "run": "r1", "id": "1.0", "receipt": "rc-1",
+                     "outcome": "succeeded", "result": {"summary": "s", "sources": []}}
+        for bad_rej in ("bad \ud800", "   ", StrSub("why")):
+            before_rev = m_res.revision
+            with self.assertRaisesRegex(ValueError, "invalid rejection reason"):
+                m_res.apply(valid_res, rejection=bad_rej)
+            self.assertEqual(m_res.revision, before_rev)
+        m_res.apply(valid_res)
+        # Exercise affirm rejection guard against a genuinely disputed run (where valid affirm succeeds).
+        m_res.apply({**valid_res, "receipt": "rc-late"})
+        valid_aff = {"op": "affirm", "run": "r1", "late_revisions": m_res.disputes(),
+                     "reason": "reviewed", "receipt": "aff-1"}
+        before_rev = m_res.revision
+        with self.assertRaisesRegex(ValueError, "rejection applies only to receipt operations"):
+            m_res.apply(valid_aff, rejection="why")
+        self.assertEqual(m_res.revision, before_rev)
+        m_res.apply(valid_aff)
 
         # 8. Machine.receipt rejects non-dict operation and non-str/unhashable op with ValueError.
         for bad_rec in ([], None, "x", 1, {}, {"op": []}, {"op": {}}, {"op": 123}):
@@ -2800,6 +2837,191 @@ class ContractTests(unittest.TestCase):
             for bad_val in (123, None, [], {}, False):
                 with self.assertRaisesRegex(ValueError, f"invalid {field}"):
                     cli.cat_observation(item, env_ok, {**base_interp, field: bad_val})
+
+    def test_epoch5_regressions(self):
+        class StrSub(str):
+            pass
+
+        req_r = {"type": "cat", "key": "cat:r", "operation": "traces.get", "arguments": {"trace_id": "t"}}
+        pinned_sha = "a" * 64
+        item_pinned = {"id": "1.0", "request": req_r,
+                       "binding": {"effect": "read", "scope": SCOPE, "authorization": None,
+                                   "interpreter_sha256": pinned_sha}}
+        item_unpinned = {"id": "1.0", "request": req_r,
+                         "binding": {"effect": "read", "scope": SCOPE, "authorization": None}}
+
+        # 1. derive_interpretation validates retain_reason unconditionally (corrupt capture & non-cat-observe).
+        bad_cap = {**self.cat.Capture(b'{"trace_id":"t"}', True, 200).evidence(), "sha256": "0" * 64}
+        bad_env = cli.encode({"operation": "traces.get", "scope": {"workspace": "w", "project": "p"},
+                              "status": "acquired", "capture": bad_cap})
+        bad_op = {"op": "cat-observe", "run": "r1", "id": "1.0", "receipt": "rc", "envelope_json": bad_env}
+        for bad_rr in ("", "   ", "bad \ud800", 123, StrSub("ok")):
+            with self.assertRaisesRegex(ValueError, "invalid retention reason"):
+                cli.derive_interpretation(bad_op, item_unpinned, None, retain_reason=bad_rr)
+            with self.assertRaisesRegex(ValueError, "invalid retention reason"):
+                cli.derive_interpretation({"op": "resolve"}, None, None, retain_reason=bad_rr)
+        # Valid retain_reason preserves capture-integrity precedence over retained.
+        dec_corrupt = cli.derive_interpretation(bad_op, item_unpinned, None, retain_reason="later")
+        self.assertNotIn("retained", dec_corrupt)
+
+        # 2. cat_observation validates interpreter_sha256 and expected_interpreter_sha256 with hex_digest + binding.
+        good_cap = self.cat.Capture(b'{"trace_id":"t"}', True, 200).evidence()
+        env_acq = cli.encode({"operation": "traces.get", "scope": {"workspace": "w", "project": "p"},
+                              "status": "acquired", "capture": good_cap})
+        base_acq = {"contract": cli.INTERPRETATION_CONTRACT,
+                    "envelope_sha256": cli.evidence_ref(env_acq)["sha256"],
+                    "observed_status": "ok"}
+        for bad_sha in (123, None, "not-hex", "A" * 64, ["x"], {"k": 1}, StrSub(pinned_sha)):
+            with self.assertRaisesRegex(ValueError, "invalid recorded interpreter digest"):
+                cli.cat_observation(item_pinned, env_acq, {**base_acq, "interpreter_sha256": bad_sha})
+            with self.assertRaisesRegex(ValueError, "invalid recorded expected interpreter digest"):
+                cli.cat_observation(item_pinned, env_acq, {**base_acq, "expected_interpreter_sha256": bad_sha})
+        with self.assertRaisesRegex(ValueError, "differs from claim binding"):
+            cli.cat_observation(item_pinned, env_acq, {**base_acq, "expected_interpreter_sha256": "b" * 64})
+        with self.assertRaisesRegex(ValueError, "differs from claim binding"):
+            cli.cat_observation(item_unpinned, env_acq, {**base_acq, "expected_interpreter_sha256": pinned_sha})
+        res_ok, _ = cli.cat_observation(item_pinned, env_acq, {**base_acq,
+                                                               "interpreter_sha256": "b" * 64,
+                                                               "expected_interpreter_sha256": pinned_sha})
+        self.assertEqual(res_ok["interpretation"]["expected_interpreter_sha256"], pinned_sha)
+
+        # 3. cat_observation rejects non-bool data_from_capture / status_inconsistent, invalid collection_encoding,
+        #    and does not attach data_sha256 when both data_from_capture and status_inconsistent are True.
+        env_att = cli.encode({"operation": "traces.get", "scope": {"workspace": "w", "project": "p"},
+                              "status": "ok", "data": {"trace_id": "t"}})
+        base_att = {"contract": cli.INTERPRETATION_CONTRACT,
+                    "envelope_sha256": cli.evidence_ref(env_att)["sha256"]}
+        for bad_flag in (1, 0, "true", None, [], {}):
+            with self.assertRaisesRegex(ValueError, "invalid data_from_capture marker"):
+                cli.cat_observation(item_unpinned, env_acq, {**base_acq, "data_from_capture": bad_flag})
+            with self.assertRaisesRegex(ValueError, "invalid status_inconsistent marker"):
+                cli.cat_observation(item_unpinned, env_att, {**base_att, "status_inconsistent": bad_flag})
+        for bad_enc in (123, "bogus", StrSub("array")):
+            with self.assertRaisesRegex(ValueError, "invalid collection_encoding marker"):
+                cli.cat_observation(item_unpinned, env_acq, {**base_acq, "collection_encoding": bad_enc})
+        res_inc, sum_inc = cli.cat_observation(
+            item_unpinned, env_acq,
+            {**base_acq, "data_from_capture": True, "status_inconsistent": True, "status_reason": "bad"})
+        self.assertEqual(res_inc["status"], "failed")
+        self.assertNotIn("data_exact", res_inc)
+        self.assertNotIn("data_sha256", sum_inc)
+
+        # 4. measurement_projection.source must be 'capture' or 'normalized' in cat_observation and bounded in cat_summary.
+        for bad_proj in ({}, {"source": None}, {"source": 1}, {"source": ["bad"]},
+                         {"source": {"nested": [1]}}, {"source": "other"}, {"source": StrSub("capture")}):
+            with self.assertRaisesRegex(ValueError, "invalid measurement projection"):
+                cli.cat_observation(item_unpinned, env_acq, {**base_acq, "measurement_projection": bad_proj})
+        for good_src in ("capture", "normalized"):
+            _, summ = cli.cat_observation(item_unpinned, env_acq,
+                                          {**base_acq, "measurement_projection": {"source": good_src}})
+            self.assertEqual(summ["measurement_projection"]["source"], good_src)
+        direct_sum = cli.cat_summary(
+            {"status": "ok", "envelope_json": env_acq, "data_projected": False,
+             "scope": SCOPE, "interpretation": {"contract": cli.INTERPRETATION_CONTRACT, "sha256": "0" * 64},
+             "measurement_projection": {"source": {"nested": [1, 2]}}},
+            {"status": "acquired"})
+        self.assertIsNone(direct_sum["measurement_projection"]["source"])
+
+        # 5. Machine.apply preserves revision/work/completed on kernel Div i64::MIN / -1 panics.
+        panic_prog = {
+            "version": 1,
+            "complete": "done",
+            "stimuli": ["Start"],
+            "routes": {"Work": "Done"},
+            "transducers": [{
+                "name": "div_panic",
+                "slots": [
+                    {"name": "done", "initial": {"type": "Bool", "value": False}},
+                    {"name": "q", "initial": {"type": "Int", "value": 0}},
+                ],
+                "rules": [
+                    {"on": "Start",
+                     "guard": {"op": "Lit", "value": {"type": "Bool", "value": True}},
+                     "updates": [
+                         {"slot": "q", "expr": {
+                             "op": "Div",
+                             "left": {"op": "Ref", "name": "a"},
+                             "right": {"op": "Ref", "name": "b"},
+                         }},
+                     ],
+                     "emits": [rec(type=lit("Work"), key=lit("Work:1"), objective=lit("go"))]},
+                    {"on": "Done",
+                     "guard": {"op": "Lit", "value": {"type": "Bool", "value": True}},
+                     "updates": [
+                         {"slot": "q", "expr": {
+                             "op": "Div",
+                             "left": {"op": "Ref", "name": "result"},
+                             "right": {"op": "Lit", "value": {"type": "Int", "value": -1}},
+                         }},
+                         {"slot": "done", "expr": {"op": "Lit", "value": {"type": "Bool", "value": True}}},
+                     ],
+                     "emits": []},
+                ],
+            }],
+        }
+        mp = cli.Machine(panic_prog, "rp")
+        with self.assertRaisesRegex(RuntimeError, "Gamelan kernel panic"):
+            mp.apply({"op": "event", "tag": "Start", "data": {"a": -(2**63), "b": -1}})
+        self.assertEqual(mp.revision, 0)
+        v0 = mp.view()
+        self.assertEqual(v0["revision"], 0)
+        mp.apply({"op": "event", "tag": "Start", "data": {"a": 6, "b": 2}})
+        self.assertEqual([w["id"] for w in mp.view()["ready"]], ["1.0"])
+        mp.apply({"op": "claim", "id": "1.0"})
+        with self.assertRaisesRegex(RuntimeError, "Gamelan kernel panic"):
+            mp.apply({"op": "resolve", "run": "rp", "id": "1.0", "receipt": "r-bad",
+                      "outcome": "succeeded", "result": -(2**63)})
+        self.assertEqual(mp.revision, 2)
+        v2 = mp.view()
+        self.assertEqual([w["id"] for w in v2["claimed"]], ["1.0"])
+        self.assertEqual(v2["completed"], [])
+        mp.apply({"op": "resolve", "run": "rp", "id": "1.0", "receipt": "r-ok",
+                  "outcome": "succeeded", "result": 4})
+        self.assertEqual(mp.view()["status"], "complete")
+
+        # 6. assimilate_db falls back to exception class name when candidate exception text is whitespace-only.
+        p_ws = cli.read(ROOT / "assets" / "two-researchers.json")
+        db_ws = sqlite3.connect(":memory:")
+        try:
+            cli.initialize_db(db_ws, cli.Machine(p_ws, "r-ws"))
+            cli.execute_db(db_ws, {"op": "event", "tag": "Start", "data": {"topic": "t"}}, 0)
+            cli.execute_db(db_ws, {"op": "claim", "id": "1.0"}, 1)
+            real_apply = cli.Machine.apply
+            def ws_boom(machine, op, rejection=None, interpretation=None):
+                if op.get("op") == "resolve" and rejection is None:
+                    raise RuntimeError("   \t\n  ")
+                return real_apply(machine, op, rejection, interpretation)
+            with patch.object(cli.Machine, "apply", ws_boom):
+                out = cli.execute_db(db_ws, {"op": "resolve", "run": "r-ws", "id": "1.0",
+                                             "receipt": "rc-ws", "outcome": "succeeded",
+                                             "result": {"summary": "s", "sources": []}}, 2)
+            self.assertEqual(out["status"], "faulted")
+            self.assertEqual(out["fault"]["error"], "RuntimeError")
+            self.assertEqual(cli.pending_receipts(db_ws), [])
+        finally:
+            db_ws.close()
+
+        # 7. prepare_cat_cafe and dispatch_cat_cafe reject run=None and blank run/oid.
+        req_w = {"type": "cat", "key": "cat:w", "operation": "scores.record", "arguments": {"body": {}}}
+        null_auth = {"run": None, "occurrence": "1.0", "operation": "scores.record",
+                     "scope": SCOPE, "arguments": {"body": {}}}
+        for bad_run in (None, "", "   ", "r-\ud800", StrSub("r1")):
+            with self.assertRaisesRegex(ValueError, "nonblank run identity"):
+                cli.prepare_cat_cafe(self.cat, bad_run, "1.0", req_w, null_auth)
+        for bad_oid in (None, "", "   ", StrSub("1.0")):
+            with self.assertRaisesRegex(ValueError, "invalid occurrence identity"):
+                cli.prepare_cat_cafe(self.cat, "r1", bad_oid, req_r, None)
+        with tempfile.TemporaryDirectory() as td:
+            null_db_path = Path(td) / "null_run.sqlite"
+            conn = sqlite3.connect(null_db_path)
+            try:
+                p_null = self.cat_program("traces.get", {"trace_id": "t"})
+                cli.initialize_db(conn, cli.Machine(p_null, None))
+                cli.execute_db(conn, START, 0)
+            finally:
+                conn.close()
+            with self.assertRaisesRegex(ValueError, "nonblank run identity"):
+                cli.dispatch_cat_cafe(null_db_path, 1, "1.0", CAT_DIR)
 
     def test_parser(self):
         for text in ('{"a":1,"a":2}', '{"a":1.0}', '{"a":9223372036854775808}'):

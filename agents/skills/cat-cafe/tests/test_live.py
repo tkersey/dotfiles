@@ -15,7 +15,7 @@ import time
 import unittest
 from pathlib import Path
 from unittest.mock import patch
-from urllib.request import Request, urlopen
+from urllib.request import ProxyHandler, Request, build_opener
 
 SCRIPTS = Path(__file__).resolve().parents[1] / "scripts"
 sys.path.insert(0, str(SCRIPTS))
@@ -50,7 +50,7 @@ def send_trace(otlp_http, client):
                 {"key": "gen_ai.request.temperature", "value": {"doubleValue": 0.7}}]}]}]}]}
     request = Request(otlp_http + "/v1/traces", data=json.dumps(body).encode(),
                       headers={"Content-Type": "application/json"}, method="POST")
-    with urlopen(request, timeout=10) as response:
+    with build_opener(ProxyHandler({})).open(request, timeout=10) as response:
         assert response.status == 200
     for _ in range(80):
         page = execute("traces.search", {"limit": 50}, client)
