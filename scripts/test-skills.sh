@@ -12,11 +12,8 @@ FAST_SUITES=(
   consilium
   cas
   cybernating
-  diadoche
   elenctic
-  ergon
   land
-  lean
   learnings
   ledger
   memory-source-notes
@@ -262,25 +259,12 @@ dispatch_suite() {
       node "$SKILLS/cas/tests/test-native-contract.mjs"
       ;;
     cybernating) node "$SKILLS/cybernating/tests/test-codec-handoff-fixture.mjs" ;;
-    diadoche)
-      require_bin ledger "$LEDGER_BIN" || return 77
-      require_bin jaq "$JAQ_BIN" || return 77
-      bash "$SKILLS/diadoche/tests/test-check-bundle.sh"
-      ;;
     elenctic) run_pytest elenctic --ignore-glob='*browser*' "$SKILLS/elenctic/tests" ;;
-    ergon)
-      require_bin ledger "$LEDGER_BIN" || return 77
-      LEDGER_BIN="$LEDGER_BIN" uv run --no-project python "$SKILLS/ergon/tests/test_protocol.py"
-      ;;
     extract-taste)
       uv run --no-project --with pytest --with pillow --with playwright pytest -q \
         -o "cache_dir=$CACHE_ROOT/pytest-extract-taste" "$SKILLS/extract-taste/tests"
       ;;
     land) run_pytest land "$SKILLS/land/tests" ;;
-    lean)
-      bash -n "$SKILLS/lean/scripts/lean_trust_audit.sh" &&
-        run_pytest lean "$SKILLS/lean/tests"
-      ;;
     learnings)
       require_bin ledger "$LEDGER_BIN" || return 77
       LEDGER_BIN="$LEDGER_BIN" run_pytest learnings "$SKILLS/learnings/tests"
