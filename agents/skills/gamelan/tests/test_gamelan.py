@@ -1283,7 +1283,7 @@ class ContractTests(unittest.TestCase):
                 db.execute("UPDATE journal SET interpretation=? WHERE revision=3",(cli.encode(record),))
             self.assertEqual(cli.stored(path),view)
             with patch.object(cli,"INTERPRETATION_CONTRACT","cat-cafe.observation/v99"):
-                with self.assertRaisesRegex(ValueError,"interpreted under 'cat-cafe.observation/v7'; "
+                with self.assertRaisesRegex(ValueError,"interpreted under 'cat-cafe.observation/v8'; "
                                                        "this version replays only cat-cafe.observation/v99"):
                     cli.stored(path)
             self.assertEqual(cli.receipts(path)["receipts"][0]["id"],pending["receipt_id"])
@@ -2222,6 +2222,159 @@ class ContractTests(unittest.TestCase):
             self.assertEqual(rc, 1)
             self.assertEqual(cli.decode(out.getvalue())["status"], "error")
             self.assertEqual(cli.stored(run_path)["revision"], 1)
+
+    def test_epoch2_regressions(self):
+        # 1. Lone UTF-16 surrogate in duplicate JSON key is escaped; assimilate_db faults cleanly instead of wedging.
+        with self.assertRaises(ValueError) as cm:
+            cli.decode('{"\\ud800":1,"\\ud800":2}')
+        str(cm.exception).encode("utf-8")
+        prog = {
+            "version": 1,
+            "stimuli": ["Start"],
+            "routes": {"Work": "WorkResult", "Call": "CallResult"},
+            "complete": "done",
+            "transducers": [{
+                "name": "t",
+                "slots": [{"name": "done", "initial": {"type": "Bool", "value": False}}],
+                "rules": [
+                    {"on": "Start", "guard": {"op": "Lit", "value": {"type": "Bool", "value": True}},
+                     "updates": [], "emits": [{"op": "Rec", "fields": [
+                         {"key": "type", "val_expr": {"op": "Lit", "value": {"type": "Str", "value": "Work"}}},
+                         {"key": "key", "val_expr": {"op": "Lit", "value": {"type": "Str", "value": "Work:w"}}},
+                         {"key": "objective", "val_expr": {"op": "Lit", "value": {"type": "Str", "value": "o"}}},
+                     ]}]},
+                    {"on": "WorkResult", "guard": {"op": "Lit", "value": {"type": "Bool", "value": True}},
+                     "updates": [], "emits": [{"op": "Rec", "fields": [
+                         {"key": "type", "val_expr": {"op": "Lit", "value": {"type": "Str", "value": "Call"}}},
+                         {"key": "key", "val_expr": {"op": "Lit", "value": {"type": "Str", "value": "Call:c"}}},
+                         {"key": "operation", "val_expr": {"op": "Lit", "value": {"type": "Str", "value": "traces.search"}}},
+                         {"key": "arguments_json", "val_expr": {"op": "Ref", "name": "result"}},
+                     ]}]},
+                ],
+            }],
+        }
+        trace = [
+            START,
+            {"op": "claim", "id": "1.0"},
+            {"op": "resolve", "run": "fixed", "id": "1.0", "outcome": "succeeded",
+             "result": '{"\\ud800":1,"\\ud800":2}', "receipt": "r-dup-surrogate"},
+        ]
+        faulted = cli.simulate(prog, trace, run="fixed", cat_module=self.cat)
+        self.assertEqual(faulted["status"], "faulted")
+        self.assertEqual(faulted["unassimilated"], [])
+        self.assertIn("duplicate JSON key:", faulted["fault"]["error"])
+        faulted["fault"]["error"].encode("utf-8")
+        # retain_reason with lone surrogate raises ValueError (not UnicodeEncodeError).
+        db = sqlite3.connect(":memory:")
+        try:
+            cli.initialize_db(db, cli.Machine(prog, "fixed"))
+            cli.execute_db(db, START, 0)
+            cli.execute_db(db, {"op": "claim", "id": "1.0"}, 1)
+            rid = cli.stage(db, {"op": "resolve", "run": "fixed", "id": "1.0",
+                                 "outcome": "succeeded", "result": "{}", "receipt": "r1"}, 2)
+            with self.assertRaises(ValueError):
+                cli.assimilate_db(db, retain_reason="bad\udcffreason", receipt_id=rid)
+            # show_db, revision, and through require exact int (no bool/float/str coercion).
+            for bad_id in (True, 1.0, "1", 0):
+                with self.assertRaises(ValueError):
+                    cli.show_db(db, receipt_id=bad_id)
+                with self.assertRaises(ValueError):
+                    cli.assimilate_db(db, through=bad_id)
+            for bad_rev in (2.0, True, "2"):
+                with self.assertRaises(ValueError):
+                    cli.stage(db, {"op": "resolve", "run": "fixed", "id": "1.0",
+                                   "outcome": "succeeded", "result": "{}", "receipt": "r2"}, bad_rev)
+        finally:
+            db.close()
+        # CLI error JSON escapes lone surrogates so gamelan_cli.decode() accepts it.
+        with tempfile.TemporaryDirectory() as tmp:
+            bad_json = Path(tmp) / "bad.json"
+            bad_json.write_text('{"\\ud800":1,"\\ud800":2}', encoding="utf-8")
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                rc = cli.main(["validate", str(bad_json)])
+            self.assertEqual(rc, 1)
+            self.assertEqual(cli.decode(out.getvalue())["status"], "error")
+
+        # 2. derive_interpretation bounds complete 2xx captures lacking data for non-acquired positive statuses too.
+        if hasattr(sys, "set_int_max_str_digits"):
+            p_trace = self.cat_program("traces.get", {"trace_id": "t"})
+            raw_big = b'{"trace_id":"t","extra":' + b"9" * 700 + b"}"
+            cap = self.cat.Capture(raw_big, True, 200).evidence()
+            for status in (*cli.INTERPRETED, "measurement_mismatch"):
+                env_json = cli.encode({"operation": "traces.get", "scope": {"workspace": "w", "project": "p"},
+                                       "status": status, "capture": cap})
+                tr = [START,
+                      {"op": "claim", "id": "1.0", "binding": {"effect": "read", "scope": SCOPE, "authorization": None}},
+                      {"op": "cat-observe", "run": "fixed", "id": "1.0", "receipt": f"r-{status}", "envelope_json": env_json}]
+                prev = sys.get_int_max_str_digits()
+                try:
+                    sys.set_int_max_str_digits(640)
+                    v640 = cli.simulate(p_trace, tr, run="fixed", cat_module=self.cat)
+                    sys.set_int_max_str_digits(4300)
+                    v4300 = cli.simulate(p_trace, tr, run="fixed", cat_module=self.cat)
+                finally:
+                    sys.set_int_max_str_digits(prev)
+                self.assertEqual(v640, v4300, status)
+
+        # 3. Custom cat_module boundary: validates before encode (no surrogate fusion/tuples/non-str keys),
+        # drops forged expected_interpreter_sha256 on unpinned claims, and isolates live request arguments.
+        class CustomCat:
+            INTERPRETATION_CONTRACT = cli.INTERPRETATION_CONTRACT
+            __gamelan_source_sha256__ = "a" * 64
+            def __init__(self, payload, mutate_args=False):
+                self.payload = payload
+                self.mutate_args = mutate_args
+            def admit_observation(self, env, args, effect):
+                if self.mutate_args:
+                    args["trace_id"] = "MUTATED"
+                    env["status"] = "MUTATED"
+                return self.payload
+            def acquire(self, prepared, client):
+                return self.payload
+
+        item = {"request": {"operation": "traces.get", "arguments": {"trace_id": "t"}},
+                "binding": {"effect": "read", "scope": SCOPE, "authorization": None}}
+        op_obs = {"op": "cat-observe", "run": "fixed", "id": "1.0", "receipt": "r",
+                  "envelope_json": cli.encode({"operation": "traces.get", "scope": {"workspace": "w", "project": "p"},
+                                               "status": "ok", "data": {"trace_id": "t"}})}
+        for bad_dec in ({"contract": cli.INTERPRETATION_CONTRACT, "note": "\ud800\udc00"},
+                        {"contract": cli.INTERPRETATION_CONTRACT, "tags": (1, 2)},
+                        {"contract": cli.INTERPRETATION_CONTRACT, "nums": {10: "a", 2: "b"}}):
+            with self.assertRaises((ValueError, TypeError)):
+                cli.derive_interpretation(op_obs, item, CustomCat(bad_dec))
+        forged = cli.derive_interpretation(
+            op_obs, item,
+            CustomCat({"contract": cli.INTERPRETATION_CONTRACT, "expected_interpreter_sha256": "f" * 64}, mutate_args=True))
+        self.assertNotIn("expected_interpreter_sha256", forged)
+        self.assertEqual(item["request"]["arguments"]["trace_id"], "t")
+        for bad_acq in ({"operation": "traces.get", "status": "ok", "scope": {"workspace": "w", "project": "p"},
+                         "data": {"trace_id": "\ud800\udc00"}},
+                        {"operation": "traces.get", "status": "ok", "scope": {"workspace": "w", "project": "p"},
+                         "data": {"trace_id": "t", "tags": (1, 2)}}):
+            res_json = cli.invoke_cat_cafe(CustomCat(bad_acq), item["request"], None, None, item["binding"])
+            self.assertEqual(cli.decode(res_json)["status"], "failed")
+
+        # 4. cat_summary omits discarded envelope['error'] on interpreted acquired and attested positive statuses.
+        acq_env = cli.encode({"operation": "traces.get", "scope": {"workspace": "w", "project": "p"},
+                              "status": "acquired", "data": {"trace_id": "t"}, "error": "stale error"})
+        acq_op = {**op_obs, "envelope_json": acq_env}
+        interp_acq = cli.derive_interpretation(acq_op, item, self.cat)
+        res_acq, sum_acq = cli.cat_observation(item, acq_env, interp_acq)
+        self.assertNotIn("error", res_acq)
+        self.assertNotIn("error", sum_acq)
+        pos_env = cli.encode({"operation": "traces.get", "scope": {"workspace": "w", "project": "p"},
+                              "status": "ok", "data": {"trace_id": "t"}, "error": "extraneous error"})
+        pos_op = {**op_obs, "envelope_json": pos_env}
+        interp_pos = cli.derive_interpretation(pos_op, item, self.cat)
+        res_pos, sum_pos = cli.cat_observation(item, pos_env, interp_pos)
+        self.assertNotIn("error", res_pos)
+        self.assertNotIn("error", sum_pos)
+        fail_env = cli.encode({"operation": "traces.get", "scope": {"workspace": "w", "project": "p"},
+                               "status": "failed", "error": "real failure"})
+        interp_fail = cli.derive_interpretation({**op_obs, "envelope_json": fail_env}, item, self.cat)
+        _, sum_fail = cli.cat_observation(item, fail_env, interp_fail)
+        self.assertEqual(sum_fail["error"], "real failure")
 
     def test_parser(self):
         for text in ('{"a":1,"a":2}', '{"a":1.0}', '{"a":9223372036854775808}'):

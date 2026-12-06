@@ -1,5 +1,5 @@
 {
-  "contract": "cat-cafe.observation/v7",
+  "contract": "cat-cafe.observation/v8",
   "cases": [
     {
       "name": "nil evaluator collection",
@@ -319,6 +319,54 @@
       "decision": {
         "observed_status": "ok",
         "collection_encoding": "array"
+      }
+    },
+    {
+      "name": "backfill complete without active cursor",
+      "operation": "rules.preview",
+      "arguments": {
+        "rule_id": "r",
+        "body": {
+          "from": "2026-01-01",
+          "to": "2026-01-02",
+          "limit": 10
+        }
+      },
+      "body": "{\"complete\":true,\"incomplete\":false,\"traces_unreadable\":0}",
+      "decision": {
+        "observed_status": "ok"
+      }
+    },
+    {
+      "name": "backfill complete with active cursor invalid",
+      "operation": "rules.preview",
+      "arguments": {
+        "rule_id": "r",
+        "body": {
+          "from": "2026-01-01",
+          "to": "2026-01-02",
+          "limit": 10
+        }
+      },
+      "body": "{\"complete\":true,\"incomplete\":false,\"next_cursor\":\"c2\"}",
+      "decision": {
+        "observed_status": "failed"
+      }
+    },
+    {
+      "name": "backfill malformed traces_unreadable invalid",
+      "operation": "rules.preview",
+      "arguments": {
+        "rule_id": "r",
+        "body": {
+          "from": "2026-01-01",
+          "to": "2026-01-02",
+          "limit": 10
+        }
+      },
+      "body": "{\"complete\":true,\"incomplete\":false,\"traces_unreadable\":[]}",
+      "decision": {
+        "observed_status": "failed"
       }
     }
   ]

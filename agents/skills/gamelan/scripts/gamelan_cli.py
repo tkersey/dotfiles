@@ -6,6 +6,7 @@
 import argparse
 import base64
 import contextlib
+import copy
 from dataclasses import dataclass
 import hashlib
 import importlib.metadata
@@ -30,7 +31,7 @@ RECEIPTS = {"resolve", "cat-observe", "abandon", "decline"}
 # Format 2: journal digests omit the view's observation contract. Format 1
 # came only from pre-release builds; it is refused, never reinterpreted.
 STORE_VERSION = 2
-INTERPRETATION_CONTRACT = "cat-cafe.observation/v7"
+INTERPRETATION_CONTRACT = "cat-cafe.observation/v8"
 # Statuses CAT Cafe derives from a response; its interpreter checks each.
 INTERPRETED = ("ok", "partial", "pending", "unverified_measurement", "inconclusive",
                "measurement_failed")
@@ -71,10 +72,14 @@ def digest(value):
     return hashlib.sha256(encode(value).encode()).hexdigest()
 
 
+def safe_error_text(value):
+    return str(value).encode("utf-8", "backslashreplace").decode("utf-8")
+
+
 def unique(pairs):
     result = {}
     for key, value in pairs:
-        require(key not in result, "duplicate JSON key: " + key)
+        require(key not in result, "duplicate JSON key: " + safe_error_text(key))
         result[key] = value
     return result
 
@@ -429,36 +434,54 @@ def derive_interpretation(operation, item, cat_module=None, retain_reason=None):
         actual = getattr(module, "__gamelan_source_sha256__", None)
         require(hex_digest(actual), "interpreter implementation identity is unavailable")
         # Enforce Gamelan's 128-level / 640-digit structural bound on complete 2xx
-        # acquired captures before calling cat_cafe.decode(), so recorded decisions
-        # never depend on ambient int_max_str_digits or call-stack depth.
+        # captures lacking data across acquired and all response-derived statuses
+        # before calling the interpreter, so recorded decisions never depend on
+        # ambient int_max_str_digits or call-stack depth.
         structural_error = None
-        if envelope["status"] == "acquired" and "capture" in envelope and "data" not in envelope:
+        env_status = envelope["status"]
+        if (env_status in ("acquired", *INTERPRETED, "measurement_mismatch") and
+                "capture" in envelope and "data" not in envelope):
             cap = envelope["capture"]
             code = cap.get("http_status")
             if cap.get("complete") is True and type(code) is int and 200 <= code < 300:
                 try:
                     external_json(base64.b64decode(cap["body"], validate=True))
                 except ValueError as exc:
-                    msg = str(exc)
+                    msg = safe_error_text(exc)
                     if msg.startswith(("JSON nested deeper than ", "integer literal longer than ")):
                         structural_error = msg
         if structural_error is not None:
-            effect = item["binding"]["effect"]
-            decision = {
-                "contract": INTERPRETATION_CONTRACT,
-                "observed_status": "effect_unknown" if effect in EFFECTS else "failed",
-                "observed_error": f"CAT Cafe data is not admissible: {structural_error}",
-                **({"projection_rejected": "operation or status carries no measurement"}
-                   if "measurement_projection" in envelope or "measurement_withhold" in envelope else {}),
-            }
+            reason = f"CAT Cafe data is not admissible: {structural_error}"
+            if env_status == "acquired":
+                effect = item["binding"]["effect"]
+                decision = {
+                    "contract": INTERPRETATION_CONTRACT,
+                    "observed_status": "effect_unknown" if effect in EFFECTS else "failed",
+                    "observed_error": reason,
+                    **({"projection_rejected": "operation or status carries no measurement"}
+                       if "measurement_projection" in envelope or "measurement_withhold" in envelope else {}),
+                }
+            else:
+                decision = {
+                    "contract": INTERPRETATION_CONTRACT,
+                    "status_inconsistent": True,
+                    "status_reason": reason,
+                    **({"projection_rejected": reason} if measurement else {}),
+                }
         else:
-            decision = decode(encode(module.admit_observation(
-                envelope, cat_arguments(item["request"]), item["binding"]["effect"])))
+            raw_decision = module.admit_observation(
+                copy.deepcopy(envelope),
+                copy.deepcopy(cat_arguments(item["request"])),
+                item["binding"]["effect"],
+            )
+            decision = decode(encode_admitted(raw_decision))
         require(isinstance(decision, dict) and decision.get("contract") == INTERPRETATION_CONTRACT,
                 "CAT Cafe did not return the required interpretation contract")
         decision["interpreter_sha256"] = actual
         if pinned is not None:
             decision["expected_interpreter_sha256"] = pinned
+        else:
+            decision.pop("expected_interpreter_sha256", None)
     return {**decision, "envelope_sha256": evidence_ref(text)["sha256"]}
 
 
@@ -519,7 +542,7 @@ def cat_observation(item, envelope_json, interpretation):
                 data = external_json(base64.b64decode(envelope["capture"]["body"], validate=True))
             except ValueError as exc:
                 # Deterministic for admission and replay; the capture is retained.
-                return failed_observation(f"CAT Cafe data is not admissible: {exc}")
+                return failed_observation(f"CAT Cafe data is not admissible: {safe_error_text(exc)}")
             envelope = {**envelope, "data": data}
     if interpretation.get("status_inconsistent") is True:
         return failed_observation(interpretation.get("status_reason") or
@@ -671,7 +694,9 @@ def cat_summary(result, envelope):
     summary["interpretation"] = result["interpretation"]
     if "data" in envelope:
         summary["data_sha256"] = digest(envelope["data"])
-    error = result.get("error", envelope.get("error"))
+    error = (result["error"] if "error" in result
+             else envelope.get("error") if envelope.get("status") not in ("acquired", *INTERPRETED)
+             else None)
     if isinstance(error, str):
         summary["error"] = error[:256]
     capture = envelope.get("capture")
@@ -1153,6 +1178,7 @@ def show_db(db, oid=None, receipt_id=None):
         db.execute("BEGIN")
         if oid is not None:
             return reconstruct(db).show(oid)
+        require(type(receipt_id) is int and 0 < receipt_id < 2**63, "invalid receipt id")
         receipt_store(db)
         row = db.execute("SELECT body, digest FROM receipts WHERE id = ?", (receipt_id,)).fetchone()
         require(row is not None, "unknown receipt")
@@ -1206,7 +1232,8 @@ def stage(db, operation, revision, correlated=False, *, expected_run=None):
         if correlated:
             require(operation["op"] == "cat-observe", "not a correlated observation")
         else:
-            require(revision == machine.revision, "stale revision; inspect and reconcile")
+            require(type(revision) is int and revision == machine.revision,
+                    "stale revision; inspect and reconcile")
         # Decisions depend on the admitted predecessor. Serialize them
         # against pending receipts, including another decision about the
         # same occurrence. External observations may still arrive later.
@@ -1234,9 +1261,15 @@ def assimilate_db(db, retain_reason=None, receipt_id=None, *, cat_module=None, t
     require((retain_reason is None) == (receipt_id is None),
             "retention requires both a reason and the observed pending receipt id")
     if retain_reason is not None:
-        require(name(retain_reason) and type(receipt_id) is int and receipt_id > 0,
+        require(name(retain_reason) and type(receipt_id) is int and 0 < receipt_id < 2**63,
                 "invalid retention reason or receipt id")
+        try:
+            retain_reason.encode("utf-8")
+        except UnicodeEncodeError as exc:
+            raise ValueError("invalid retention reason or receipt id") from exc
         through = receipt_id
+    elif through is not None:
+        require(type(through) is int and 0 < through < 2**63, "invalid receipt id")
     while True:
         with db:
             db.execute("BEGIN IMMEDIATE")
@@ -1261,12 +1294,12 @@ def assimilate_db(db, retain_reason=None, receipt_id=None, *, cat_module=None, t
             try:
                 interpretation = derive_interpretation(operation, item, cat_module, rejection)
             except Exception as exc:
-                raise ValueError(f"receipt {entry['id']} remains pending: {exc}") from exc
+                raise ValueError(f"receipt {entry['id']} remains pending: {safe_error_text(exc)}") from exc
             if rejection is None:
                 try:
                     successor = state_digest(machine.apply(operation, interpretation=interpretation))
                 except Exception as exc:
-                    rejection = str(exc) or type(exc).__name__
+                    rejection = safe_error_text(exc) or type(exc).__name__
             if rejection is not None:
                 # Discard the mutated candidate. Record a non-assimilated
                 # disposition against the last admitted projection.
@@ -1274,14 +1307,14 @@ def assimilate_db(db, retain_reason=None, receipt_id=None, *, cat_module=None, t
                 try:
                     successor = state_digest(machine.apply(operation, rejection, interpretation))
                 except Exception as exc:
-                    raise ValueError(f"receipt {entry['id']} remains pending: {exc}") from exc
+                    raise ValueError(f"receipt {entry['id']} remains pending: {safe_error_text(exc)}") from exc
             try:
                 encoded_interp = encode_admitted(interpretation) if interpretation is not None else None
+                db.execute("""INSERT INTO journal(revision, successor, receipt_id, rejection, interpretation)
+                              VALUES (?, ?, ?, ?, ?)""",
+                           (machine.revision, successor, entry["id"], rejection, encoded_interp))
             except Exception as exc:
-                raise ValueError(f"receipt {entry['id']} remains pending: {exc}") from exc
-            db.execute("""INSERT INTO journal(revision, successor, receipt_id, rejection, interpretation)
-                          VALUES (?, ?, ?, ?, ?)""",
-                       (machine.revision, successor, entry["id"], rejection, encoded_interp))
+                raise ValueError(f"receipt {entry['id']} remains pending: {safe_error_text(exc)}") from exc
             if entry["id"] == through:
                 return inspect_db(db, machine)
 
@@ -1295,7 +1328,7 @@ def execute_db(db, operation=None, revision=None, *, correlated=False, expected_
             return assimilate_db(db, cat_module=cat_module, through=receipt_id)
         except Exception as exc:
             return {"status": "observation_retained", "receipt_id": receipt_id,
-                    "message": str(exc)}
+                    "message": safe_error_text(exc)}
     with db:
         db.execute("BEGIN IMMEDIATE" if operation is not None else "BEGIN")
         machine = reconstruct(db)
@@ -1303,7 +1336,8 @@ def execute_db(db, operation=None, revision=None, *, correlated=False, expected_
         if operation is None:
             return inspect_db(db, machine)
         require(not correlated, "not a correlated observation")
-        require(revision == machine.revision, "stale revision; inspect and reconcile")
+        require(type(revision) is int and revision == machine.revision,
+                "stale revision; inspect and reconcile")
         require(not pending_receipts(db), "assimilate retained receipts before new work")
         view = machine.apply(operation)
         db.execute("INSERT INTO journal(revision, operation, successor) VALUES (?, ?, ?)",
@@ -1370,9 +1404,9 @@ def prepare_cat_cafe(module, run, oid, request, authorization):
         raise ValueError(str(exc) + decline) from exc
     client = None if effect == "local" else module.Client.from_env()
     try:
-        prepared = module.plan(operation, cat_arguments(request), client)
+        prepared = module.plan(operation, copy.deepcopy(cat_arguments(request)), client)
     except module.ContractError as exc:
-        raise ValueError("CAT Cafe rejected the request: " + str(exc) + decline) from exc
+        raise ValueError("CAT Cafe rejected the request: " + safe_error_text(exc) + decline) from exc
     scope = None if client is None else module.scope_of(client)
     if "scope" in request:
         require(request["scope"] == scope, "CAT Cafe request scope differs from client" +
@@ -1387,9 +1421,16 @@ def prepare_cat_cafe(module, run, oid, request, authorization):
                 "CAT Cafe effect authorization does not match operation and scope")
         # CAT Cafe's own callback compares the effective arguments it will
         # send (e.g. the dry_run flag forced for backfill), not an inferred grant.
-        admitted = module.authorized(prepared, lambda actual_operation, actual_scope, actual_args: (
-            actual_operation == operation and actual_scope == scope and
-            encode(actual_args) == encode(authorization["arguments"])))
+        expected_args = encode(authorization["arguments"])
+        def matches_grant(actual_operation, actual_scope, actual_args):
+            if actual_operation != operation or actual_scope != scope:
+                return False
+            try:
+                require_admitted(actual_args, allow_float=True)
+            except (ValueError, TypeError):
+                return False
+            return encode(actual_args) == expected_args
+        admitted = module.authorized(prepared, matches_grant)
         grant = digest(authorization)
     else:
         require(authorization is None, "authorization not applicable to read/local operation")
@@ -1404,7 +1445,9 @@ def invoke_cat_cafe(module, request, prepared, client, binding):
     scope = binding["scope"]
     envelope_json = None
     try:
-        envelope_json = encode(module.acquire(prepared, client))
+        raw_envelope = module.acquire(prepared, client)
+        require_admitted(raw_envelope, allow_float=True)
+        envelope_json = encode(raw_envelope)
         cat_attribution({"request": request, "binding": binding}, envelope_json)
     except Exception:
         # Only an effect can have happened without an admissible response.
@@ -1421,7 +1464,8 @@ def invoke_cat_cafe(module, request, prepared, client, binding):
 
 def dispatch_cat_cafe(path, revision, oid, skill_dir, authorization=None):
     view = stored(path)
-    require(view["revision"] == revision, "stale revision; inspect and reconcile")
+    require(type(revision) is int and view["revision"] == revision,
+            "stale revision; inspect and reconcile")
     require(view["status"] not in ("faulted", "observation_pending", "disputed"),
             "run cannot admit new claims; inspect and resolve the admission barrier")
     item = next((i for i in view["ready"] if i["id"] == oid), None)
@@ -1442,7 +1486,7 @@ def dispatch_cat_cafe(path, revision, oid, skill_dir, authorization=None):
     except Exception as exc:
         # The operation must not be repeated merely because recording failed.
         return {"status": "observation_not_committed", "observation": observation,
-                "message": str(exc)}
+                "message": safe_error_text(exc)}
 
 
 def simulate(program, trace, run=None, cat_module=None):
@@ -1547,7 +1591,7 @@ def main(argv=None):
             result = stored(args.run, operation, args.revision, cat_module=args.cat_cafe_dir)
         code = 1 if result.get("status") in ("observation_not_committed", "observation_retained") else 0
     except Exception as exc:
-        result, code = {"status": "error", "message": str(exc)}, 1
+        result, code = {"status": "error", "message": safe_error_text(exc)}, 1
     # Only an uncommitted observation exists nowhere else: a lost result of
     # any other command is recovered by inspecting the run.
     return emit(encode(result), code, keep=result.get("status") == "observation_not_committed")

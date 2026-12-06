@@ -13,6 +13,7 @@ reconcile  retire an exact launch record or orphan reservation; never signals
 """
 import argparse
 import contextlib
+import datetime
 import io
 import errno
 import fcntl
@@ -22,6 +23,7 @@ import json
 import math
 import os
 import platform
+import re
 import shlex
 import secrets
 import shutil
@@ -54,6 +56,20 @@ PORTS = {"http": 8000, "otlp_grpc": 4317, "otlp_http": 4318, "health": 13133}
 # Every server has a default workspace holding a default project.
 WORKSPACE = PROJECT = "default"
 ADMISSION_TIMEOUT = 30
+DOWNLOAD_TIMEOUT = 300
+_UNSET = object()
+DARWIN_LSTART = re.compile(
+    r"^(Mon|Tue|Wed|Thu|Fri|Sat|Sun) "
+    r"(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) "
+    r"(?: [1-9]|[1-9]|[12][0-9]|3[01]) "
+    r"([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9] [0-9]{4}$"
+)
+DARWIN_MONTHS = {"Jan": 1, "Feb": 2, "Mar": 3, "Apr": 4, "May": 5, "Jun": 6,
+                 "Jul": 7, "Aug": 8, "Sep": 9, "Oct": 10, "Nov": 11, "Dec": 12}
+
+
+def safe_error_text(value):
+    return str(value).encode("utf-8", "backslashreplace").decode("utf-8")
 
 
 class ServerError(Exception):
@@ -67,20 +83,34 @@ class Busy(ServerError):
 def xdg_home(var, *default):
     raw = os.environ.get(var)
     if raw is None or raw == "":
-        try:
-            base = Path.home().joinpath(*default)
-        except RuntimeError as exc:
-            raise ServerError(f"cannot resolve home directory for {var}") from exc
+        if "HOME" in os.environ:
+            home = os.environ["HOME"]
+            if not home.strip() or "\x00" in home:
+                raise ServerError(f"HOME must be an absolute path for {var}")
+            home_path = Path(home)
+        else:
+            try:
+                home_path = Path.home()
+            except (RuntimeError, ValueError) as exc:
+                raise ServerError(f"cannot resolve home directory for {var}") from exc
+        if not home_path.is_absolute():
+            raise ServerError(f"HOME must be an absolute path for {var}")
+        base = home_path.joinpath(*default)
     else:
         if not raw.strip() or "\x00" in raw:
             raise ServerError(f"{var} must be an absolute path")
+        if (raw == "~" or raw.startswith("~/")) and os.environ.get("HOME") == "":
+            raise ServerError(f"HOME must be an absolute path for {var}")
         try:
             base = Path(raw).expanduser()
-        except RuntimeError as exc:
+        except (RuntimeError, ValueError) as exc:
             raise ServerError(f"cannot expand {var}") from exc
         if not base.is_absolute():
             raise ServerError(f"{var} must be an absolute path")
-    return (base / "cat-cafe-skill").resolve()
+    try:
+        return (base / "cat-cafe-skill").resolve()
+    except (RuntimeError, ValueError, UnicodeEncodeError) as exc:
+        raise ServerError(f"invalid path for {var}: {safe_error_text(exc)}") from exc
 
 
 def cache_home():
@@ -107,10 +137,18 @@ def nonblank_path(value, label):
 def canonical_data_dir(data):
     """The one identity of a data directory: every command and the record's
     data_dir name it this way."""
+    raw = os.fspath(nonblank_path(data, "--data-dir"))
+    if (raw == "~" or raw.startswith("~/")) and os.environ.get("HOME") == "":
+        raise ServerError("invalid --data-dir: HOME must be an absolute path")
     try:
-        return Path(nonblank_path(data, "--data-dir")).expanduser().resolve()
-    except (RuntimeError, ValueError) as exc:
-        raise ServerError(f"invalid --data-dir: {exc}") from exc
+        expanded = Path(raw).expanduser()
+        if (raw == "~" or raw.startswith("~/")) and not expanded.is_absolute():
+            raise ServerError("invalid --data-dir: HOME must be an absolute path")
+        return expanded.resolve()
+    except ServerError:
+        raise
+    except (RuntimeError, ValueError, UnicodeEncodeError) as exc:
+        raise ServerError(f"invalid --data-dir: {safe_error_text(exc)}") from exc
 
 
 def target():
@@ -167,6 +205,17 @@ def validate_timeout(timeout, label, *, low=0, high=600, allow_low=False):
 def admission_deadline(timeout):
     validate_timeout(timeout, "admission timeout", low=0, high=600, allow_low=True)
     return time.monotonic() + timeout
+
+
+def has_lifecycle_files(data):
+    """Whether data contains any lifecycle record or lock entry (symlinks included)."""
+    for entry in ("server.json", ".lifecycle.gate", ".lifecycle.lock"):
+        try:
+            os.lstat(data / entry)
+            return True
+        except FileNotFoundError:
+            continue
+    return False
 
 
 @contextlib.contextmanager
@@ -227,7 +276,7 @@ def read_json_record(path):
             result = {}
             for key, value in pairs:
                 if key in result:
-                    raise ServerError("duplicate record member: " + key)
+                    raise ServerError("duplicate record member: " + safe_error_text(key))
                 result[key] = value
             return result
         def reject_constant(value):
@@ -308,6 +357,10 @@ def same_domain(state):
     except (OSError, ValueError, KeyError, TypeError, ServerError):
         # A malformed record is not this domain's; it stays reconcilable.
         return False
+
+
+def in_process_domain(state, *, strict=False):
+    return True if same_domain(state) else same_process_domain(state, strict=strict)
 
 
 def network_domain_key(domain):
@@ -402,13 +455,13 @@ def reservations():
             "reservations": reservation_groups(directory, endpoint_records(directory))}
 
 
-def reserve_endpoints(state):
+def reserve_endpoints(state, *, admission_timeout=ADMISSION_TIMEOUT):
     if not valid_ports(state.get("ports")):
         raise ServerError("invalid reservation ports")
     directory = reservation_directory(state)
     directory.mkdir(parents=True, exist_ok=True, mode=0o700)
     owner = reservation_owner(state)
-    with locked(directory / ".lock", deadline=admission_deadline(ADMISSION_TIMEOUT)):
+    with locked(directory / ".lock", deadline=admission_deadline(admission_timeout)):
         records = endpoint_records(directory)
         for previous in records.values():
             if previous != owner and (previous["data_dir"] == owner["data_dir"] or
@@ -502,10 +555,37 @@ def verify_install(home, expected):
     return home / "catcafe"
 
 
-def install(archive=None):
+def resolve_explicit_archive(archive):
+    nonblank_path(archive, "--archive")
+    raw = os.fspath(archive)
+    if (raw == "~" or raw.startswith("~/")) and os.environ.get("HOME") == "":
+        raise ServerError("HOME must be an absolute path to expand --archive")
+    try:
+        path = Path(raw).expanduser()
+    except (RuntimeError, ValueError, UnicodeEncodeError) as exc:
+        raise ServerError(f"invalid --archive: {safe_error_text(exc)}") from exc
+    if (raw == "~" or raw.startswith("~/")) and not path.is_absolute():
+        raise ServerError("HOME must be an absolute path to expand --archive")
+    if "\x00" in str(path):
+        raise ServerError("--archive contains NUL byte")
+    return path
+
+
+def verify_explicit_archive(path, expected, name):
+    try:
+        if not path.is_file():
+            raise ServerError(f"--archive is not a regular file: {path}")
+        actual = sha256(path)
+    except OSError as exc:
+        raise ServerError(f"cannot read --archive {path}: {safe_error_text(exc)}") from exc
+    if actual != expected:
+        raise ServerError(f"{name} has SHA-256 {actual}, not the pinned {expected}")
+
+
+def install(archive=None, *, admission_timeout=ADMISSION_TIMEOUT):
     """Publish one verified archive and members; verify bytes again on reuse."""
-    if archive is not None:
-        nonblank_path(archive, "--archive")
+    archive_path = resolve_explicit_archive(archive) if archive is not None else None
+    deadline = admission_deadline(admission_timeout)
     system, machine = target()
     expected = ARCHIVES[(system, machine)]
     # Distinguish this layout from the old marker-only experimental cache.
@@ -513,28 +593,36 @@ def install(archive=None):
     parent.mkdir(parents=True, exist_ok=True, mode=0o700)
     home = parent / f"{system}_{machine}-verified"
     name = f"catcafe_{VERSION[1:]}_{system}_{machine}.tar.gz"
-    with locked(parent / f".{system}_{machine}.lock"):
+    with locked(parent / f".{system}_{machine}.lock", deadline=deadline):
         if home.is_symlink():
             raise ServerError("refusing symlinked release cache")
         if home.exists():
+            if archive_path is not None:
+                verify_explicit_archive(archive_path, expected, name)
             return verify_install(home, expected)
         with tempfile.TemporaryDirectory(dir=parent) as tmp:
             staging = Path(tmp) / "release"
             staging.mkdir(mode=0o700)
             private_archive = staging / "release.tar.gz"
-            if archive is None:
+            if archive_path is None:
                 gh = shutil.which("gh")
                 if gh is None:
                     raise ServerError("downloading the release needs gh with repository access or --archive")
-                done = subprocess.run([gh, "release", "download", VERSION, "--repo", REPOSITORY,
-                                       "--pattern", name, "--dir", tmp],
-                                      capture_output=True, text=True)
+                try:
+                    done = subprocess.run([gh, "release", "download", VERSION, "--repo", REPOSITORY,
+                                           "--pattern", name, "--dir", tmp],
+                                          stdin=subprocess.DEVNULL, capture_output=True, text=True,
+                                          timeout=DOWNLOAD_TIMEOUT)
+                except subprocess.TimeoutExpired as exc:
+                    raise ServerError(f"gh release download timed out after {DOWNLOAD_TIMEOUT}s") from exc
                 if done.returncode:
                     raise ServerError("gh release download failed: " + done.stderr.strip()[-400:])
-                archive = Path(tmp) / name
+                archive_path = Path(tmp) / name
             # Verification and extraction use the same private snapshot, not
             # two opens of a caller-controlled archive path.
-            shutil.copyfile(archive, private_archive)
+            if not archive_path.is_file():
+                raise ServerError(f"--archive is not a regular file: {archive_path}")
+            shutil.copyfile(archive_path, private_archive)
             os.chmod(private_archive, 0o600)
             actual = sha256(private_archive)
             if actual != expected:
@@ -680,7 +768,15 @@ def ps(pid, *columns):
 # background reaping, so no entry outlives its child and a reused PID is
 # never mistaken for it.
 LAUNCHED = {}
+REAPING = set()
 LAUNCHED_LOCK = threading.RLock()
+
+
+def register_launched(process, generation):
+    process._cat_cafe_generation = generation
+    with LAUNCHED_LOCK:
+        if getattr(process, "returncode", None) is None:
+            LAUNCHED[process.pid] = process
 
 
 def forget_launched(pid, handle):
@@ -697,6 +793,32 @@ def child_exited(process):
         return False
 
 
+def wait_launched(pid, handle, timeout):
+    """Wait outside LAUNCHED_LOCK while blocking concurrent poll() TOCTOU."""
+    with LAUNCHED_LOCK:
+        if getattr(handle, "returncode", None) is not None:
+            forget_launched(pid, handle)
+            return handle.returncode
+        REAPING.add(id(handle))
+    try:
+        return handle.wait(timeout=timeout)
+    finally:
+        with LAUNCHED_LOCK:
+            REAPING.discard(id(handle))
+            if getattr(handle, "returncode", None) is not None:
+                forget_launched(pid, handle)
+
+
+def signal_unreaped_group(process, sig):
+    """Signal process's session group only while the leader stays unreaped."""
+    with LAUNCHED_LOCK:
+        if getattr(process, "returncode", None) is not None or process.poll() is not None:
+            forget_launched(process.pid, process)
+            return False
+        signal_group(process.pid, sig)
+        return True
+
+
 def reap_launched(pid, generation=None):
     """Once exit is established, reap our child (if it is one) and forget it.
 
@@ -710,33 +832,34 @@ def reap_launched(pid, generation=None):
         recorded = getattr(launched, "_cat_cafe_generation", None)
         if recorded is not None and generation != recorded:
             return
-        try:
-            with contextlib.suppress(subprocess.TimeoutExpired):
-                launched.wait(timeout=5)
-        finally:
-            if getattr(launched, "returncode", None) is not None:
-                forget_launched(pid, launched)
+        with contextlib.suppress(subprocess.TimeoutExpired):
+            wait_launched(pid, launched, timeout=5)
 
 
-def alive(pid, generation=None):
+def alive(pid, generation=_UNSET):
     if not valid_pid(pid):
         return False
     with LAUNCHED_LOCK:
         launched = LAUNCHED.get(pid)
         if launched is not None:
             recorded = getattr(launched, "_cat_cafe_generation", None)
-            same_gen = generation is None or recorded is None or generation == recorded
+            reaping = id(launched) in REAPING
             if getattr(launched, "returncode", None) is not None:
                 forget_launched(pid, launched)
                 # Manager-launched handles always carry _cat_cafe_generation;
                 # once reaped, never vouch for an untagged or other-generation query.
-                if recorded is None or generation == recorded:
+                if recorded is None or (generation is not _UNSET and generation is not None and
+                                        generation == recorded):
                     return False
-            elif same_gen and launched.poll() is not None:
-                # Reaped just now from unreaped state: the OS could not have
-                # reused the PID while our child remained unreaped.
-                forget_launched(pid, launched)
-                return False
+            elif not reaping:
+                same_gen = (recorded is None or generation is _UNSET or
+                            (generation is not None and generation == recorded))
+                if same_gen and launched.poll() is not None:
+                    # Reaped just now from unreaped state under LAUNCHED_LOCK
+                    # with no concurrent wait_launched: the OS could not have
+                    # reused the PID while our child remained unreaped.
+                    forget_launched(pid, launched)
+                    return False
     try:
         os.kill(pid, 0)
         return True
@@ -767,23 +890,46 @@ def generation_key(boot, ticks):
     return boot, ticks
 
 
-def linux_generation(pid):
+def linux_generation(pid, *, strict=False):
     """Generation is available without observing the process's exe or cwd."""
     if not valid_pid(pid):
         return None
     try:
-        return generation_key(Path("/proc/sys/kernel/random/boot_id").read_text().strip(),
-                              linux_stat(pid)["start_ticks"])
-    except (OSError, ValueError, IndexError):
+        ticks = linux_stat(pid)["start_ticks"]
+    except (FileNotFoundError, ProcessLookupError, PermissionError):
         return None
+    except (OSError, ValueError, IndexError) as exc:
+        if strict:
+            raise ServerError("process generation inspection failed; retain record") from exc
+        return None
+    try:
+        boot = Path("/proc/sys/kernel/random/boot_id").read_text().strip()
+    except OSError as exc:
+        if strict:
+            raise ServerError("process generation inspection failed; retain record") from exc
+        return None
+    return generation_key(boot, ticks)
 
 
-def process_liveness(pid):
+def darwin_start_key(value):
+    """Admit an LC_ALL=C TZ=UTC0 `ps -o lstart=` timestamp and normalize spacing."""
+    if not isinstance(value, str) or not DARWIN_LSTART.match(value):
+        return None
+    normalized = " ".join(value.split())
+    _, mon, day, _, year = normalized.split(" ")
+    try:
+        datetime.date(int(year), DARWIN_MONTHS[mon], int(day))
+    except ValueError:
+        return None
+    return normalized
+
+
+def process_liveness(pid, generation=_UNSET):
     """A failed inspection is not evidence of exit."""
     if not valid_pid(pid):
         return "unknown"
     try:
-        if not alive(pid):
+        if not alive(pid, generation):
             return "stopped"
         if sys.platform == "linux":
             try:
@@ -797,14 +943,23 @@ def process_liveness(pid):
             return "stopped"
         if state and state[0] in "RSDTtIUWLPK":
             return "running"
-        return "unknown" if alive(pid) else "stopped"
+        return "unknown" if alive(pid, generation) else "stopped"
     except OSError:
         return "unknown"
 
 
-def process_identity(pid):
+_DEFAULT_PROCESS_LIVENESS = process_liveness
+
+
+def observe_liveness(pid, generation=_UNSET):
+    if process_liveness is _DEFAULT_PROCESS_LIVENESS:
+        return process_liveness(pid, generation)
+    return process_liveness(pid)
+
+
+def process_identity(pid, generation=_UNSET):
     """Observe one generation and the additional ownership witness."""
-    if not valid_pid(pid) or not alive(pid):
+    if not valid_pid(pid) or not alive(pid, generation):
         return None
     if sys.platform == "linux":
         try:
@@ -829,6 +984,15 @@ def process_identity(pid):
     return {"pgid": int(parts[0]), "started": " ".join(parts[1:6]), "command": parts[6]}
 
 
+_DEFAULT_PROCESS_IDENTITY = process_identity
+
+
+def observe_identity(pid, generation=_UNSET):
+    if process_identity is _DEFAULT_PROCESS_IDENTITY:
+        return process_identity(pid, generation)
+    return process_identity(pid)
+
+
 def same_process(current, witness):
     if sys.platform == "linux":
         # The generation (boot, start ticks) with cwd and argv identifies the
@@ -849,16 +1013,16 @@ def recorded_generation(state, witness=None):
     return key if key is not None and key[0] == domain.get("boot") else None
 
 
-def generation_relation(state):
+def generation_relation(state, *, strict=False):
     """Compare only admitted generation keys from the same observation domain."""
-    if sys.platform != "linux" or not (same_domain(state) or same_process_domain(state)):
+    if sys.platform != "linux" or not in_process_domain(state):
         return "unknown"
     recorded = recorded_generation(state)
     if recorded is None:
         return "unknown"
     if not valid_pid(state.get("pid")):
         return "unknown"
-    current = linux_generation(state["pid"])
+    current = linux_generation(state["pid"], strict=True) if strict else linux_generation(state["pid"])
     if not isinstance(current, tuple) or len(current) != 2:
         return "unknown"
     observed = generation_key(*current)
@@ -889,12 +1053,12 @@ def ours(state):
             record_phase(state) not in ("starting", "running", "stopping") or
             not complete_process_witness(state, witness)):
         return False
-    current = process_identity(state["pid"])
+    current = observe_identity(state["pid"], state.get("generation"))
     return (complete_process_witness(state, current) and
             same_process(current, witness))
 
 
-def launch_token_carriers(generation):
+def launch_token_carriers(generation, *, strict=False):
     """PIDs of visible processes whose environment carries this launch's generation."""
     token = f"{LAUNCH_ENV}={generation}"
     try:
@@ -903,15 +1067,34 @@ def launch_token_carriers(generation):
         return []
     if sys.platform == "linux":
         found = []
-        for entry in Path("/proc").iterdir():
+        try:
+            entries = list(Path("/proc").iterdir())
+        except OSError as exc:
+            if strict:
+                raise ServerError("process inspection failed; retain record") from exc
+            return []
+        for entry in entries:
             if entry.name.isdigit():
                 try:
                     if token_bytes in (entry / "environ").read_bytes().split(b"\0"):
                         found.append(int(entry.name))
-                except OSError:
+                except (FileNotFoundError, ProcessLookupError, PermissionError):
+                    continue
+                except OSError as exc:
+                    if strict:
+                        raise ServerError("process inspection failed; retain record") from exc
                     continue
         return found
-    done = run_ps(["-A", "-wwE", "-o", "pid=,command="])
+    try:
+        done = run_ps(["-A", "-wwE", "-o", "pid=,command="])
+    except OSError as exc:
+        if strict:
+            raise ServerError("process inspection failed; retain record") from exc
+        return []
+    if done.returncode != 0:
+        if strict:
+            raise ServerError("process inspection failed; retain record")
+        return []
     found = []
     for line in done.stdout.splitlines():
         pid, _, rest = line.strip().partition(" ")
@@ -933,10 +1116,30 @@ def interrupted_launch_witness(state):
     between fork and exec does not carry the token yet.
     """
     generation, binary = state.get("generation"), state.get("binary")
-    if (not same_domain(state) or record_phase(state) != "starting" or
-            not isinstance(generation, str) or not isinstance(binary, str) or
-            not binary.strip() or "\x00" in binary or not Path(binary).is_absolute() or
+    if (unsettled_mark(state) or not same_domain(state) or record_phase(state) != "starting" or
+            not isinstance(generation, str) or not generation.strip() or
+            not isinstance(binary, str) or not binary.strip() or "\x00" in binary or
+            not Path(binary).is_absolute() or "pid" not in state or
             complete_process_witness(state, state.get("process"))):
+        return None
+    pid = state["pid"]
+    has_process = "process" in state
+    recorded = None
+    if pid is None:
+        if has_process:
+            return None
+        candidates = launch_token_carriers(generation)
+    elif valid_pid(pid):
+        if has_process:
+            proc = state["process"]
+            if (sys.platform != "linux" or not isinstance(proc, dict) or
+                    set(proc) != {"boot", "start_ticks"}):
+                return None
+            recorded = recorded_generation(state, proc)
+            if recorded is None:
+                return None
+        candidates = [pid]
+    else:
         return None
     escaped = None
     if sys.platform != "linux":
@@ -944,18 +1147,16 @@ def interrupted_launch_witness(state):
             escaped = ps_escape(binary)
         except UnicodeEncodeError:
             return None
-    pid = state.get("pid")
     found = []
-    for candidate in ([pid] if valid_pid(pid) else launch_token_carriers(generation)):
+    for candidate in candidates:
         trial = {**state, "pid": candidate}
-        current = process_identity(candidate)
+        current = observe_identity(candidate, generation)
         if not complete_process_witness(trial, current):
             continue  # also requires a session leader (pgid == pid)
         command = current["command"]
         if not (command[-1] == binary if isinstance(command, list) else
                 (command == escaped or command.endswith(" " + escaped))):
             continue
-        recorded = recorded_generation(state)
         if sys.platform == "linux" and recorded is not None and recorded_generation(trial, current) != recorded:
             continue
         if carries_launch(candidate, generation):
@@ -969,11 +1170,14 @@ def superseded(state):
         # A process's start time never changes: another lstart for the
         # recorded PID (read with LC_ALL=C TZ=UTC0) means the original exited.
         witness = state.get("process")
-        if not same_domain(state) or not complete_process_witness(state, witness):
+        if not in_process_domain(state) or not complete_process_witness(state, witness):
             return False
-        current = process_identity(state["pid"])
-        return (isinstance(current, dict) and isinstance(current.get("started"), str) and
-                current["started"] != witness["started"])
+        recorded = darwin_start_key(witness.get("started"))
+        if recorded is None:
+            return False
+        current = observe_identity(state["pid"], state.get("generation"))
+        observed = darwin_start_key(current.get("started")) if isinstance(current, dict) else None
+        return observed is not None and observed != recorded
     return generation_relation(state) == "different"
 
 
@@ -1021,7 +1225,7 @@ def ownership(state):
             return "unknown"
     elif not complete_process_witness(state, state.get("process")):
         return "unknown"
-    observed = process_liveness(pid)
+    observed = observe_liveness(pid, state.get("generation"))
     if observed == "stopped":
         return observed
     try:
@@ -1031,7 +1235,7 @@ def ownership(state):
             return "owned"
     except (OSError, ValueError, KeyError):
         pass
-    return "stopped" if process_liveness(pid) == "stopped" else "unknown"
+    return "stopped" if observe_liveness(pid, state.get("generation")) == "stopped" else "unknown"
 
 
 def persist_witness(data, state):
@@ -1077,17 +1281,25 @@ def store_identity(data, create=False):
     return identity
 
 
+def owned_launch_integrity(state, data):
+    """Eagerly check launch metadata, reservation registry, and store identity
+    so damaged files fail closed naming the affected file."""
+    require_launch_metadata(state, data)
+    return endpoints_reserved(state), store_identity(data)
+
+
 def managed_source(data, url, expected=None, *, check_health=True):
     """Verify the cooperating manager's storage and process witness."""
     data = canonical_data_dir(data)
-    if not data.is_dir():
+    if not existing_directory(data):
         raise ServerError("managed CAT Cafe data directory is unavailable")
     state = read_state(data)
-    if not state or record_phase(state) != "running" or not ours(state):
+    if not state or not ours(state):
         raise ServerError("managed CAT Cafe source is not established")
-    require_launch_metadata(state, data)
-    if (not endpoints_reserved(state) or endpoints(state)["url"] != url.rstrip("/") or
-            state.get("store_id") != store_identity(data) or (check_health and not healthy(state))):
+    reserved, identity = owned_launch_integrity(state, data)
+    if (record_phase(state) != "running" or not reserved or
+            endpoints(state)["url"] != url.rstrip("/") or
+            identity != state["store_id"] or (check_health and not healthy(state))):
         raise ServerError("managed CAT Cafe source is not established")
     if expected is not None and state["store_id"] != expected:
         raise ServerError("managed CAT Cafe storage identity changed")
@@ -1099,8 +1311,10 @@ def managed_access(data, url, expected):
     """Share the realization lifetime with other requests, exclude mutation."""
 
     data = canonical_data_dir(data)
-    if not data.is_dir():
+    if not existing_directory(data):
         raise ServerError("managed CAT Cafe data directory is unavailable")
+    if not has_lifecycle_files(data):
+        raise ServerError("managed CAT Cafe source is not established")
     with lifecycle_lock(data, shared=True):
         # The intended operation establishes responsiveness; health probes
         # are for status/start, not a premise of every domain request.
@@ -1152,6 +1366,19 @@ def tail(path, lines=20, limit=64 * 1024):
         return ""
 
 
+def provider_credentials():
+    keys = {}
+    for key in ("OPENAI_API_KEY", "ANTHROPIC_API_KEY"):
+        val = os.getenv(key)
+        if val is not None and val != "":
+            if not val.strip():
+                raise ServerError(f"{key} must not be whitespace-only")
+            keys[key] = val
+    if not keys:
+        raise ServerError("--enable-providers requires explicit provider credentials")
+    return keys
+
+
 def local_environment(data, binary, ports, providers=False):
     if type(providers) is not bool:
         raise ServerError("providers must be a boolean")
@@ -1172,10 +1399,7 @@ def local_environment(data, binary, ports, providers=False):
                 "CAT_ONLINE_EVALS": "false", "NO_PROXY": "127.0.0.1,localhost,::1",
                 "no_proxy": "127.0.0.1,localhost,::1"})
     if providers:
-        keys = {k: os.environ[k] for k in ("OPENAI_API_KEY", "ANTHROPIC_API_KEY") if os.getenv(k)}
-        if not keys:
-            raise ServerError("--enable-providers requires explicit provider credentials")
-        env.update(keys)
+        env.update(provider_credentials())
     return env
 
 
@@ -1185,12 +1409,17 @@ def start(data, ports, archive=None, timeout=60, providers=False, *, admission_t
     if type(providers) is not bool:
         raise ServerError("providers must be a boolean")
     if archive is not None:
-        nonblank_path(archive, "--archive")
+        archive_path = resolve_explicit_archive(archive)
+        system, machine = target()
+        name = f"catcafe_{VERSION[1:]}_{system}_{machine}.tar.gz"
+        verify_explicit_archive(archive_path, ARCHIVES[(system, machine)], name)
     validate_timeout(timeout, "startup timeout", low=0, high=600)
     admission_deadline(admission_timeout)
     data = canonical_data_dir(data)
     if any(ch in str(data) for ch in ("?", "#", "\n", "\r")):
         raise ServerError("data directory has an ambiguous SQLite path")
+    if providers and (not existing_directory(data) or not has_lifecycle_files(data)):
+        provider_credentials()
     data.mkdir(parents=True, exist_ok=True, mode=0o700)
     # Never change the permissions of a directory the caller already had
     # (it may be shared); require it to be private instead.
@@ -1198,10 +1427,11 @@ def start(data, ports, archive=None, timeout=60, providers=False, *, admission_t
         raise ServerError(f"data directory {data} is accessible to other users; "
                           "choose a private dedicated directory (chmod 700)")
     with lifecycle_lock(data, timeout=admission_timeout):
-        return start_locked(data, ports, archive, timeout, providers)
+        return start_locked(data, ports, archive, timeout, providers,
+                            admission_timeout=admission_timeout)
 
 
-def start_locked(data, ports, archive, timeout, providers):
+def start_locked(data, ports, archive, timeout, providers, *, admission_timeout=ADMISSION_TIMEOUT):
     state = read_state(data)
     if state:
         observed = persist_witness(data, state)
@@ -1210,24 +1440,32 @@ def start_locked(data, ports, archive, timeout, providers):
             if (state["version"] != VERSION or state["ports"] != ports or
                     state.get("provider_enabled") != providers):
                 raise ServerError("server already runs with different configuration; stop it first")
-            if (record_phase(state) == "starting" and state.get("store_id") == store_identity(data)
-                    and healthy(state)):
+            reserved, identity = endpoints_reserved(state), store_identity(data)
+            phase = record_phase(state)
+            ready = (phase in ("starting", "running") and reserved and
+                     identity == state["store_id"] and healthy(state))
+            if phase == "starting" and ready and ours(state):
                 # An interrupted launch whose witness ownership re-derived:
-                # finish what that start would have recorded.
+                # finish what that start would have recorded without double-probing.
                 state["phase"] = "running"
                 atomic_json(data / "server.json", state)
-            if (record_phase(state) != "running" or state.get("store_id") != store_identity(data)
-                    or not healthy(state)):
-                raise ServerError("owned server is unhealthy or storage changed; inspect before restart")
-            return {**describe(state), "already_running": True}
+                return {**describe(state), "already_running": True}
+            if phase == "running" and ready:
+                return {**describe(state), "already_running": True}
+            raise ServerError("owned server is unhealthy or storage changed; inspect before restart")
         if observed != "stopped":
             raise ServerError("server ownership is unknown; do not overwrite the launch record")
+        if providers:
+            provider_credentials()
         unsettled = retire_launch(data, state)  # its plugins may outlive a leader that died on its own
         if unsettled:
             raise ServerError("the previous launch's process group is unsettled (members may still run); "
                               "its record and endpoint reservation are kept. Once they have ended, retire "
                               f"it with reconcile --expected-record {unsettled['record_sha256']}")
-    binary = install(archive).resolve()
+    elif providers:
+        provider_credentials()
+    binary = (install(archive, admission_timeout=admission_timeout)
+              if admission_timeout != ADMISSION_TIMEOUT else install(archive)).resolve()
     identity = store_identity(data, create=True)
     env = local_environment(data, binary, ports, providers)
     log_path = data / "server.log"
@@ -1246,7 +1484,10 @@ def start_locked(data, ports, archive, timeout, providers):
     spawn_uncertain = False
     try:
         try:
-            reserve_endpoints(state)
+            if admission_timeout != ADMISSION_TIMEOUT:
+                reserve_endpoints(state, admission_timeout=admission_timeout)
+            else:
+                reserve_endpoints(state)
         except ServerError:
             refused = True  # raised before writing: nothing was reserved
             raise
@@ -1269,8 +1510,7 @@ def start_locked(data, ports, archive, timeout, providers):
                 spawn_uncertain = True  # interrupted, perhaps after the fork
                 raise
         state["pid"] = process.pid
-        process._cat_cafe_generation = state["generation"]
-        LAUNCHED[process.pid] = process
+        register_launched(process, state["generation"])
         deadline = time.monotonic() + timeout
         # Retain the successful spawn before attempting its interpretation.
         # A bare PID is deliberately not an ownership or exit witness.
@@ -1285,7 +1525,7 @@ def start_locked(data, ports, archive, timeout, providers):
                 if key is not None and key[0] == domain["boot"] and not child_exited(process):
                     state["process"] = {"boot": key[0], "start_ticks": key[1]}
                     atomic_json(data / "server.json", state)
-            candidate = process_identity(process.pid)
+            candidate = observe_identity(process.pid, state["generation"])
             if child_exited(process):
                 raise ServerError(f"CAT Cafe exited with status {process.returncode}:\n" + tail(log_path))
             if complete_process_witness(state, candidate):
@@ -1319,20 +1559,15 @@ def start_locked(data, ports, archive, timeout, providers):
         try:
             if process is not None:
                 state["pid"] = process.pid
-                process._cat_cafe_generation = state["generation"]
-                with LAUNCHED_LOCK:
-                    if getattr(process, "returncode", None) is None:
-                        LAUNCHED.setdefault(process.pid, process)
+                register_launched(process, state["generation"])
                 try:
-                    if not child_exited(process):
-                        # Its own session's group, so a plugin it spawned is not
-                        # orphaned: safe while the unreaped leader holds the pgid.
-                        signal_group(process.pid, signal.SIGTERM)
+                    # Signal under LAUNCHED_LOCK while the unreaped leader still pins pgid == pid.
+                    if signal_unreaped_group(process, signal.SIGTERM):
                         try:
-                            process.wait(timeout=10)
+                            wait_launched(process.pid, process, timeout=10)
                         except subprocess.TimeoutExpired:
-                            signal_group(process.pid, signal.SIGKILL)
-                            process.wait(timeout=10)
+                            if signal_unreaped_group(process, signal.SIGKILL):
+                                wait_launched(process.pid, process, timeout=10)
                 finally:
                     # Reaped by its own Popen: drop the handle at once, so it can
                     # never vouch for a later holder of the PID. Unreaped (cleanup
@@ -1405,18 +1640,35 @@ def group_members(pgid):
     return members
 
 
-def carries_launch(pid, generation):
+def carries_launch(pid, generation, *, strict=False):
     """Whether a process's environment, read, carries this launch's
-    generation. Anything else (gone, unreadable, without it) proves nothing."""
+    generation. Anything else (gone, unreadable, without it) proves nothing;
+    with strict=True, inspection failures raise ServerError instead of False."""
     token = f"{LAUNCH_ENV}={generation}"
     try:
         token_bytes = token.encode("utf-8")
-        if sys.platform == "linux":
-            return token_bytes in (Path("/proc") / str(pid) / "environ").read_bytes().split(b"\0")
-        done = run_ps(["-wwE", "-o", "command=", "-p", str(pid)])
-    except (OSError, UnicodeEncodeError):
+    except UnicodeEncodeError:
         return False
-    return done.returncode == 0 and token in done.stdout.split()
+    if sys.platform == "linux":
+        try:
+            return token_bytes in (Path("/proc") / str(pid) / "environ").read_bytes().split(b"\0")
+        except (FileNotFoundError, ProcessLookupError, PermissionError):
+            return False
+        except OSError as exc:
+            if strict:
+                raise ServerError("process inspection failed; retain record") from exc
+            return False
+    try:
+        done = run_ps(["-wwE", "-o", "command=", "-p", str(pid)])
+    except OSError as exc:
+        if strict:
+            raise ServerError("process inspection failed; retain record") from exc
+        return False
+    if done.returncode != 0:
+        if strict and alive(pid, generation):
+            raise ServerError("process inspection failed; retain record")
+        return False
+    return token in done.stdout.split()
 
 
 def end_launch_group(state):
@@ -1438,7 +1690,7 @@ def end_launch_group(state):
     pgid, generation = state.get("pid"), state.get("generation")
     if not valid_pid(pgid) or not isinstance(generation, str):
         return True  # no launched group, or nothing that could ever prove one
-    if not (same_domain(state) or same_process_domain(state)):
+    if not in_process_domain(state):
         return False  # unobservable here: keep the generation
     try:
         if superseded(state):
@@ -1446,16 +1698,16 @@ def end_launch_group(state):
     except (OSError, ValueError, KeyError):
         pass  # not established: inspect the group
     try:
-        members = live_members(pgid)
+        members = live_members(pgid, generation)
         if not members:
             return True
         if not any(carries_launch(member, generation) for member in members):
             # Members that exited while being read prove nothing and need
             # nothing: unsettled only while unproven members still live.
-            return not live_members(pgid)
+            return not live_members(pgid, generation)
         signal_group(pgid, signal.SIGKILL)
         deadline = time.monotonic() + 2
-        while live_members(pgid):
+        while live_members(pgid, generation):
             if time.monotonic() >= deadline:
                 return False
             time.sleep(0.05)
@@ -1464,9 +1716,9 @@ def end_launch_group(state):
         return False
 
 
-def live_members(pgid):
+def live_members(pgid, generation=_UNSET):
     """The group's members that have not exited (an unreaped zombie has)."""
-    return [member for member in group_members(pgid) if process_liveness(member) != "stopped"]
+    return [member for member in group_members(pgid) if observe_liveness(member, generation) != "stopped"]
 
 
 def retire_launch(data, state, *, release=True):
@@ -1475,7 +1727,7 @@ def retire_launch(data, state, *, release=True):
     endpoints and delete its record. Returns {} when settled, else the
     unsettled report."""
     settled = end_launch_group(state)
-    if same_domain(state):
+    if in_process_domain(state):
         try:
             is_superseded = superseded(state)
         except (OSError, ValueError, KeyError):
@@ -1556,9 +1808,9 @@ def signal_if_owned(state, sig, deadline):
         time.sleep(0.1)
 
 
-def same_linux_generation(state):
+def same_linux_generation(state, *, strict=False):
     """Enough evidence for continued observation, never authority to signal."""
-    return generation_relation(state) == "same"
+    return generation_relation(state, strict=strict) == "same"
 
 
 def await_shutdown(state, deadline):
@@ -1573,25 +1825,34 @@ def await_shutdown(state, deadline):
         time.sleep(0.1)
 
 
-def same_darwin_start(state):
+def same_darwin_start(state, *, strict=False):
     """On macOS, the recorded process still runs (exiting) when its PID shows
     the recorded start time, even while its command is unreadable mid-exit.
     Enough for continued observation, never authority to signal."""
     witness = state.get("process")
-    if (sys.platform != "darwin" or not (same_domain(state) or same_process_domain(state)) or
+    if (sys.platform != "darwin" or not in_process_domain(state) or
             not isinstance(witness, dict) or
             not isinstance(witness.get("started"), str) or not witness["started"].strip() or
             not valid_pid(state.get("pid"))):
         return False
-    done = ps(state["pid"], "lstart")
-    return done.returncode == 0 and " ".join(done.stdout.split()) == witness["started"]
+    try:
+        done = ps(state["pid"], "lstart")
+    except OSError as exc:
+        if strict:
+            raise ServerError("process inspection failed; retain record") from exc
+        return False
+    if done.returncode != 0:
+        if strict and alive(state["pid"], state.get("generation")):
+            raise ServerError("process inspection failed; retain record")
+        return False
+    return " ".join(done.stdout.split()) == " ".join(witness["started"].split())
 
 
-def recorded_process_running(state):
+def recorded_process_running(state, *, strict=False):
     """The recorded process still runs (perhaps exiting, identity unreadable):
     its Linux generation or macOS start time is still at the recorded PID.
     Enough to keep observing or to refuse retirement; never signal authority."""
-    return same_linux_generation(state) or same_darwin_start(state)
+    return same_linux_generation(state, strict=strict) or same_darwin_start(state, strict=strict)
 
 
 def shutdown_observation(state):
@@ -1615,7 +1876,7 @@ def stop(data, timeout=15, *, admission_timeout=ADMISSION_TIMEOUT):
     validate_timeout(timeout, "stop timeout", low=0, high=600)
     admission_deadline(admission_timeout)
     data = canonical_data_dir(data)
-    if not existing_directory(data):
+    if not existing_directory(data) or not has_lifecycle_files(data):
         return {"status": "unrecorded", "data_dir": str(data)}
     with lifecycle_lock(data, timeout=admission_timeout):
         state = read_state(data)
@@ -1645,7 +1906,7 @@ def retirement_archive(directory, prefix, record, reason, target):
     return archived
 
 
-def reconcile_orphan_locked(data, expected, reason):
+def reconcile_orphan_locked(data, expected, reason, *, admission_timeout=ADMISSION_TIMEOUT):
     # The directory lease excludes a new launch at this path. No inference
     # of process exit is made from the missing record; the operator attests
     # retirement of the exact reservation group in this observation domain.
@@ -1654,7 +1915,7 @@ def reconcile_orphan_locked(data, expected, reason):
     directory = endpoint_directory(observation_domain())
     if not existing_directory(directory):
         raise ServerError("reservation root unavailable; inspect the original state root")
-    with locked(directory / ".lock", deadline=admission_deadline(ADMISSION_TIMEOUT)):
+    with locked(directory / ".lock", deadline=admission_deadline(admission_timeout)):
         records = endpoint_records(directory)
         group = next((g for g in reservation_groups(directory, records)
                       if g["reservation_sha256"] == expected and
@@ -1681,32 +1942,38 @@ def reconcile(data, reason, *, expected_record=None, expected_reservation=None,
     admission_deadline(admission_timeout)
     data = canonical_data_dir(data)
     if expected_reservation is not None:
-        if not existing_directory(data):
-            # Restore a removed lock directory only for a reservation that
-            # names this exact path, so a mistyped path leaves nothing behind.
-            # No launch record is created; retirement is checked under both locks.
+        dir_exists = existing_directory(data)
+        if not dir_exists or not has_lifecycle_files(data):
+            # Avoid creating directories or lock files for a mistyped path that
+            # does not match a live reservation. Checked again under both locks.
             if not any(group["reservation_sha256"] == expected_reservation and
                        group["owner"]["data_dir"] == str(data)
                        for group in reservations()["reservations"]):
                 raise ServerError("reservation changed or unavailable; inspect reservations again")
-            data.mkdir(parents=True, exist_ok=True, mode=0o700)
-    elif not existing_directory(data):
+            if not dir_exists:
+                data.mkdir(parents=True, exist_ok=True, mode=0o700)
+    elif not existing_directory(data) or not has_lifecycle_files(data):
         raise ServerError("launch record unavailable; inspect reservations for an orphan")
     with lifecycle_lock(data, timeout=admission_timeout):
         if expected_reservation is not None:
-            return reconcile_orphan_locked(data, expected_reservation, reason.strip())
+            return reconcile_orphan_locked(data, expected_reservation, reason.strip(),
+                                           admission_timeout=admission_timeout)
         state = read_state(data)
         if state is None or record_digest(state) != expected_record:
             raise ServerError("launch record changed or unavailable; inspect status again")
-        same_here = True if same_domain(state) else same_process_domain(state, strict=True)
+        same_here = in_process_domain(state, strict=True)
         observed = ownership(state)
         if observed == "owned":
             raise ServerError("server is owned and running; stop it instead of reconciling")
         pid, gen = state.get("pid"), state.get("generation")
-        starting_carrier = (same_here and record_phase(state) == "starting" and isinstance(gen, str) and
-                            (carries_launch(pid, gen) if valid_pid(pid) else bool(launch_token_carriers(gen))))
-        if observed != "stopped" and (recorded_process_running(state) or starting_carrier):
-            raise ServerError("recorded process generation still observable; retirement not established")
+        if same_here:
+            if observed != "stopped" and recorded_process_running(state, strict=True):
+                raise ServerError("recorded process generation still observable; retirement not established")
+            if isinstance(gen, str) and gen.strip():
+                has_carrier = ((valid_pid(pid) and carries_launch(pid, gen, strict=True)) or
+                               bool(launch_token_carriers(gen, strict=True)))
+                if has_carrier:
+                    raise ServerError("recorded process generation still observable; retirement not established")
         # Decide before archiving whether the record identifies its reservation
         # exactly. A legacy/incomplete/malformed record retires alone; any
         # orphan reservation is separately adjudicated. Never signal here.
@@ -1733,7 +2000,7 @@ def reconcile(data, reason, *, expected_record=None, expected_reservation=None,
 def status(data, *, admission_timeout=ADMISSION_TIMEOUT):
     admission_deadline(admission_timeout)
     data = canonical_data_dir(data)
-    if not existing_directory(data):
+    if not existing_directory(data) or not has_lifecycle_files(data):
         return {"status": "unrecorded", "data_dir": str(data)}
     with lifecycle_lock(data, shared=True, timeout=admission_timeout):
         state = read_state(data)
@@ -1747,11 +2014,14 @@ def status(data, *, admission_timeout=ADMISSION_TIMEOUT):
             return {"status": "ownership_unknown", "data_dir": str(data), "pid": state.get("pid"),
                     **on_disk}
         if observed == "stopped":
+            unsettled = unsettled_mark(state)
+            if not unsettled and record_phase(state) != "reserving" and in_process_domain(state):
+                gen = state.get("generation")
+                if isinstance(gen, str) and gen.strip():
+                    unsettled = bool(launch_token_carriers(gen))
             return {"status": "stopped", "data_dir": str(data), **on_disk,
-                    **({"launch_group": "unsettled"} if unsettled_mark(state) else {})}
-        require_launch_metadata(state, data)
-        reserved = endpoints_reserved(state)
-        identity = store_identity(data)
+                    **({"launch_group": "unsettled"} if unsettled else {})}
+        reserved, identity = owned_launch_integrity(state, data)
         return {**describe(state, "running" if record_phase(state) == "running" and reserved and
                         identity == state["store_id"] and healthy(state) else "unhealthy"), **on_disk}
 
@@ -1882,12 +2152,12 @@ def run(raw):
                     return 0  # env_boundary releases it
         return emit(json.dumps(result, indent=2, sort_keys=True), 0)
     except Busy as exc:
-        failure = {"status": "busy", "message": str(exc)}
+        failure = {"status": "busy", "message": safe_error_text(exc)}
     except (ServerError, OSError, ValueError, KeyError, tarfile.TarError) as exc:
-        failure = {"status": "error", "message": str(exc)}
+        failure = {"status": "error", "message": safe_error_text(exc)}
     except Exception as exc:
         # Every command reports every failure, expected or not, as JSON.
-        failure = {"status": "error", "message": f"unexpected {type(exc).__name__}: {exc}"}
+        failure = {"status": "error", "message": f"unexpected {type(exc).__name__}: {safe_error_text(exc)}"}
     if args.command == "env":
         warn(json.dumps(failure))  # env_boundary makes the eval fail
         return 1
