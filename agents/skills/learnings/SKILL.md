@@ -113,7 +113,6 @@ its owner; the canonical `no-op` does not prevent that authorized work.
 | Accepted capture or canonical supersession | [store.md](store.md) and [capture.md](capture.md) |
 | Authorized recovery of retired Learnings | [retired-import.md](retired-import.md); storage context remains owned by `$ledger`. |
 | Evaluate or perform custom source-note admission, supersession, or withdrawal | [memory-admission.md](memory-admission.md); canonical operations also require store/capture guidance as applicable. |
-| Generated digest | `$memory-source-notes`; no new canonical writer |
 
 Canonical writes and derived admission remain separate outcomes; admission
 failure cannot undo a successful canonical write. A no-op, duplicate, or
@@ -171,10 +170,11 @@ Do not claim Learnings closeout without a disposition. Keep `no-op` and
 destination, as well as a failed capture gate. It does not claim that no useful
 work occurred or that a selected noncanonical effect succeeded.
 
-## Memory Digest
+## Memory Admission Boundary
 
-`$memory-source-notes` owns generated Learnings digests and timestamped resources.
-Ledger supplies only the deterministic source projection from resolved custody.
+`$memory-source-notes` copies accepted Learnings projections into immutable source
+notes (it does not generate a Learnings digest; only Synesthesia exposes a derived
+digest). Ledger supplies only the deterministic source projection from resolved custody.
 
 ## Relationship to Negative Ledger
 

@@ -59,14 +59,17 @@ Use the strongest available class without collapsing weaker evidence into it:
 
 ```text
 1. structured decision receipt tied to the target contract
-2. explicit statement tying the skill to a decision
+2. explicit statement tying the skill to a decision (attributed testimony, not causal proof)
 3. explicit skill use plus a contract-aligned route
 4. skill use plus downstream outcome without route attribution
 5. co-occurrence or raw mention
 ```
 
-Only levels 1 and 2 strongly establish a skill-caused decision delta. Levels 3
-and 4 support alignment or association. Level 5 is candidate evidence only.
+Only discriminating comparisons (such as controlled source contrasts) establish a
+skill-caused decision delta. Level 1 provides structured attribution bound to a
+target contract; level 2 is attributed self-report testimony rather than causal
+evidence. Levels 3 and 4 support alignment or association. Level 5 is candidate
+evidence only.
 
 Decision-effect classes:
 

@@ -206,7 +206,7 @@ A note can be authoritative that Phase 2 must consider an event while remaining 
 
 - a negative-ledger note is a projected snapshot; `$negative-ledger` and its passive Negative Evidence definition own current route state in the personal store selected through `$ledger`;
 - a learnings note admits a row; `$learnings` owns the full event in its selected personal store;
-- a Synesthesia note may itself be canonical when it records explicit endorsement, correction, rejection, retraction, reopening, or a durable boundary.
+- a Synesthesia note is a derived immutable admission; `$synesthesia` and its passive `synesthesia/protocol` definition own the canonical event stream in `.ledger/synesthesia/events.jsonl` selected through `$ledger`.
 
 ## Instruction deployment
 

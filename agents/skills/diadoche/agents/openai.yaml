@@ -1,4 +1,6 @@
+policy:
+  allow_implicit_invocation: true
 interface:
   display_name: "Diadoche"
-  short_description: "Share useful coding context through secret gists"
-  default_prompt: "Use $diadoche to share or receive scoped coding-session context, using Seq for native evidence and Ledger for artifact exchange."
+  short_description: "Prepare local context bundles or optional secret gists"
+  default_prompt: "Use $diadoche to prepare, check, or receive scoped coding-session context bundles locally (uploading a secret gist only on explicit request), using Seq for native evidence and Ledger for artifact exchange."

@@ -94,8 +94,9 @@ authority or imposing the campaign's adoption and delivery conditions.
 Recover the actual target and accepted plan, required behavior, non-goals,
 authorized paths, compatible consumers, model policy, and evaluation environment
 from current sources. Resolve ordinary choices from the task; ask only for facts
-or authority that block necessary action. For a supplied multi-step plan, use `$st`
-when requested or already active; otherwise maintain a concise native plan. Keep
+or authority that block necessary action. For a supplied multi-step plan,
+maintain a concise native plan unless a specific repo-local tracker is
+requested. Keep
 research, edits, evaluation, and delivery work open until their obligations finish.
 
 Before candidate selection, establish in the existing work or experiment record:

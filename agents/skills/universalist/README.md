@@ -176,8 +176,9 @@ available results without becoming mandatory output for every caller.
 
 Architectonic's read-only nomination contract is unchanged. No duplicate root
 pass, nested team, plan, or root receipt is added. Standalone authorized work
-retains its existing implementation and evidence obligations. Team mode remains
-explicit-request only. Independently durable standalone decisions use the existing
+retains its existing implementation and evidence obligations. Subagent and team
+use follow the current session and repository delegation rules with no second
+explicit-request gate. Independently durable standalone decisions use the existing
 durability module only when independent addressing is actually needed.
 
 Version 18.0.3 relocates caller-specific implementation-workflow composition to

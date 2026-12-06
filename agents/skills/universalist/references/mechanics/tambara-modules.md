@@ -79,9 +79,9 @@ Nested framing agrees with one combined frame, modulo action associators.
 Preprocessing the source and postprocessing the target commute with framing.
 
 ```text
-dimap(f,g, alpha_m(p))
+dimap(L(id_m, f), R(id_m, g), alpha_m(p))
   ==
-alpha_m(dimap(f,g,p))
+alpha_m(dimap(f, g, p))
 ```
 
 up to the declared action/naturality coherence.

@@ -28,7 +28,7 @@ file/custody restrictions prevent maintenance, not healthy reads; preparation
 grants no new learning capture or memory admission authority.
 
 Select the intended store through `$ledger`: `--store-id` works without Git;
-`--repo` may resolve a cataloged workspace alias. Retain `store_root`, `store_id`,
+`--workspace` may resolve a cataloged workspace alias. Retain `store_root`, `store_id`,
 and `repository_id`; `workspace_root` is optional provenance. All canonical operations
 use `--store-root "<context.store_root>" --store-id "<context.store_id>"`.
 Never use legacy `--repo` as a fallback after context failure.

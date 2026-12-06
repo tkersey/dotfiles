@@ -40,7 +40,7 @@ reconciliation route when a gate or transition depends on an unresolved source.
 Retain the returned `store_root`,
 `store_id`, and stable `repository_id`; `workspace_root` is optional provenance.
 All canonical operations use that selector, including admission. Direct
-`--store-id` selection requires no Git workspace; `--repo` can resolve a cataloged
+`--store-id` selection requires no Git workspace; `--workspace` can resolve a cataloged
 workspace alias.
 
 Explicit file/custody restrictions prevent preparation or repair, not healthy
