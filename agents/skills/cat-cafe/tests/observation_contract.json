@@ -1,5 +1,5 @@
 {
-  "contract": "cat-cafe.observation/v13",
+  "contract": "cat-cafe.observation/v14",
   "cases": [
     {
       "name": "nil evaluator collection",

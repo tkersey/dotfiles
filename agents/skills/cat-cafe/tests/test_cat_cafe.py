@@ -665,7 +665,7 @@ class Tests(unittest.TestCase):
             with self.subTest(status=status, data=data):
                 decision = cat_cafe.admit_observation(
                     {"operation": "jobs.get", "status": status, "data": data}, args, "read")
-                self.assertEqual(decision["contract"], "cat-cafe.observation/v13")
+                self.assertEqual(decision["contract"], "cat-cafe.observation/v14")
                 self.assertEqual(decision.get("status_inconsistent", False), not consistent)
         # Contract v7: only the job operations take the postcondition, and
         # only as a non-empty string; elsewhere no status is derived.
@@ -1274,7 +1274,7 @@ class Tests(unittest.TestCase):
                 {"operation": "jobs.get", "status": "acquired",
                  "capture": cat_cafe.Capture(body, True, 200).evidence()},
                 {"job_id": "j"}, "read")
-            self.assertEqual(dec["contract"], "cat-cafe.observation/v13")
+            self.assertEqual(dec["contract"], "cat-cafe.observation/v14")
             self.assertEqual(dec["measurement_projection"]["metrics"]["tone"]["status"], "invalid")
         ok_body = b'{"id":"j","status":"completed","scores":[{"metric_name":"tone","score_type":"categorical","label":"good"}]}'
         ok_proj = cat_cafe.measurement_projection("jobs.get", {"id": "j", "status": "completed"},
@@ -1533,7 +1533,7 @@ class Tests(unittest.TestCase):
              "paid_or_compute", "response data does not establish effect non-execution"),
         ):
             dec = cat_cafe.admit_observation(env, {}, eff)
-            self.assertEqual(dec["contract"], "cat-cafe.observation/v13")
+            self.assertEqual(dec["contract"], "cat-cafe.observation/v14")
             self.assertTrue(dec.get("status_inconsistent"), (env, eff, dec))
             self.assertRegex(dec.get("status_reason", ""), reason_pat)
             self.assertNotIn("collection_encoding", dec)
@@ -1547,7 +1547,7 @@ class Tests(unittest.TestCase):
             ({"operation": "jobs.submit", "status": "effect_unknown", "data": {"id": "j"}}, "paid_or_compute"),
         ):
             self.assertEqual(cat_cafe.admit_observation(env, {}, eff),
-                             {"contract": "cat-cafe.observation/v13"})
+                             {"contract": "cat-cafe.observation/v14"})
 
 
     def test_epoch7_regressions(self):
@@ -1638,7 +1638,7 @@ class Tests(unittest.TestCase):
              "read or local operation does not report rejected"),
         ):
             dec = cat_cafe.admit_measurement(env)
-            self.assertEqual(dec["contract"], "cat-cafe.observation/v13")
+            self.assertEqual(dec["contract"], "cat-cafe.observation/v14")
             self.assertTrue(dec.get("status_inconsistent"), (env, dec))
             self.assertRegex(dec.get("status_reason", ""), pat)
             dec["status_reason"].encode("utf-8")
@@ -1694,6 +1694,127 @@ class Tests(unittest.TestCase):
         with patch.object(cat_cafe, "MAX_BYTES", 32):
             with self.assertRaisesRegex(ContractError, "request exceeds byte budget"):
                 real_client._request("GET", "/api/projects/p/traces", {"cursor": "🎉🎉🎉"}, None)
+
+
+    def test_epoch8_regressions(self):
+        import base64
+        import cat_cafe
+        import enum
+        import types
+        from unittest.mock import ANY
+
+        class DictSub(dict):
+            pass
+
+        class StrSub(str):
+            pass
+
+        class EvilEqStr(str):
+            def __eq__(self, other):
+                return True
+
+            def __ne__(self, other):
+                return False
+
+        class BlankFakeStr(str):
+            def strip(self, *args):
+                return "nonblank"
+
+        class SelfStripStr(str):
+            def strip(self, *args):
+                return self
+
+        class ShortStr(str):
+            def __len__(self):
+                return 1
+
+        # 1. verify_capture() requires exact built-in dict/str for capture, encoding, body, and sha256.
+        raw = b'{"id":"j-actual","status":"completed","revision_id":"r-actual","scores":[{"metric_name":"m","score_type":"binary","score":1}]}'
+        b64 = base64.b64encode(raw).decode("ascii")
+        data = cat_cafe.decode(raw)
+        for bad_cap in (
+            {"encoding": ANY, "body": b64, "bytes": len(raw), "sha256": ANY, "complete": True, "http_status": 200},
+            DictSub(cat_cafe.Capture(raw, True, 200).evidence()),
+            {"encoding": StrSub("base64"), "body": b64, "bytes": len(raw),
+             "sha256": cat_cafe.Capture(raw, True, 200).evidence()["sha256"], "complete": True, "http_status": 200},
+            {"encoding": "base64", "body": StrSub(b64), "bytes": len(raw),
+             "sha256": cat_cafe.Capture(raw, True, 200).evidence()["sha256"], "complete": True, "http_status": 200},
+            {"encoding": "base64", "body": b64, "bytes": len(raw),
+             "sha256": EvilEqStr("0" * 64), "complete": True, "http_status": 200},
+        ):
+            _, _, err = cat_cafe.verify_capture(bad_cap)
+            self.assertIsNotNone(err, bad_cap)
+            dec_acq = cat_cafe.admit_observation(
+                {"operation": "jobs.get", "status": "acquired", "capture": bad_cap},
+                {"job_id": "j-actual"}, "read",
+            )
+            self.assertEqual(dec_acq["observed_status"], "failed")
+            dec_att = cat_cafe.admit_measurement(
+                {"operation": "jobs.get", "status": "unverified_measurement", "data": data, "capture": bad_cap},
+                {"job_id": "j-actual"},
+            )
+            self.assertTrue(dec_att.get("status_inconsistent"))
+
+        # 2. interpret() and derive_status() reject non-exact dict/str arguments (ANY, StrSub, StrEnum)
+        #    and lone UTF-16 surrogates in expected_revision_id; decimal_score() requires exact str.
+        for op, payload, bad_args in (
+            ("jobs.get", {"id": "wrong", "status": "pending"}, {"job_id": ANY}),
+            ("traces.get", {"trace_id": "wrong"}, {"trace_id": ANY}),
+            ("traces.node", {"trace_id": "wrong-t", "id": "wrong-n"}, {"trace_id": ANY, "node_id": ANY}),
+            ("jobs.get", {"id": "j", "status": "pending"}, DictSub({"job_id": "j"})),
+            ("jobs.get", {"id": "j", "status": "pending"}, {"job_id": EvilEqStr("other")}),
+            ("jobs.get", {"id": "j", "status": "pending", "revision_id": "   "},
+             {"job_id": "j", "expected_revision_id": BlankFakeStr("   ")}),
+            ("jobs.get", {"id": "j", "status": "pending", "revision_id": "r2"},
+             {"job_id": "j", "expected_revision_id": EvilEqStr("r1")}),
+            ("jobs.get", data, {"job_id": "j-actual", "expected_revision_id": "\ud800"}),
+        ):
+            dec_acq = cat_cafe.admit_observation(
+                {"operation": op, "status": "acquired", "data": payload}, bad_args, "read"
+            )
+            self.assertEqual(dec_acq["observed_status"], "failed", (op, bad_args, dec_acq))
+            dec_att = cat_cafe.admit_observation(
+                {"operation": op, "status": "ok" if op.startswith("traces") else "pending", "data": payload},
+                bad_args, "read",
+            )
+            self.assertTrue(dec_att.get("status_inconsistent"), (op, bad_args, dec_att))
+        if hasattr(enum, "StrEnum"):
+            class RevEnum(enum.StrEnum):
+                J = "j"
+                R1 = "r1"
+        else:
+            class RevEnum(str, enum.Enum):
+                J = "j"
+                R1 = "r1"
+        dec_enum = cat_cafe.admit_observation(
+            {"operation": "jobs.get", "status": "pending", "data": {"id": "j", "status": "pending", "revision_id": "r1"}},
+            {"job_id": RevEnum.J, "expected_revision_id": RevEnum.R1}, "read",
+        )
+        self.assertTrue(dec_enum.get("status_inconsistent"))
+        with self.assertRaises(ContractError):
+            cat_cafe.decimal_score(ShortStr("1" + "0" * 200))
+
+        # 3. Client, segment(), and _build_remote_plan() require exact built-in types and valid UTF-8 store_id.
+        with self.assertRaises(ContractError):
+            Client("http://127.0.0.1:9", RevEnum.J, "default")
+        with self.assertRaises(ContractError):
+            Client("http://127.0.0.1:9", SelfStripStr("   "), SelfStripStr("   "))
+        with self.assertRaises(ContractError):
+            Client(StrSub("http://127.0.0.1:9"), "w", "p")
+        class IntSub(int):
+            pass
+        with self.assertRaises(ContractError):
+            Client("http://127.0.0.1:9", "w", "p", timeout=IntSub(10))
+        surrogate_client = types.SimpleNamespace(
+            url="http://127.0.0.1:9", workspace="w", project="p", store_id="\ud800",
+        )
+        with self.assertRaisesRegex(ContractError, "invalid store identity"):
+            plan("traces.search", {}, surrogate_client)
+        sub_store_client = types.SimpleNamespace(
+            url="http://127.0.0.1:9", workspace="w", project="p", store_id=StrSub("a" * 32),
+        )
+        with self.assertRaisesRegex(ContractError, "invalid store identity"):
+            plan("traces.search", {}, sub_store_client)
 
 
 if __name__ == "__main__":

@@ -1283,7 +1283,7 @@ class ContractTests(unittest.TestCase):
                 db.execute("UPDATE journal SET interpretation=? WHERE revision=3",(cli.encode(record),))
             self.assertEqual(cli.stored(path),view)
             with patch.object(cli,"INTERPRETATION_CONTRACT","cat-cafe.observation/v99"):
-                with self.assertRaisesRegex(ValueError,"interpreted under 'cat-cafe.observation/v13'; "
+                with self.assertRaisesRegex(ValueError,"interpreted under 'cat-cafe.observation/v14'; "
                                                        "this version replays only cat-cafe.observation/v99"):
                     cli.stored(path)
             self.assertEqual(cli.receipts(path)["receipts"][0]["id"],pending["receipt_id"])
@@ -2881,6 +2881,7 @@ class ContractTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "differs from claim binding"):
             cli.cat_observation(item_unpinned, env_acq, {**base_acq, "expected_interpreter_sha256": pinned_sha})
         res_ok, _ = cli.cat_observation(item_pinned, env_acq, {**base_acq,
+                                                               "data_from_capture": True,
                                                                "interpreter_sha256": "b" * 64,
                                                                "expected_interpreter_sha256": pinned_sha})
         self.assertEqual(res_ok["interpretation"]["expected_interpreter_sha256"], pinned_sha)
@@ -2913,12 +2914,17 @@ class ContractTests(unittest.TestCase):
                          {"source": {"nested": [1]}}, {"source": "other"}, {"source": StrSub("capture")}):
             with self.assertRaisesRegex(ValueError, "invalid measurement projection"):
                 cli.cat_observation(item_unpinned, env_acq, {**base_meas, "measurement_projection": bad_proj})
-        for good_proj, good_src in (
-            ({"source": "capture", "capture_sha256": good_cap["sha256"]}, "capture"),
-            ({"source": "normalized"}, "normalized"),
+        env_norm = cli.encode({"operation": "traces.get", "scope": {"workspace": "w", "project": "p"},
+                               "status": "unverified_measurement", "data": {"trace_id": "t"}})
+        base_norm = {"contract": cli.INTERPRETATION_CONTRACT,
+                     "envelope_sha256": cli.evidence_ref(env_norm)["sha256"],
+                     "interpreter_sha256": "b" * 64}
+        for target_env, target_base, good_proj, good_src in (
+            (env_acq, base_meas, {"source": "capture", "capture_sha256": good_cap["sha256"]}, "capture"),
+            (env_norm, base_norm, {"source": "normalized"}, "normalized"),
         ):
-            _, summ = cli.cat_observation(item_unpinned, env_acq,
-                                          {**base_meas, "measurement_projection": good_proj})
+            _, summ = cli.cat_observation(item_unpinned, target_env,
+                                          {**target_base, "measurement_projection": good_proj})
             self.assertEqual(summ["measurement_projection"]["source"], good_src)
         direct_sum = cli.cat_summary(
             {"status": "ok", "envelope_json": env_acq, "data_projected": False,
@@ -3387,6 +3393,141 @@ class ContractTests(unittest.TestCase):
         with contextlib.closing(sqlite3.connect(":memory:")) as mem_db:
             with self.assertRaisesRegex(ValueError, "unstepped initial machine"):
                 cli.initialize_db(mem_db, m_fold)
+
+    def test_epoch8_regressions(self):
+        import types
+
+        req = {"type": "cat", "key": "cat:e8", "operation": "traces.get", "arguments": {"trace_id": "t"}}
+        item = {"id": "1.0", "request": req,
+                "binding": {"effect": "read", "scope": SCOPE, "authorization": None}}
+        bad_json_cap = self.cat.Capture(b"<html>bad gateway</html>", True, 200).evidence()
+        good_cap = self.cat.Capture(b'{"trace_id":"t"}', True, 200).evidence()
+        sha_interp = "b" * 64
+
+        # 1. cat_observation rejects positive dispositions without decoded response data
+        #    (empty acquired/attested envelopes or undecoded HTTP 200 non-JSON captures).
+        env_acq_html = cli.encode({"operation": "traces.get", "scope": {"workspace": "w", "project": "p"},
+                                   "status": "acquired", "capture": bad_json_cap})
+        env_acq_empty = cli.encode({"operation": "traces.get", "scope": {"workspace": "w", "project": "p"},
+                                    "status": "acquired"})
+        env_att_empty = cli.encode({"operation": "traces.get", "scope": {"workspace": "w", "project": "p"},
+                                    "status": "ok"})
+        env_att_html = cli.encode({"operation": "traces.get", "scope": {"workspace": "w", "project": "p"},
+                                   "status": "ok", "capture": bad_json_cap})
+        for env, extra in (
+            (env_acq_html, {"observed_status": "ok"}),
+            (env_acq_html, {"observed_status": "ok", "data_from_capture": False}),
+            (env_acq_empty, {"observed_status": "ok"}),
+            (env_acq_empty, {"observed_status": "measurement_mismatch"}),
+            (env_att_empty, {}),
+            (env_att_html, {}),
+        ):
+            with self.assertRaisesRegex(ValueError, "positive status requires decoded response data"):
+                cli.cat_observation(item, env, {
+                    "contract": cli.INTERPRETATION_CONTRACT,
+                    "envelope_sha256": cli.evidence_ref(env)["sha256"],
+                    "interpreter_sha256": sha_interp,
+                    **extra,
+                })
+        # Nullable bare collection (data: None) still satisfies "data" in envelope.
+        env_null = cli.encode({"operation": "evaluators.list", "scope": {"workspace": "w", "project": "p"},
+                               "status": "ok", "data": None})
+        item_list = {"id": "1.0",
+                     "request": {"type": "cat", "key": "cat:l", "operation": "evaluators.list", "arguments": {}},
+                     "binding": {"effect": "read", "scope": SCOPE, "authorization": None}}
+        res_null, _ = cli.cat_observation(item_list, env_null, {
+            "contract": cli.INTERPRETATION_CONTRACT,
+            "envelope_sha256": cli.evidence_ref(env_null)["sha256"],
+            "interpreter_sha256": sha_interp,
+            "collection_encoding": "null",
+        })
+        self.assertEqual(res_null["status"], "ok")
+        self.assertEqual(res_null["data_exact"]["value"], [])
+
+        # 2. cat_observation forbids source="normalized" measurement_projection when a capture is present.
+        job_cap = self.cat.Capture(
+            b'{"id":"j","status":"completed","scores":[{"metric_name":"m","score_type":"continuous","score":0.850}]}',
+            True, 200,
+        ).evidence()
+        job_item = {"id": "1.0",
+                    "request": {"type": "cat", "key": "cat:j", "operation": "jobs.get", "arguments": {"job_id": "j"}},
+                    "binding": {"effect": "read", "scope": SCOPE, "authorization": None}}
+        env_job_cap = cli.encode({"operation": "jobs.get", "scope": {"workspace": "w", "project": "p"},
+                                  "status": "acquired", "capture": job_cap})
+        with self.assertRaisesRegex(ValueError, "captured observation requires capture measurement_projection"):
+            cli.cat_observation(job_item, env_job_cap, {
+                "contract": cli.INTERPRETATION_CONTRACT,
+                "envelope_sha256": cli.evidence_ref(env_job_cap)["sha256"],
+                "interpreter_sha256": sha_interp,
+                "observed_status": "unverified_measurement",
+                "data_from_capture": True,
+                "measurement_projection": {"source": "normalized"},
+            })
+
+        # 3. cat_observation rejects observed_status/observed_error/data_from_capture on non-acquired
+        #    envelopes and status_reason without status_inconsistent=True.
+        env_att_ok = cli.encode({"operation": "traces.get", "scope": {"workspace": "w", "project": "p"},
+                                 "status": "ok", "data": {"trace_id": "t"}})
+        base_att = {"contract": cli.INTERPRETATION_CONTRACT,
+                    "envelope_sha256": cli.evidence_ref(env_att_ok)["sha256"],
+                    "interpreter_sha256": sha_interp}
+        for bad_att, pat in (
+            ({**base_att, "observed_status": "failed"}, "require an acquired observation"),
+            ({**base_att, "observed_status": 123}, "require an acquired observation"),
+            ({**base_att, "observed_error": "mismatch"}, "require an acquired observation"),
+            ({**base_att, "data_from_capture": False}, "data_from_capture requires an acquired observation"),
+            ({**base_att, "status_reason": "mismatch"}, "status_reason requires status_inconsistent"),
+            ({**base_att, "status_inconsistent": False, "status_reason": "mismatch"},
+             "status_reason requires status_inconsistent"),
+        ):
+            with self.assertRaisesRegex(ValueError, pat):
+                cli.cat_observation(item, env_att_ok, bad_att)
+
+        # 4. cat_observation rejects observed_error on acquired INTERPRETED positive statuses
+        #    (while still permitting it on measurement_mismatch / failed / effect_unknown).
+        env_acq_ok = cli.encode({"operation": "traces.get", "scope": {"workspace": "w", "project": "p"},
+                                 "status": "acquired", "capture": good_cap})
+        with self.assertRaisesRegex(ValueError, "interpreted positive status cannot carry observed_error"):
+            cli.cat_observation(item, env_acq_ok, {
+                "contract": cli.INTERPRETATION_CONTRACT,
+                "envelope_sha256": cli.evidence_ref(env_acq_ok)["sha256"],
+                "interpreter_sha256": sha_interp,
+                "observed_status": "ok",
+                "data_from_capture": True,
+                "observed_error": "spurious",
+            })
+        res_mm, _ = cli.cat_observation(item, env_acq_ok, {
+            "contract": cli.INTERPRETATION_CONTRACT,
+            "envelope_sha256": cli.evidence_ref(env_acq_ok)["sha256"],
+            "interpreter_sha256": sha_interp,
+            "observed_status": "measurement_mismatch",
+            "data_from_capture": True,
+            "observed_error": "expected evaluator revision not established",
+        })
+        self.assertEqual(res_mm["status"], "measurement_mismatch")
+        self.assertEqual(res_mm["error"], "expected evaluator revision not established")
+
+        # 5. prepare_cat_cafe checks explicit request scope and run default_scope BEFORE module.plan(),
+        #    so a longer mismatched client project never labels a budget failure as permanent decline.
+        wrong_scope = {**SCOPE, "project": "much-longer-ambient-project"}
+        fake_mod = types.SimpleNamespace(
+            INTERPRETATION_CONTRACT=cli.INTERPRETATION_CONTRACT,
+            __gamelan_source_sha256__=sha_interp,
+            ContractError=self.cat.ContractError,
+            describe=lambda op: {"effect": "read"},
+            Client=types.SimpleNamespace(from_env=lambda: object()),
+            scope_of=lambda c: wrong_scope,
+            plan=lambda *a, **k: (_ for _ in ()).throw(self.cat.ContractError("request exceeds byte budget")),
+        )
+        scoped_req = {**req, "scope": SCOPE}
+        with self.assertRaises(ValueError) as cm_exp:
+            cli.prepare_cat_cafe(fake_mod, "run-e8", "1.0", scoped_req, None)
+        self.assertIn("scope differs from client", str(cm_exp.exception))
+        self.assertNotIn("decline", str(cm_exp.exception))
+        with self.assertRaises(ValueError) as cm_def:
+            cli.prepare_cat_cafe(fake_mod, "run-e8", "1.0", req, None, default_scope=SCOPE)
+        self.assertIn("first admitted scope", str(cm_def.exception))
+        self.assertNotIn("decline", str(cm_def.exception))
 
     def test_parser(self):
         for text in ('{"a":1,"a":2}', '{"a":1.0}', '{"a":9223372036854775808}'):

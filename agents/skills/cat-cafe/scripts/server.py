@@ -516,11 +516,19 @@ def reserve_endpoints(state, *, admission_timeout=ADMISSION_TIMEOUT):
                 f"cannot lock reservation registry {safe_error_text(lock_path)}: "
                 f"{safe_error_text(exc)}") from exc
         records = endpoint_records(directory)
+        wanted = {str(port) for port in state["ports"].values()}
+        owned_ports = {port for port, previous in records.items() if previous == owner}
+        if owned_ports and owned_ports != wanted:
+            raise ServerError(f"launch generation {owner['generation']} already reserved different ports "
+                              f"for {owner['data_dir']}; inspect its launch or reservations and reconcile before reuse")
         for previous in records.values():
             if previous != owner and (previous["data_dir"] == owner["data_dir"] or
                                       previous["store_id"] == owner["store_id"]):
                 raise ServerError(f"data directory {owner['data_dir']} already reserved by {previous['data_dir']}; "
                                   "inspect its launch or reservations and reconcile before reuse")
+            if previous != owner and previous["generation"] == owner["generation"]:
+                raise ServerError(f"launch generation {owner['generation']} already reserved by "
+                                  f"{previous['data_dir']}; inspect its launch or reservations and reconcile before reuse")
         for port in state["ports"].values():
             previous = records.get(str(port))
             if previous is not None and previous != owner:
@@ -1624,6 +1632,16 @@ def local_environment(data, binary, ports, providers=False):
     return env
 
 
+def _validate_launch_environment(archive):
+    """Validate platform/XDG/domain prerequisites before mutating launch state."""
+    if archive is None:
+        target()
+    cache_home()
+    state_home()
+    domain = observation_domain()
+    return domain, endpoint_directory(domain)
+
+
 def start(data, ports, archive=None, timeout=60, providers=False, *, admission_timeout=ADMISSION_TIMEOUT):
     if not valid_ports(ports):
         raise ServerError("choose four distinct nonzero TCP ports")
@@ -1639,8 +1657,10 @@ def start(data, ports, archive=None, timeout=60, providers=False, *, admission_t
     data = canonical_data_dir(data)
     if any(ch in str(data) for ch in ("?", "#", "\n", "\r")):
         raise ServerError("data directory has an ambiguous SQLite path")
-    if providers and (not existing_directory(data) or not has_lifecycle_files(data)):
-        provider_credentials()
+    if not existing_directory(data) or not has_lifecycle_files(data):
+        if providers:
+            provider_credentials()
+        _validate_launch_environment(archive)
     data.mkdir(parents=True, exist_ok=True, mode=0o700)
     # Never change the permissions of a directory the caller already had
     # (it may be shared); require it to be private instead.
@@ -1678,6 +1698,7 @@ def start_locked(data, ports, archive, timeout, providers, *, admission_timeout=
             raise ServerError("server ownership is unknown; do not overwrite the launch record")
         if providers:
             provider_credentials()
+        domain, ep_dir = _validate_launch_environment(archive)
         unsettled = retire_launch(data, state, admission_timeout=admission_timeout,
                                   pre_signalled=False)  # its plugins may outlive a leader that died on its own
         if unsettled:
@@ -1685,8 +1706,10 @@ def start_locked(data, ports, archive, timeout, providers, *, admission_timeout=
                               "its record and endpoint reservation are kept. Once they have ended, retire "
                               f"it with reconcile --expected-record {unsettled['record_sha256']}")
         retired_predecessor = True
-    elif providers:
-        provider_credentials()
+    else:
+        if providers:
+            provider_credentials()
+        domain, ep_dir = _validate_launch_environment(archive)
     try:
         binary = (install(archive, admission_timeout=admission_timeout)
                   if admission_timeout != ADMISSION_TIMEOUT else install(archive)).resolve()
@@ -1697,11 +1720,10 @@ def start_locked(data, ports, archive, timeout, providers, *, admission_timeout=
     identity = store_identity(data, create=True)
     env = local_environment(data, binary, ports, providers)
     log_path = data / "server.log"
-    domain = observation_domain()
     state = {"pid": None, "version": VERSION, "binary": str(binary), "ports": ports,
              "data_dir": str(data), "log": str(log_path), "store_id": identity,
              "provider_enabled": providers, "generation": secrets.token_hex(16),
-             "domain": domain, "endpoint_directory": str(endpoint_directory(domain)),
+             "domain": domain, "endpoint_directory": str(ep_dir),
              "phase": "reserving"}
     # Publish intent first, so an interrupted reservation is recoverable.
     # The reserving phase cannot have launched. Starting without a PID is
@@ -2348,50 +2370,151 @@ COMMAND_OPTIONS = {
 }
 
 
-def build_parser(lenient=False):
-    """The CLI grammar; lenient converts no values and has no help action
-    (see invoked_command)."""
-    parser = argparse.ArgumentParser(description=__doc__, add_help=not lenient,
+def build_parser():
+    """The single authoritative CLI grammar."""
+    parser = argparse.ArgumentParser(description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
-    opt_nargs = {"nargs": "?"} if lenient else {}
     parser.add_argument("command", choices=["start", "status", "env", "stop", "reservations", "reconcile"])
-    parser.add_argument("--data-dir", **opt_nargs,
+    parser.add_argument("--data-dir",
                         help=f"start/status/env/stop/reconcile: server state, logs and data (default: STATE_ROOT/{VERSION})")
-    parser.add_argument("--archive", **opt_nargs,
+    parser.add_argument("--archive",
                         help=f"start: a downloaded release archive for this platform ({VERSION})")
-    parser.add_argument("--timeout", type=str if lenient else float, **opt_nargs,
+    parser.add_argument("--timeout", type=float,
                         help="start: seconds to wait for health (default 60); "
                              "stop: seconds of SIGTERM grace before SIGKILL (default 15)")
-    parser.add_argument("--admission-timeout", type=str if lenient else float, default=None, **opt_nargs,
+    parser.add_argument("--admission-timeout", type=float, default=None,
                         help=f"start/status/env/stop/reconcile: seconds to wait for gate and lease (default {ADMISSION_TIMEOUT}, 0: nonblocking)")
     parser.add_argument("--enable-providers", action="store_true",
                         help="start: explicitly enable provider credentials (queued jobs may then realize "
                              "paid work; online rule evaluations stay disabled)")
-    parser.add_argument("--reason", **opt_nargs, help="reconcile: why the exact recorded launch no longer runs")
-    target = parser if lenient else parser.add_mutually_exclusive_group()
-    target.add_argument("--expected-record", **opt_nargs, help="reconcile: record_sha256 from status")
-    target.add_argument("--expected-reservation", **opt_nargs, help="reconcile: reservation_sha256 from reservations")
+    parser.add_argument("--reason", help="reconcile: why the exact recorded launch no longer runs")
+    target = parser.add_mutually_exclusive_group()
+    target.add_argument("--expected-record", help="reconcile: record_sha256 from status")
+    target.add_argument("--expected-reservation", help="reconcile: reservation_sha256 from reservations")
     for label, port in PORTS.items():
-        parser.add_argument("--" + label.replace("_", "-") + "-port", type=str if lenient else int,
-                            default=None, **opt_nargs, help=f"start: {label} loopback port (default {port})")
+        parser.add_argument("--" + label.replace("_", "-") + "-port", type=int,
+                            default=None, help=f"start: {label} loopback port (default {port})")
     return parser
 
 
+def _command_candidates(raw):
+    """Derive all reachable first-positional tokens directly from build_parser()._actions
+    without calling parse_known_args() or raising SystemExit.
+
+    Unambiguous known options follow argparse's allow_abbrev and arity rules
+    (including -h/--help); ambiguous option prefixes branch over their matched
+    options' arities, and unknown single-token options branch over 0-or-1
+    argument so typoed pre-command flags cannot mask `env`.
+    """
+    parser = build_parser()
+    long_opts = {}
+    short_opts = {}
+    commands = frozenset()
+    for action in parser._actions:
+        if action.dest == "command":
+            commands = frozenset(action.choices)
+        for opt in action.option_strings:
+            if opt.startswith("--"):
+                long_opts[opt] = action.nargs != 0
+            elif opt.startswith("-"):
+                short_opts[opt] = action.nargs != 0
+    neg_num = parser._negative_number_matcher
+
+    def is_option(tok):
+        return tok.startswith("-") and tok != "-" and not neg_num.match(tok)
+
+    def tag(tok):
+        return tok if tok in commands else ""
+
+    n = len(raw)
+    states = [set() for _ in range(n + 1)]
+    states[0].add(None)
+    terminals = set()
+    saw_help = False
+    saw_double_dash = False
+    consumed_env = False
+
+    for i in range(n):
+        cur = states[i]
+        if not cur:
+            continue
+        tok = raw[i]
+        can_take = i + 1 < n and not is_option(raw[i + 1])
+        if tok == "--":
+            saw_double_dash = True
+            rest = tag(raw[i + 1]) if i + 1 < n else None
+            for fp in cur:
+                terminals.add(rest if fp is None else fp)
+            continue
+        if tok.startswith("--"):
+            opt, has_eq, _ = tok.partition("=")
+            matches = [opt] if opt in long_opts else [k for k in long_opts if k.startswith(opt)]
+            if len(matches) == 1:
+                if matches[0] == "--help":
+                    saw_help = True
+                if long_opts[matches[0]] and not has_eq and can_take:
+                    if raw[i + 1] == "env":
+                        consumed_env = True
+                    states[i + 2].update(cur)
+                else:
+                    states[i + 1].update(cur)
+            elif has_eq:
+                states[i + 1].update(cur)
+            else:
+                arities = {long_opts[m] for m in matches} if matches else {False, True}
+                if False in arities:
+                    states[i + 1].update(cur)
+                if True in arities:
+                    if can_take:
+                        if raw[i + 1] == "env":
+                            consumed_env = True
+                        states[i + 2].update(cur)
+                    else:
+                        states[i + 1].update(cur)
+            continue
+        if is_option(tok):
+            if tok in short_opts:
+                if tok == "-h":
+                    saw_help = True
+                if short_opts[tok] and can_take:
+                    if raw[i + 1] == "env":
+                        consumed_env = True
+                    states[i + 2].update(cur)
+                else:
+                    states[i + 1].update(cur)
+            else:
+                if tok.startswith("-h"):
+                    saw_help = True
+                states[i + 1].update(cur)
+                if len(tok) == 2 and can_take:
+                    if raw[i + 1] == "env":
+                        consumed_env = True
+                    states[i + 2].update(cur)
+            continue
+        t = tag(tok)
+        for fp in cur:
+            states[i + 1].add(t if fp is None else fp)
+
+    terminals.update(states[n])
+    return terminals, commands, saw_help, saw_double_dash, consumed_env
+
+
 def invoked_command(raw):
-    """The command argparse's own grammar (abbreviations, "--", option values)
-    finds in raw, despite a value error in another argument."""
-    try:
-        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
-            args, _ = build_parser(lenient=True).parse_known_args(raw)
-    except SystemExit:
-        return None
-    return args.command
+    """The unique known subcommand found by scanning raw against build_parser()'s
+    grammar (abbreviations, "--", option values, -h/--help), or None when absent,
+    unrecognized, or ambiguous across typoed/ambiguous options."""
+    terminals, commands, _, _, _ = _command_candidates(raw)
+    if len(terminals) == 1:
+        only = next(iter(terminals))
+        return only if only in commands else None
+    return None
 
 
 def main(argv=None):
     raw = sys.argv[1:] if argv is None else list(argv)
-    command = invoked_command(raw)
-    if command == "env" or (command is None and "env" in raw):
+    terminals, _, saw_help, saw_double_dash, consumed_env = _command_candidates(raw)
+    if ("env" in terminals or
+            (terminals == {None} and consumed_env and not saw_help and not saw_double_dash)):
         return env_boundary(raw)
     return run(raw)
 

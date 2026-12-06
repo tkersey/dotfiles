@@ -1444,16 +1444,18 @@ class ServerTests(unittest.TestCase):
     def test_unreapable_child_still_reports_the_launch_failure(self):
         # The child ignores SIGKILL past the wait (e.g. uninterruptible I/O):
         # cleanup fails, the record stays, and the original cause is kept.
-        waits = patch.object(subprocess.Popen, "wait", side_effect=subprocess.TimeoutExpired("server", 10))
-        def unhealthy(state):
-            waits.start()  # only the cleanup's waits time out
-            raise RuntimeError("health probe failed")
-        try:
-            with patch.object(server, "healthy", side_effect=unhealthy):
-                with self.assertRaises(server.ServerError) as caught:
-                    server.start(self.data, free_ports(), self.archive)
-        finally:
-            waits.stop()
+        with contextlib.ExitStack() as stack:
+            def unhealthy(state):
+                # Scope both wait() and poll() to the launched child so cleanup's
+                # pre-SIGKILL poll() cannot reap a fast SIGTERM exit mid-test.
+                child = server.LAUNCHED[state["pid"]]
+                stack.enter_context(patch.object(child, "wait",
+                                                 side_effect=subprocess.TimeoutExpired("server", 10)))
+                stack.enter_context(patch.object(child, "poll", return_value=None))
+                raise RuntimeError("health probe failed")
+            stack.enter_context(patch.object(server, "healthy", side_effect=unhealthy))
+            with self.assertRaises(server.ServerError) as caught:
+                server.start(self.data, free_ports(), self.archive)
         self.assertIn("launch cleanup failed", str(caught.exception))
         self.assertIn("health probe failed", str(caught.exception))
         record = server.read_state(self.data)
@@ -3621,6 +3623,147 @@ class ServerTests(unittest.TestCase):
             with contextlib.redirect_stdout(out), contextlib.redirect_stderr(io.StringIO()):
                 self.assertEqual(server.main(env_err), 2)
             self.assertEqual(out.getvalue(), "false\n")
+
+
+    def test_epoch8_regressions(self):
+        # 1. Total non-exiting CLI scanner derived from build_parser()._actions handles
+        #    store_true =value, ambiguous abbreviations, --help/--he, invalid choices,
+        #    and unknown pre-command flags without misrouting across env_boundary().
+        for raw, expected_cmd in (
+            (["start", "--data-dir", "env", "--enable-providers=1"], "start"),
+            (["--enable=1", "start", "--data-dir", "env"], "start"),
+            (["reconcile", "--reason", "env", "--expected", "abc"], "reconcile"),
+            (["reconcile", "--data-dir", "env", "--expected-r", "abc"], "reconcile"),
+            (["start", "--data-dir", "env", "--otlp", "4317"], "start"),
+            (["start", "--data-dir", "env", "--a", "1"], "start"),
+            (["status", "--data-dir", "env", "--h"], "status"),
+            (["--h=1", "status", "--data-dir", "env"], "status"),
+            (["status", "--data-dir", "env", "--e"], "status"),
+            (["--enable-providers=1", "env"], "env"),
+            (["env", "--otlp", "4317"], "env"),
+            (["env", "--help"], "env"),
+            (["--help", "env"], "env"),
+            (["--he", "env", "status"], None),
+            (["--he", "status", "env"], None),
+            (["--he", "start", "--data-dir", "env"], None),
+            (["--datadir", "start", "env"], None),
+            (["-d", "status", "env"], None),
+            (["--data-dir", "env", "--help"], None),
+            (["bogus", "--data-dir", "env"], None),
+            (["--data-dir", "env", "--"], None),
+        ):
+            with self.subTest(cmd_raw=raw):
+                self.assertEqual(server.invoked_command(raw), expected_cmd)
+
+        for non_env_err in (
+            ["start", "--data-dir", "env", "--enable-providers=1"],
+            ["--enable=1", "start", "--data-dir", "env"],
+            ["reconcile", "--reason", "env", "--expected", "abc"],
+            ["start", "--data-dir", "env", "--otlp", "4317"],
+            ["status", "--data-dir", "env", "--h"],
+            ["--h=1", "status", "--data-dir", "env"],
+            ["--he", "start", "--data-dir", "env"],
+            ["bogus", "--data-dir", "env"],
+            ["--data-dir", "env", "--"],
+        ):
+            with self.subTest(non_env_err=non_env_err):
+                out = io.StringIO()
+                with contextlib.redirect_stdout(out), contextlib.redirect_stderr(io.StringIO()):
+                    with self.assertRaises(SystemExit) as cm:
+                        server.main(non_env_err)
+                self.assertEqual(cm.exception.code, 2)
+                self.assertEqual(out.getvalue(), "")
+
+        for help_raw in (
+            ["--data-dir", "env", "--help"],
+            ["--data-dir", "env", "-h"],
+            ["--data-dir", "env", "--hel"],
+        ):
+            with self.subTest(help_raw=help_raw):
+                out = io.StringIO()
+                with contextlib.redirect_stdout(out), contextlib.redirect_stderr(io.StringIO()):
+                    with self.assertRaises(SystemExit) as cm:
+                        server.main(help_raw)
+                self.assertEqual(cm.exception.code, 0)
+                self.assertIn("usage:", out.getvalue())
+
+        for env_err in (
+            ["--he", "env", "status"],
+            ["--he", "status", "env"],
+            ["--he", "env"],
+            ["--datadir", "start", "env"],
+            ["-d", "status", "env"],
+            ["--enable-providers=1", "env"],
+            ["env", "--otlp", "4317"],
+            ["env", "--help"],
+            ["--help", "env"],
+            ["--data-dir", "env"],
+            ["--timeout", "env"],
+        ):
+            with self.subTest(env_err=env_err):
+                out = io.StringIO()
+                with contextlib.redirect_stdout(out), contextlib.redirect_stderr(io.StringIO()):
+                    self.assertEqual(server.main(env_err), 2)
+                self.assertEqual(out.getvalue(), "false\n")
+
+        # 2. reserve_endpoints() forbids same-owner port accumulation and cross-owner generation reuse,
+        #    while preserving idempotent re-reservation on identical ports.
+        domain = server.observation_domain()
+        ep = str(server.endpoint_directory(domain))
+        p1 = free_ports()
+        p2 = free_ports()
+        while set(p2.values()) == set(p1.values()):
+            p2 = free_ports()
+        r1 = {"domain": domain, "endpoint_directory": ep, "data_dir": str(self.data),
+              "store_id": "a" * 32, "generation": "gen-e8-unique", "ports": p1}
+        r_same_diff_ports = {**r1, "ports": p2}
+        r_other_same_gen = {"domain": domain, "endpoint_directory": ep,
+                            "data_dir": str(self.data.parent / "other-e8"),
+                            "store_id": "b" * 32, "generation": "gen-e8-unique", "ports": p2}
+        server.reserve_endpoints(r1)
+        try:
+            server.reserve_endpoints(r1)  # idempotent on exact same 4 ports
+            with self.assertRaisesRegex(server.ServerError, "different ports"):
+                server.reserve_endpoints(r_same_diff_ports)
+            with self.assertRaisesRegex(server.ServerError, "launch generation.*reserved by"):
+                server.reserve_endpoints(r_other_same_gen)
+            self.assertEqual(len(server.endpoint_records(Path(ep))), len(server.PORTS))
+        finally:
+            server.release_endpoints(r1)
+
+        # 3. start() validates XDG_CACHE_HOME / XDG_STATE_HOME / target() / observation_domain()
+        #    before creating a fresh data dir or retiring a stopped predecessor, without blocking
+        #    idempotent re-start of an already-owned launch under ambient XDG changes.
+        for env_var in ("XDG_STATE_HOME", "XDG_CACHE_HOME"):
+            fresh = self.data.parent / f"fresh-bad-{env_var.lower()}"
+            with patch.dict(os.environ, {env_var: "relative/path"}):
+                with self.assertRaisesRegex(server.ServerError, f"{env_var} must be an absolute path"):
+                    server.start(fresh, free_ports(), self.archive)
+            self.assertFalse(fresh.exists())
+        pred = self.data.parent / "pred-bad-xdg"
+        pred.mkdir(mode=0o700)
+        rec = {"pid": 999999, "phase": "running", "data_dir": str(pred.resolve()),
+               "domain": domain, "generation": "gen-pred-e8", "store_id": "c" * 32,
+               "ports": free_ports(), "endpoint_directory": ep, "version": server.VERSION}
+        server.atomic_json(pred / "server.json", rec)
+        with patch.dict(os.environ, {"XDG_STATE_HOME": "relative/state"}), \
+                patch.object(server, "persist_witness", return_value="stopped"), \
+                patch.object(server, "retire_launch", side_effect=AssertionError("must not retire")), \
+                patch.object(server, "install", side_effect=AssertionError("must not install")):
+            with self.assertRaisesRegex(server.ServerError, "XDG_STATE_HOME must be an absolute path"):
+                server.start(pred, free_ports(), self.archive)
+        self.assertIsNotNone(server.read_state(pred))
+        # Already-owned launch returns already_running even with invalid ambient XDG_STATE_HOME/XDG_CACHE_HOME.
+        owned_ports = free_ports()
+        started = server.start(self.data, owned_ports, self.archive)
+        try:
+            with patch.dict(os.environ, {"XDG_STATE_HOME": "relative/state",
+                                         "XDG_CACHE_HOME": "relative/cache"}):
+                again = server.start(self.data, owned_ports, self.archive)
+            self.assertTrue(again["already_running"])
+            self.assertEqual(again["store_id"], started["store_id"])
+        finally:
+            server.stop(self.data)
 
 
 if __name__ == "__main__":

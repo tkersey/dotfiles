@@ -366,7 +366,7 @@ def validate(value, schema):
 
 
 def segment(value):
-    if not isinstance(value, str) or not value.strip() or value in {".", ".."} or any(c in value for c in "/\\\r\n"):
+    if type(value) is not str or not value.strip() or value in {".", ".."} or any(c in value for c in "/\\\r\n"):
         raise ContractError("invalid path segment")
     try:
         return quote(value, safe="")
@@ -434,7 +434,7 @@ class Client:
     def __post_init__(self):
         # urlsplit normalizes away certain controls, while urllib sends
         # the original URL. Reject ambiguous spellings before parsing.
-        if not isinstance(self.url, str) or any(
+        if type(self.url) is not str or any(
                 ord(ch) <= 0x20 or ord(ch) == 0x7f or ch.isspace() for ch in self.url):
             raise ContractError("CAT_CAFE_URL must not contain whitespace or controls")
         try:
@@ -507,7 +507,7 @@ class Client:
             canonical += f":{u.port}"
         if u.netloc != canonical:
             raise ContractError(f"CAT_CAFE_URL must spell its origin canonically: {u.scheme}://{canonical}")
-        if not isinstance(self.token, str) or any(not 0x21 <= ord(c) <= 0x7e for c in self.token):
+        if type(self.token) is not str or any(not 0x21 <= ord(c) <= 0x7e for c in self.token):
             raise ContractError("CAT_CAFE_TOKEN must be visible ASCII without whitespace")
         if self.token and u.scheme != "https":
             raise ContractError("bearer credentials require HTTPS")
@@ -520,15 +520,14 @@ class Client:
                              ("CAT_CAFE_PROJECT", self.project)):
             # Printable ASCII without edge whitespace: headers (Latin-1,
             # trimmed) and the path (UTF-8) must name the same scope.
-            if (not isinstance(value, str) or any(not 0x20 <= ord(c) <= 0x7e for c in value) or
+            if (type(value) is not str or any(not 0x20 <= ord(c) <= 0x7e for c in value) or
                     value != value.strip()):
                 raise ContractError(label + " must be printable ASCII without leading or trailing spaces")
         segment(self.workspace)
         segment(self.project)
-        if (type(self.timeout) is bool or not isinstance(self.timeout, (int, float)) or
-                not 0 < self.timeout <= 120):
+        if type(self.timeout) not in (int, float) or not 0 < self.timeout <= 120:
             raise ContractError("timeout must be in (0, 120] seconds")
-        if not isinstance(self.managed_data, str) or not isinstance(self.store_id, str):
+        if type(self.managed_data) is not str or type(self.store_id) is not str:
             raise ContractError("managed data directory and store identity must be strings")
         if bool(self.managed_data) != bool(self.store_id):
             raise ContractError("managed data directory and store identity must be bound together")
@@ -630,13 +629,13 @@ class Client:
 
 def decimal_score(text):
     # Bound both the literal and exponent before constructing the rational.
-    if (not isinstance(text, str) or len(text) > 128 or not re.fullmatch(
+    if (type(text) is not str or len(text) > 128 or not re.fullmatch(
             r"-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?(?:[eE][+-]?[0-9]{1,3})?", text)):
         raise ContractError("score must be a bounded decimal string")
     return Fraction(text)
 
 
-INTERPRETATION_CONTRACT = "cat-cafe.observation/v13"
+INTERPRETATION_CONTRACT = "cat-cafe.observation/v14"
 MEASUREMENT_OPERATIONS = frozenset({"jobs.get", "jobs.submit", "jobs.replay", "evaluators.test"})
 # Statuses interpret() derives from a response: coverage, job progress and
 # measurement. Each is a claim about that response and is checked against it.
@@ -797,12 +796,16 @@ def verify_capture(capture, *, expected_data=None, check_data=False):
     Returns (Capture, decoded_value, None) on success, or (None, None, reason).
     """
     try:
-        if (not isinstance(capture, dict) or capture.get("encoding") != "base64" or
-                not isinstance(capture.get("body"), str)):
+        if type(capture) is not dict:
             return None, None, "response is not admissible JSON/capture"
-        raw = base64.b64decode(capture["body"], validate=True)
+        encoding = capture.get("encoding")
+        body = capture.get("body")
+        sha = capture.get("sha256")
+        if type(encoding) is not str or encoding != "base64" or type(body) is not str:
+            return None, None, "response is not admissible JSON/capture"
+        raw = base64.b64decode(body, validate=True)
         if (type(capture.get("bytes")) is not int or len(raw) != capture["bytes"] or
-                hashlib.sha256(raw).hexdigest() != capture.get("sha256")):
+                type(sha) is not str or hashlib.sha256(raw).hexdigest() != sha):
             return None, None, "response is not admissible JSON/capture"
         code = capture.get("http_status")
         if type(code) is int and not 200 <= code < 300:
@@ -1031,81 +1034,81 @@ def interpret(name, value, arguments=None):
         raise RemoteError("unknown operation")
     collection = OPERATIONS[name].collection if name in OPERATIONS else ""
     if collection in ("array", "nullable_array"):
-        if isinstance(value, list) or (collection == "nullable_array" and value is None):
+        if type(value) is list or (collection == "nullable_array" and value is None):
             return "ok"
         raise RemoteError("unrecognized collection response")
     if collection:
-        if isinstance(value, dict) and isinstance(value.get(collection), list):
+        if type(value) is dict and type(value.get(collection)) is list:
             return "ok"
         raise RemoteError("unrecognized wrapped collection response")
     if value is None:
         raise RemoteError("response has no data")
     if arguments is None:
         arguments = {}
-    elif not isinstance(arguments, dict):
+    elif type(arguments) is not dict:
         raise TypeError("arguments must be an object")
     if name == "traces.get":
-        if not isinstance(value, dict) or not isinstance(value.get("trace_id"), str) or not value["trace_id"].strip():
+        if type(value) is not dict or type(value.get("trace_id")) is not str or not value["trace_id"].strip():
             raise RemoteError("unrecognized trace response")
-        if "trace_id" in arguments and value["trace_id"] != arguments["trace_id"]:
+        if "trace_id" in arguments and (type(arguments["trace_id"]) is not str or value["trace_id"] != arguments["trace_id"]):
             raise RemoteError("trace response identity differs from request")
     if name == "traces.node":
-        if (not isinstance(value, dict) or not isinstance(value.get("trace_id"), str) or
-                not value["trace_id"].strip() or not isinstance(value.get("id"), str) or not value["id"].strip()):
+        if (type(value) is not dict or type(value.get("trace_id")) is not str or
+                not value["trace_id"].strip() or type(value.get("id")) is not str or not value["id"].strip()):
             raise RemoteError("unrecognized trace node response")
-        if "trace_id" in arguments and value["trace_id"] != arguments["trace_id"]:
+        if "trace_id" in arguments and (type(arguments["trace_id"]) is not str or value["trace_id"] != arguments["trace_id"]):
             raise RemoteError("trace response identity differs from request")
-        if "node_id" in arguments and value["id"] != arguments["node_id"]:
+        if "node_id" in arguments and (type(arguments["node_id"]) is not str or value["id"] != arguments["node_id"]):
             raise RemoteError("node response identity differs from request")
     if name == "traces.search":
-        if not isinstance(value, dict) or not isinstance(value.get("traces"), list) or type(value.get("has_more")) is not bool:
+        if type(value) is not dict or type(value.get("traces")) is not list or type(value.get("has_more")) is not bool:
             raise RemoteError("unrecognized trace search response")
         more = value["has_more"]
         cursor = value.get("next_cursor")
-        if (cursor is not None and not isinstance(cursor, str)) or more != bool(cursor):
+        if (cursor is not None and type(cursor) is not str) or more != bool(cursor):
             raise RemoteError("inconsistent trace continuation")
         if any(type(value.get(k, False)) is not bool for k in ("truncated", "incomplete")):
             raise RemoteError("unrecognized coverage flags")
         return "partial" if more or value.get("truncated") or value.get("incomplete") else "ok"
     if name in {"rules.preview", "rules.backfill"}:
-        if not isinstance(value, dict) or any(type(value.get(k)) is not bool for k in ("complete", "incomplete")):
+        if type(value) is not dict or any(type(value.get(k)) is not bool for k in ("complete", "incomplete")):
             raise RemoteError("unrecognized backfill response")
         cursor = value.get("next_cursor")
-        if (cursor is not None and not isinstance(cursor, str)) or (value["complete"] and bool(cursor)):
+        if (cursor is not None and type(cursor) is not str) or (value["complete"] and bool(cursor)):
             raise RemoteError("inconsistent backfill continuation")
         unreadable = value.get("traces_unreadable")
         if unreadable is not None and (type(unreadable) is not int or unreadable < 0):
             raise RemoteError("unrecognized coverage flags")
         return "partial" if not value["complete"] or value["incomplete"] or bool(unreadable) else "ok"
     if name == "evaluators.test":
-        if not isinstance(value, dict):
+        if type(value) is not dict:
             raise RemoteError("unrecognized evaluator response")
         if value.get("error"):
             return "measurement_failed"
         scores = value.get("scores")
-        if scores is not None and not isinstance(scores, list):
+        if scores is not None and type(scores) is not list:
             raise RemoteError("unrecognized evaluator scores")
         return "unverified_measurement" if scores else "inconclusive"
     if name in {"jobs.submit", "jobs.get", "jobs.replay"}:
-        if not isinstance(value, dict) or not isinstance(value.get("id"), str) or not value["id"].strip():
+        if type(value) is not dict or type(value.get("id")) is not str or not value["id"].strip():
             raise RemoteError("unrecognized job response")
-        if name == "jobs.get" and "job_id" in arguments and value["id"] != arguments["job_id"]:
+        if name == "jobs.get" and "job_id" in arguments and (type(arguments["job_id"]) is not str or value["id"] != arguments["job_id"]):
             raise RemoteError("job response identity differs from request")
         status = value.get("status")
-        if not isinstance(status, str):
+        if type(status) is not str:
             raise RemoteError("unrecognized job status")
         if status in {"pending", "running"}:
             return "pending"
         if status == "completed":
             scores = value.get("scores")
-            if scores is not None and not isinstance(scores, list):
+            if scores is not None and type(scores) is not list:
                 raise RemoteError("unrecognized evaluator scores")
             return "unverified_measurement" if scores else "inconclusive"
         if status in {"failed", "skipped"}:
             return "measurement_failed"
         raise RemoteError("unrecognized job status")
     # Generic operations acknowledge a response, not population coverage.
-    if not isinstance(value, (dict, list)):
+    if type(value) not in (dict, list):
         raise RemoteError("unrecognized response shape")
     return "ok"
 
@@ -1115,12 +1118,18 @@ def _build_remote_plan(name, args, origin, scope):
     name = _operation_name(name)
     if name not in OPERATIONS:
         raise ContractError("unknown operation")
-    if (not isinstance(scope, dict) or "origin" in scope or
+    if (type(scope) is not dict or "origin" in scope or
             set(scope) not in ({"workspace", "project"}, {"workspace", "project", "store_id"})):
         raise ContractError("invalid operation scope")
-    if "store_id" in scope and (not isinstance(scope["store_id"], str) or not scope["store_id"].strip()):
-        raise ContractError("invalid store identity in scope")
-    if not isinstance(origin, str) or origin != origin.rstrip("/"):
+    if "store_id" in scope:
+        store_id = scope["store_id"]
+        if type(store_id) is not str or not store_id.strip():
+            raise ContractError("invalid store identity in scope")
+        try:
+            store_id.encode("utf-8")
+        except UnicodeEncodeError as exc:
+            raise ContractError("invalid store identity in scope") from exc
+    if type(origin) is not str or origin != origin.rstrip("/"):
         raise ContractError("CAT_CAFE_URL must be a canonical bare origin")
     Client(url=origin, workspace=scope["workspace"], project=scope["project"])
     contract = describe(name)
@@ -1365,16 +1374,21 @@ def derive_status(name, value, arguments):
     name = _operation_name(name)
     status = interpret(name, value, arguments)
     args = {} if arguments is None else arguments
-    if not isinstance(args, dict):
+    if type(args) is not dict:
         raise TypeError("arguments must be an object")
     if "expected_revision_id" not in args:
         return status
     expected = args["expected_revision_id"]  # null included: present, of another type
-    if name not in REVISION_POSTCONDITION or not isinstance(expected, str) or not expected.strip():
+    if name not in REVISION_POSTCONDITION or type(expected) is not str or not expected.strip():
         # Arguments claimed by hand need not have met the operation schema.
         raise TypeError("expected_revision_id is a nonblank string postcondition of "
                         "jobs.submit and jobs.get only")
-    return "measurement_mismatch" if value.get("revision_id") != expected else status
+    try:
+        expected.encode("utf-8")
+    except UnicodeEncodeError as exc:
+        raise TypeError("expected_revision_id must be valid Unicode text") from exc
+    actual = value.get("revision_id")
+    return "measurement_mismatch" if type(actual) is not str or actual != expected else status
 
 
 def admit_observation(envelope, arguments, effect):

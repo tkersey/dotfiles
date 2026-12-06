@@ -31,7 +31,7 @@ RECEIPTS = {"resolve", "cat-observe", "abandon", "decline"}
 # Format 2: journal digests omit the view's observation contract. Format 1
 # came only from pre-release builds; it is refused, never reinterpreted.
 STORE_VERSION = 2
-INTERPRETATION_CONTRACT = "cat-cafe.observation/v13"
+INTERPRETATION_CONTRACT = "cat-cafe.observation/v14"
 # Statuses CAT Cafe derives from a response; its interpreter checks each.
 INTERPRETED = ("ok", "partial", "pending", "unverified_measurement", "inconclusive",
                "measurement_failed")
@@ -561,6 +561,8 @@ def cat_observation(item, envelope_json, interpretation):
     if "status_reason" in interpretation:
         require(type(interpretation["status_reason"]) is str,
                 "invalid status_reason marker")
+        require(interpretation.get("status_inconsistent") is True,
+                "status_reason requires status_inconsistent")
     if "collection_encoding" in interpretation:
         require(type(interpretation["collection_encoding"]) is str and
                 interpretation["collection_encoding"] in ("null", "array"),
@@ -572,7 +574,7 @@ def cat_observation(item, envelope_json, interpretation):
                 type(code) is int and 200 <= code < 300)
 
     acquired = status == "acquired"
-    if interpretation.get("data_from_capture") is True:
+    if "data_from_capture" in interpretation:
         require(acquired, "data_from_capture requires an acquired observation")
     if acquired:
         require("observed_status" in interpretation, "invalid recorded observation status")
@@ -591,9 +593,14 @@ def cat_observation(item, envelope_json, interpretation):
         if "observed_error" in interpretation:
             require(type(interpretation["observed_error"]) is str,
                     "invalid observed_error marker")
+            require(status not in INTERPRETED,
+                    "interpreted positive status cannot carry observed_error")
             result["error"] = interpretation["observed_error"]
         if interpretation.get("data_from_capture") is True:
             require(_complete_2xx_capture(), "recorded data lacks a verified capture")
+    else:
+        require("observed_status" not in interpretation and "observed_error" not in interpretation,
+                "observed_status and observed_error require an acquired observation")
     if interpretation.get("status_inconsistent") is True:
         return failed_observation(interpretation.get("status_reason") or
                                   interpretation.get("projection_rejected") or
@@ -662,7 +669,11 @@ def cat_observation(item, envelope_json, interpretation):
         else:
             require("capture_sha256" not in projection,
                     "normalized measurement_projection cannot carry capture_sha256")
+            require("capture" not in envelope,
+                    "captured observation requires capture measurement_projection")
         result["measurement_projection"] = projection
+    if status in (*INTERPRETED, "measurement_mismatch"):
+        require("data" in envelope, "positive status requires decoded response data")
     return result, cat_summary(result, envelope)
 
 
@@ -1583,7 +1594,7 @@ def load_cat_cafe(skill_dir):
     return module
 
 
-def prepare_cat_cafe(module, run, oid, request, authorization):
+def prepare_cat_cafe(module, run, oid, request, authorization, *, default_scope=None):
     """Establish everything decidable before the claim; nothing is sent here.
 
     A rejection here leaves the obligation ready: no claim, no ambiguity.
@@ -1607,14 +1618,18 @@ def prepare_cat_cafe(module, run, oid, request, authorization):
     require(effect == CAT_EFFECTS.get(operation),
             "CAT Cafe operation effect class differs from observation contract catalog")
     client = None if effect == "local" else module.Client.from_env()
-    try:
-        prepared = module.plan(operation, copy.deepcopy(cat_arguments(request)), client)
-    except module.ContractError as exc:
-        raise ValueError("CAT Cafe rejected the request: " + safe_error_text(exc) + decline) from exc
     scope = None if client is None else decode(encode_admitted(module.scope_of(client)))
     if "scope" in request:
         require(request["scope"] == scope, "CAT Cafe request scope differs from client" +
                 (decline + " (a local operation has no remote scope)" if client is None else ""))
+    elif client is not None and default_scope is not None:
+        require(scope == default_scope,
+                "a request without a scope targets the run's first admitted "
+                "scope; name the intended scope in the request")
+    try:
+        prepared = module.plan(operation, copy.deepcopy(cat_arguments(request)), client)
+    except module.ContractError as exc:
+        raise ValueError("CAT Cafe rejected the request: " + safe_error_text(exc) + decline) from exc
     grant = None
     if effect in EFFECTS:
         admit_authorization(authorization)
@@ -1689,8 +1704,10 @@ def dispatch_cat_cafe(path, revision, oid, skill_dir, authorization=None):
     require(item is not None and cat_request(item["request"]),
             "CAT Cafe obligation is not ready")
     module = load_cat_cafe(skill_dir)
+    default_scope = view["cat_scopes"][0] if view["cat_scopes"] else None
     prepared, client, binding = prepare_cat_cafe(module, view["run"], oid,
-                                                 item["request"], authorization)
+                                                 item["request"], authorization,
+                                                 default_scope=default_scope)
     stored(path, {"op": "claim", "id": oid, "binding": binding}, revision,
            expected_run=view["run"])
     # No transaction is held across the call; the claim is already durable.
