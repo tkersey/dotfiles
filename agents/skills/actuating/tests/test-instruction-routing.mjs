@@ -33,7 +33,8 @@ const coreHashes = {
 };
 // Pin the authorized recovery/epoch revision; unchanged construction and acceptance remain protected.
 const reviewHashes = {
-  "Binding and owner authority": "e8fd511e057db1f51b4b7f39e6484b435d567bb1a8d5f05ae7e0f132a7c756dc",
+  // Authorized revision: Antigravity (agy) defaults to subagents; other hosts require explicit selection.
+  "Binding and owner authority": "d1553ff5e5533f542a70022449f9bdbf20f16d8310776ce10728cb7ecb91910d",
   "Focused file reviews": "5b1bec665bf3332c0be22d05facf1fb0a0a814d13fdb3ec1f32657de07ae2de1",
   "Review-credit admission": "2ba81997c7aa9a7ebd59df70f9b43332a809ce05bf9babc2c412608e9fb19ded",
   "Candidate lifecycle and causal response": "a887cf18ee794184cb80e1319500a0af833f94cd8031182f0de3a6af28718bdd",
@@ -99,9 +100,10 @@ function check(src) {
     assert.equal(hash(section(review, heading)), digest, heading);
   // Pin the authorized construction-return routing and screen-hold basis; the epoch,
   // supersession, and convergence sections stay hash-protected in test-composition-contract.sh.
-  // Re-pinned for the owner-decided screen cap: at most five screens, only before the first epoch.
-  assert.equal(blob(src['review-closeout.md']), '682011d580680760a90d7b705df82b384ccac730');
-  assert.equal(blob(src['references/review-contract.json']), '0b78521123dd8d4141dea03fe86a22ba88bce642');
+  // Re-pinned for the owner-decided screen cap (at most five screens, only before the first epoch)
+  // and Antigravity's subagents host default (contract v35).
+  assert.equal(blob(src['review-closeout.md']), 'fb9a31f7e5b465c090bc5bcca75bc93d91b175d1');
+  assert.equal(blob(src['references/review-contract.json']), '32fc1768d1659ac7149ce6d4a4e1918414729a28');
   for (const route of ['(construction.md#construction-rules)',
     '(construction.md#simulation-first-correctness)',
     '(counterexamples.md#re-inject-confirmed-defects)',
@@ -166,6 +168,7 @@ const mutations = [
   ['corpus capture authorized', 'SKILL.md', 'corpus_write_authorized: false', 'corpus_write_authorized: true'],
   ['implicit discovery disabled', 'agents/openai.yaml', 'allow_implicit_invocation: true', 'allow_implicit_invocation: false'],
   ['review count weakened', 'references/review-contract.json', '"required_consecutive_clean_attempts": 5', '"required_consecutive_clean_attempts": 4'],
+  ['antigravity host default changed', 'references/review-contract.json', '"antigravity": "subagents"', '"antigravity": "codex"'],
   ['freeze removed', 'review-closeout.md', 'forbid successor mutation', 'allow successor mutation'],
   ['supersession without invalidation', 'review-closeout.md', 'When an accepted current material entailed finding', 'When any suspicion'],
   ['supersession skips drain', 'review-closeout.md', 'every already-started attempt is observed terminal', 'every queued request is renamed'],

@@ -22,7 +22,8 @@ const protectedSections = {
   // a closed invalidated epoch returns through the construction decision with retained attempt history;
   // the screen precedes only a closeout's first epoch (owner decision: no screens between epochs).
   "Review-epoch immutability and evidence acquisition": "17eddd4298a075515ca41190e8133f0806a40273e4b8e187e0928c5fcce49248",
-  "Review and closure": "7c13facdb3d36c9df88190a5cfecac3cdab23299f6ec02e95348c56e391a3aaa",
+  // Authorized revision: Antigravity defaults to subagents; other hosts remain explicit-only.
+  "Review and closure": "4463139926e107bce8d8a1533a381598440dc02459ddead413f09cf48e9f7fc1",
   // Apply the same proof bar to initial construction; witnesses are conditional.
   "Realization and common proof obligations": "8f782e151a2c48cca2da1506830376ad597b689fde6985014f30c466f87be6e3"
 };

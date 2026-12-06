@@ -26,9 +26,9 @@ const c = json('references/review-contract.json');
 const d = json('references/decision-contract.json').skill_decision_contract;
 const names = ['standard','soundness-skeptic','footgun-finder','invariant-ace','complexity-mitigator','fresh-eyes'];
 assert.equal(c.schema, 'actuating-review-contract/v23');
-assert.equal(c.contract_id, 'actuating-review-contract-v34');
+assert.equal(c.contract_id, 'actuating-review-contract-v35');
 assert.equal(d.contract_version, 'SKDC-v1');
-assert.equal(d.skill.source_fingerprint, 'actuating-construction-core-v59');
+assert.equal(d.skill.source_fingerprint, 'actuating-construction-core-v60');
 // Owner-decided pre-epoch gate: it precedes only a closeout's first epoch, at most five
 // times, opens none, records its own disposition, and earns no credit. A held screen blocks
 // the epoch only before the fifth; the fifth's unresolved findings fold with the epoch's.
@@ -59,11 +59,12 @@ assert.deepEqual(c.required_lenses.map(l => l.name), names);
 assert.deepEqual(c.required_lenses[0], {name:'standard',role:'standard'});
 const execution = c.review_execution;
 assert.equal(execution.default_mode,'host');
-assert.deepEqual(execution.host_default_modes,{codex:'codex','claude-code':'claude'});
-// Hosts other than Codex and Claude Code keep the pre-claude default.
+assert.deepEqual(execution.host_default_modes,{codex:'codex','claude-code':'claude',antigravity:'subagents'});
+// Hosts other than Codex, Claude Code, and Antigravity keep the pre-claude default.
 assert.equal(execution.unrecognized_host_default_mode,'codex');
 assert.deepEqual(Object.keys(execution.modes).sort(),['claude','codex','subagents']);
-for (const key of ['subagents_requires_explicit_selection','scheduling_independent',
+assert(!Object.hasOwn(execution,'subagents_requires_explicit_selection'));
+for (const key of ['subagents_requires_explicit_selection_outside_host_default','scheduling_independent',
   'bound_in_review_context','mode_change_requires_new_campaign','mode_change_resets_all_review_credit',
   'mixed_mode_credit_forbidden','silent_fallback_forbidden',
   'recorded_mode_survives_host_change']) assert.equal(execution[key],true,key);
@@ -121,7 +122,15 @@ assert.equal(claude.file_standard.instruction_source,'pinned-codex-rubric-and-fi
 const contractProse = text('references/review-contract.md').replace(/\s+/g,' ');
 for (const law of ['claude-code-review/v1:','standard_level: null | low | medium | high | xhigh | max',
   'Never put lens or focus instructions inside the native `/review`',
+  'Antigravity (`agy`) selects `subagents`',
+  'Outside hosts whose default is `subagents`, `subagents` requires explicit selection',
   'the host default binds only a new campaign']) assert(contractProse.includes(law), law);
+const subagentProse = text('references/subagent-reviews.md').replace(/\s+/g,' ');
+assert(subagentProse.includes('selected as the host default under [review-contract.md](review-contract.md#binding-and-owner-authority) (Antigravity)'));
+assert(subagentProse.includes('explicit `with subagents` or equivalent intent on other hosts'));
+const reviewEvidence = d.clauses.find(cl => cl.clause_id === 'ACT-REVIEW-EVIDENCE-001');
+assert(reviewEvidence.success_signals.includes(
+  'new campaigns select their default executor by host; recorded execution mode survives resume; subagents requires explicit selection outside hosts whose default is subagents and changes execution and standard instructions without changing scheduling, scope, adjudication, recovery, or convergence'));
 for (const key of ['host_issued_identity_required','terminal_output_required','fresh_context_per_request_required',
   'sibling_conclusions_forbidden','exact_dispatch_and_output_required','read_only_required',
   'raw_result_preserved','synthesized_cas_receipt_forbidden','lost_provenance_requires_fresh_initial_wave'])
