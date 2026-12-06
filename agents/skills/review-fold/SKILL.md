@@ -72,12 +72,15 @@ review_fold_input:
   projected_counterexamples: []
 ```
 
-Native Codex evidence uses the actual invocation/thread/root-turn and original
-structured review output, not a synthesized CAS receipt. Use `owner: codex` in the
-existing source batch; a durable source reference may use existing kind `other`
-with explicit native provenance, never fabricated `cas` provenance. Historical
-CAS-derived evidence retains its exact original receipt and attribution. Historical
-tests, incidents, and failures retain their original subjects. Obtain the Review
+Native executor evidence uses the selected runtime's original artifacts — actual
+invocation/thread/root-turn and original structured review output for Codex
+(`owner: codex`), pinned session/readback and original review output for Claude
+(`$cc`, `owner: claude`), or native subagent assignment/result attribution
+(`owner: subagents`) — never a synthesized CAS receipt. A durable source reference
+may use existing kind `other` with explicit runtime provenance, never fabricated
+`cas` provenance. Historical CAS-derived evidence retains its exact original
+receipt and attribution. Historical tests, incidents, and failures retain their
+original subjects. Obtain the Review
 Fold counterexample basis under Procedure step 1 before classification; do not
 treat stored rows as currently applicable without re-evaluation.
 

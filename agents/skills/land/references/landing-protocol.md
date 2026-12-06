@@ -50,12 +50,14 @@ authoritative.
 Do not update or rewrite the PR branch merely because it is behind. First read
 live repository policy and select the authorized route.
 
-When a direct branch update is required and permitted:
+When a direct branch update is required and permitted (Land's scoped freshness
+exception; repair commits still publish through Ship), prefer rebase over merge
+commits:
 
 ```bash
-gh pr update-branch "$pr" --repo "$repo"
-# or, only when policy explicitly selects it:
 gh pr update-branch "$pr" --repo "$repo" --rebase
+# or, only when explicitly requested, required by repo policy, or needed to preserve shared history:
+gh pr update-branch "$pr" --repo "$repo"
 ```
 
 Any branch update publishes a new head. Close the current landing epoch as
@@ -570,9 +572,11 @@ rm -rf <worktree-path>
 
 Refetch inventory and prove the exact association disappeared.
 
-For an absent stale `prunable` path, `git worktree prune --verbose` may remove
-administrative metadata. Inventory before and after, and report every removed
-record.
+For an absent stale `prunable` path, do **not** run repository-wide
+`git worktree prune` during branch-scoped cleanup because it can drop unrelated
+worktree metadata. Preserve and report the exact stale record (path, branch,
+and `HEAD` OID) unless a target-specific operation or explicit global-prune
+authorization applies.
 
 Completion requires no record with `branch refs/heads/<head_ref>`. Detached
 worktrees remain untouched.
@@ -601,11 +605,12 @@ current worktree is on the updated base branch
 cleanup policy requests deletion
 ```
 
-Under squash or rebase merge, force deletion may be necessary after those exact
-proofs:
+Under squash or rebase merge, avoid unconditional `git branch -D` (which races
+with a concurrent ref advance after inspection). Delete the local branch ref
+atomically conditioned on the verified landed head OID:
 
 ```bash
-git branch -D -- "$head_ref"
+git update-ref -d "refs/heads/$head_ref" "$landed_oid"
 ```
 
 For a merge commit, prefer ordinary safe deletion when possible:

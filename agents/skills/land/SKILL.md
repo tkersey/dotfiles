@@ -36,7 +36,10 @@ It does not duplicate semantic owners:
 - `$review-fold` classifies a concern's authority and current applicability;
 - `$actuating review-closeout` repairs accepted current concerns, with its direct
   owner-local repair path available for an isolated mistake;
-- [Ship](../ship/SKILL.md) publishes a validated successor head;
+- [Ship](../ship/SKILL.md) publishes validated repair successor heads; when
+  repository policy requires refreshing the PR branch against base, `$land` may
+  invoke the authorized `gh pr update-branch` exception (preferring `--rebase`)
+  and immediately rebind a successor landing epoch;
 - `$land` proves the resulting disposition, resolves the GitHub thread, and
   restarts landing against the successor head.
 
@@ -176,7 +179,8 @@ For each unresolved thread:
    `$actuating`'s re-injection of confirmed defects for stateful or concurrent
    software. Then enter `rebind-successor-head` and restart complete preflight.
 5. Resolve the GitHub thread only after the disposition is evidenced at the
-   current head and live resolution readback succeeds.
+   current head; then confirm live resolution readback (matching thread ID and
+   `isResolved: true`) from the mutation response.
 6. Refetch every review-thread page after each resolution batch and require zero
    unresolved threads before merge admission.
 
@@ -210,13 +214,15 @@ Run the pure evaluator:
 
 ```bash
 land_skill_root="$(realpath "$HOME/.agents/skills/land")"
-uv run --no-project python3 -I "$land_skill_root/scripts/evaluate_preflight.py" <snapshot.json>
+uv run --no-project python3 -I "$land_skill_root/scripts/evaluate_preflight.py" snapshot.json
 ```
 
-Interpret its result:
+Interpret its result using both exit code and the returned `mode` / `merge_admission` fields:
 
 ```text
-exit 0 / verdict pass      merge admission is ready
+exit 0 / verdict pass      ready: if merge_admission is "ready", proceed to merge;
+                           if mode is "cleanup-only" (merge_admission "not-applicable"),
+                           the PR is already MERGED—run post-merge cleanup only
 exit 3 / verdict continue  follow the returned nonterminal route
 exit 2 / verdict block     preserve state and report the exact obstruction
 ```
@@ -310,8 +316,9 @@ For every associated worktree:
   removing it;
 - move the running shell outside a linked worktree, run
   `git worktree remove -- <path>`, and verify the record disappeared;
-- prune only stale administrative metadata after path-safe removal and refetch
-  the complete worktree inventory.
+- never run repository-wide `git worktree prune` during branch-scoped cleanup
+  (preserve and report any stale prunable records outside explicit global-prune
+  authorization) and refetch the complete worktree inventory.
 
 All associated worktrees must be removed or switched away before deleting the
 local branch.
@@ -320,8 +327,9 @@ local branch.
 
 Delete the remote branch only when its live ref still equals the landed head OID
 and the head repository is the intended deletion target. Delete the local branch
-only when its ref still equals the landed head OID, no worktree is associated,
-and the current worktree is on the updated base branch.
+atomically conditioned on the landed head OID (`git update-ref -d
+"refs/heads/$head_ref" "$landed_oid"`), only after no worktree is associated and
+the current worktree is on the updated base branch.
 
 If an exact requested ref is already absent, report `already-absent` as a
 successful no-op; never claim that this landing deleted it.

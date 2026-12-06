@@ -233,6 +233,29 @@ class EvaluatorTests(unittest.TestCase):
             return subprocess.run([sys.executable, str(SCRIPT)], input=json.dumps(value), text=True, capture_output=True).returncode
         self.assertEqual((0, 3, 2), (run(snapshot()), run(continuing), run(obstructed)))
 
+    def test_contradictory_changes_requested_blocks_even_when_approvals_optional(self):
+        value = snapshot()
+        value["policy"]["approvals_required"] = False
+        value["reviews"].update(requested_changes_active=False, review_decision="CHANGES_REQUESTED")
+        result = report(value)
+        self.assertEqual("block", result["verdict"])
+        self.assertIn("REVIEW_DECISION_CONTRADICTION", codes(result, "blockers"))
+        self.assertEqual("fail", result["gates"]["review_decision"])
+
+    def test_boolean_pr_number_cannot_match_integer_one(self):
+        value = snapshot()
+        value["expected"]["pr_number"] = 1
+        value["observed"]["pr_number"] = True
+        self.assert_block(value, "TARGET_IDENTITY_MISMATCH")
+
+    def test_non_boolean_freshness_does_not_emit_spurious_branch_not_current(self):
+        value = snapshot()
+        value["merge"]["branch_up_to_date"] = "yes"
+        result = report(value)
+        self.assertEqual("block", result["verdict"])
+        self.assertIn("BRANCH_FRESHNESS_UNKNOWN", codes(result, "blockers"))
+        self.assertNotIn("BRANCH_NOT_CURRENT", codes(result, "blockers"))
+
 
 if __name__ == "__main__":
     unittest.main()

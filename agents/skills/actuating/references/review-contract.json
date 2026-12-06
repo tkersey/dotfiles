@@ -271,6 +271,7 @@
     "claude_missing_read_followup": "same-session-for-unread-paths",
     "held_screen_blocks_epoch_before_maximum": true,
     "held_screen_blocks_epoch_at_maximum": false,
+    "invalidated_final_screen_requires_successor_before_epoch": true,
     "final_screen_unresolved_findings_fold_with_epoch": true,
     "opens_review_epoch": false,
     "awards_review_credit": false,
@@ -486,6 +487,7 @@
     "derived_from_current_owner_facts": true,
     "live_relevant_sources": [
       "codex-native-runtime",
+      "claude-native-runtime",
       "host-subagent-runtime",
       "self-review",
       "provider-review",

@@ -155,7 +155,8 @@ Ship resolves `publication_observation_ref`, recomputes its digest, and
 exact-matches repository, canonical ref, base/head, Goal context, and Review
 Contract. Actuating supplies the exact current review context whose digest
 contains the same observation reference; credited execution evidence binds request
-fingerprints derived from that context through native Codex invocation/result association or native
+fingerprints derived from that context through native Codex invocation/result
+association, pinned Claude (`$cc`) session/readback association, or native
 subagent dispatch/result attribution.
 
 The observed publication-read and native dispatch/result facts establish

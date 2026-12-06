@@ -142,7 +142,7 @@ def evaluate(snapshot: dict[str, Any]) -> dict[str, Any]:
         elif got in (None, ""):
             identity_ok = False
             issue(blockers, "TARGET_OBSERVED_FIELD_MISSING", f"observed.{field} is required")
-        elif want != got:
+        elif isinstance(want, bool) or isinstance(got, bool) or type(want) is not type(got) or want != got:
             identity_ok = False
             code = "TARGET_HEAD_MISMATCH" if field == "head_oid" else "TARGET_IDENTITY_MISMATCH"
             issue(blockers, code, f"{field} expected {want!r} but observed {got!r}")
@@ -228,7 +228,14 @@ def evaluate(snapshot: dict[str, Any]) -> dict[str, Any]:
         return result("continue", "continue", "not-ready", "reconcile-reviews",
                       expected.get("head_oid"), gates, reasons, blockers)
 
-    if approvals is True and reviews.get("review_decision") != "APPROVED":
+    if reviews.get("review_decision") == "CHANGES_REQUESTED" and requested is False:
+        issue(
+            blockers,
+            "REVIEW_DECISION_CONTRADICTION",
+            "reviews.review_decision is 'CHANGES_REQUESTED' while requested_changes_active is false",
+        )
+        gate(gates, "review_decision", False)
+    elif approvals is True and reviews.get("review_decision") != "APPROVED":
         issue(blockers, "APPROVAL_MISSING", f"approval required but review_decision is {reviews.get('review_decision')!r}")
         gate(gates, "review_decision", False)
 
@@ -291,7 +298,7 @@ def evaluate(snapshot: dict[str, Any]) -> dict[str, Any]:
         gate(gates, "branch_freshness", "not-applicable")
     else:
         freshness = strict is False or (strict is True and current is True)
-        if not freshness:
+        if strict is True and current is False:
             issue(blockers, "BRANCH_NOT_CURRENT", "strict policy requires the PR branch to be current")
         gate(gates, "branch_freshness", freshness)
     gate(gates, "repository_policy", policy_ok and method_ok and admin is False)

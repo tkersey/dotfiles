@@ -21,8 +21,11 @@ part of this workflow. Use the caller's selected Codex executable and preserve
 its model, configuration, permissions, target, and endpoint.
 
 New reviews inherit the invoking turn's effective model and reasoning effort
-unless the caller explicitly overrides either setting for that review. Resolve
-and pin them through [review dispatch](reviews.md#inherit-the-invoking-turns-settings);
+when invoked from Codex, unless the caller explicitly overrides either setting
+for that review. When invoked from another agent (e.g., Claude Code or
+Antigravity) without an explicit model or effort override, resolve Codex's
+configured default and label it **configured default, not inherited**. Resolve
+and pin settings through [review dispatch](reviews.md#inherit-the-invoking-turns-settings);
 a fresh Codex process loading disk defaults is not inheritance. Existing-thread
 recovery retains the original request's settings.
 

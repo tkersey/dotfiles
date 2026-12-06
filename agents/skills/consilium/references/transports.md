@@ -44,9 +44,9 @@ jq -n --arg repo "$repo" --arg git_dir "$git_dir" --arg git_common "$git_common"
      autoAllowBashIfSandboxed: false, allowUnsandboxedCommands: false,
      excludedCommands: [],
      filesystem: {disabled: false,
-       denyWrite: [$repo, $git_dir, $git_common],
+       denyWrite: [$repo, $git_dir, $git_common, $scratch],
        denyRead: ([$scratch] + $ARGS.positional)}}}
-' --args "${peer_state[@]}" >"$settings"   # edit pass: denyWrite: [$git_dir, $git_common, ($repo + "/.git")]
+' --args "${peer_state[@]}" >"$settings"   # edit pass: denyWrite: [$git_dir, $git_common, ($repo + "/.git"), $scratch]
 
 sid=$(uuidgen | tr '[:upper:]' '[:lower:]')
 read_tools=(Read Grep Glob
@@ -397,8 +397,14 @@ Encode each permission rule as a string with its paths expanded.
   `command(regex:...)` matches per whitespace-separated token.
 - **Review.** Also deny `write_file(*)` and the literal command prefixes for
   `rm`, `mv`, `cp`, `tee`, `touch`, `mkdir`, `chmod`, and `sed -i`
-  (e.g., `command(sed -i)`). Read-only Git commands can write via `--output`.
-  Always check `HEAD` and worktree status after the pass.
+  (e.g., `command(sed -i)`). Because read-only Git commands can write via
+  `--output`, **verify OS-level filesystem write denial** on `$repo`, `$git_dir`,
+  `$git_common`, and `$scratch` before dispatch (e.g., probe `git diff --output`
+  to a throwaway path inside the worktree or scratch and confirm denial); hold
+  the `agy` seat when the transport cannot enforce write denial — a clean
+  post-hoc `HEAD` and `git status --porcelain` alone misses mid-run writes and
+  ignored files. Still recheck `HEAD` and `git status --porcelain --ignored=matching`
+  after every pass.
 - **Edit.** Allow `write_file("$repo")` and deny `write_file("$git_dir")`,
   `write_file("$git_common")`, `write_file("$repo/.git")`, and
   `write_file("$ref")` for every granted external reference path.
