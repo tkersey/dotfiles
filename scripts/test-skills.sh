@@ -82,32 +82,36 @@ CACHE_ROOT="$(mktemp -d)"
 trap 'rm -rf "$CACHE_ROOT"' EXIT
 export PYTHONDONTWRITEBYTECODE=1
 
+canon_exec() {
+  local cand=$1
+  if [[ -n "$cand" && -f "$cand" && -x "$cand" ]]; then
+    local dir
+    dir="$(cd -P -- "$(dirname -- "$cand")" && pwd -P)"
+    if [[ "$dir" == "/" ]]; then
+      printf '/%s\n' "$(basename -- "$cand")"
+    else
+      printf '%s/%s\n' "$dir" "$(basename -- "$cand")"
+    fi
+  fi
+}
+
 resolve_bin() {
   local spec=$1; shift
   local resolved=""
   if [[ -n "$spec" ]]; then
     if [[ "$spec" == */* ]]; then
-      if [[ -f "$spec" && -x "$spec" ]]; then
-        local dir
-        dir="$(cd -P "$(dirname "$spec")" && pwd -P)"
-        if [[ "$dir" == "/" ]]; then
-          printf '/%s\n' "$(basename "$spec")"
-        else
-          printf '%s/%s\n' "$dir" "$(basename "$spec")"
-        fi
-      fi
+      canon_exec "$spec"
     else
       resolved="$(type -P "$spec" 2>/dev/null || true)"
-      if [[ -n "$resolved" && -f "$resolved" && -x "$resolved" ]]; then
-        printf '%s\n' "$resolved"
-      fi
+      canon_exec "$resolved"
     fi
     return 0
   fi
   local name
   for name in "$@"; do
     resolved="$(type -P "$name" 2>/dev/null || true)"
-    if [[ -n "$resolved" && -f "$resolved" && -x "$resolved" ]]; then
+    resolved="$(canon_exec "$resolved")"
+    if [[ -n "$resolved" ]]; then
       printf '%s\n' "$resolved"
       return 0
     fi

@@ -467,10 +467,14 @@ class NativeNegativePredecessorTests(unittest.TestCase):
             ):
                 rep_a = MODULE.reconcile(args_a)["sources"]["synesthesia"]["storage_context"]
                 rep_b = MODULE.reconcile(args_b)["sources"]["synesthesia"]["storage_context"]
-            self.assertEqual(rep_a["store_id"], f"unmanaged:{clone_a.resolve()}")
-            self.assertEqual(rep_b["store_id"], f"unmanaged:{clone_b.resolve()}")
+            self.assertEqual(rep_a["store_id"], MODULE.unmanaged_store_id(str(clone_a.resolve())))
+            self.assertEqual(rep_b["store_id"], MODULE.unmanaged_store_id(str(clone_b.resolve())))
             self.assertNotEqual(rep_a["store_id"], rep_b["store_id"])
+            self.assertNotEqual(rep_a["store_id"], MODULE.unmanaged_store_id(f"{clone_a.resolve()} "))
+            self.assertEqual(len(rep_a["store_id"]), len("unmanaged:sha256:") + 64)
             self.assertEqual(rep_a["root"], str(clone_a.resolve()))
+            deep_id = MODULE.unmanaged_store_id("/" + "/".join(["a" * 180] * 4))
+            self.assertLessEqual(len(deep_id), 512)
             neg_export = json.dumps({"payload": {"neg_id": "NEG-1", "status": "active", "projection_fingerprint": "neg-fp-live"}}).encode()
             neg_export_new = json.dumps({"payload": {"neg_id": "NEG-1", "status": "reopened", "projection_fingerprint": "neg-fp-new"}}).encode()
             with patch.object(MODULE, "native_export", return_value=(neg_export, None)):
@@ -598,7 +602,7 @@ class NativeNegativePredecessorTests(unittest.TestCase):
                         fp = f"syn-fp-{rid}" if prepare_calls == 1 else "syn-fp-mutated"
                         return {"canonical_id": rid, "logical_kind": "k", "physical_kind": "k", "writer_fingerprint": fp}
             syn_ok_elig = {"learnings": {}, "negative-ledger": {}, "synesthesia": {
-                "SYN-1": {"store_id": f"unmanaged:{clone_a.resolve()}", "reviewed_fingerprint": "syn-fp-SYN-1", "disposition": "eligible", "reason": "ok"}
+                "SYN-1": {"store_id": MODULE.unmanaged_store_id(str(clone_a.resolve())), "reviewed_fingerprint": "syn-fp-SYN-1", "disposition": "eligible", "reason": "ok"}
             }}
             syn_args = copy.copy(args_a)
             syn_args.memory_note_bin = "/bin/true"
@@ -649,8 +653,23 @@ class NativeNegativePredecessorTests(unittest.TestCase):
                     verify_fingerprints=False,
                 )
 
+            # Deep (>512-char) unmanaged physical roots stay within definition bounds via sha256 identity.
+            deep_elig_file = Path(tmp) / "elig-deep.json"
+            deep_elig_file.write_text(json.dumps({
+                "schema": "source-memory-eligibility/v2",
+                "decisions": {"synesthesia": {"SYN-1": {
+                    "store_id": deep_id,
+                    "disposition": "eligible",
+                    "reason": "deep path ok",
+                }}},
+            }), encoding="utf-8")
+            self.assertEqual(
+                MODULE.load_eligibility(str(deep_elig_file), ledger=real_ledger, cwd=clone_a)["synesthesia"]["SYN-1"]["store_id"],
+                deep_id,
+            )
+
             syn_elig = {"learnings": {}, "negative-ledger": {}, "synesthesia": {
-                "SYN-1": {"store_id": f"unmanaged:{clone_a.resolve()}", "reviewed_fingerprint": "syn-fp-stale", "disposition": "eligible", "reason": "ok"}
+                "SYN-1": {"store_id": MODULE.unmanaged_store_id(str(clone_a.resolve())), "reviewed_fingerprint": "syn-fp-stale", "disposition": "eligible", "reason": "ok"}
             }}
             with (
                 patch.object(MODULE, "resolve_binary", return_value="/bin/true"),

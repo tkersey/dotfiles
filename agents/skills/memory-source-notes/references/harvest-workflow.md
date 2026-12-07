@@ -28,10 +28,11 @@ optional source-memory-eligibility/v2 decisions
    Literal absence does not prove compiler lag, rejection, or absence of use.
 4. Ask the source owner to classify only rows that remain
    `needs-source-review`. Record accepted decisions in a bounded
-   `source-memory-eligibility/v2` input keyed by each row's `store_id`
-   (`storage_context.store_id`, which is `unmanaged:<physical-root>` for
-   explicit-unmanaged Synesthesia) and optional `reviewed_fingerprint`
-   (verified fail-closed when present).
+   `source-memory-eligibility/v2` input keyed by canonical record ID
+   (`decisions[source][record_id]`), with each decision object containing its
+   `store_id` (`storage_context.store_id`, which is `unmanaged:sha256:<digest>`
+   for explicit-unmanaged Synesthesia), `disposition`, `reason`, and optional
+   `reviewed_fingerprint` (verified fail-closed when present).
 5. Rerun reconciliation. Only `eligible-unadmitted` rows are admission
    candidates; `stale-note` and `incomplete-projection` require diagnosis, not
    blind re-admission.

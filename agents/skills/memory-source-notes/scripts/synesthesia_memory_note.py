@@ -1502,21 +1502,42 @@ def _is_under_path(
     )
 
 
-def _ensure_no_parent_through_symlink(path: Path) -> None:
+def _validate_raw_digest_path(path: Path) -> None:
     absolute = path.absolute()
     parts = absolute.parts
     if not parts:
         return
     current = Path(parts[0])
+    depth = 0
+    darwin_floor = 0
     for idx, part in enumerate(parts[1:], start=1):
         current = current / part
-        if current.is_symlink():
-            next_is_parent = idx + 1 < len(parts) and parts[idx + 1] == ".."
-            if next_is_parent or not _is_darwin_system_symlink(current):
+        if part == "..":
+            depth = max(0, depth - 1)
+            if depth < darwin_floor:
                 raise ValidationError(
                     f"live memory path contains symlink component: {current}"
                 )
-        elif not current.exists():
+            continue
+        depth += 1
+        is_last = idx == len(parts) - 1
+        if current.is_symlink():
+            if not _is_darwin_system_symlink(current):
+                raise ValidationError(
+                    f"live memory path contains symlink component: {current}"
+                )
+            darwin_floor = max(darwin_floor, depth)
+            continue
+        if current.exists():
+            if not is_last and not current.is_dir():
+                raise ValidationError(
+                    f"digest destination contains non-directory component: {current}"
+                )
+        else:
+            if ".." in parts[idx + 1:]:
+                raise ValidationError(
+                    f"digest destination traverses nonexistent parent component: {current}"
+                )
             break
 
 
@@ -1533,8 +1554,15 @@ def _validate_digest_destination(
     if destination.exists() and destination.is_dir():
         raise ValidationError(f"digest destination is a directory: {destination}")
     layout = layout_for(home)
+    default_path = default_digest_path(home)
+    for owned_path in (layout.codex_home, layout.memory_root, layout.resources_dir, default_path):
+        ensure_no_symlink_components(owned_path)
+    if layout.resources_dir.exists() and not layout.resources_dir.is_dir():
+        raise ValidationError(
+            f"synesthesia resources path is not a directory: {layout.resources_dir}"
+        )
     dest_real = Path(os.path.realpath(destination))
-    default_real = Path(os.path.realpath(default_digest_path(home)))
+    default_real = Path(os.path.realpath(default_path))
     targets_default_digest = _same_path_identity(dest_real, default_real, casefold_missing=True)
     if targets_default_digest and (not include_inactive or limit != 0):
         raise ValidationError(
@@ -1581,7 +1609,7 @@ def generate_memory_digest(
     if limit < 0:
         raise ValidationError("limit: expected zero or a positive integer")
     raw_dest = output.expanduser().absolute() if output else default_digest_path(home)
-    _ensure_no_parent_through_symlink(raw_dest)
+    _validate_raw_digest_path(raw_dest)
     destination = Path(os.path.normpath(str(raw_dest)))
     _targets_default, owned_root = _validate_digest_destination(
         home,

@@ -21,8 +21,11 @@ class ScanError(RuntimeError):
 
 
 def run(root: Path, *args: str, check: bool = True) -> subprocess.CompletedProcess[bytes]:
+    env = None
+    if args and args[0] == "git":
+        env = {**os.environ, "GIT_NO_LAZY_FETCH": "1", "GIT_OPTIONAL_LOCKS": "0"}
     try:
-        proc = subprocess.run(args, cwd=root, capture_output=True, timeout=60)
+        proc = subprocess.run(args, cwd=root, env=env, capture_output=True, timeout=60)
     except (OSError, subprocess.TimeoutExpired) as exc:
         raise ScanError(str(exc)) from exc
     if check and proc.returncode:
@@ -106,10 +109,24 @@ def _fingerprint_contracts(texts: dict[str, str]) -> str:
     return "sha256:" + digest.hexdigest()
 
 
+def _read_tree_blob_bounded(root: Path, obj_sha: str, max_bytes: int) -> bytes:
+    size_bytes = run(root, "git", "cat-file", "-s", obj_sha).stdout.strip()
+    try:
+        size = int(size_bytes)
+    except ValueError as exc:
+        raise ValueError("invalid Git blob size") from exc
+    if size > max_bytes:
+        raise ValueError("exceeds --max-file-bytes")
+    raw = run(root, "git", "cat-file", "blob", obj_sha).stdout
+    if len(raw) > max_bytes:
+        raise ValueError("exceeds --max-file-bytes")
+    return raw
+
+
 def _classify_noncandidate_tree_symlink(
     root: Path,
     rel: str,
-    symlink_blobs: dict[str, tuple[str, str]],
+    symlink_blobs: dict[str, str],
     blob_paths: set[str],
     dir_prefixes: set[str],
     *,
@@ -120,19 +137,15 @@ def _classify_noncandidate_tree_symlink(
     current = rel
     visited = {current}
     for _ in range(max_hops):
-        obj_sha, size_text = symlink_blobs[current]
-        if size_text == "-" or int(size_text) > max_target_bytes:
-            return "symlink not followed"
+        obj_sha = symlink_blobs[current]
         try:
-            raw = run(root, "git", "cat-file", "blob", obj_sha).stdout
-        except ScanError:
+            raw = _read_tree_blob_bounded(root, obj_sha, max_target_bytes)
+        except (ValueError, ScanError):
             return "symlink not followed"
-        if not raw or len(raw) > max_target_bytes or b"\0" in raw:
+        if not raw or b"\0" in raw:
             return "symlink not followed"
-        try:
-            target = raw.decode("utf-8")
-        except UnicodeDecodeError:
-            return "symlink not followed"
+        # Match os.fsdecode() used for ls-tree paths so non-UTF-8 POSIX names stay aligned.
+        target = os.fsdecode(raw)
         if target.startswith("/"):
             return "symlink not followed"
         if target == "." or target.endswith(("/", "/.")):
@@ -173,13 +186,14 @@ def _classify_noncandidate_tree_symlink(
 
 def read_contracts_from_tree(root: Path, tree_ref: str, max_bytes: int) -> tuple[dict[str, str], list[dict[str, str]], str]:
     texts, skipped = {}, []
-    listing = run(root, "git", "ls-tree", "-r", "-l", "-z", "--full-tree", "--end-of-options", tree_ref).stdout
+    # Omit -l so partial/blobless clones do not query sizes of unrelated or excluded blobs.
+    listing = run(root, "git", "ls-tree", "-r", "-z", "--full-tree", "--end-of-options", tree_ref).stdout
     if listing and not listing.endswith(b"\0"):
         raise ScanError("unterminated Git ls-tree record")
-    parsed: list[tuple[str, str, str, str, str]] = []
+    parsed: list[tuple[str, str, str, str]] = []
     blob_paths: set[str] = set()
     dir_prefixes: set[str] = set()
-    symlink_blobs: dict[str, tuple[str, str]] = {}
+    symlink_blobs: dict[str, str] = {}
     for entry in listing.split(b"\0"):
         if not entry:
             continue
@@ -187,20 +201,20 @@ def read_contracts_from_tree(root: Path, tree_ref: str, max_bytes: int) -> tuple
         if not sep:
             raise ScanError("malformed Git ls-tree record")
         parts = meta_bytes.decode("ascii").split()
-        if len(parts) != 4:
+        if len(parts) != 3:
             raise ScanError("malformed Git ls-tree metadata")
-        mode, obj_type, obj_sha, size_text = parts
+        mode, obj_type, obj_sha = parts
         rel = os.fsdecode(path_bytes)
-        parsed.append((mode, obj_type, obj_sha, size_text, rel))
+        parsed.append((mode, obj_type, obj_sha, rel))
         rel_parts = PurePosixPath(rel).parts
         for depth in range(1, len(rel_parts)):
             dir_prefixes.add("/".join(rel_parts[:depth]))
         if mode == "120000" and obj_type == "blob":
-            symlink_blobs[rel] = (obj_sha, size_text)
+            symlink_blobs[rel] = obj_sha
         elif obj_type == "blob":
             blob_paths.add(rel)
 
-    for mode, obj_type, obj_sha, size_text, rel in parsed:
+    for mode, obj_type, obj_sha, rel in parsed:
         if any(part in EXCLUDED_DIRS for part in PurePosixPath(rel).parts[:-1]):
             continue
         if mode == "120000":
@@ -218,11 +232,7 @@ def read_contracts_from_tree(root: Path, tree_ref: str, max_bytes: int) -> tuple
         try:
             if obj_type != "blob":
                 raise ValueError(f"non-blob tree entry ({obj_type})")
-            if size_text == "-" or int(size_text) > max_bytes:
-                raise ValueError("exceeds --max-file-bytes")
-            raw = run(root, "git", "cat-file", "blob", obj_sha).stdout
-            if len(raw) > max_bytes:
-                raise ValueError("exceeds --max-file-bytes")
+            raw = _read_tree_blob_bounded(root, obj_sha, max_bytes)
             texts[rel] = raw.decode("utf-8")
         except (ValueError, ScanError) as exc:
             skipped.append({"path": rel, "reason": str(exc)})

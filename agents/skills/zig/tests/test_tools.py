@@ -346,6 +346,111 @@ class ClosureTests(Fixture):
         self.assertEqual(result.returncode, 1, body)
         self.assertEqual(body["skipped"][0]["path"], "escape.png")
 
+    def test_tree_scan_decodes_non_utf8_symlink_and_avoids_partial_clone_lazy_fetch(self):
+        self.repo()
+        # Construct a Git tree with a non-UTF-8 regular file and matching symlink directly in Git objects,
+        # kept outside a sparse checkout cone so the full CLI runs on macOS APFS as well as Linux.
+        self.file("src/keep.zig", "pub fn keep() void {}\n")
+        self.git("add", "src/keep.zig")
+        self.git("commit", "-m", "add src/keep.zig")
+        base_sha = subprocess.check_output(
+            ["git", "rev-parse", "HEAD"], cwd=self.root, env=self.env, text=True
+        ).strip()
+        src_tree = subprocess.check_output(
+            ["git", "rev-parse", "HEAD:src"], cwd=self.root, env=self.env, text=True
+        ).strip()
+        target_name = b"bad-\xff.bin"
+        file_sha = subprocess.check_output(
+            ["git", "hash-object", "-w", "--stdin"], cwd=self.root, env=self.env, input=b"raw"
+        ).decode("ascii").strip()
+        link_sha = subprocess.check_output(
+            ["git", "hash-object", "-w", "--stdin"], cwd=self.root, env=self.env, input=target_name
+        ).decode("ascii").strip()
+        sub_tree = subprocess.check_output(
+            ["git", "mktree", "-z"],
+            cwd=self.root,
+            env=self.env,
+            input=(
+                f"100644 blob {file_sha}\t".encode("ascii") + target_name + b"\0"
+                + f"120000 blob {link_sha}\tlink.bin\0".encode("ascii")
+            ),
+        ).decode("ascii").strip()
+        root_tree = subprocess.check_output(
+            ["git", "mktree", "-z"],
+            cwd=self.root,
+            env=self.env,
+            input=(
+                f"040000 tree {src_tree}\tsrc\0"
+                f"040000 tree {sub_tree}\tsub\0"
+            ).encode("ascii"),
+        ).decode("ascii").strip()
+        commit_sha = subprocess.check_output(
+            ["git", "commit-tree", root_tree, "-p", base_sha, "-m", "non-utf8 link"],
+            cwd=self.root,
+            env=self.env,
+        ).decode("ascii").strip()
+        self.git("branch", "nonutf8", commit_sha)
+        sparse_nonutf8 = self.base / "sparse-nonutf8"
+        subprocess.check_call(
+            ["git", "clone", "--sparse", "--branch", "nonutf8", self.root.as_uri(), str(sparse_nonutf8)],
+            env=self.env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+        )
+        subprocess.check_call(
+            ["git", "sparse-checkout", "set", "src"],
+            cwd=sparse_nonutf8, env=self.env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+        )
+        nu_proc = subprocess.run(
+            [sys.executable, str(SCRIPTS / "zig_repo_closure_scan.py"),
+             "--root", str(sparse_nonutf8), "--base", "HEAD~1", "--head", "HEAD", "--format", "json", "--strict"],
+            env=self.env, text=True, capture_output=True,
+        )
+        nu_body = json.loads(nu_proc.stdout)["zig_repo_closure_scan"]
+        self.assertEqual(nu_proc.returncode, 0, nu_body)
+        self.assertEqual(nu_body["coverage"], "complete-within-locator-scope")
+        self.assertEqual(nu_body["skipped"], [])
+        # Blobless partial clone must not lazily fetch excluded/noncandidate blobs and must skip missing candidates.
+        self.file("assets/big.bin", "unrelated-promisor-payload")
+        self.file("docs/registry.json", "[]")
+        self.git("add", ".")
+        self.git("commit", "-m", "add promisor blobs")
+        self.git("config", "uploadpack.allowFilter", "true")
+        partial = self.base / "partial"
+        subprocess.check_call(
+            ["git", "clone", "--filter=blob:none", "--sparse", self.root.as_uri(), str(partial)],
+            env=self.env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+        )
+        subprocess.check_call(
+            ["git", "sparse-checkout", "set", "src"],
+            cwd=partial, env=self.env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+        )
+        unrelated_sha = subprocess.check_output(
+            ["git", "rev-parse", "HEAD:assets/big.bin"], cwd=self.root, env=self.env, text=True
+        ).strip()
+        candidate_sha = subprocess.check_output(
+            ["git", "rev-parse", "HEAD:docs/registry.json"], cwd=self.root, env=self.env, text=True
+        ).strip()
+        no_lazy = {**self.env, "GIT_NO_LAZY_FETCH": "1"}
+        self.assertNotEqual(
+            subprocess.run(["git", "cat-file", "-e", unrelated_sha], cwd=partial, env=no_lazy).returncode, 0
+        )
+        self.assertNotEqual(
+            subprocess.run(["git", "cat-file", "-e", candidate_sha], cwd=partial, env=no_lazy).returncode, 0
+        )
+        proc = subprocess.run(
+            [sys.executable, str(SCRIPTS / "zig_repo_closure_scan.py"),
+             "--root", str(partial), "--base", "HEAD~1", "--head", "HEAD", "--format", "json", "--strict"],
+            env=self.env, text=True, capture_output=True,
+        )
+        pbody = json.loads(proc.stdout)["zig_repo_closure_scan"]
+        self.assertEqual(proc.returncode, 1, pbody)
+        self.assertTrue(any(s["path"] == "docs/registry.json" for s in pbody["skipped"]), pbody["skipped"])
+        self.assertNotEqual(
+            subprocess.run(["git", "cat-file", "-e", unrelated_sha], cwd=partial, env=no_lazy).returncode, 0
+        )
+        self.assertNotEqual(
+            subprocess.run(["git", "cat-file", "-e", candidate_sha], cwd=partial, env=no_lazy).returncode, 0
+        )
+
     def test_strict_gap_and_registered_positive_control(self):
         self.repo()
         self.file("registry.json", "[]")

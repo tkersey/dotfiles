@@ -614,11 +614,23 @@ reserved by an in-progress Git operation, and (2) the deleted ref is a direct
 command's exit status explicitly — never negate a pipeline (`! cmd | grep`),
 which enters deletion when `cmd` fails even under `set -o pipefail`.
 
-Before calling `git update-ref --no-deref -d`:
+**Require exclusive local repository access across the entire Steps 2–8
+sequence.** Standard Git CLI ref transactions cannot lock out a concurrent
+`git switch`, base-branch update, `git worktree add`, rebase start, or bisect
+start (nor does Git CLI offer a cross-store atomic transaction spanning ref
+locks and `.git/config.lock`). When exclusive local repository access cannot be
+established before Step 2 and held through Step 8, **preserve** both
+`refs/heads/$head_ref` and `branch.$head_ref.*` config (`preserved`) and report
+the reason rather than acting on stale branch/base state or racing concurrent
+worktree attachment or branch recreation.
+
+Before calling `git update-ref --no-deref -d` (Steps 2–8 held under exclusive
+local repository access):
 
 1. Validate `git check-ref-format "refs/heads/$head_ref"` and verify `$landed_oid`
    is a full hex OID matching the repository object format (40 SHA-1 / 64 SHA-256).
-2. Classify exact ref existence without treating a dangling symbolic ref as absent:
+2. Under exclusive access, classify exact ref existence without treating a
+   dangling symbolic ref as absent:
    - First run `git symbolic-ref -q --no-recurse "refs/heads/$head_ref"` (`0` =
      live **or** dangling symbolic ref -> `obstructed`; `1` = not a symbolic ref;
      any other exit -> `obstructed`).
@@ -635,19 +647,13 @@ Before calling `git update-ref --no-deref -d`:
      missing row after existence was confirmed, or non-empty `symref` ->
      `obstructed`; `objectname != $landed_oid` -> `preserved`; non-empty
      `worktreepath` -> `preserved`).
-3. Confirm current `HEAD` attaches to `refs/heads/$base_ref` (`git symbolic-ref -q HEAD`).
-   For merge commits, check ancestry against the **fully qualified** base branch
+3. Still under exclusive access, confirm current `HEAD` attaches to
+   `refs/heads/$base_ref` (`git symbolic-ref -q HEAD`). For merge commits, check
+   ancestry against the **fully qualified** base branch
    `git merge-base --is-ancestor "$landed_oid" "refs/heads/$base_ref"` (or the
    verified base commit OID — never short `"$base_ref"`, which resolves a
    same-named tag first; `0` = pass, `1` = preserve, `>1` = obstructed).
-4. **Require exclusive local repository access across Steps 4–7.** Standard Git
-   CLI ref transactions cannot lock out a concurrent `git switch`, `git worktree
-   add`, rebase start, or bisect start (nor does Git CLI offer a cross-store
-   atomic transaction spanning ref locks and `.git/config.lock`). When exclusive
-   local repository access cannot be established across Steps 4–7, **preserve**
-   both `refs/heads/$head_ref` and `branch.$head_ref.*` config (`preserved`) and
-   report the reason rather than racing a concurrent worktree attachment or
-   branch recreation. Under exclusive access, inspect
+4. Still under exclusive access, inspect
    `git worktree list --porcelain -z` (fail-closed on non-zero exit) **and**
    every worktree admin directory (`$common_dir` and `$common_dir/worktrees/*`,
    resolved via `git rev-parse --path-format=absolute --git-common-dir`, which
@@ -675,7 +681,7 @@ Before calling `git update-ref --no-deref -d`:
    `section == "branch"` and the exact middle subsection equals `$head_ref`
    (never a raw `branch.$head_ref.` prefix, which conflates `topic` and
    `topic.docs`).
-6. Still under exclusive access from Step 4, delete the ref atomically without
+6. Still under exclusive access from Step 2, delete the ref atomically without
    dereferencing symrefs:
 
 ```bash
@@ -685,7 +691,7 @@ git update-ref --no-deref -d "refs/heads/$head_ref" "$landed_oid"
 If deletion exits non-zero, leave config untouched and re-run Step 2 to classify
 `preserved` (drifted/locked), `already-absent`, or `obstructed`.
 
-7. **Tracking-config cleanup:** Still under exclusive access from Step 4, confirm
+7. **Tracking-config cleanup:** Still under exclusive access from Step 2, confirm
    `refs/heads/$head_ref` is absent using the Step 2 check (`symbolic-ref -q
    --no-recurse` exits `1` and `show-ref --exists` exits `2`, or `< 2.43`
    `show-ref --verify --quiet` exits `1`; any other result -> hold config and

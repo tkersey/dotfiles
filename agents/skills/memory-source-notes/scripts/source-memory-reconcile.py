@@ -599,6 +599,11 @@ def native_export(
         return None, str(exc)
 
 
+def unmanaged_store_id(physical_root: str) -> str:
+    digest = hashlib.sha256(os.fsencode(physical_root)).hexdigest()
+    return f"unmanaged:sha256:{digest}"
+
+
 def canonical_record_id(source: str, record: dict[str, Any]) -> str:
     field = {"learnings": "id", "synesthesia": "syn_id", "negative-ledger": "neg_id"}[source]
     value = record.get(field)
@@ -1176,7 +1181,7 @@ def reconcile(args: argparse.Namespace) -> dict[str, Any]:
                 physical_root = str(cwd.resolve())
                 native_args = ["--repo", physical_root]
                 repository_identity = canonical_repository(cwd)
-                selected_store_id = f"unmanaged:{physical_root}"
+                selected_store_id = unmanaged_store_id(physical_root)
                 result["storage_context"] = {
                     "mode": "explicit-unmanaged",
                     "root": physical_root,

@@ -327,11 +327,11 @@ local branch.
 
 Delete the remote branch only when its live ref still equals the landed head OID
 and the head repository is the intended deletion target. Because standard Git
-CLI cannot lock out concurrent `git switch`/`git worktree add`/rebase/bisect
+CLI cannot lock out concurrent `git switch`/base-branch moves/`git worktree add`/rebase/bisect
 starts or span ref locks and `.git/config.lock` atomically, require exclusive
-local repository access across the final worktree check, ref deletion, and
-tracking-config cleanup — preserving both the branch and `branch.$head_ref.*`
-config when exclusive access cannot be established. Delete via
+local repository access across the entire ref/base/ancestry/worktree check, ref
+deletion, and tracking-config cleanup sequence — preserving both the branch and
+`branch.$head_ref.*` config when exclusive access cannot be established. Delete via
 `git update-ref --no-deref -d "refs/heads/$head_ref" "$landed_oid"` only after
 fail-closed checks (never a negated pipeline) rule out live or dangling symbolic
 refs (`symbolic-ref -q --no-recurse`), confirm exact existence and direct OID,

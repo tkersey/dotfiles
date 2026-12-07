@@ -408,6 +408,42 @@ class AdmissionTests(unittest.TestCase):
             self.assertEqual((ext_dir / "new-a" / "new-b").stat().st_mode & 0o777, 0o700)
             A.generate_memory_digest(self.home, generated_at="2026-10-01T00:03:00Z")
             self.assertEqual(default_path.parent.stat().st_mode & 0o777, 0o700)
+        # Non-directory and nonexistent intermediate parent traversals before normpath are rejected.
+        readme = ext_dir / "README.md"
+        readme.write_text("file\n", encoding="utf-8")
+        with self.assertRaisesRegex(A.ValidationError, "non-directory"):
+            A.generate_memory_digest(self.home, output=readme / ".." / "sibling.md")
+        with self.assertRaisesRegex(A.ValidationError, "nonexistent"):
+            A.generate_memory_digest(self.home, output=ext_dir / "missing" / "sub" / ".." / "sibling.md")
+        self.assertFalse((ext_dir / "sibling.md").exists())
+        # Symlinked layout.resources_dir cannot grant write or chmod authority over external or notes dirs.
+        alt_home = Path(self.temp.name).resolve() / "alt-codex"
+        alt_memory = alt_home / "memories_v2"
+        alt_syn = alt_memory / "extensions" / "synesthesia"
+        alt_notes = alt_syn / "notes"
+        alt_notes.mkdir(parents=True)
+        alt_layout = A.MemoryLayout(
+            "synesthesia", alt_home, "v2", alt_memory, alt_syn,
+            alt_notes, alt_syn / "instructions.md", alt_syn / "resources",
+        )
+        shared = Path(self.temp.name).resolve() / "shared-target"
+        shared.mkdir()
+        shared.chmod(0o755)
+        with (
+            patch.object(A, "layout_for", return_value=alt_layout),
+            patch.object(A, "selected_layout", return_value=alt_layout),
+            patch.object(A, "_require_synesthesia_validator", return_value=Path("/test/ledger")),
+        ):
+            (alt_syn / "resources").symlink_to(shared, target_is_directory=True)
+            with self.assertRaisesRegex(A.ValidationError, "symlink"):
+                A.generate_memory_digest(alt_home, output=shared / "out.md")
+            self.assertEqual(shared.stat().st_mode & 0o777, 0o755)
+            self.assertFalse((shared / "out.md").exists())
+            (alt_syn / "resources").unlink()
+            (alt_syn / "resources").symlink_to(alt_notes, target_is_directory=True)
+            with self.assertRaisesRegex(A.ValidationError, "symlink"):
+                A.generate_memory_digest(alt_home, output=alt_notes / "MSN-forged.md")
+            self.assertFalse((alt_notes / "MSN-forged.md").exists())
 
     def test_digest_cache_checks_requested_render_mode_and_limit(self):
         self.layout.notes_dir.mkdir(parents=True, exist_ok=True)
