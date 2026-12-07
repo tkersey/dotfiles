@@ -1283,7 +1283,7 @@ class ContractTests(unittest.TestCase):
                 db.execute("UPDATE journal SET interpretation=? WHERE revision=3",(cli.encode(record),))
             self.assertEqual(cli.stored(path),view)
             with patch.object(cli,"INTERPRETATION_CONTRACT","cat-cafe.observation/v99"):
-                with self.assertRaisesRegex(ValueError,"interpreted under 'cat-cafe.observation/v14'; "
+                with self.assertRaisesRegex(ValueError,"interpreted under 'cat-cafe.observation/v15'; "
                                                        "this version replays only cat-cafe.observation/v99"):
                     cli.stored(path)
             self.assertEqual(cli.receipts(path)["receipts"][0]["id"],pending["receipt_id"])
@@ -3528,6 +3528,151 @@ class ContractTests(unittest.TestCase):
             cli.prepare_cat_cafe(fake_mod, "run-e8", "1.0", req, None, default_scope=SCOPE)
         self.assertIn("first admitted scope", str(cm_def.exception))
         self.assertNotIn("decline", str(cm_def.exception))
+
+    def test_epoch9_regressions(self):
+        import types
+        from unittest.mock import ANY
+
+        class DictSub(dict):
+            pass
+
+        class EvilEqStr(str):
+            def __eq__(self, other):
+                return True
+            def __ne__(self, other):
+                return False
+
+        sha_interp = "a" * 64
+        req = {"type": "c", "key": "c:1", "operation": "traces.get", "arguments": {"trace_id": "t"}}
+        item = {"request": req, "binding": {"effect": "read", "scope": SCOPE,
+                                            "authorization": None, "interpreter_sha256": sha_interp}}
+        raw_ok = b'{"trace_id":"t"}'
+        good_cap = self.cat.Capture(raw_ok, True, 200).evidence()
+        env_ok = cli.encode({"operation": "traces.get", "scope": {"workspace": "w", "project": "p"},
+                             "status": "ok", "data": {"trace_id": "t"}})
+        env_sha = cli.evidence_ref(env_ok)["sha256"]
+
+        # 1. cat_observation and capture_integrity require exact built-in dict/str types.
+        with self.assertRaisesRegex(ValueError, "does not identify the receipt"):
+            cli.cat_observation(item, env_ok, {
+                "contract": EvilEqStr("cat-cafe.observation/v1"),
+                "envelope_sha256": EvilEqStr("0" * 64),
+                "interpreter_sha256": sha_interp,
+            })
+        with self.assertRaisesRegex(ValueError, "does not identify the receipt"):
+            cli.cat_observation(item, env_ok, DictSub({
+                "contract": cli.INTERPRETATION_CONTRACT,
+                "envelope_sha256": env_sha,
+                "interpreter_sha256": sha_interp,
+            }))
+        self.assertFalse(cli.capture_integrity({"capture": {
+            "encoding": ANY, "body": good_cap["body"], "bytes": good_cap["bytes"],
+            "sha256": ANY, "complete": True,
+        }}))
+        self.assertFalse(cli.capture_integrity(DictSub({"capture": good_cap})))
+        self.assertFalse(cli.capture_integrity({"capture": DictSub(good_cap)}))
+        with self.assertRaises(ValueError):
+            cli.validate_binding({"effect": "write", "scope": SCOPE,
+                                  "authorization": EvilEqStr("0" * 64)})
+
+        # 2. prepare_cat_cafe validates INTERPRETATION_CONTRACT and matches_grant exact types.
+        req_eff = {"type": "c", "key": "c:1", "operation": "jobs.submit",
+                   "arguments": {"body": {"trace_id": "t"}}}
+        auth_eff = {"run": "run-e9", "occurrence": "1.0", "operation": "jobs.submit",
+                    "scope": SCOPE, "arguments": {"body": {"trace_id": "t"}}}
+        bad_contract_mod = types.SimpleNamespace(
+            INTERPRETATION_CONTRACT=EvilEqStr("cat-cafe.observation/v1"),
+            __gamelan_source_sha256__=sha_interp,
+        )
+        with self.assertRaisesRegex(ValueError, "not compatible"):
+            cli.prepare_cat_cafe(bad_contract_mod, "run-e9", "1.0", req_eff, auth_eff)
+        evil_grant_mod = types.SimpleNamespace(
+            INTERPRETATION_CONTRACT=cli.INTERPRETATION_CONTRACT,
+            __gamelan_source_sha256__=sha_interp,
+            ContractError=self.cat.ContractError,
+            describe=lambda op: {"effect": "paid_or_compute"},
+            Client=types.SimpleNamespace(from_env=lambda: object()),
+            scope_of=lambda c: SCOPE,
+            plan=lambda op, args, client: {"ok": True},
+            authorized=lambda prep, cb: cb(ANY, {"origin": ANY, "workspace": ANY, "project": ANY},
+                                           {"body": {"trace_id": "t"}}),
+        )
+        with self.assertRaisesRegex(ValueError, "effect grant callback"):
+            cli.prepare_cat_cafe(evil_grant_mod, "run-e9", "1.0", req_eff, auth_eff)
+
+        # 3. cat_observation enforces measurement_projection/projection_rejected converse,
+        #    explicit projection.contract match, and positive-status data container shapes.
+        env_meas = cli.encode({"operation": "jobs.get", "scope": {"workspace": "w", "project": "p"},
+                               "status": "unverified_measurement",
+                               "data": {"id": "j", "status": "completed", "scores": []}})
+        item_meas = {"request": {"type": "c", "key": "c:1", "operation": "jobs.get",
+                                 "arguments": {"job_id": "j"}},
+                     "binding": {"effect": "read", "scope": SCOPE, "authorization": None}}
+        base_meas = {"contract": cli.INTERPRETATION_CONTRACT,
+                     "envelope_sha256": cli.evidence_ref(env_meas)["sha256"],
+                     "interpreter_sha256": sha_interp}
+        with self.assertRaisesRegex(ValueError, "measurement_projection or projection_rejected"):
+            cli.cat_observation(item_meas, env_meas, base_meas)
+        with self.assertRaisesRegex(ValueError, "invalid measurement projection"):
+            cli.cat_observation(item_meas, env_meas, {
+                **base_meas, "measurement_projection": {"source": "normalized", "contract": "cat-cafe.observation/v13"},
+            })
+        for bad_data, status, pat in (
+            (None, "ok", "collection_encoding null"),
+            (42, "ok", "object or array"),
+            ("oops", "partial", "object response data"),
+            ([], "pending", "object response data"),
+        ):
+            env_bad = cli.encode({"operation": "traces.get", "scope": {"workspace": "w", "project": "p"},
+                                  "status": status, "data": bad_data})
+            with self.assertRaisesRegex(ValueError, pat):
+                cli.cat_observation(item, env_bad, {
+                    "contract": cli.INTERPRETATION_CONTRACT,
+                    "envelope_sha256": cli.evidence_ref(env_bad)["sha256"],
+                    "interpreter_sha256": sha_interp,
+                    "expected_interpreter_sha256": sha_interp,
+                })
+
+        # 4. prepare_cat_cafe & dispatch_cat_cafe enforce full scope admission, validate_scope,
+        #    authorization scope, and avoid false permanent decline advice under unbound ambient scope.
+        long_scope = {**SCOPE, "project": "much-longer-ambient-project"}
+        budget_mod = types.SimpleNamespace(
+            INTERPRETATION_CONTRACT=cli.INTERPRETATION_CONTRACT,
+            __gamelan_source_sha256__=sha_interp,
+            ContractError=self.cat.ContractError,
+            describe=lambda op: {"effect": cli.CAT_EFFECTS[op]},
+            Client=types.SimpleNamespace(from_env=lambda: object()),
+            scope_of=lambda c: long_scope,
+            plan=lambda *a, **k: (_ for _ in ()).throw(self.cat.ContractError("request exceeds byte budget")),
+        )
+        with self.assertRaises(ValueError) as cm_mix:
+            cli.prepare_cat_cafe(budget_mod, "run-e9", "1.0", req, None,
+                                 cat_scopes=[], has_explicit_scope=True)
+        self.assertIn("admit the default CAT Cafe scope", str(cm_mix.exception))
+        self.assertNotIn("decline", str(cm_mix.exception))
+
+        with self.assertRaises(ValueError) as cm_auth:
+            cli.prepare_cat_cafe(budget_mod, "run-e9", "1.0", req_eff, auth_eff)
+        self.assertIn("does not match operation and scope", str(cm_auth.exception))
+        self.assertNotIn("decline", str(cm_auth.exception))
+
+        with self.assertRaises(ValueError) as cm_unb:
+            cli.prepare_cat_cafe(budget_mod, "run-e9", "1.0", req, None)
+        self.assertIn("byte budget", str(cm_unb.exception))
+        self.assertNotIn("decline", str(cm_unb.exception))
+
+        bad_scope_mod = types.SimpleNamespace(
+            INTERPRETATION_CONTRACT=cli.INTERPRETATION_CONTRACT,
+            __gamelan_source_sha256__=sha_interp,
+            ContractError=self.cat.ContractError,
+            describe=lambda op: {"effect": "read"},
+            Client=types.SimpleNamespace(from_env=lambda: object()),
+            scope_of=lambda c: {"origin": "http://127.0.0.1:8080/", "workspace": "w", "project": "a/b"},
+            plan=self.cat.plan,
+        )
+        with self.assertRaises(ValueError) as cm_bad_scope:
+            cli.prepare_cat_cafe(bad_scope_mod, "run-e9", "1.0", req, None)
+        self.assertNotIn("decline", str(cm_bad_scope.exception))
 
     def test_parser(self):
         for text in ('{"a":1,"a":2}', '{"a":1.0}', '{"a":9223372036854775808}'):

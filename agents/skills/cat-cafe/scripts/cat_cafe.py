@@ -20,7 +20,7 @@ import re
 import socket
 import ssl
 import sys
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from urllib.error import HTTPError, URLError
 from urllib.parse import quote, urlencode, urlsplit
 from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
@@ -135,13 +135,29 @@ def _canonical_with_headroom(value, margin=8):
     return canonical(value)
 
 
+def _is_utf8_str(value):
+    if type(value) is not str:
+        return False
+    try:
+        value.encode("utf-8")
+    except UnicodeEncodeError:
+        return False
+    return True
+
+
+def _exact_dict(value):
+    return type(value) is dict and all(_is_utf8_str(k) for k in value)
+
+
 def decode(value, *, parse_int=None, parse_float=None, max_depth=MAX_NESTING):
-    if isinstance(value, (bytes, bytearray)):
+    if type(value) is bytes:
         # JSON is UTF-8: never sniff UTF-16/32 or skip a BOM (Gamelan's rule
         # too; standalone CAT Cafe bounds nesting at MAX_NESTING=256 and
         # Gamelan additionally enforces 128 levels and 640 integer digits).
+        value = value.decode("utf-8")
+    elif type(value) is bytearray:
         value = bytes(value).decode("utf-8")
-    elif not isinstance(value, str):
+    elif type(value) is not str:
         raise TypeError("JSON input must be str, bytes, or bytearray")
     if max_depth is not None:
         check_nesting(value, max_depth)
@@ -203,10 +219,15 @@ class Capture:
     http_status: int | None = None
 
     def evidence(self):
-        return {"encoding": "base64", "bytes": len(self.raw),
-                "sha256": hashlib.sha256(self.raw).hexdigest(),
+        raw = self.raw
+        if type(raw) is bytearray:
+            raw = bytes(raw)
+        elif type(raw) is not bytes:
+            raise ContractError("capture payload must be bytes or bytearray")
+        return {"encoding": "base64", "bytes": len(raw),
+                "sha256": hashlib.sha256(raw).hexdigest(),
                 "complete": self.complete, "http_status": self.http_status,
-                "body": base64.b64encode(self.raw).decode("ascii")}
+                "body": base64.b64encode(raw).decode("ascii")}
 
 
 @dataclass(frozen=True)
@@ -338,11 +359,11 @@ def describe(name):
 
 
 def validate(value, schema):
-    if "enum" in schema and value not in schema["enum"]:
+    if "enum" in schema and not any(type(value) is type(opt) and value == opt for opt in schema["enum"]):
         raise ContractError("unexpected enum value")
     kind = schema.get("type")
     if kind == "object":
-        if not isinstance(value, dict):
+        if not _exact_dict(value):
             raise ContractError("expected object")
         props = schema.get("properties", {})
         if any(k not in value for k in schema.get("required", [])):
@@ -353,12 +374,12 @@ def validate(value, schema):
             if key in props:
                 validate(item, props[key])
     elif kind == "array":
-        if not isinstance(value, list):
+        if type(value) is not list:
             raise ContractError("expected array")
         for item in value:
             validate(item, schema["items"])
     elif kind == "string":
-        if not isinstance(value, str) or len(value) < schema.get("minLength", 0):
+        if type(value) is not str or len(value) < schema.get("minLength", 0):
             raise ContractError("expected string")
     elif kind == "integer":
         if type(value) is not int or value < schema.get("minimum", 0):
@@ -385,10 +406,19 @@ class NoRedirect(HTTPRedirectHandler):
 
 
 def scope_of(client):
-    scope = {"origin": client.url.rstrip("/"), "workspace": client.workspace,
-             "project": client.project}
-    if getattr(client, "store_id", ""):
-        scope["store_id"] = client.store_id
+    missing = object()
+    url = getattr(client, "url", missing)
+    workspace = getattr(client, "workspace", missing)
+    project = getattr(client, "project", missing)
+    store_id = getattr(client, "store_id", "")
+    if type(url) is not str or type(workspace) is not str or type(project) is not str:
+        raise ContractError("invalid client scope")
+    if type(store_id) is not str:
+        raise ContractError("invalid store identity in scope")
+    origin = url[:-1] if url.endswith("/") else url
+    scope = {"origin": origin, "workspace": workspace, "project": project}
+    if store_id:
+        scope["store_id"] = store_id
     return scope
 
 
@@ -426,7 +456,7 @@ class Client:
     url: str
     workspace: str
     project: str
-    token: str = ""
+    token: str = field(default="", repr=False)
     timeout: float = 30
     managed_data: str = ""
     store_id: str = ""
@@ -635,7 +665,7 @@ def decimal_score(text):
     return Fraction(text)
 
 
-INTERPRETATION_CONTRACT = "cat-cafe.observation/v14"
+INTERPRETATION_CONTRACT = "cat-cafe.observation/v15"
 MEASUREMENT_OPERATIONS = frozenset({"jobs.get", "jobs.submit", "jobs.replay", "evaluators.test"})
 # Statuses interpret() derives from a response: coverage, job progress and
 # measurement. Each is a claim about that response and is checked against it.
@@ -675,14 +705,17 @@ def measurement_projection(name, value, capture):
     if name not in MEASUREMENT_OPERATIONS:
         return None
     if capture is not None:
-        if not isinstance(capture, Capture) or not isinstance(capture.raw, (bytes, bytearray)):
+        if type(capture) is not Capture:
+            raise ContractError("measurement capture must be a Capture with byte payload")
+        raw_obj = capture.raw
+        if type(raw_obj) not in (bytes, bytearray):
             raise ContractError("measurement capture must be a Capture with byte payload")
         if capture.complete is not True:
             raise ContractError("measurement capture is incomplete")
         if type(capture.http_status) is not int or not 200 <= capture.http_status < 300:
             raise ContractError("measurement capture requires a 2xx HTTP status")
         source = "capture"
-        raw = bytes(capture.raw) if isinstance(capture.raw, bytearray) else capture.raw
+        raw = bytes(raw_obj) if type(raw_obj) is bytearray else raw_obj
     else:
         source = "normalized"
         _require_projection_json(value)
@@ -712,9 +745,8 @@ def measurement_projection(name, value, capture):
     rows = exact.get("scores")
     if rows is None:
         rows = []
-    if not isinstance(rows, list):
-        projection["issues"].append("scores is not an array")
-        rows = []
+    if type(rows) is not list:
+        raise ContractError("scores must be an array or null")
     unidentified = 0
     for index, row in enumerate(rows):
         if not isinstance(row, dict) or not isinstance(row.get("metric_name"), str) or not row["metric_name"].strip():
@@ -796,7 +828,7 @@ def verify_capture(capture, *, expected_data=None, check_data=False):
     Returns (Capture, decoded_value, None) on success, or (None, None, reason).
     """
     try:
-        if type(capture) is not dict:
+        if not _exact_dict(capture):
             return None, None, "response is not admissible JSON/capture"
         encoding = capture.get("encoding")
         body = capture.get("body")
@@ -835,8 +867,15 @@ def admit_measurement(envelope, arguments=None, *, already_interpreted=False, _e
     never evaluate its arbitrary fields as measurements.
     """
     result = {"contract": INTERPRETATION_CONTRACT}
+    if not _exact_dict(envelope):
+        return {**result, "status_inconsistent": True,
+                "status_reason": "observation envelope must be an object"}
     status = envelope.get("status")
     name = _operation_name(envelope.get("operation"))
+    has_data = "data" in envelope
+    data_val = envelope.get("data")
+    has_capture = "capture" in envelope
+    cap_val = envelope.get("capture")
     proposed = "measurement_projection" in envelope
     withholding = "measurement_withhold" in envelope
     known_op = name is not None and (name in OPERATIONS or name in LOCAL)
@@ -849,8 +888,10 @@ def admit_measurement(envelope, arguments=None, *, already_interpreted=False, _e
 
     if type(status) is not str or status not in ATTESTED_STATUSES:
         return inconsistent("unrecognized observation status")
-    if not already_interpreted and not known_op:
+    if not known_op and (not already_interpreted or status not in ("failed", "effect_unknown")):
         return inconsistent("unknown operation")
+    if already_interpreted and status == "rejected":
+        return inconsistent("acquired response does not establish effect non-execution")
     eff = (_effect if _effect is not None else
            OPERATIONS[name].effect if name in OPERATIONS else
            "local" if name in LOCAL else None)
@@ -859,10 +900,10 @@ def admit_measurement(envelope, arguments=None, *, already_interpreted=False, _e
             return inconsistent("effectful operation does not report terminal failed")
         if status in ("rejected", "effect_unknown") and eff not in EFFECTFUL_CLASSES:
             return inconsistent(f"read or local operation does not report {status}")
-    if status == "rejected" and ("capture" in envelope or "data" in envelope):
+    if status == "rejected" and (has_capture or has_data):
         # rejected establishes that nothing was sent; any response evidence
         # (a capture or response data) contradicts it.
-        evidence = "HTTP capture" if "capture" in envelope else "response data"
+        evidence = "HTTP capture" if has_capture else "response data"
         return inconsistent(f"{evidence} does not establish effect non-execution")
 
     verified_capture = None
@@ -871,40 +912,38 @@ def admit_measurement(envelope, arguments=None, *, already_interpreted=False, _e
         # is not evidence of complete population coverage. Require data before
         # decoding capture so missing-data outcomes never depend on ambient
         # int_max_str_digits or stack depth.
-        if "data" not in envelope:
+        if not has_data:
             return inconsistent(f"status {status} is not established by the response")
-        if "capture" in envelope:
+        if has_capture:
             verified_capture, _, err = verify_capture(
-                envelope.get("capture"),
-                expected_data=envelope.get("data"),
+                cap_val,
+                expected_data=data_val,
                 check_data=True,
             )
             if err is not None:
                 return inconsistent("positive status lacks a complete successful capture")
         if verified_capture is None:
             try:
-                require_json_value(envelope["data"])
-                _canonical_with_headroom(envelope["data"]).encode("utf-8")
+                require_json_value(data_val)
+                _canonical_with_headroom(data_val).encode("utf-8")
             except (ValueError, TypeError, RecursionError, UnicodeError):
                 return inconsistent("response is not admissible JSON")
-        if not already_interpreted:
-            # A caller-attested status must be the one CAT Cafe derives from
-            # the response, by the same derivation acquired responses get.
-            try:
-                derived = derive_status(name, envelope["data"], arguments)
-            except (KeyError, RemoteError, TypeError, AttributeError):
-                derived = None
-            if derived != status:
-                reason = (f"status {status} is not established by the response ({derived})"
-                          if derived else f"status {status} is not established by the response")
-                return inconsistent(reason)
+        # Every positive status (caller-attested or already_interpreted) must
+        # match the status CAT Cafe derives from the response.
+        try:
+            derived = derive_status(name, data_val, arguments)
+        except (KeyError, RemoteError, TypeError, AttributeError):
+            derived = None
+        if derived != status:
+            reason = (f"status {status} is not established by the response ({derived})"
+                      if derived else f"status {status} is not established by the response")
+            return inconsistent(reason)
     if status == "ok" and name in OPERATIONS and OPERATIONS[name].collection in (
             "array", "nullable_array"):
         # The original data remains untouched. The interpretation establishes
         # the canonical collection value and its source encoding.
         coll = OPERATIONS[name].collection
-        data_val = envelope["data"]
-        if isinstance(data_val, list):
+        if type(data_val) is list:
             result["collection_encoding"] = "array"
         elif data_val is None and coll == "nullable_array":
             result["collection_encoding"] = "null"
@@ -914,9 +953,8 @@ def admit_measurement(envelope, arguments=None, *, already_interpreted=False, _e
         if proposed or withholding:
             result["projection_rejected"] = "operation or status carries no measurement"
         return result
-    value = envelope["data"]
     try:
-        projection = measurement_projection(name, value, verified_capture)
+        projection = measurement_projection(name, data_val, verified_capture)
     except (ValueError, TypeError, RecursionError, UnicodeError) as exc:
         return inconsistent(safe_error_text(exc)[:256] or type(exc).__name__)
     if projection is None:
@@ -925,8 +963,9 @@ def admit_measurement(envelope, arguments=None, *, already_interpreted=False, _e
         if withholding:
             projection = select_measurements(projection, envelope["measurement_withhold"])
         if proposed:
-            require_json_value(envelope["measurement_projection"])
-            if canonical(envelope["measurement_projection"]) != canonical(projection):
+            proposed_val = envelope["measurement_projection"]
+            require_json_value(proposed_val)
+            if canonical(proposed_val) != canonical(projection):
                 raise ContractError("supplied projection differs from canonical interpretation")
         return {**result, "measurement_projection": projection}
     except (ValueError, TypeError, RecursionError, UnicodeError) as exc:
@@ -1032,70 +1071,73 @@ def interpret(name, value, arguments=None):
     name = _operation_name(name)
     if name not in OPERATIONS and name not in LOCAL:
         raise RemoteError("unknown operation")
+    if arguments is None:
+        arguments = {}
+    elif not _exact_dict(arguments):
+        raise TypeError("arguments must be an object")
     collection = OPERATIONS[name].collection if name in OPERATIONS else ""
     if collection in ("array", "nullable_array"):
         if type(value) is list or (collection == "nullable_array" and value is None):
             return "ok"
         raise RemoteError("unrecognized collection response")
     if collection:
-        if type(value) is dict and type(value.get(collection)) is list:
+        if _exact_dict(value) and type(value.get(collection)) is list:
             return "ok"
         raise RemoteError("unrecognized wrapped collection response")
     if value is None:
         raise RemoteError("response has no data")
-    if arguments is None:
-        arguments = {}
-    elif type(arguments) is not dict:
-        raise TypeError("arguments must be an object")
     if name == "traces.get":
-        if type(value) is not dict or type(value.get("trace_id")) is not str or not value["trace_id"].strip():
+        if not _exact_dict(value) or not _is_utf8_str(value.get("trace_id")) or not value["trace_id"].strip():
             raise RemoteError("unrecognized trace response")
-        if "trace_id" in arguments and (type(arguments["trace_id"]) is not str or value["trace_id"] != arguments["trace_id"]):
+        if "trace_id" in arguments and (not _is_utf8_str(arguments["trace_id"]) or value["trace_id"] != arguments["trace_id"]):
             raise RemoteError("trace response identity differs from request")
     if name == "traces.node":
-        if (type(value) is not dict or type(value.get("trace_id")) is not str or
-                not value["trace_id"].strip() or type(value.get("id")) is not str or not value["id"].strip()):
+        if (not _exact_dict(value) or not _is_utf8_str(value.get("trace_id")) or
+                not value["trace_id"].strip() or not _is_utf8_str(value.get("id")) or not value["id"].strip()):
             raise RemoteError("unrecognized trace node response")
-        if "trace_id" in arguments and (type(arguments["trace_id"]) is not str or value["trace_id"] != arguments["trace_id"]):
+        if "trace_id" in arguments and (not _is_utf8_str(arguments["trace_id"]) or value["trace_id"] != arguments["trace_id"]):
             raise RemoteError("trace response identity differs from request")
-        if "node_id" in arguments and (type(arguments["node_id"]) is not str or value["id"] != arguments["node_id"]):
+        if "node_id" in arguments and (not _is_utf8_str(arguments["node_id"]) or value["id"] != arguments["node_id"]):
             raise RemoteError("node response identity differs from request")
     if name == "traces.search":
-        if type(value) is not dict or type(value.get("traces")) is not list or type(value.get("has_more")) is not bool:
+        if not _exact_dict(value) or type(value.get("traces")) is not list or type(value.get("has_more")) is not bool:
             raise RemoteError("unrecognized trace search response")
         more = value["has_more"]
         cursor = value.get("next_cursor")
-        if (cursor is not None and type(cursor) is not str) or more != bool(cursor):
+        if (cursor is not None and not _is_utf8_str(cursor)) or more != bool(cursor):
             raise RemoteError("inconsistent trace continuation")
         if any(type(value.get(k, False)) is not bool for k in ("truncated", "incomplete")):
             raise RemoteError("unrecognized coverage flags")
         return "partial" if more or value.get("truncated") or value.get("incomplete") else "ok"
     if name in {"rules.preview", "rules.backfill"}:
-        if type(value) is not dict or any(type(value.get(k)) is not bool for k in ("complete", "incomplete")):
+        if not _exact_dict(value) or any(type(value.get(k)) is not bool for k in ("complete", "incomplete")):
             raise RemoteError("unrecognized backfill response")
         cursor = value.get("next_cursor")
-        if (cursor is not None and type(cursor) is not str) or (value["complete"] and bool(cursor)):
+        if (cursor is not None and not _is_utf8_str(cursor)) or (value["complete"] and bool(cursor)):
             raise RemoteError("inconsistent backfill continuation")
         unreadable = value.get("traces_unreadable")
         if unreadable is not None and (type(unreadable) is not int or unreadable < 0):
             raise RemoteError("unrecognized coverage flags")
         return "partial" if not value["complete"] or value["incomplete"] or bool(unreadable) else "ok"
     if name == "evaluators.test":
-        if type(value) is not dict:
+        if not _exact_dict(value):
             raise RemoteError("unrecognized evaluator response")
-        if value.get("error"):
+        err_val = value.get("error")
+        if type(err_val) is str and not _is_utf8_str(err_val):
+            raise RemoteError("unrecognized evaluator error")
+        if err_val:
             return "measurement_failed"
         scores = value.get("scores")
         if scores is not None and type(scores) is not list:
             raise RemoteError("unrecognized evaluator scores")
         return "unverified_measurement" if scores else "inconclusive"
     if name in {"jobs.submit", "jobs.get", "jobs.replay"}:
-        if type(value) is not dict or type(value.get("id")) is not str or not value["id"].strip():
+        if not _exact_dict(value) or not _is_utf8_str(value.get("id")) or not value["id"].strip():
             raise RemoteError("unrecognized job response")
-        if name == "jobs.get" and "job_id" in arguments and (type(arguments["job_id"]) is not str or value["id"] != arguments["job_id"]):
+        if name == "jobs.get" and "job_id" in arguments and (not _is_utf8_str(arguments["job_id"]) or value["id"] != arguments["job_id"]):
             raise RemoteError("job response identity differs from request")
         status = value.get("status")
-        if type(status) is not str:
+        if not _is_utf8_str(status):
             raise RemoteError("unrecognized job status")
         if status in {"pending", "running"}:
             return "pending"
@@ -1108,7 +1150,7 @@ def interpret(name, value, arguments=None):
             return "measurement_failed"
         raise RemoteError("unrecognized job status")
     # Generic operations acknowledge a response, not population coverage.
-    if type(value) not in (dict, list):
+    if not (_exact_dict(value) or type(value) is list):
         raise RemoteError("unrecognized response shape")
     return "ok"
 
@@ -1118,7 +1160,7 @@ def _build_remote_plan(name, args, origin, scope):
     name = _operation_name(name)
     if name not in OPERATIONS:
         raise ContractError("unknown operation")
-    if (type(scope) is not dict or "origin" in scope or
+    if (not _exact_dict(scope) or "origin" in scope or
             set(scope) not in ({"workspace", "project"}, {"workspace", "project", "store_id"})):
         raise ContractError("invalid operation scope")
     if "store_id" in scope:
@@ -1133,8 +1175,8 @@ def _build_remote_plan(name, args, origin, scope):
         raise ContractError("CAT_CAFE_URL must be a canonical bare origin")
     Client(url=origin, workspace=scope["workspace"], project=scope["project"])
     contract = describe(name)
-    validate(args, contract["arguments"])
     try:
+        validate(args, contract["arguments"])
         require_json_value(args)
         canonical(args).encode("utf-8")
     except ContractError:
@@ -1155,10 +1197,10 @@ def _build_remote_plan(name, args, origin, scope):
         raise ContractError("expected_revision_id must be a nonblank string")
     body = dict(args["body"]) if op.body else None
     if name in {"rules.preview", "rules.backfill"}:
-        if (not isinstance(body.get("from"), str) or not body["from"].strip() or
-                not isinstance(body.get("to"), str) or not body["to"].strip() or
+        if (type(body.get("from")) is not str or not body["from"].strip() or
+                type(body.get("to")) is not str or not body["to"].strip() or
                 type(body.get("limit")) is not int or not 1 <= body["limit"] <= 10000):
-            raise ContractError("backfill requires explicit from, to and limit")
+            raise ContractError("backfill requires explicit from, to and limit (integer 1..10000)")
         forced = name == "rules.preview"
         if "dry_run" in body and body["dry_run"] is not forced:
             # Never silently reverse an explicit flag (true would become a
@@ -1185,8 +1227,8 @@ def plan(name, args, client=None):
     """
     contract = describe(name)
     name = contract["operation"]
-    validate(args, contract["arguments"])
     try:
+        validate(args, contract["arguments"])
         require_json_value(args)
         canonical(args).encode("utf-8")
     except ContractError:
@@ -1225,7 +1267,7 @@ def authorized(prepared, authorize):
     The host's authorize(operation, scope, effective) sees the whole scope,
     origin included (scope_of): the target server is part of what it admits."""
     try:
-        if not isinstance(prepared, dict):
+        if not _exact_dict(prepared):
             raise ContractError("invalid prepared operation")
         require_json_value(prepared, max_depth=MAX_NESTING + 8)
         fixed = _probe_json_roundtrip(prepared, margin=24)
@@ -1280,7 +1322,7 @@ def _decode_admitted(admitted):
 
 def acquire(admitted, client):
     """Realize the admitted operation; return bounded evidence before interpretation."""
-    if not isinstance(admitted, Admitted):
+    if type(admitted) is not Admitted:
         raise ContractError("acquire requires an admitted operation")
     prepared = _decode_admitted(admitted)
     name = prepared["operation"]
@@ -1300,7 +1342,7 @@ def acquire(admitted, client):
         return {**envelope, "status": refused, "error": "request not sent: " + safe_error_text(exc)}
     except RemoteError as exc:
         return {**envelope, "status": unknown, "error": safe_error_text(exc)}
-    if isinstance(received, Capture):
+    if type(received) is Capture:
         return {**envelope, "status": "acquired", "capture": received.evidence()}
     return {**envelope, "status": "acquired", "data": received}
 
@@ -1333,32 +1375,41 @@ def _inconsistent_reason(decision):
 
 def interpret_acquired(envelope, arguments, effect):
     """The standalone CLI and Gamelan use the same response interpretation."""
-    _admit_effect(effect, envelope.get("operation"))
-    if type(envelope.get("status")) is not str or envelope.get("status") != "acquired":
+    _admit_effect(effect)
+    if not _exact_dict(envelope):
+        raise ContractError("observation envelope must be an object")
+    raw_op = envelope.get("operation")
+    raw_status = envelope.get("status")
+    _admit_effect(effect, raw_op)
+    if type(raw_status) is not str or raw_status != "acquired":
         return dict(envelope)
     result = dict(envelope)
     result.pop("error", None)
     unknown = _unknown_status(effect)
-    if "capture" in envelope:
+    has_cap = "capture" in envelope
+    has_data = "data" in envelope
+    cap_val = envelope.get("capture")
+    data_val = envelope.get("data")
+    if has_cap:
         _, value, err = verify_capture(
-            envelope.get("capture"),
-            expected_data=envelope.get("data"),
-            check_data="data" in envelope,
+            cap_val,
+            expected_data=data_val,
+            check_data=has_data,
         )
         if err is not None:
             return {**result, "status": unknown, "error": err}
     else:
-        if "data" not in envelope:
+        if not has_data:
             return {**result, "status": unknown, "error": "acquired response has no data"}
-        value = envelope["data"]
+        value = data_val
         try:
             require_json_value(value)
             _canonical_with_headroom(value).encode("utf-8")
         except (ValueError, UnicodeError, RecursionError, TypeError):
             return {**result, "status": unknown, "error": "response is not admissible JSON/capture"}
     try:
-        status = derive_status(envelope.get("operation"), value, arguments)
-    except (RemoteError, TypeError, AttributeError) as exc:
+        status = derive_status(raw_op, value, arguments)
+    except (RemoteError, TypeError, AttributeError, KeyError) as exc:
         return {**result, "status": unknown, "error": safe_error_text(exc), "data": value}
     if status == "measurement_mismatch":
         return {**result, "status": status,
@@ -1374,7 +1425,7 @@ def derive_status(name, value, arguments):
     name = _operation_name(name)
     status = interpret(name, value, arguments)
     args = {} if arguments is None else arguments
-    if type(args) is not dict:
+    if not _exact_dict(args):
         raise TypeError("arguments must be an object")
     if "expected_revision_id" not in args:
         return status
@@ -1383,11 +1434,11 @@ def derive_status(name, value, arguments):
         # Arguments claimed by hand need not have met the operation schema.
         raise TypeError("expected_revision_id is a nonblank string postcondition of "
                         "jobs.submit and jobs.get only")
-    try:
-        expected.encode("utf-8")
-    except UnicodeEncodeError as exc:
-        raise TypeError("expected_revision_id must be valid Unicode text") from exc
+    if not _is_utf8_str(expected):
+        raise TypeError("expected_revision_id must be valid Unicode text")
     actual = value.get("revision_id")
+    if type(actual) is str and not _is_utf8_str(actual):
+        raise RemoteError("invalid revision_id encoding")
     return "measurement_mismatch" if type(actual) is not str or actual != expected else status
 
 
@@ -1397,8 +1448,14 @@ def admit_observation(envelope, arguments, effect):
     For acquired captures, retain only a decision to decode the captured
     data, not a second copy of the body. Generic decoding is deterministic.
     """
-    _admit_effect(effect, envelope.get("operation"))
+    _admit_effect(effect)
+    if not _exact_dict(envelope):
+        return {"contract": INTERPRETATION_CONTRACT, "status_inconsistent": True,
+                "status_reason": "observation envelope must be an object"}
+    raw_op = envelope.get("operation")
     raw_status = envelope.get("status")
+    has_data = "data" in envelope
+    _admit_effect(effect, raw_op)
     acquired = type(raw_status) is str and raw_status == "acquired"
     observed = interpret_acquired(envelope, arguments, effect) if acquired else envelope
     decision = admit_measurement(observed, arguments, already_interpreted=acquired, _effect=effect)
@@ -1410,14 +1467,14 @@ def admit_observation(envelope, arguments, effect):
             decision["observed_status"] = observed["status"]
             if "error" in observed:
                 decision["observed_error"] = observed["error"]
-            if "data" in observed and "data" not in envelope:
+            if "data" in observed and not has_data:
                 decision["data_from_capture"] = True
     return decision
 
 
 def send(admitted, client):
     """Standalone composition: acquire, interpret, and present."""
-    if not isinstance(admitted, Admitted):
+    if type(admitted) is not Admitted:
         raise ContractError("send requires an admitted operation")
     prepared = _decode_admitted(admitted)
     acquired = acquire(admitted, client)

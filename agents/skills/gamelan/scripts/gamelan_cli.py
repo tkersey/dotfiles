@@ -31,7 +31,7 @@ RECEIPTS = {"resolve", "cat-observe", "abandon", "decline"}
 # Format 2: journal digests omit the view's observation contract. Format 1
 # came only from pre-release builds; it is refused, never reinterpreted.
 STORE_VERSION = 2
-INTERPRETATION_CONTRACT = "cat-cafe.observation/v14"
+INTERPRETATION_CONTRACT = "cat-cafe.observation/v15"
 # Statuses CAT Cafe derives from a response; its interpreter checks each.
 INTERPRETED = ("ok", "partial", "pending", "unverified_measurement", "inconclusive",
                "measurement_failed")
@@ -242,7 +242,7 @@ def shape(value, keys):
 
 
 def name(value):
-    return isinstance(value, str) and bool(value.strip())
+    return type(value) is str and bool(value.strip())
 
 
 def tag(value):
@@ -314,13 +314,17 @@ def state_digest(view):
     return digest({k: v for k, v in view.items() if k != "observation_contract"})
 
 
+def _exact_dict(value):
+    return type(value) is dict and all(type(k) is str for k in value)
+
+
 def hex_digest(value, length=64):
     return type(value) is str and len(value) == length and set(value) <= set("0123456789abcdef")
 
 
 def validate_canonical_origin(origin):
     """Require one canonical bare HTTP(S) origin spelling matching cat_cafe.scope_of()."""
-    require(isinstance(origin, str) and not any(
+    require(type(origin) is str and not any(
         ord(ch) <= 0x20 or ord(ch) == 0x7f or ch.isspace() for ch in origin),
         "CAT Cafe scope origin must not contain whitespace or controls")
     u = urlsplit(origin)
@@ -352,7 +356,7 @@ def validate_canonical_origin(origin):
 
 
 def validate_scope(scope):
-    require(isinstance(scope, dict) and set(scope) in (
+    require(_exact_dict(scope) and set(scope) in (
         {"origin", "workspace", "project"}, {"origin", "workspace", "project", "store_id"}),
         "invalid CAT Cafe scope")
     require(all(map(name, scope.values())), "incomplete CAT Cafe scope")
@@ -367,21 +371,20 @@ def validate_scope(scope):
 
 
 def validate_binding(binding):
-    require(isinstance(binding, dict) and set(binding) in (
+    require(_exact_dict(binding) and set(binding) in (
         {"effect", "scope", "authorization"}, {"effect", "scope", "authorization", "interpreter_sha256"}),
         "invalid CAT Cafe binding")
     if "interpreter_sha256" in binding:
         require(hex_digest(binding["interpreter_sha256"]), "invalid interpreter identity")
     effect = binding["effect"]
-    require(effect in ("local", "read", *EFFECTS), "unknown CAT Cafe effect class")
+    require(type(effect) is str and effect in ("local", "read", *EFFECTS), "unknown CAT Cafe effect class")
     if effect == "local":
         require(binding["scope"] is None, "local operation has no remote scope")
     else:
         validate_scope(binding["scope"])
     grant = binding["authorization"]
     if effect in EFFECTS:
-        require(isinstance(grant, str) and len(grant) == 64 and
-                set(grant) <= set("0123456789abcdef"),
+        require(hex_digest(grant),
                 "effect claim must record its authorization digest")
     else:
         require(grant is None, "read/local operation carries no authorization")
@@ -389,7 +392,7 @@ def validate_binding(binding):
 
 def cat_attribution(item, envelope_json):
     """Check the receipt identifies this invocation, without interpreting it."""
-    require(isinstance(envelope_json, str), "CAT Cafe response must be JSON text")
+    require(type(envelope_json) is str, "CAT Cafe response must be JSON text")
     envelope = external_json(envelope_json)
     require(isinstance(envelope, dict) and
             envelope.get("operation") == item["request"]["operation"],
@@ -453,7 +456,8 @@ def derive_interpretation(operation, item, cat_module=None, retain_reason=None):
             module = load_cat_cafe(cat_module)
         else:
             module = cat_module
-        require(getattr(module, "INTERPRETATION_CONTRACT", None) == INTERPRETATION_CONTRACT,
+        mod_contract = getattr(module, "INTERPRETATION_CONTRACT", None)
+        require(type(mod_contract) is str and mod_contract == INTERPRETATION_CONTRACT,
                 "CAT Cafe interpretation contract is incompatible; receipt remains retained")
         actual = getattr(module, "__gamelan_source_sha256__", None)
         require(hex_digest(actual), "interpreter implementation identity is unavailable")
@@ -504,12 +508,14 @@ def derive_interpretation(operation, item, cat_module=None, retain_reason=None):
 
 def cat_observation(item, envelope_json, interpretation):
     envelope = cat_attribution(item, envelope_json)
-    recorded = interpretation.get("contract") if isinstance(interpretation, dict) else None
-    if isinstance(recorded, str) and recorded != INTERPRETATION_CONTRACT:
+    is_dict = _exact_dict(interpretation)
+    recorded = interpretation.get("contract") if is_dict else None
+    if type(recorded) is str and recorded != INTERPRETATION_CONTRACT:
         raise ValueError(f"observation interpreted under {recorded[:64]!r}; this version replays only "
                          f"{INTERPRETATION_CONTRACT}: preserve the run (receipts still reads its custody)")
-    require(isinstance(interpretation, dict) and interpretation.get("contract") == INTERPRETATION_CONTRACT and
-            interpretation.get("envelope_sha256") == evidence_ref(envelope_json)["sha256"],
+    env_sha = interpretation.get("envelope_sha256") if is_dict else None
+    require(is_dict and type(recorded) is str and recorded == INTERPRETATION_CONTRACT and
+            type(env_sha) is str and env_sha == evidence_ref(envelope_json)["sha256"],
             "recorded interpretation does not identify the receipt")
     binding = item["binding"]
     status = envelope["status"]
@@ -654,8 +660,10 @@ def cat_observation(item, envelope_json, interpretation):
                     result[field] = value
     if "measurement_projection" in interpretation:
         projection = interpretation["measurement_projection"]
-        require(isinstance(projection, dict) and type(projection.get("source")) is str and
-                projection["source"] in ("capture", "normalized"),
+        require(_exact_dict(projection) and type(projection.get("source")) is str and
+                projection["source"] in ("capture", "normalized") and
+                ("contract" not in projection or
+                 (type(projection["contract"]) is str and projection["contract"] == INTERPRETATION_CONTRACT)),
                 "invalid measurement projection")
         require("projection_rejected" not in interpretation,
                 "measurement_projection conflicts with projection_rejected")
@@ -672,8 +680,21 @@ def cat_observation(item, envelope_json, interpretation):
             require("capture" not in envelope,
                     "captured observation requires capture measurement_projection")
         result["measurement_projection"] = projection
+    if status in ("unverified_measurement", "inconclusive"):
+        require("measurement_projection" in interpretation or "projection_rejected" in interpretation,
+                "completed measurement observation requires measurement_projection or projection_rejected")
     if status in (*INTERPRETED, "measurement_mismatch"):
         require("data" in envelope, "positive status requires decoded response data")
+        data_val = envelope["data"]
+        if data_val is None:
+            require(status == "ok" and interpretation.get("collection_encoding") == "null",
+                    "null response data requires ok status with collection_encoding null")
+        elif status == "ok":
+            require(type(data_val) in (dict, list),
+                    "positive status requires object or array response data")
+        else:
+            require(type(data_val) is dict,
+                    "non-ok positive status requires object response data")
     return result, cat_summary(result, envelope)
 
 
@@ -734,23 +755,31 @@ def exact_projection(envelope, envelope_json, verified):
 
 def capture_integrity(envelope):
     """Check captured bytes and their normalized data, not caller authenticity."""
+    if not _exact_dict(envelope):
+        return False
     capture = envelope.get("capture")
-    if not isinstance(capture, dict):
+    if not _exact_dict(capture):
         return False
     try:
-        if (capture.get("encoding") != "base64" or
-                not isinstance(capture.get("body"), str) or
-                type(capture.get("bytes")) is not int or
-                type(capture.get("complete")) is not bool):
+        enc = capture.get("encoding")
+        body = capture.get("body")
+        nbytes = capture.get("bytes")
+        complete = capture.get("complete")
+        sha = capture.get("sha256")
+        if (type(enc) is not str or enc != "base64" or
+                type(body) is not str or
+                type(nbytes) is not int or
+                type(complete) is not bool or
+                type(sha) is not str):
             return False
-        raw = base64.b64decode(capture["body"], validate=True)
-        if len(raw) != capture["bytes"] or hashlib.sha256(raw).hexdigest() != capture.get("sha256"):
+        raw = base64.b64decode(body, validate=True)
+        if len(raw) != nbytes or hashlib.sha256(raw).hexdigest() != sha:
             return False
         if "data" in envelope:
             # Canonical normalized comparison distinguishes bool/int and
             # int/float. Original numeric lexemes come from CAT Cafe's
             # typed projection, never this lossy equality test.
-            if not capture["complete"] or encode(external_json(raw)) != encode(envelope["data"]):
+            if not complete or encode(external_json(raw)) != encode(envelope["data"]):
                 return False
         return True
     except (ValueError, TypeError, UnicodeError):
@@ -1153,27 +1182,13 @@ class Machine:
                 require(binding["effect"] == CAT_EFFECTS.get(item["request"]["operation"]),
                         "claim effect class differs from the CAT Cafe operation's")
                 scope = binding["scope"]
-                intended = item["request"].get("scope")
-                if intended is not None:
-                    require(intended == scope, "CAT Cafe request scope differs from claim")
-                if scope is not None:
-                    # Explicitly scoped work never establishes the default
-                    # through scheduling order. Before the first remote
-                    # claim in a mixed batch, the caller fixes the default.
-                    if not self.cat_scopes:
-                        require(intended is None and not any(
-                            cat_request(other["request"]) and "scope" in other["request"]
-                            for other in self.work.values()),
-                            "admit the default CAT Cafe scope before explicitly scoped work")
-                    target = intended or (self.cat_scopes[0] if self.cat_scopes else scope)
-                    require(scope == target,
-                            "a request without a scope targets the run's first admitted "
-                            "scope; name the intended scope in the request")
-                    require(not self.cat_scopes or scope in self.cat_scopes,
-                            "CAT Cafe scope is not admitted for this run; "
-                            "admit it explicitly with admit-scope")
-                    if scope not in self.cat_scopes:
-                        self.cat_scopes.append(scope)
+                has_explicit = any(
+                    cat_request(other["request"]) and "scope" in other["request"]
+                    for other in self.work.values()
+                )
+                _check_claim_scope(item["request"], scope, self.cat_scopes, has_explicit)
+                if scope is not None and scope not in self.cat_scopes:
+                    self.cat_scopes.append(scope)
                 item["binding"] = binding
             else:
                 shape(operation, {"op", "id"})
@@ -1594,7 +1609,32 @@ def load_cat_cafe(skill_dir):
     return module
 
 
-def prepare_cat_cafe(module, run, oid, request, authorization, *, default_scope=None):
+def _check_claim_scope(request, scope, cat_scopes, has_explicit_outstanding, *,
+                       mismatch_message="CAT Cafe request scope differs from claim",
+                       local_mismatch_suffix=""):
+    """Single owner of the four remote scope-admission rules shared by claim and dispatch."""
+    intended = request.get("scope")
+    if "scope" in request:
+        require(intended == scope,
+                mismatch_message + (local_mismatch_suffix if scope is None else ""))
+    if scope is not None:
+        # Explicitly scoped work never establishes the default
+        # through scheduling order. Before the first remote
+        # claim in a mixed batch, the caller fixes the default.
+        if not cat_scopes:
+            require(intended is None and not has_explicit_outstanding,
+                    "admit the default CAT Cafe scope before explicitly scoped work")
+        target = intended or (cat_scopes[0] if cat_scopes else scope)
+        require(scope == target,
+                "a request without a scope targets the run's first admitted "
+                "scope; name the intended scope in the request")
+        require(not cat_scopes or scope in cat_scopes,
+                "CAT Cafe scope is not admitted for this run; "
+                "admit it explicitly with admit-scope")
+
+
+def prepare_cat_cafe(module, run, oid, request, authorization, *,
+                     default_scope=None, cat_scopes=None, has_explicit_scope=False):
     """Establish everything decidable before the claim; nothing is sent here.
 
     A rejection here leaves the obligation ready: no claim, no ambiguity.
@@ -1602,7 +1642,8 @@ def prepare_cat_cafe(module, run, oid, request, authorization, *, default_scope=
     validate_utf8_name(run, "CAT Cafe dispatch requires a nonblank run identity")
     validate_utf8_name(oid, "invalid occurrence identity")
     operation = request["operation"]
-    require(getattr(module, "INTERPRETATION_CONTRACT", None) == INTERPRETATION_CONTRACT and
+    mod_contract = getattr(module, "INTERPRETATION_CONTRACT", None)
+    require(type(mod_contract) is str and mod_contract == INTERPRETATION_CONTRACT and
             hex_digest(getattr(module, "__gamelan_source_sha256__", None)),
             "CAT Cafe interpreter is not compatible with this run")
     # Defects of the request itself recur on every attempt; say how to
@@ -1612,31 +1653,56 @@ def prepare_cat_cafe(module, run, oid, request, authorization, *, default_scope=
         described = module.describe(operation)
     except module.ContractError as exc:
         raise ValueError(safe_error_text(exc) + decline) from exc
-    require(isinstance(described, dict) and type(described.get("effect")) is str,
+    require(_exact_dict(described) and type(described.get("effect")) is str,
             "CAT Cafe returned an invalid operation description")
     effect = described["effect"]
     require(effect == CAT_EFFECTS.get(operation),
             "CAT Cafe operation effect class differs from observation contract catalog")
+    if effect != "local" and cat_scopes is not None and not cat_scopes:
+        require("scope" not in request and not has_explicit_scope,
+                "admit the default CAT Cafe scope before explicitly scoped work")
     client = None if effect == "local" else module.Client.from_env()
     scope = None if client is None else decode(encode_admitted(module.scope_of(client)))
-    if "scope" in request:
+    if scope is not None:
+        validate_scope(scope)
+    if cat_scopes is not None:
+        _check_claim_scope(
+            request, scope, cat_scopes, has_explicit_scope,
+            mismatch_message="CAT Cafe request scope differs from client",
+            local_mismatch_suffix=decline + " (a local operation has no remote scope)",
+        )
+    elif "scope" in request:
         require(request["scope"] == scope, "CAT Cafe request scope differs from client" +
                 (decline + " (a local operation has no remote scope)" if client is None else ""))
     elif client is not None and default_scope is not None:
         require(scope == default_scope,
                 "a request without a scope targets the run's first admitted "
                 "scope; name the intended scope in the request")
-    try:
-        prepared = module.plan(operation, copy.deepcopy(cat_arguments(request)), client)
-    except module.ContractError as exc:
-        raise ValueError("CAT Cafe rejected the request: " + safe_error_text(exc) + decline) from exc
-    grant = None
-    if effect in EFFECTS:
+    elif client is not None and has_explicit_scope:
+        require(False, "admit the default CAT Cafe scope before explicitly scoped work")
+    if effect in EFFECTS and authorization is not None:
         admit_authorization(authorization)
         require(authorization["run"] == run and authorization["occurrence"] == oid,
                 "CAT Cafe effect authorization names a different run or occurrence")
         require(authorization["operation"] == operation and authorization["scope"] == scope,
                 "CAT Cafe effect authorization does not match operation and scope")
+    scope_fixed = (client is None or "scope" in request or default_scope is not None or
+                   bool(cat_scopes) or (effect in EFFECTS and authorization is not None))
+    try:
+        prepared = module.plan(operation, copy.deepcopy(cat_arguments(request)), client)
+    except module.ContractError as exc:
+        msg = safe_error_text(exc)
+        if not scope_fixed and msg == "request exceeds byte budget":
+            raise ValueError(
+                "CAT Cafe rejected the request under the unbound ambient scope: "
+                + msg + "; admit or select a scope with a shorter CAT_CAFE_PROJECT "
+                "if the request fits within the byte budget"
+            ) from exc
+        raise ValueError("CAT Cafe rejected the request: " + msg + decline) from exc
+    grant = None
+    if effect in EFFECTS:
+        if authorization is None:
+            admit_authorization(authorization)
         # CAT Cafe's own callback compares the effective arguments it will
         # send (e.g. the dry_run flag forced for backfill), not an inferred grant.
         expected_args = encode(authorization["arguments"])
@@ -1644,12 +1710,14 @@ def prepare_cat_cafe(module, run, oid, request, authorization, *, default_scope=
         rejected = False
         def matches_grant(actual_operation, actual_scope, actual_args):
             nonlocal approved, rejected
-            if actual_operation != operation or actual_scope != scope:
-                rejected = True
-                return False
             try:
+                require_admitted(actual_operation)
+                require_admitted(actual_scope)
                 require_admitted(actual_args, allow_float=True)
             except (ValueError, TypeError):
+                rejected = True
+                return False
+            if type(actual_operation) is not str or actual_operation != operation or actual_scope != scope:
                 rejected = True
                 return False
             matched = encode(actual_args) == expected_args
@@ -1704,10 +1772,14 @@ def dispatch_cat_cafe(path, revision, oid, skill_dir, authorization=None):
     require(item is not None and cat_request(item["request"]),
             "CAT Cafe obligation is not ready")
     module = load_cat_cafe(skill_dir)
-    default_scope = view["cat_scopes"][0] if view["cat_scopes"] else None
-    prepared, client, binding = prepare_cat_cafe(module, view["run"], oid,
-                                                 item["request"], authorization,
-                                                 default_scope=default_scope)
+    has_explicit = any(
+        cat_request(other["request"]) and "scope" in other["request"]
+        for other in (*view["ready"], *view["claimed"])
+    )
+    prepared, client, binding = prepare_cat_cafe(
+        module, view["run"], oid, item["request"], authorization,
+        cat_scopes=view["cat_scopes"], has_explicit_scope=has_explicit,
+    )
     stored(path, {"op": "claim", "id": oid, "binding": binding}, revision,
            expected_run=view["run"])
     # No transaction is held across the call; the claim is already durable.

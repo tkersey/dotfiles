@@ -353,7 +353,7 @@ def record_ref(state):
 
 
 def valid_digest(value):
-    return (isinstance(value, str) and len(value) == 64 and
+    return (type(value) is str and len(value) == 64 and
             all(c in "0123456789abcdef" for c in value))
 
 
@@ -494,6 +494,8 @@ def reservations():
 
 
 def reserve_endpoints(state, *, admission_timeout=ADMISSION_TIMEOUT):
+    if type(state) is not dict:
+        raise ServerError("invalid record server.json: expected object")
     if not valid_ports(state.get("ports")):
         raise ServerError("invalid reservation ports")
     directory = reservation_directory(state)
@@ -573,7 +575,7 @@ def _endpoint_record_identity(state):
 def release_endpoints(state, *, admission_timeout=ADMISSION_TIMEOUT, busy_as_error=True):
     # Caller holds the directory's exclusive lifecycle lease and has
     # established non-launch or termination. Never release another launch.
-    if not isinstance(state, dict):
+    if type(state) is not dict:
         raise ServerError("invalid record server.json: expected object")
     deadline = admission_deadline(admission_timeout)
     if "endpoint_directory" not in state:
@@ -2397,13 +2399,35 @@ def build_parser():
     return parser
 
 
+def _exits_zero_help(raw):
+    """Return True iff build_parser().parse_known_args(raw) exits 0 via help."""
+    parser = build_parser()
+    try:
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+            parser.parse_known_args(raw)
+    except SystemExit as exc:
+        return exc.code == 0
+    return False
+
+
+def _action_accepts_env(action):
+    if action.type is None:
+        return True
+    try:
+        action.type("env")
+    except (ValueError, TypeError):
+        return False
+    return True
+
+
 def _command_candidates(raw):
     """Derive all reachable first-positional tokens directly from build_parser()._actions
     without calling parse_known_args() or raising SystemExit.
 
-    Unambiguous known options follow argparse's allow_abbrev and arity rules
-    (including -h/--help); ambiguous option prefixes branch over their matched
-    options' arities, and unknown single-token options branch over 0-or-1
+    Option-vs-positional classification follows argparse._parse_optional() (including
+    exact options, opt=value forms, abbreviations, negative numbers, and unmatched
+    tokens containing spaces). Ambiguous option prefixes branch over their matched
+    options' arities, and unknown single-token options without '=' branch over 0-or-1
     argument so typoed pre-command flags cannot mask `env`.
     """
     parser = build_parser()
@@ -2413,15 +2437,32 @@ def _command_candidates(raw):
     for action in parser._actions:
         if action.dest == "command":
             commands = frozenset(action.choices)
+        spec = (action.nargs != 0, _action_accepts_env(action))
         for opt in action.option_strings:
             if opt.startswith("--"):
-                long_opts[opt] = action.nargs != 0
+                long_opts[opt] = spec
             elif opt.startswith("-"):
-                short_opts[opt] = action.nargs != 0
+                short_opts[opt] = spec
     neg_num = parser._negative_number_matcher
 
     def is_option(tok):
-        return tok.startswith("-") and tok != "-" and not neg_num.match(tok)
+        if not tok.startswith("-") or tok == "-":
+            return False
+        if tok == "--" or tok in long_opts or tok in short_opts:
+            return True
+        if "=" in tok:
+            head = tok.partition("=")[0]
+            if head in long_opts or head in short_opts:
+                return True
+        if tok.startswith("--"):
+            head = tok.partition("=")[0]
+            if any(k.startswith(head) for k in long_opts):
+                return True
+        elif tok[:2] in short_opts:
+            return True
+        if neg_num.match(tok) or " " in tok:
+            return False
+        return True
 
     def tag(tok):
         return tok if tok in commands else ""
@@ -2430,9 +2471,9 @@ def _command_candidates(raw):
     states = [set() for _ in range(n + 1)]
     states[0].add(None)
     terminals = set()
-    saw_help = False
     saw_double_dash = False
     consumed_env = False
+    consumed_env_invalid = False
 
     for i in range(n):
         cur = states[i]
@@ -2446,47 +2487,49 @@ def _command_candidates(raw):
             for fp in cur:
                 terminals.add(rest if fp is None else fp)
             continue
-        if tok.startswith("--"):
+        if is_option(tok) and tok.startswith("--"):
             opt, has_eq, _ = tok.partition("=")
             matches = [opt] if opt in long_opts else [k for k in long_opts if k.startswith(opt)]
             if len(matches) == 1:
-                if matches[0] == "--help":
-                    saw_help = True
-                if long_opts[matches[0]] and not has_eq and can_take:
+                takes, accepts_env = long_opts[matches[0]]
+                if takes and not has_eq and can_take:
                     if raw[i + 1] == "env":
                         consumed_env = True
+                        if not accepts_env:
+                            consumed_env_invalid = True
                     states[i + 2].update(cur)
                 else:
                     states[i + 1].update(cur)
             elif has_eq:
                 states[i + 1].update(cur)
             else:
-                arities = {long_opts[m] for m in matches} if matches else {False, True}
+                arities = {long_opts[m][0] for m in matches} if matches else {False, True}
                 if False in arities:
                     states[i + 1].update(cur)
                 if True in arities:
                     if can_take:
                         if raw[i + 1] == "env":
                             consumed_env = True
+                            if matches and all(not long_opts[m][1] for m in matches if long_opts[m][0]):
+                                consumed_env_invalid = True
                         states[i + 2].update(cur)
                     else:
                         states[i + 1].update(cur)
             continue
         if is_option(tok):
             if tok in short_opts:
-                if tok == "-h":
-                    saw_help = True
-                if short_opts[tok] and can_take:
+                takes, accepts_env = short_opts[tok]
+                if takes and can_take:
                     if raw[i + 1] == "env":
                         consumed_env = True
+                        if not accepts_env:
+                            consumed_env_invalid = True
                     states[i + 2].update(cur)
                 else:
                     states[i + 1].update(cur)
             else:
-                if tok.startswith("-h"):
-                    saw_help = True
                 states[i + 1].update(cur)
-                if len(tok) == 2 and can_take:
+                if "=" not in tok and can_take:
                     if raw[i + 1] == "env":
                         consumed_env = True
                     states[i + 2].update(cur)
@@ -2496,7 +2539,7 @@ def _command_candidates(raw):
             states[i + 1].add(t if fp is None else fp)
 
     terminals.update(states[n])
-    return terminals, commands, saw_help, saw_double_dash, consumed_env
+    return terminals, commands, saw_double_dash, consumed_env, consumed_env_invalid
 
 
 def invoked_command(raw):
@@ -2512,9 +2555,14 @@ def invoked_command(raw):
 
 def main(argv=None):
     raw = sys.argv[1:] if argv is None else list(argv)
-    terminals, _, saw_help, saw_double_dash, consumed_env = _command_candidates(raw)
-    if ("env" in terminals or
-            (terminals == {None} and consumed_env and not saw_help and not saw_double_dash)):
+    terminals, _, saw_double_dash, consumed_env, consumed_env_invalid = _command_candidates(raw)
+    env_consumed = (
+        None in terminals
+        and terminals <= {None, ""}
+        and consumed_env
+        and (consumed_env_invalid or (not saw_double_dash and not _exits_zero_help(raw)))
+    )
+    if "env" in terminals or env_consumed:
         return env_boundary(raw)
     return run(raw)
 

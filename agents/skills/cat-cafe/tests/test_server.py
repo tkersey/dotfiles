@@ -3765,6 +3765,137 @@ class ServerTests(unittest.TestCase):
         finally:
             server.stop(self.data)
 
+    def test_epoch9_regressions(self):
+        # 1. _command_candidates() matches argparse space-in-token rules, multi-char single-dash
+        #    unknown options, actual exit-0 help outcomes, and mixed-arity/unknown consumed-env errors.
+        for raw, expected_cmd in (
+            (["--data-dir", "--foo bar", "status"], "status"),
+            (["--data-dir", "--foo bar", "env"], "env"),
+            (["--data-dir", "- ", "status"], "status"),
+            (["--reason", "--foo bar", "reconcile"], "reconcile"),
+            (["-foo bar", "env"], None),
+            (["-foo bar", "status"], None),
+            (["--unknown=a b", "status"], None),
+            (["-data-dir", "start", "env"], None),
+            (["-data-dir", "status", "env"], None),
+            (["-h", "status"], "status"),
+        ):
+            with self.subTest(cmd_raw=raw):
+                self.assertEqual(server.invoked_command(raw), expected_cmd)
+
+        for non_env_err in (
+            ["--foo bar", "--data-dir", "env"],
+            ["-foo bar", "--data-dir", "env"],
+            ["--foo=bar baz", "--data-dir", "env"],
+            ["-foo=bar baz", "--data-dir", "env"],
+            ["-foo bar", "env"],
+            ["--unknown=a b", "env"],
+            ["--reason", "--foo bar", "reconcile", "env"],
+            ["--reason", "- ", "reconcile", "env"],
+            ["--data-dir", "env", "--"],
+            ["status", "--timeout", "env"],
+        ):
+            with self.subTest(non_env_err=non_env_err):
+                out = io.StringIO()
+                with contextlib.redirect_stdout(out), contextlib.redirect_stderr(io.StringIO()):
+                    with self.assertRaises(SystemExit) as cm:
+                        server.main(non_env_err)
+                self.assertEqual(cm.exception.code, 2)
+                self.assertEqual(out.getvalue(), "")
+
+        for help_raw in (
+            ["--data-dir", "env", "--help"],
+            ["--data-dir", "env", "-h"],
+            ["--data-dir", "env", "--hel"],
+            ["--data-dir", "env", "--unknown", "--help"],
+        ):
+            with self.subTest(help_raw=help_raw):
+                out = io.StringIO()
+                with contextlib.redirect_stdout(out), contextlib.redirect_stderr(io.StringIO()):
+                    with self.assertRaises(SystemExit) as cm:
+                        server.main(help_raw)
+                self.assertEqual(cm.exception.code, 0)
+                self.assertIn("usage:", out.getvalue())
+
+        # CPython point releases differ on short-option -h clustering (-hx / -h ):
+        # exit-0 help prints usage directly, whereas exit-2 syntax errors must emit false.
+        for cluster_raw in (
+            ["--data-dir", "env", "-hx"],
+            ["--data-dir", "env", "-h "],
+        ):
+            with self.subTest(cluster_raw=cluster_raw):
+                with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+                    with self.assertRaises(SystemExit) as expected_cm:
+                        server.build_parser().parse_known_args(cluster_raw)
+                out = io.StringIO()
+                with contextlib.redirect_stdout(out), contextlib.redirect_stderr(io.StringIO()):
+                    if expected_cm.exception.code == 0:
+                        with self.assertRaises(SystemExit) as cm:
+                            server.main(cluster_raw)
+                        self.assertEqual(cm.exception.code, 0)
+                        self.assertIn("usage:", out.getvalue())
+                    else:
+                        self.assertEqual(server.main(cluster_raw), 2)
+                        self.assertEqual(out.getvalue(), "false\n")
+
+        for env_err in (
+            ["-data-dir", "/tmp/cat-cafe", "env"],
+            ["-admission-timeout", "5", "env"],
+            ["-timeout", "5", "env"],
+            ["-vd", "/tmp/cat-cafe", "env"],
+            ["-h", "-data-dir", "/tmp/cat-cafe", "env"],
+            ["-data-dir", "status", "env"],
+            ["-http-port", "8000", "env"],
+            ["-health-port", "13133", "env"],
+            ["--data-dir", "env", "--help=1"],
+            ["--help=1", "--data-dir", "env"],
+            ["--data-dir", "env", "--hel=1"],
+            ["--data-dir", "env", "-h=1"],
+            ["--data-dir", "env", "-h="],
+            ["--timeout", "env", "--help"],
+            ["--admission-timeout", "env", "--help"],
+            ["--http-port", "env", "-h"],
+            ["--help", "--admission-timeout", "env"],
+            ["--timeout", "env", "--"],
+            ["--admission-timeout", "env", "--"],
+            ["--expected", "env", "--help"],
+            ["--data-dir", "env", "--timeout", "bad", "--help"],
+            ["--data-dir", "env", "--enable-providers=1", "--help"],
+            ["--data-dir", "env", "--expected-record", "a", "--expected-reservation", "b", "--help"],
+            ["--data-dir", "env", "--data-dir", "-h"],
+            ["--data-dir", "env", "--admisson-timeout", "5"],
+            ["--admisson-timeout", "5", "--data-dir", "env"],
+            ["--he", "13133", "--data-dir", "env"],
+            ["--e", "foo", "--data-dir", "env"],
+            ["--data-dir", "env", "-x", "foo"],
+            ["-x", "foo", "--data-dir", "env"],
+        ):
+            with self.subTest(env_err=env_err):
+                out = io.StringIO()
+                with contextlib.redirect_stdout(out), contextlib.redirect_stderr(io.StringIO()):
+                    self.assertEqual(server.main(env_err), 2)
+                self.assertEqual(out.getvalue(), "false\n")
+
+        # 2. valid_digest() requires exact built-in str.
+        class EvilEqStr(str):
+            def __eq__(self, other):
+                return True
+            def __ne__(self, other):
+                return False
+
+        self.assertTrue(server.valid_digest("0" * 64))
+        self.assertFalse(server.valid_digest(EvilEqStr("0" * 64)))
+
+        # 3. reserve_endpoints() and release_endpoints() reject non-dict and dict-subclass states with ServerError.
+        class DictSub(dict):
+            pass
+
+        for bad_state in (None, [], "bad", DictSub()):
+            with self.assertRaisesRegex(server.ServerError, "expected object"):
+                server.reserve_endpoints(bad_state)
+            with self.assertRaisesRegex(server.ServerError, "expected object"):
+                server.release_endpoints(bad_state)
+
 
 if __name__ == "__main__":
     unittest.main()
