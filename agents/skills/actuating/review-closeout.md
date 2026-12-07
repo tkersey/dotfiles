@@ -47,8 +47,9 @@ A seat substitution changes that seat's key. Late results and changes in
 availability leave the frozen input intact.
 
 Open each review round only on a locally proved, reviewable head. Require evidence that each
-reviewing seat inspected the complete patch. Review Fold owns admission on
-that head and the [panel decision](../consilium/SKILL.md#actuating-panel)
+reviewing seat inspected the complete patch. Before Review Fold admits a finding,
+apply the panel's [per-finding majority](../consilium/SKILL.md#actuating-finding-cross-review).
+Review Fold owns admission on that head and the [panel decision](../consilium/SKILL.md#actuating-panel)
 consumes its open liabilities. Give the writer the resulting
 [construction assignment](construction.md#construction-decision). The parent
 owns validation and commits. Apply full Actuating proof and applicable defect

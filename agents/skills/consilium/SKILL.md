@@ -178,9 +178,10 @@ remaining seats (a returning seat upgrades `2/3` to `3/3`).
 
 At kickoff and after every return, head change, or change of verdict key,
 apply the shared availability and quorum rules. Keep original results on
-their subjects. Review Fold admits findings against the current candidate,
-including carried and partial findings from reviewers, writers, the parent
-and provider. Recheck their applicability after a commit. **Open liabilities**
+their subjects. Before Review Fold admits any finding on the current candidate,
+complete its [finding cross-review](#actuating-finding-cross-review), including
+for carried and partial findings from reviewers, writers, the parent and provider.
+Recheck their applicability after a commit. **Open liabilities**
 are the unresolved defects admitted on this head. Only these authorize repair.
 
 Use the table between rounds. Enter it only with [cross-family quorum](#seats-state-and-convergence).
@@ -251,7 +252,7 @@ after its rebuttal is unresolved. An unavailable objector during rebuttal
 retains Consilium's policy-split outcome. Report convergence with its actual
 active quorum.
 
-Every counted vote requires a fresh, independent read-only review of that head,
+Every counted whole-head vote requires a fresh, independent read-only review of that head,
 including the implementing host's seat and the author of a successor. Start
 each head with no approvals. Writer assessments carry forward open findings
 but award no vote. Dispatch even a matching host-family reviewer in a fresh
@@ -267,6 +268,42 @@ an unambiguous verdict encoded by the caller's replacement format.
 For `adopt-existing`, every approving seat's dispatch and result must bind
 [Ship's observation](../ship/existing-publication.md#existing-publication-observation)
 on that head. Obtain a matching observation for a successor before its review.
+
+## Actuating finding cross-review
+
+Cross-review outside the initial whole-head assignments to preserve their
+independence. Drain any open review round first. Give each other configured
+reviewer the same claim, cited evidence and relevant counterevidence on the
+frozen head.
+Withhold peer votes until replies are in. Batch findings by reviewer if useful.
+Ask for an independent read-only `support`, `reject` or `insufficient evidence`
+on each claim, with a reason and, for support, blocking or non-blocking severity.
+An independent reviewer's explicit finding and severity count as its assessment.
+A whole-head verdict supplies no finding assessment. A report from a writer,
+the parent or a provider supplies evidence only. Ask every reviewer in that case.
+
+| Configured seats | Individual assessments required | Distinct families supporting the same claim |
+| --- | --- | --- |
+| 3 | 3 | 2 |
+| 2 | 2 | 2 |
+
+Collect every assessment before deciding, even if the first two agree. An explicit
+abstention completes an assessment without endorsing the claim. A missing reply
+leaves it pending. Apply bound availability and recovery rules. If quorum survives
+but collection cannot finish, report `HALTED (blocked)`. Degraded quorum never
+reduces the configured row.
+Reuse a current assessment once per seat, bound to its reviewer, verdict key, claim
+and evidence. Collect only missing or invalidated assessments. Apply the same rule
+to new findings from cross-review, recovery, rebuttal or repair before the
+next panel decision.
+
+Pass only the scope a majority explicitly supports to Review Fold for admission.
+Classify a panel finding as blocking only when a majority also supports that severity.
+Record the votes, dissent and evidence for each disposition. Review Fold still
+checks applicability and proof. Required verification failures still block on
+their own evidence. If a binding defect remains established without majority
+support, retain its evidence and report `STOPPED (oscillation / policy-split)`.
+These assessments neither spend a rebuttal nor grant or withdraw whole-head approval.
 
 ## Shared loop rules
 

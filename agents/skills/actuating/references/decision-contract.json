@@ -4,7 +4,7 @@
     "skill": {
       "name": "actuating",
       "kind": "mixed",
-      "source_fingerprint": "actuating-construction-core-v63"
+      "source_fingerprint": "actuating-construction-core-v64"
     },
     "triggers": [
       {
@@ -480,6 +480,7 @@
           "unavailable provider quota is not a clean verdict",
           "standard policy preserves the six-lens inventory per scope and five distinct changeset-standard cleans under one selected execution mode",
           "explicit Consilium selection replaces the standard review sequence and gives each reviewer the pinned portable standard rubric unless the caller supplies different instructions",
+          "Consilium finding admission requires every configured seat's individual assessment, explicit majority support for the same claim, and Review Fold evidence; finding votes grant no whole-head approval",
           "standard policy: every credited file/lens request completes its own causal inquiry beyond the first supported finding; all available initial findings inform one cumulative basis even after supersession",
           "standard policy: file standard uses the selected mode with file focus and earns only its exact file/lens credit",
           "standard policy: new campaigns select their default executor by host; recorded execution mode survives resume; subagents requires explicit selection outside hosts whose default is subagents and changes execution and standard instructions without changing scheduling, scope, adjudication, recovery, or convergence"
