@@ -20,8 +20,9 @@ through the [failure table](#failure-classification) before changing quorum.
 
 Run setup and the selected transport in the same dedicated Bash, started by
 the orchestrator with host-controlled startup files, shell functions and
-environment settings. Before any external command, supply `host_dirs` as a Bash array in lookup order from the
-host's installation configuration. For example, a host using Homebrew might
+environment settings. Before any external command, supply `host_dirs` as a
+Bash array in lookup order from the host's installation configuration.
+For example, a host using Homebrew might
 select `host_dirs=(/opt/homebrew/bin /usr/bin /bin /usr/sbin /sbin)`.
 Include custom installations in their selected order. A caller-relative entry
 is valid when its resolved directory is the independently authorized host
@@ -115,7 +116,7 @@ jq -n --arg repo "$repo" --arg git_dir "$git_dir" --arg git_common "$git_common"
      filesystem: {disabled: false,
        denyWrite: [$repo, $git_dir, $git_common],
        denyRead: ([$scratch] + $ARGS.positional)}}}
-' --args "${peer_state[@]}" >"$settings"   # edit pass: denyWrite: [$git_dir, $git_common, ($repo + "/.git")]
+' --args ${peer_state[@]+"${peer_state[@]}"} >"$settings"   # edit pass: denyWrite: [$git_dir, $git_common, ($repo + "/.git")]
 
 sid=$(uuidgen | tr '[:upper:]' '[:lower:]')
 read_tools=(Read Grep Glob

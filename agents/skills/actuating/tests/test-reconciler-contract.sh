@@ -435,6 +435,7 @@ JS
 node "$skill_root/tests/test-instruction-routing.mjs"
 bash "$skill_root/../consilium/tests/test-agy-prompt.sh"
 bash "$skill_root/../consilium/tests/test-codex-launch.sh"
+bash "$skill_root/../consilium/tests/test-claude-settings.sh"
 node "$skill_root/tests/test-construction-core.mjs"
 node --test "$skill_root/tests/test-dependency-construction.mjs"
 node --test "$skill_root/tests/test-continuation-construction.mjs"
