@@ -163,6 +163,23 @@ function check(src) {
   checkWriterAssignments(src[panelPath]);
   const panelSource = section(src[panelPath], 'Actuating panel');
   checkPanelDecisions(panelSource);
+  const crossReview = 'actuating-finding-cross-review';
+  assert.equal(consilium.finding_admission_ref, 'agents/skills/consilium/SKILL.md#' + crossReview);
+  assert(panelSource.includes('(#' + crossReview + ')'));
+  assert(section(src['review-closeout.md'], 'Consilium review').includes('(' + panelPath + '#' + crossReview + ')'));
+  const ballot = section(src[panelPath], 'Actuating finding cross-review');
+  const rows = [...ballot.matchAll(/^\| (\d+) \| (\d+) \| (\d+) \|$/gm)]
+    .map(match => match.slice(1).map(Number));
+  assert.deepEqual(rows.map(([seats]) => seats).sort(), [2, 3]);
+  for (const [seats, assessments, endorsements] of rows) {
+    assert.equal(assessments, seats, 'every configured reviewer must assess the finding');
+    assert.equal(endorsements, Math.floor(seats / 2) + 1, 'a strict majority must support the same claim');
+  }
+  assert(ballot.includes('Distinct families supporting the same claim'));
+  assert(normalized(ballot).includes('A report from a writer, the parent or a provider supplies evidence only'));
+  assert(normalized(ballot).includes('Degraded quorum never reduces the configured row.'));
+  assert(normalized(ballot).includes('only when a majority also supports that severity'));
+  assert(normalized(ballot).includes('neither spend a rebuttal nor grant or withdraw whole-head approval'));
   const seatRules = normalized(section(src[panelPath], 'Seats, state, and convergence'));
   const minimum = seatRules.match(/`len\(active_families\) >= (\d+)`/);
   assert(minimum && seatRules.includes('distinct model families across `active_seats`'),
@@ -244,8 +261,8 @@ function check(src) {
     assert.equal(hash(section(review, heading)), digest, heading);
   // Pin the authorized construction-return routing and screen-hold basis; the epoch,
   // supersession, and convergence sections stay hash-protected in test-composition-contract.sh.
-  assert.equal(blob(src['review-closeout.md']), 'a329be873e3dce0fbebf26adf7f5f4eac8a593f4');
-  assert.equal(blob(src['references/review-contract.json']), '5dc095d477d53e8a0fd3920897bd37a3caaa60dc');
+  assert.equal(blob(src['review-closeout.md']), 'b9059979bc8092c90af1c833e2cc64a3be99ba2e');
+  assert.equal(blob(src['references/review-contract.json']), 'afbf30c1eedfddd33a41fde493b7ad0a338fe834');
   for (const route of ['(construction.md#construction-rules)',
     '(construction.md#simulation-first-correctness)',
     '(counterexamples.md#re-inject-confirmed-defects)',
@@ -286,6 +303,10 @@ function check(src) {
 
 check(sources);
 const mutations = [
+  ['sole reporter admits a finding', '../consilium/SKILL.md', '| 3 | 3 | 2 |', '| 3 | 3 | 1 |'],
+  ['early majority skips the second peer', '../consilium/SKILL.md', '| 3 | 3 | 2 |', '| 3 | 2 | 2 |'],
+  ['two-seat split admits a finding', '../consilium/SKILL.md', '| 2 | 2 | 2 |', '| 2 | 2 | 1 |'],
+  ['one blocker escalates a confirmed advisory', '../consilium/SKILL.md', 'only when a majority also supports that severity', 'when any reviewer raises that severity'],
   ['two sessions from one family can close', '../consilium/SKILL.md', 'len(active_families) >= 2', 'len(active_families) >= 1'],
   ['requires a third family for a two-seat panel', '../consilium/SKILL.md', 'len(active_families) >= 2', 'len(active_families) >= 3'],
   ['panel bypasses shared quorum', '../consilium/SKILL.md', 'Enter it only with [cross-family quorum]', 'Ignore [cross-family quorum]'],
