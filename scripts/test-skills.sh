@@ -2,8 +2,9 @@
 # Unified test dispatcher for agents/skills/ and repo wiring.
 # Keeps pytest caches and Python bytecode outside the repository.
 set -euo pipefail
+unset CDPATH
 
-ROOT="$(cd -P "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
+ROOT="$(cd -P -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)"
 SKILLS="$ROOT/agents/skills"
 
 FAST_SUITES=(
@@ -98,6 +99,9 @@ clear_git_repo_env() {
       [[ -n "$v" ]] && unset "$v"
     done < <(git rev-parse --local-env-vars 2>/dev/null || true)
   fi
+  export GIT_CONFIG_GLOBAL=/dev/null
+  export GIT_CONFIG_SYSTEM=/dev/null
+  export GIT_CONFIG_NOSYSTEM=1
 }
 clear_git_repo_env
 
@@ -167,31 +171,40 @@ require_bin() {
   fi
 }
 
-probe_elenctic_chromium() {
-  local rc=0
-  uv run --no-project --with playwright python -I -c '
+probe_playwright_browser() {
+  local env_var=$1 channel=${2:-} rc=0
+  uv run --no-project --with playwright python -I - "$env_var" "$channel" <<'PY' || rc=$?
 import os, sys
 from playwright.sync_api import sync_playwright
 
-exe = os.environ.get("ELENCTIC_CHROMIUM") or None
+env_var, channel = sys.argv[1], sys.argv[2] or None
+exe = os.environ.get(env_var) or None
 if exe and not os.path.exists(exe):
-    print(f"SKIP: ELENCTIC_CHROMIUM does not exist: {exe}")
+    print(f"SKIP: {env_var} does not exist: {exe}")
     sys.exit(77)
+kwargs = {"executable_path": exe, "headless": True}
+if channel:
+    kwargs["channel"] = channel
+else:
+    kwargs["args"] = ["--no-sandbox"]
 try:
     with sync_playwright() as p:
-        browser = p.chromium.launch(executable_path=exe, headless=True, args=["--no-sandbox"])
+        browser = p.chromium.launch(**kwargs)
         browser.close()
 except Exception as exc:
     msg = str(exc)
-    if exe is None and (
-        "Executable doesn'\''t exist at " in msg
+    missing_browser = (
+        "Executable doesn't exist at " in msg
         or "Please run the following command to download new browsers" in msg
-    ):
-        print("SKIP: Chromium browser unavailable for Playwright (set ELENCTIC_CHROMIUM or install playwright chromium)")
+        or (channel is not None and f"Chromium distribution '{channel}' is not found" in msg)
+    )
+    if exe is None and missing_browser:
+        label = f"Chrome channel '{channel}'" if channel else "Chromium"
+        print(f"SKIP: {label} browser unavailable for Playwright (set {env_var} or install browser)")
         sys.exit(77)
-    print(f"error: Playwright Chromium probe failed: {msg}", file=sys.stderr)
+    print(f"error: Playwright browser probe failed ({env_var}): {msg}", file=sys.stderr)
     sys.exit(1)
-' || rc=$?
+PY
   return "$rc"
 }
 
@@ -390,9 +403,12 @@ for p in md_files:
             continue
         for lm in re.finditer(r"(?<!!)\[[^\]]*\]\(([^)]+)\)", re.sub(r"`[^`]*`", "", line)):
             raw = lm.group(1).strip()
-            if raw.startswith("<") and raw.endswith(">"):
-                raw = raw[1:-1]
-            target = raw.split()[0] if raw else ""
+            if raw.startswith("<"):
+                end = raw.find(">", 1)
+                check(end != -1, f"{p.relative_to(root)}:{idx}: unclosed angle-bracket target {raw}")
+                target = raw[1:end]
+            else:
+                target = raw.split()[0] if raw else ""
             if not target or re.match(r"^(https?:|mailto:|file:|conversation:|data:)", target):
                 continue
             pp, _, frag = target.partition("#")
@@ -432,6 +448,7 @@ dispatch_suite() {
         --ignore="$SKILLS/elenctic/tests/test_report_dom.py" "$SKILLS/elenctic/tests"
       ;;
     extract-taste)
+      probe_playwright_browser CHROME_PATH chrome || return $?
       uv run --no-project --with pytest --with pillow --with playwright pytest -q \
         -o "cache_dir=$CACHE_ROOT/pytest-extract-taste" "$SKILLS/extract-taste/tests"
       ;;
@@ -495,7 +512,7 @@ dispatch_suite() {
       LEDGER_BIN="$LEDGER_BIN" run_pytest ledger-upgrade "$SKILLS/ledger/tests/test_owner_upgrade.py"
       ;;
     elenctic-browser)
-      probe_elenctic_chromium || return $?
+      probe_playwright_browser ELENCTIC_CHROMIUM "" || return $?
       uv run --no-project --with pytest --with playwright pytest -q \
         -o "cache_dir=$CACHE_ROOT/pytest-elenctic-browser" \
         "$SKILLS/elenctic/tests/test_browser_cleanup.py" \
@@ -505,7 +522,7 @@ dispatch_suite() {
         "$SKILLS/elenctic/tests/test_resolution_browser.py"
       ;;
     elenctic-native-browser)
-      probe_elenctic_chromium || return $?
+      probe_playwright_browser ELENCTIC_CHROMIUM "" || return $?
       ELENCTIC_NATIVE_BROWSER=1 PYTHONPATH="$SKILLS/elenctic/tests" \
         uv run --no-project --with playwright python -m unittest \
         test_resolution_browser.NativeResolutionTests.test_native_refresh -v

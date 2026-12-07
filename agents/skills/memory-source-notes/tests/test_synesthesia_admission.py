@@ -11,6 +11,7 @@ import copy
 import importlib.util
 import io
 import json
+import os
 import subprocess
 import tempfile
 import unittest
@@ -481,6 +482,33 @@ class AdmissionTests(unittest.TestCase):
         with self.assertRaisesRegex(A.ValidationError, "drifted during digest write"):
             A._atomic_write_regular(missing_syn / "other" / "digest.md", b"x", owned_anchor=missing_anchor)
         self.assertFalse((missing_syn / "other").exists())
+        # Search-only (0111) ancestor directories remain traversable for digest writes via O_SEARCH / O_PATH.
+        if hasattr(os, "O_SEARCH") or hasattr(os, "O_PATH"):
+            gate = Path(self.temp.name).resolve() / "search-only-gate"
+            inner_home = gate / "codex"
+            inner_mem = inner_home / "memories_v2"
+            inner_syn = inner_mem / "extensions" / "synesthesia"
+            inner_res = inner_syn / "resources"
+            inner_res.mkdir(parents=True)
+            inner_res.chmod(0o755)
+            inner_layout = A.MemoryLayout(
+                "synesthesia", inner_home, "v2", inner_mem, inner_syn,
+                inner_syn / "notes", inner_syn / "instructions.md", inner_res,
+            )
+            gate.chmod(0o111)
+            self.addCleanup(lambda: gate.exists() and gate.chmod(0o755))
+            try:
+                with (
+                    patch.object(A, "layout_for", return_value=inner_layout),
+                    patch.object(A, "selected_layout", return_value=inner_layout),
+                    patch.object(A, "_require_synesthesia_validator", return_value=Path("/test/ledger")),
+                ):
+                    res = A.generate_memory_digest(inner_home, generated_at="2026-10-01T00:05:00Z")
+                self.assertEqual(res["status"], "written")
+                self.assertEqual(inner_res.stat().st_mode & 0o777, 0o700)
+                self.assertTrue((inner_res / A.DIGEST_FILENAME).is_file())
+            finally:
+                gate.chmod(0o755)
 
     def test_digest_cache_checks_requested_render_mode_and_limit(self):
         self.layout.notes_dir.mkdir(parents=True, exist_ok=True)

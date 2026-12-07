@@ -542,6 +542,65 @@ class ClosureTests(Fixture):
                 logged = git_log.read_text()
                 self.assertNotIn("cat-file", logged)
                 self.assertNotIn("ls-tree", logged)
+                # --head without --base still returns verdict: error before the legacy partial-clone early return.
+                bad_proc = subprocess.run(
+                    [sys.executable, str(SCRIPTS / "zig_repo_closure_scan.py"),
+                     "--root", str(repo), "--head", "HEAD", "--format", "json"],
+                    env=old_env, text=True, capture_output=True,
+                )
+                bad_body = json.loads(bad_proc.stdout)["zig_repo_closure_scan"]
+                self.assertEqual(bad_proc.returncode, 1, bad_body)
+                self.assertEqual(bad_body["verdict"], "error", bad_body)
+                self.assertIn("--base", bad_body["error"])
+        # Chained info/alternates and C-quoted GIT_ALTERNATE_OBJECT_DIRECTORIES containing ':' are detected via Git.
+        alt_c = self.base / 'alt_c:colon "q"' / "objects"
+        (alt_c / "pack").mkdir(parents=True)
+        (alt_c / "pack" / "pack-deadbeef.promisor").write_text("")
+        alt_b = self.base / "alt_b" / "objects"
+        (alt_b / "info").mkdir(parents=True)
+        (alt_b / "pack").mkdir(parents=True)
+        (alt_b / "info" / "alternates").write_text(f"{alt_c}\n", encoding="utf-8")
+        chained_repo = self.base / "chained-alt-repo"
+        chained_repo.mkdir()
+        self.git("init", "-q", root=chained_repo)
+        self.file("build.zig", "// base\n", root=chained_repo)
+        self.git("add", ".", root=chained_repo)
+        self.git("commit", "-qm", "init", root=chained_repo)
+        (chained_repo / ".git" / "objects" / "info" / "alternates").write_text(f"{alt_b}\n", encoding="utf-8")
+        env_repo = self.base / "env-alt-repo"
+        env_repo.mkdir()
+        self.git("init", "-q", root=env_repo)
+        self.file("build.zig", "// base\n", root=env_repo)
+        self.git("add", ".", root=env_repo)
+        self.git("commit", "-qm", "init", root=env_repo)
+        old_alt_bin = self.base / "bin-alt"
+        old_alt_bin.mkdir()
+        wrapper = old_alt_bin / "git"
+        wrapper.write_text(
+            f"#!{sys.executable}\n"
+            f"import subprocess, sys\n"
+            f"if sys.argv[1:] == ['--version']:\n"
+            f"    print('git version 2.44.0')\n"
+            f"    raise SystemExit(0)\n"
+            f"raise SystemExit(subprocess.call([{real_git!r}, *sys.argv[1:]]))\n"
+        )
+        wrapper.chmod(0o755)
+        alt_base_env = {**self.env, "PATH": str(old_alt_bin) + os.pathsep + self.env["PATH"]}
+        c_quoted_alt = '"' + str(alt_c).replace("\\", "\\\\").replace('"', '\\"') + '"'
+        for label, target_repo, extra_env in (
+            ("chained-alternates", chained_repo, {}),
+            ("c-quoted-env-alternate", env_repo, {"GIT_ALTERNATE_OBJECT_DIRECTORIES": c_quoted_alt}),
+        ):
+            with self.subTest(case=label):
+                proc = subprocess.run(
+                    [sys.executable, str(SCRIPTS / "zig_repo_closure_scan.py"),
+                     "--root", str(target_repo), "--base", "HEAD", "--head", "HEAD", "--format", "json", "--strict"],
+                    env={**alt_base_env, **extra_env}, text=True, capture_output=True,
+                )
+                body = json.loads(proc.stdout)["zig_repo_closure_scan"]
+                self.assertEqual(proc.returncode, 1, body)
+                self.assertEqual(body["verdict"], "incomplete", body)
+                self.assertIn("2.45", body["skipped"][0]["reason"])
 
     def test_tree_scan_excludes_tracked_output_dir_symlink_and_batches_cat_file(self):
         self.repo()

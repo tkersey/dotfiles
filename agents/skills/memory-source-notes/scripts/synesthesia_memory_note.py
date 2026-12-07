@@ -1384,13 +1384,34 @@ def inspect_digest(
     }
 
 
+_DIR_TRAVERSE_ACCESS = getattr(os, "O_SEARCH", getattr(os, "O_PATH", os.O_RDONLY))
+
+
+def _fchmod_pinned_dir(dfd: int, mode: int) -> None:
+    try:
+        os.fchmod(dfd, mode)
+    except OSError as exc:
+        if exc.errno != errno.EBADF or not hasattr(os, "O_PATH"):
+            raise
+        # Linux O_PATH descriptors disallow fchmod(2) directly; reopen pinned inode without path traversal.
+        try:
+            reopen = os.open(".", os.O_RDONLY | getattr(os, "O_DIRECTORY", 0), dir_fd=dfd)
+        except PermissionError:
+            os.chmod(f"/proc/self/fd/{dfd}", mode)
+            return
+        try:
+            os.fchmod(reopen, mode)
+        finally:
+            os.close(reopen)
+
+
 def _step_existing_dir_nofollow(
     cur_fd: int,
     part: str,
     current_display: Path,
     phys_depth: int,
 ) -> tuple[int, int] | None:
-    flags = os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | getattr(os, "O_NOFOLLOW", 0)
+    flags = _DIR_TRAVERSE_ACCESS | getattr(os, "O_DIRECTORY", 0) | getattr(os, "O_NOFOLLOW", 0)
     try:
         return os.open(part, flags, dir_fd=cur_fd), 1
     except FileNotFoundError:
@@ -1441,7 +1462,7 @@ def _capture_owned_anchor(
     parts = resources_dir.absolute().parts
     if not parts:
         raise ValidationError(f"invalid synesthesia resources path: {resources_dir}")
-    dir_flags = os.O_RDONLY | getattr(os, "O_DIRECTORY", 0)
+    dir_flags = _DIR_TRAVERSE_ACCESS | getattr(os, "O_DIRECTORY", 0)
     cur_fd = os.open(parts[0], dir_flags)
     phys_depth = 0
     current = Path(parts[0])
@@ -1470,7 +1491,7 @@ def _open_or_create_parent_dir_fd(
     parts = parent.absolute().parts
     if not parts:
         raise ValidationError(f"invalid digest destination parent: {parent}")
-    dir_flags = os.O_RDONLY | getattr(os, "O_DIRECTORY", 0)
+    dir_flags = _DIR_TRAVERSE_ACCESS | getattr(os, "O_DIRECTORY", 0)
     cur_fd = os.open(parts[0], dir_flags)
     phys_depth = 0
     anchor_matched = False
@@ -1540,7 +1561,7 @@ def _open_or_create_parent_dir_fd(
                     if offset + 1 == len(a_tail):
                         in_owned = True
             if in_owned or (created and (st.st_mode & 0o077) == 0):
-                os.fchmod(cur_fd, 0o700)
+                _fchmod_pinned_dir(cur_fd, 0o700)
         if owned_anchor is not None and not in_owned:
             raise ValidationError(
                 f"digest destination left verified synesthesia resources tree: {parent}"

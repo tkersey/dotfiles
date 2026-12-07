@@ -66,6 +66,54 @@ def _parse_git_config_null(stdout: bytes) -> dict[bytes, tuple[bool, bytes]]:
     return last
 
 
+_GIT_C_ESCAPES = {
+    ord("a"): 0x07,
+    ord("b"): 0x08,
+    ord("f"): 0x0C,
+    ord("n"): 0x0A,
+    ord("r"): 0x0D,
+    ord("t"): 0x09,
+    ord("v"): 0x0B,
+    ord("\\"): ord("\\"),
+    ord('"'): ord('"'),
+}
+
+
+def _unquote_git_c_path(raw: bytes) -> bytes:
+    """Decode Git's quote_c_style path format when enclosed in double quotes."""
+    if not raw.startswith(b'"'):
+        return raw
+    if len(raw) < 2 or not raw.endswith(b'"'):
+        raise ValueError("unterminated Git C-quoted path")
+    inner = raw[1:-1]
+    out = bytearray()
+    idx = 0
+    while idx < len(inner):
+        byte = inner[idx]
+        if byte != ord("\\"):
+            out.append(byte)
+            idx += 1
+            continue
+        if idx + 1 >= len(inner):
+            raise ValueError("truncated Git C escape")
+        nxt = inner[idx + 1]
+        mapped = _GIT_C_ESCAPES.get(nxt)
+        if mapped is not None:
+            out.append(mapped)
+            idx += 2
+            continue
+        octal = inner[idx + 1:idx + 4]
+        if len(octal) == 3 and all(ord("0") <= c <= ord("7") for c in octal):
+            val = int(octal, 8)
+            if val > 255:
+                raise ValueError("out-of-range octal escape")
+            out.append(val)
+            idx += 4
+            continue
+        raise ValueError("unknown Git C escape")
+    return bytes(out)
+
+
 def _is_promisor_repo(root: Path) -> bool:
     bool_cfg = run(
         root,
@@ -100,31 +148,27 @@ def _is_promisor_repo(root: Path) -> bool:
     elif filter_cfg.returncode != 1:
         return True
 
-    obj_dirs: list[Path] = []
     obj_proc = run(root, "git", "rev-parse", "--git-path", "objects", check=False)
-    if obj_proc.returncode == 0:
-        obj_path = Path(os.fsdecode(obj_proc.stdout).rstrip("\n"))
-        if not obj_path.is_absolute():
-            obj_path = root / obj_path
-        obj_dirs.append(obj_path)
-        alt_file = obj_path / "info" / "alternates"
-        if alt_file.is_file():
-            try:
-                for raw_line in alt_file.read_bytes().splitlines():
-                    line = os.fsdecode(raw_line).strip()
-                    if not line or line.startswith("#"):
-                        continue
-                    alt_path = Path(line)
-                    if not alt_path.is_absolute():
-                        alt_path = obj_path / alt_path
-                    obj_dirs.append(alt_path)
-            except OSError:
-                return True
-    env_alts = os.environ.get("GIT_ALTERNATE_OBJECT_DIRECTORIES", "")
-    if env_alts:
-        for entry in env_alts.split(os.pathsep):
-            if entry:
-                alt_path = Path(entry)
+    if obj_proc.returncode != 0:
+        return True
+    obj_path = Path(os.fsdecode(obj_proc.stdout).rstrip("\n"))
+    if not obj_path.is_absolute():
+        obj_path = root / obj_path
+    obj_dirs: list[Path] = [obj_path]
+    if (obj_path / "info" / "alternates").exists() or os.environ.get("GIT_ALTERNATE_OBJECT_DIRECTORIES"):
+        # Delegate C-quoted env entries and chained info/alternates resolution to Git itself.
+        co = run(root, "git", "-c", "core.quotePath=false", "count-objects", "-v", check=False)
+        if co.returncode != 0:
+            return True
+        prefix = b"alternate: "
+        for raw_line in co.stdout.split(b"\n"):
+            if raw_line.startswith(prefix):
+                raw_alt = raw_line[len(prefix):].rstrip(b"\r")
+                try:
+                    decoded = os.fsdecode(_unquote_git_c_path(raw_alt))
+                except ValueError:
+                    return True
+                alt_path = Path(decoded)
                 if not alt_path.is_absolute():
                     alt_path = root / alt_path
                 obj_dirs.append(alt_path)
@@ -594,6 +638,8 @@ def main(argv: list[str] | None = None) -> int:
     if args.max_file_bytes <= 0:
         parser.error("--max-file-bytes must be positive")
     try:
+        if args.head and not args.base:
+            raise ScanError("--head requires --base")
         root = discover_root(args.root)
         is_promisor, lazy_fetch_blocked = _promisor_lazy_fetch_blocked(root)
         if lazy_fetch_blocked:
