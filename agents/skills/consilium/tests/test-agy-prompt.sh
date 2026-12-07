@@ -43,10 +43,22 @@ done
 
 # Relative attempt paths are anchored in the worktree, even when invoked elsewhere.
 cd "$tmp/entry/caller"
+# uv is selected through a caller-relative PATH entry.
+mkdir "tool bin"
+real_uv=$(command -v uv)
+export real_uv
+cat > "tool bin/uv" <<'UV'
+#!/bin/sh
+pwd -P > "$scratch/uv-cwd"
+exec "$real_uv" "$@"
+UV
+chmod +x "tool bin/uv"
+export PATH="tool bin:$PATH"
 attempt='../artifacts/round one'
 prompt="$attempt/prompt bytes"; settings="$attempt/settings"
 out="$attempt/relative out"; diagnostics="$attempt/relative err"
 sh "$scratch/launch"
+test "$(cat "$scratch/uv-cwd")" = "$(pwd -P)"
 cmp "$scratch/prompt bytes" "$scratch/relative out"
 test "$(cat "$scratch/relative err")" = 'diagnostic fixture'
 

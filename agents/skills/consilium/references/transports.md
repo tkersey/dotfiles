@@ -152,20 +152,25 @@ the edit-pass `denyWrite` and these three lines changed:
 ## Codex CLI (`codex`)
 
 ```bash
-# Keep the scratch directory and preflight exits local to this launch.
+# Host paths and tools belong to the caller. Select the interpreter from scratch.
 (
-# Resolve host-side tooling outside the checkout. Subject-scoped Codex calls below select $repo.
-caller_dir=$PWD
-cd "$scratch" || exit 1
-tmp_phys=$(cd "${TMPDIR:-/tmp}" && pwd -P)
-reasoning_override=$(uv run --no-project python -c \
-  'import json,sys; print("model_reasoning_effort=" + json.dumps(sys.argv[1]))' "$effort")
+host_python() { uv run --no-project --project "$scratch" python -I "$@"; }
+# Native configuration discovery also uses these directories from the worktree.
+if [[ -n ${CODEX_HOME:-} && $CODEX_HOME != /* ]]; then
+  export CODEX_HOME="$PWD/$CODEX_HOME"
+fi
+if [[ -n ${TMPDIR:-} && $TMPDIR != /* ]]; then
+  export TMPDIR="$PWD/$TMPDIR"
+fi
+tmp_phys=$(cd -P -- "${TMPDIR:-/tmp}" && pwd -P) || exit 1
+reasoning_override=$(host_python -c \
+  'import json,sys; print("model_reasoning_effort=" + json.dumps(sys.argv[1]))' "$effort") || exit 1
 codex_disable=(--disable plugins --disable remote_plugin --disable hooks
   --disable memories --disable multi_agent_v2 --disable apps)
 
 # Run from $repo so project-scoped MCP config matches the seat's effective inventory.
 mcp_json=$(cd "$repo" && "$seat_bin" mcp list --json "${codex_disable[@]}") || exit 1
-mcp_override=$(printf '%s' "$mcp_json" | uv run --no-project python -c '
+mcp_override=$(printf '%s' "$mcp_json" | host_python -c '
 import json, sys
 def toml_key(s):
     if any(ord(c) < 0x20 or ord(c) == 0x7f or 0xd800 <= ord(c) <= 0xdfff for c in s):
@@ -189,7 +194,7 @@ printf '%s' "$verified_json" | jq -e --argjson orig "$mcp_json" '
 # Build a :minimal allowlist profile (deduplicated realpaths; fails closed on grant/deny overlap).
 # Expand optional arrays safely under nounset on macOS Bash 3.2.
 # Edit pass: pass mode=rw (grants $repo="write", keeps $repo/.git, $git_dir, $git_common="read").
-ro_fs=$(uv run --no-project python -c '
+ro_fs=$(host_python -c '
 import json, os, sys
 def k(s):
     if any(ord(c) < 0x20 or ord(c) == 0x7f or 0xd800 <= ord(c) <= 0xdfff for c in s):
@@ -226,7 +231,7 @@ codex_cfg_args=(-c "$reasoning_override" -c 'web_search="disabled"' -c 'notify=[
 
 # 1. Verify the exact dispatch flags resolve strictly to authorized entries (no :root, no extra grants).
 prompt_input=$(cd "$repo" && "$seat_bin" debug prompt-input "${codex_disable[@]}" "${codex_cfg_args[@]}") || exit 1
-printf '%s' "$prompt_input" | uv run --no-project python -I -c '
+printf '%s' "$prompt_input" | host_python -c '
 import json, os, re, sys
 import xml.etree.ElementTree as ET
 mode, repo, gd, gc, tmp_p, *rest = sys.argv[1:]
@@ -292,9 +297,14 @@ assert expected_denies <= actual_denies, f"missing denies: {expected_denies - ac
 
 # 2. Fail-closed runtime probe: verify every target is parent-readable BEFORE testing denial.
 [ -n "$ungranted_sibling" ] || exit 1
-probe_targets=("$scratch" /tmp "$tmp_phys" "$ungranted_sibling" ${peer_state[@]+"${peer_state[@]}"})
-for p in "$repo" "${probe_targets[@]}"; do
+[ -d "$repo" ] && ls "$repo" >/dev/null 2>&1 || exit 1
+probe_targets=()
+for p in "$scratch" /tmp "$tmp_phys" "$ungranted_sibling" ${peer_state[@]+"${peer_state[@]}"}; do
+  # The probe receives these names in the subject's working directory.
+  [ -n "$p" ] || exit 1
+  [[ $p == /* ]] || p="$PWD/$p"
   [ -d "$p" ] && ls "$p" >/dev/null 2>&1 || exit 1
+  probe_targets+=("$p")
 done
 sentinel=$(mktemp "$scratch/.probe-sentinel.XXXXXX") || exit 1
 probe_rc=0
@@ -304,17 +314,16 @@ if [ "$probe_rc" -eq 0 ]; then
     -c 'permissions.consilium_ro.network.enabled=false' \
     -- /bin/sh -c '
       repo=$1; sent=$2; shift 2
-      ls "$repo" >/dev/null 2>&1 || exit 1
-      ! cat "$sent" >/dev/null 2>&1 || exit 1
-      for p in "$@"; do ! ls "$p" >/dev/null 2>&1 || exit 1; done
+      command -p ls "$repo" >/dev/null 2>&1 || exit 1
+      ! command -p cat "$sent" >/dev/null 2>&1 || exit 1
+      for p in "$@"; do ! command -p ls "$p" >/dev/null 2>&1 || exit 1; done
     ' _ "$repo" "$sentinel" "${probe_targets[@]}" || probe_rc=$?
 fi
 rm -f "$sentinel"
 [ "$probe_rc" -eq 0 ] || exit 1
 
 # Omit `-s`: on codex-cli 0.174.0, CLI `-s` overrides `default_permissions` back to `:root=read`.
-# Dispatch from the caller directory to preserve relative redirections and native arguments.
-cd "$caller_dir" || exit 1
+# Dispatch from the caller directory with its original file arguments and redirections.
 GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null GIT_OPTIONAL_LOCKS=0 \
   "$seat_bin" exec --cd "$repo" --model "$model" "${codex_disable[@]}" "${codex_cfg_args[@]}" \
   --json --output-last-message "$report" \
@@ -384,10 +393,10 @@ takes the prompt as its **argument**, so every other flag comes first. A bare
 
 ```bash
 (
-  cd "$repo" || exit 1
+  case $out in /*) ;; *) out="$repo/$out" ;; esac
+  case $diagnostics in /*) ;; *) diagnostics="$repo/$diagnostics" ;; esac
   exec </dev/null >"$out" 2>"$diagnostics" || exit 1
-  cd "$scratch" || exit 1
-  exec uv run --no-project python -I -c '
+  exec uv run --no-project --project "$scratch" python -I -c '
 import os, sys
 from pathlib import Path
 binary, worktree, prompt_file = sys.argv[1:4]
@@ -399,7 +408,8 @@ os.execv(binary, ["agy", *sys.argv[4:], "-p", prompt])
 )
 ```
 
-Start the host Python adapter in private scratch. The worktree is the base for
+Launch host tools from the caller. The uv project directory selects the host
+interpreter from private scratch. The worktree is the base for
 relative prompt, settings, output and diagnostic paths, and the native CLI's
 working directory. Pass the frozen prompt bytes as one argument, including
 trailing newlines. An embedded NUL or an argument too large for the host fails

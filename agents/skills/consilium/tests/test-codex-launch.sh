@@ -46,6 +46,16 @@ source "$scratch/bind"
 test "$seat_bin" -ef "$scratch/tool bin/codex"
 [[ "$seat_bin" == /* ]]
 
+# Record just the host helper invocation, delegating to the installed uv.
+real_uv=$(type -P uv)
+export real_uv
+cat > "$scratch/tool bin/uv" <<'UV'
+#!/bin/sh
+pwd -P >> "$scratch/uv-cwd"
+exec "$real_uv" "$@"
+UV
+chmod +x "$scratch/tool bin/uv"
+printf '%s\n' 3.250.0 > .python-version
 effort=xhigh
 launch_review() { source "$scratch/launch"; }
 set +e
@@ -55,15 +65,38 @@ set -e
 test "$status" -eq 1
 test "$(cat "$scratch/discovery-cwd")" = "$(cd "$repo" && pwd -P)"
 test "$(pwd -P)" = "$caller"
+test "$(cat "$scratch/uv-cwd")" = "$caller"
 
-# Keep the published directory transitions and dispatch in one invocation.
+# Inspect the generated permissions for a caller-relative reference and peer directory.
+awk '/^mcp_json=/ { discovery = 1 }
+     /^ro_fs=/ { discovery = 0 }
+     /^codex_cfg_args=/ { print "cat <<< \"$ro_fs\""; print ")"; exit }
+     !discovery { print }' "$scratch/launch" > "$scratch/profile"
+(
+  repo=/consilium-transport-fixture/repo
+  git_dir="$repo/.git"; git_common="$git_dir"
+  ln -s /consilium-transport-fixture/reference "frozen reference"
+  mkdir "peer state"
+  mkdir -p 'temp root/leaf' 'temp root/tmp' tmp
+  ln -s 'temp root/leaf' 'temp link'
+  export TMPDIR='temp link/../tmp'
+  refs=("frozen reference"); peer_state=("peer state")
+  source "$scratch/profile" > "$scratch/profile.txt"
+  grep -Fq '"/consilium-transport-fixture/reference"="read"' "$scratch/profile.txt"
+  for denied in "$caller/peer state" "$caller/temp root/tmp"; do
+    key=$(uv run --no-project --project "$scratch" python -I -c \
+      'import json, sys; print(json.dumps(sys.argv[1], ensure_ascii=False))' "$denied")
+    grep -Fq "$key=\"none\"" "$scratch/profile.txt"
+  done
+)
+
+# Exercise the published host setup and dispatch in one invocation.
 # Supply fixture flags in place of the permission preflight for this recorder.
 awk '/^tmp_phys=/ { preflight = 1 }
      /^# Dispatch from the caller directory/ { preflight = 0; dispatch = 1 }
      !preflight { print }
      END { if (!dispatch) exit 1 }' "$scratch/launch" > "$scratch/dispatch"
 export caller repo
-unset caller_dir
 model=gpt-6.2-astra
 codex_disable=(--disable plugins)
 codex_cfg_args=(-c 'sandbox_mode="read-only"')
