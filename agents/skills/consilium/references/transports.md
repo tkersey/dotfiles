@@ -353,10 +353,19 @@ takes the prompt as its **argument**, so every other flag comes first. A bare
 `--model` as the prompt.
 
 ```bash
-(cd "$repo" && agy --model "$model" --effort "$effort" --sandbox \
+(cd "$repo" && uv run --no-project python -I -c '
+import os, sys
+from pathlib import Path
+prompt = Path(sys.argv[1]).read_bytes()
+os.execvp("agy", ["agy", *sys.argv[2:], "-p", prompt])
+' "$prompt" --model "$model" --effort "$effort" --sandbox \
   --disable-slash-commands --settings "$settings" --output-format json \
-  -p "$(cat "$prompt")" </dev/null >"$out" 2>"$diagnostics")
+  </dev/null >"$out" 2>"$diagnostics")
 ```
+
+Pass the frozen file bytes as one native argument, including all trailing
+newlines. An embedded NUL or an argument too large for the host fails at
+launch. Report that delivery limitation and retain the original input.
 
 - Run `agy models` before dispatch: `agy` exposes **effort-suffixed model IDs**
   (and not every model offers `xhigh`). Pass the verified model ID and omit or

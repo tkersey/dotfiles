@@ -260,7 +260,7 @@ function check(src) {
     'binds_exact_reviewable_head','held_screen_blocks_epoch_before_maximum',
     'final_screen_unresolved_findings_fold_with_epoch'])
     assert.equal(screenPolicy[key],true,key);
-  assert.equal(policy.contract_id,'actuating-review-contract-v38');
+  assert.equal(policy.contract_id,'actuating-review-contract-v39');
   assert.equal(policy.construction_selection.reasoning_sequence_required,false);
   assert.equal(policy.construction_selection.metanoetic_before_universalist_when_triggered,false);
   assert.equal(policy.universalist_compilation.nomination_result_required,false);

@@ -40,10 +40,11 @@ the bound policy. Actuating supplies the corresponding `review_context_digest`.
 - **Consilium.** Recompute the [panel context digest](../actuating/review-closeout.md#consilium-review)
   from the frozen common premise. Match its observation bytes and reference to
   Ship's record. For each approving seat of the active quorum, verify delivery
-  of that premise in its original CLI session or isolated host dispatch, the
-  resolved model and effort, and the verdict from that dispatch on the observed
-  head. This also admits a valid degraded quorum. Verify these original
-  dispatches even when supplied digests match.
+  of that premise and the resolved model and effort in each CLI session or
+  isolated host dispatch contributing to its vote. Match each original response
+  to its dispatch on the observed head, including any same-key recovery or
+  rebuttal that supplied the final approval. This also applies to a valid
+  degraded quorum.
 
 No Actuating event ordering or wall-clock comparison is needed.
 

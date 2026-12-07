@@ -125,6 +125,11 @@ function check(src) {
   const shared = normalized(section(src[panelPath], 'Shared loop rules'));
   assert(shared.includes('consumes no review verdict'), 'writer report displaces independent review');
   assert(shared.includes('One review verdict per seat per verdict key.'), 'a stale vote can suppress a new assignment');
+  assert(shared.includes('contact a seat again only for an action authorized by the bound [Actuating panel](#actuating-panel) or standalone mode'),
+    'same-key contacts must follow their selected loop');
+  assert(panel.includes("give that same seat a read-only follow-up on its original key") &&
+    panel.includes('count the completed review once.'), 'a held vote needs its own completed inquiry');
+  assert(panel.includes('Under either schedule, each objecting seat gets at most one rebuttal'), 'serial panel cannot rebut');
   const closeout = normalized(section(src['review-closeout.md'], 'Consilium review'));
   assert(closeout.includes('SHA-256 of those common bytes, excluding the digest itself.'), 'missing panel hash preimage');
   const adoption = normalized(section(src['../ship/existing-publication.md'], 'Existing-publication observation'));
@@ -133,6 +138,8 @@ function check(src) {
   assert(panelEvidence.includes('(../actuating/review-closeout.md#consilium-review)') &&
     panelEvidence.includes('verify delivery of that premise'), 'panel adoption lacks the common dispatch evidence');
   assert(adoption.includes('each approving seat of the active quorum'), 'Ship lacks a panel evidence alternative');
+  assert(panelEvidence.includes('each CLI session or isolated host dispatch contributing to its vote'),
+    'adoption detached a recovered vote from its original review');
   assert(src['../ship/references/ship-record.md'].includes('(../existing-publication.md#existing-publication-observation)'));
   const metadata = src['agents/openai.yaml'];
   for (const [heading, digest] of Object.entries(coreHashes)) {
@@ -161,7 +168,7 @@ function check(src) {
   // Pin the authorized construction-return routing and screen-hold basis; the epoch,
   // supersession, and convergence sections stay hash-protected in test-composition-contract.sh.
   assert.equal(blob(src['review-closeout.md']), 'ac50491b55db4ff308406cb129a66c2cc3035178');
-  assert.equal(blob(src['references/review-contract.json']), '7dd7391592219a29bcf5848d39761da14d2c69cc');
+  assert.equal(blob(src['references/review-contract.json']), '9a073d4a1bfde43903f296eca76b395111426f3d');
   for (const route of ['(construction.md#construction-rules)',
     '(construction.md#simulation-first-correctness)',
     '(counterexamples.md#re-inject-confirmed-defects)',
@@ -202,6 +209,10 @@ function check(src) {
 
 check(sources);
 const mutations = [
+  ['shared scheduling overrides a panel action', '../consilium/SKILL.md', 'action authorized by the bound', 'standalone action authorized by the bound'],
+  ['parent substitutes for the independent reader', '../consilium/SKILL.md', 'give that same seat a read-only follow-up', 'give the parent a read-only follow-up'],
+  ['serial panel loses rebuttal', '../consilium/SKILL.md', 'Under either schedule, each objecting seat', 'Only under parallel scheduling, each objecting seat'],
+  ['Ship credits the final reply in isolation', '../ship/existing-publication.md', 'each CLI session or', 'only the final CLI session or'],
   ['unanimous approvals bypass an admitted repair', '../consilium/SKILL.md', '| yes | eligible writer | any | Assign repair |', '| yes | eligible writer | all approved | CONVERGED |'],
   ['a new finding exhausts its reporter', '../consilium/SKILL.md', 'only for a liability in that assignment', 'also for an unassigned liability'],
   ['native standard requires custom bytes', '../ship/existing-publication.md', 'observation reference in the pre-dispatch context', 'observation reference in the custom prompt'],

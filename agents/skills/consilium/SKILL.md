@@ -143,7 +143,7 @@ Track for the current head `C`:
 Resolve any declared fallback first. Recompute `active_seats` and
 `pending_seats` after every availability change. Fewer than two active seats
 means `HALTED (insufficient quorum)`, except for an unavailable objector
-during rebuttal (`parallel` step 5).
+during a rebuttal authorized by the bound policy.
 
 **Converged on `C`** only when `len(active_seats) >= 2`, `pending_seats` is
 empty (`active_seats <= approved_on_head`), and no verified `BLOCKING` finding
@@ -167,10 +167,18 @@ In serial, dispatch one pending seat at a time on the same frozen head.
 Collect the complete round before tally. Review assignments are read-only.
 
 Before choosing an action, finish admission of the round and apply the shared
-availability and quorum rules. Recover pending reviews and missing required
-observations before using the table. Retain usable findings from partial returns.
+availability and quorum rules. Hold a seat's vote while required evidence is
+missing. First inspect its original session. If the seat missed part of the
+patch, give that same seat a read-only follow-up on its original key. Deliver
+the frozen premise unchanged and identify the omitted material separately.
+Have the seat inspect it and reassess its verdict. Preserve both responses and
+count the completed review once. Use Actuating's [observation recovery](../actuating/references/review-contract.md#review-credit-admission)
+within the bound permissions and resources. If an active seat still lacks
+required evidence and recovery is exhausted, report `HALTED (blocked)`.
+Incomplete inspection alone never removes a seat from quorum.
+
 Fold all current evidence through Review Fold, including seat findings of either
-severity, parent and provider findings, writer reports, and rebuttals. Keep the
+severity, parent and provider findings, writer reports, partial returns, recovery, and rebuttals. Keep the
 original verdicts. **Open liabilities** are the unresolved defects Review Fold
 admits on this head. No vote can discharge one and a refuted objection grants
 no edit authority.
@@ -200,10 +208,9 @@ on the unchanged head.
 
 When all active seats approved, verify each vote still binds the current key.
 Otherwise an outstanding objection awaits rebuttal unless one already remains
-unresolved after its allowed reply. Contact an objecting seat at most once on
-this verdict key.
-Only an explicit approval changes its vote to approval. Fold its full reply
-before using the table again.
+unresolved after its allowed reply. Under either schedule, each objecting seat gets at most
+one rebuttal on this verdict key. Only an explicit approval changes its vote
+to approval. Fold its full reply before using the table again.
 An admitted new defect takes the repair route even when the original objection
 was withdrawn. With no open liability, any maintained or ambiguous objection
 after its rebuttal is unresolved. An unavailable objector during rebuttal
@@ -247,10 +254,11 @@ on that head. Obtain a matching observation for a successor before its review.
   response with one of those verdicts (as bound for an [Actuating panel](#actuating-panel))
   and no blocking `denied_actions`. Classify
   unusable output under [transport failures](references/transports.md#failure-classification).
-- **One review verdict per seat per verdict key.** Repeat contact on an unchanged key
-  is limited to a separate writer assignment (even if all seats reviewed a
-  human-authored head), the single `parallel` rebuttal query, one same-seat
-  validation repair, one read-only-breach rerun, or one transient-failure retry.
+- **One review verdict per seat per verdict key.** On an unchanged key,
+  contact a seat again only for an action authorized by the bound
+  [Actuating panel](#actuating-panel) or standalone mode, or by the shared
+  validation, breach, and transport recovery rules. Each action retains its
+  own authority and limits.
 - **Restore `C`:** never commit a failed or partial pass's unverified edits.
   Confirm no seat process is still running, save a diagnostic diff to scratch
   if useful, then recreate the worktree at `C` or run `git reset --hard <C>`
