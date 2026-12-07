@@ -224,9 +224,15 @@ class Capture:
             raw = bytes(raw)
         elif type(raw) is not bytes:
             raise ContractError("capture payload must be bytes or bytearray")
+        complete = self.complete
+        http_status = self.http_status
+        if type(complete) is not bool:
+            raise ContractError("capture complete flag must be a boolean")
+        if http_status is not None and type(http_status) is not int:
+            raise ContractError("capture http_status must be an integer or null")
         return {"encoding": "base64", "bytes": len(raw),
                 "sha256": hashlib.sha256(raw).hexdigest(),
-                "complete": self.complete, "http_status": self.http_status,
+                "complete": complete, "http_status": http_status,
                 "body": base64.b64encode(raw).decode("ascii")}
 
 
@@ -339,7 +345,7 @@ REVISION_POSTCONDITION = frozenset({"jobs.submit", "jobs.get"})
 
 
 def _operation_name(name):
-    return str.__str__(name) if isinstance(name, str) else None
+    return str.__str__(name) if issubclass(type(name), str) else None
 
 
 def describe(name):
@@ -381,6 +387,8 @@ def validate(value, schema):
     elif kind == "string":
         if type(value) is not str or len(value) < schema.get("minLength", 0):
             raise ContractError("expected string")
+        if not _is_utf8_str(value):
+            raise ContractError("arguments must be valid Unicode text")
     elif kind == "integer":
         if type(value) is not int or value < schema.get("minimum", 0):
             raise ContractError("expected nonnegative integer")
@@ -665,7 +673,7 @@ def decimal_score(text):
     return Fraction(text)
 
 
-INTERPRETATION_CONTRACT = "cat-cafe.observation/v15"
+INTERPRETATION_CONTRACT = "cat-cafe.observation/v16"
 MEASUREMENT_OPERATIONS = frozenset({"jobs.get", "jobs.submit", "jobs.replay", "evaluators.test"})
 # Statuses interpret() derives from a response: coverage, job progress and
 # measurement. Each is a claim about that response and is checked against it.
@@ -1123,8 +1131,10 @@ def interpret(name, value, arguments=None):
         if not _exact_dict(value):
             raise RemoteError("unrecognized evaluator response")
         err_val = value.get("error")
-        if type(err_val) is str and not _is_utf8_str(err_val):
-            raise RemoteError("unrecognized evaluator error")
+        try:
+            require_json_value(err_val, allow_lexeme=True)
+        except (ContractError, ValueError, TypeError, UnicodeError) as exc:
+            raise RemoteError("unrecognized evaluator error") from exc
         if err_val:
             return "measurement_failed"
         scores = value.get("scores")
@@ -1196,15 +1206,18 @@ def _build_remote_plan(name, args, origin, scope):
     if "expected_revision_id" in args and not args["expected_revision_id"].strip():
         raise ContractError("expected_revision_id must be a nonblank string")
     body = dict(args["body"]) if op.body else None
+    if name == "jobs.submit" and any(k.lower() == "expected_revision_id" for k in body):
+        raise ContractError("expected_revision_id is a top-level wrapper postcondition, not a body field")
     if name in {"rules.preview", "rules.backfill"}:
         if (type(body.get("from")) is not str or not body["from"].strip() or
                 type(body.get("to")) is not str or not body["to"].strip() or
                 type(body.get("limit")) is not int or not 1 <= body["limit"] <= 10000):
             raise ContractError("backfill requires explicit from, to and limit (integer 1..10000)")
         forced = name == "rules.preview"
-        if "dry_run" in body and body["dry_run"] is not forced:
+        if (any(k != "dry_run" and k.lower() == "dry_run" for k in body) or
+                ("dry_run" in body and body["dry_run"] is not forced)):
             # Never silently reverse an explicit flag (true would become a
-            # real, paid backfill).
+            # real, paid backfill), including case variants matched by Go JSON.
             raise ContractError("rules.preview is always a dry run and rules.backfill never is; "
                                 "omit dry_run or choose the operation that matches it")
         body["dry_run"] = forced
@@ -1261,6 +1274,25 @@ def plan(name, args, client=None):
         raise ContractError("arguments must be canonical JSON") from exc
 
 
+def _validate_prepared(fixed, *, label="invalid prepared operation"):
+    op_name = fixed.get("operation")
+    effect = fixed.get("effect")
+    if type(op_name) is str and op_name in LOCAL:
+        if set(fixed) != {"operation", "effect", "data"} or effect != "local":
+            raise ContractError(label)
+        require_json_value(fixed["data"])
+        return op_name, effect
+    expected_keys = {"operation", "effect", "method", "path", "origin",
+                     "query", "body", "scope", "effective"}
+    if set(fixed) != expected_keys:
+        raise ContractError(label)
+    rebuilt = _build_remote_plan(op_name, fixed["effective"],
+                                 fixed["origin"], fixed["scope"])
+    if canonical(rebuilt) != canonical(fixed):
+        raise ContractError(f"{label}: does not match canonical plan")
+    return op_name, effect
+
+
 def authorized(prepared, authorize):
     """Return an immutable snapshot of the exact operation admitted by the host.
 
@@ -1271,21 +1303,7 @@ def authorized(prepared, authorize):
             raise ContractError("invalid prepared operation")
         require_json_value(prepared, max_depth=MAX_NESTING + 8)
         fixed = _probe_json_roundtrip(prepared, margin=24)
-        op_name = fixed.get("operation")
-        effect = fixed.get("effect")
-        if isinstance(op_name, str) and op_name in LOCAL:
-            if set(fixed) != {"operation", "effect", "data"} or effect != "local":
-                raise ContractError("invalid prepared operation")
-            require_json_value(fixed["data"])
-        else:
-            expected_keys = {"operation", "effect", "method", "path", "origin",
-                             "query", "body", "scope", "effective"}
-            if set(fixed) != expected_keys:
-                raise ContractError("invalid prepared operation")
-            rebuilt = _build_remote_plan(op_name, fixed["effective"],
-                                         fixed["origin"], fixed["scope"])
-            if canonical(rebuilt) != canonical(fixed):
-                raise ContractError("prepared operation does not match canonical plan")
+        op_name, effect = _validate_prepared(fixed)
         snapshot = canonical(fixed)
         snapshot.encode("utf-8")
         if effect not in {"local", "read"}:
@@ -1314,17 +1332,25 @@ def authorized(prepared, authorize):
 
 
 def _decode_admitted(admitted):
+    snap = admitted.snapshot
+    if type(snap) is not str:
+        raise ContractError("admitted operation snapshot must be a string")
     try:
-        return decode(admitted.snapshot, max_depth=MAX_NESTING + 8)
-    except (ValueError, TypeError, RecursionError) as exc:
+        prepared = decode(snap, max_depth=MAX_NESTING + 8)
+        if not _exact_dict(prepared):
+            raise ContractError("admitted operation must be an object")
+        require_json_value(prepared, max_depth=MAX_NESTING + 8)
+        _validate_prepared(prepared, label="invalid admitted operation")
+        if canonical(prepared) != snap:
+            raise ContractError("admitted operation is not valid canonical JSON")
+    except ContractError:
+        raise
+    except (ValueError, TypeError, UnicodeError, RecursionError, KeyError) as exc:
         raise ContractError("admitted operation is not valid canonical JSON") from exc
+    return prepared
 
 
-def acquire(admitted, client):
-    """Realize the admitted operation; return bounded evidence before interpretation."""
-    if type(admitted) is not Admitted:
-        raise ContractError("acquire requires an admitted operation")
-    prepared = _decode_admitted(admitted)
+def _acquire_prepared(prepared, client):
     name = prepared["operation"]
     if prepared["effect"] == "local":
         return {"operation": name, "status": "acquired", "data": prepared["data"]}
@@ -1345,6 +1371,13 @@ def acquire(admitted, client):
     if type(received) is Capture:
         return {**envelope, "status": "acquired", "capture": received.evidence()}
     return {**envelope, "status": "acquired", "data": received}
+
+
+def acquire(admitted, client):
+    """Realize the admitted operation; return bounded evidence before interpretation."""
+    if type(admitted) is not Admitted:
+        raise ContractError("acquire requires an admitted operation")
+    return _acquire_prepared(_decode_admitted(admitted), client)
 
 
 EFFECTFUL_CLASSES = frozenset({"paid_or_compute", "write", "ongoing"})
@@ -1437,8 +1470,10 @@ def derive_status(name, value, arguments):
     if not _is_utf8_str(expected):
         raise TypeError("expected_revision_id must be valid Unicode text")
     actual = value.get("revision_id")
-    if type(actual) is str and not _is_utf8_str(actual):
-        raise RemoteError("invalid revision_id encoding")
+    try:
+        require_json_value(actual, allow_lexeme=True)
+    except (ContractError, ValueError, TypeError, UnicodeError) as exc:
+        raise RemoteError("invalid revision_id encoding") from exc
     return "measurement_mismatch" if type(actual) is not str or actual != expected else status
 
 
@@ -1477,7 +1512,7 @@ def send(admitted, client):
     if type(admitted) is not Admitted:
         raise ContractError("send requires an admitted operation")
     prepared = _decode_admitted(admitted)
-    acquired = acquire(admitted, client)
+    acquired = _acquire_prepared(prepared, client)
     result = interpret_acquired(acquired, prepared.get("effective", {}), prepared["effect"])
     decision = admit_measurement(result, prepared.get("effective", {}),
                                  already_interpreted=acquired["status"] == "acquired")

@@ -200,8 +200,8 @@ def locked(path, *, shared=False, deadline=None):
 
 
 def validate_timeout(timeout, label, *, low=0, high=600, allow_low=False):
-    if (type(timeout) is bool or not isinstance(timeout, (int, float)) or
-            (isinstance(timeout, float) and not math.isfinite(timeout))):
+    if (type(timeout) not in (int, float) or
+            (type(timeout) is float and not math.isfinite(timeout))):
         bracket = "[" if allow_low else "("
         raise ServerError(f"{label} must be in {bracket}{low}, {high}] seconds")
     if not ((low <= timeout <= high) if allow_low else (low < timeout <= high)):
@@ -352,6 +352,55 @@ def record_ref(state):
             **({"generation": state["generation"]} if "generation" in state else {})}
 
 
+def _is_utf8_str(value):
+    if type(value) is not str:
+        return False
+    try:
+        value.encode("utf-8")
+    except UnicodeEncodeError:
+        return False
+    return True
+
+
+def _exact_dict(value):
+    return type(value) is dict and all(type(k) is str for k in value)
+
+
+def _exact_witness_value(value):
+    active = set()
+    stack = [(value, 0, False)]
+    while stack:
+        node, depth, leaving = stack.pop()
+        if leaving:
+            active.remove(node)
+            continue
+        kind = type(node)
+        if node is None or kind in (int, str):
+            continue
+        if kind is list:
+            if depth >= MAX_RECORD_NESTING or id(node) in active:
+                return False
+            nid = id(node)
+            active.add(nid)
+            stack.append((nid, depth, True))
+            for item in node:
+                stack.append((item, depth + 1, False))
+            continue
+        if kind is dict:
+            if depth >= MAX_RECORD_NESTING or id(node) in active:
+                return False
+            nid = id(node)
+            active.add(nid)
+            stack.append((nid, depth, True))
+            for k, v in node.items():
+                if type(k) is not str:
+                    return False
+                stack.append((v, depth + 1, False))
+            continue
+        return False
+    return True
+
+
 def valid_digest(value):
     return (type(value) is str and len(value) == 64 and
             all(c in "0123456789abcdef" for c in value))
@@ -373,8 +422,11 @@ def observation_domain():
 
 
 def same_process_domain(state, *, strict=False):
-    recorded = state.get("domain") if isinstance(state, dict) else None
-    if not isinstance(recorded, dict) or recorded.get("platform") != sys.platform:
+    recorded = state.get("domain") if _exact_dict(state) else None
+    if (not _exact_dict(recorded) or
+            type(recorded.get("platform")) is not str or
+            recorded["platform"] != sys.platform or
+            not all(type(v) is str for v in recorded.values())):
         return False
     try:
         current = observation_domain()
@@ -413,8 +465,8 @@ def endpoint_directory(domain):
 
 
 def valid_reservation_owner(owner):
-    return (isinstance(owner, dict) and set(owner) == {"data_dir", "generation", "store_id"} and
-            all(isinstance(v, str) and v.strip() and "\x00" not in v for v in owner.values()) and
+    return (_exact_dict(owner) and set(owner) == {"data_dir", "generation", "store_id"} and
+            all(type(v) is str and v.strip() and "\x00" not in v for v in owner.values()) and
             Path(owner["data_dir"]).is_absolute())
 
 
@@ -427,7 +479,7 @@ def reservation_owner(state):
 
 def reservation_identified(state):
     """The record names an admissible reservation root for its own domain."""
-    if not isinstance(state.get("domain"), dict):
+    if not _exact_dict(state) or not _exact_dict(state.get("domain")):
         return False
     try:
         reservation_directory(state)
@@ -439,11 +491,13 @@ def reservation_identified(state):
 def reservation_directory(state):
     # Existing launches name their original root; the ambient root is
     # only a default for new launches and orphan reservation inspection.
+    if not _exact_dict(state):
+        raise ServerError("invalid reservation domain")
     domain = state.get("domain")
-    if not isinstance(domain, dict):
+    if not _exact_dict(domain) or not _exact_witness_value(domain):
         raise ServerError("invalid reservation domain")
     raw = state.get("endpoint_directory")
-    if not isinstance(raw, str) or not raw or "\x00" in raw:
+    if type(raw) is not str or not raw or "\x00" in raw:
         raise ServerError("managed endpoint reservation root changed")
     try:
         os.fsencode(raw)
@@ -494,10 +548,12 @@ def reservations():
 
 
 def reserve_endpoints(state, *, admission_timeout=ADMISSION_TIMEOUT):
-    if type(state) is not dict:
+    if not _exact_dict(state):
         raise ServerError("invalid record server.json: expected object")
-    if not valid_ports(state.get("ports")):
+    raw_ports = state.get("ports")
+    if not valid_ports(raw_ports):
         raise ServerError("invalid reservation ports")
+    port_values = list(raw_ports.values())
     directory = reservation_directory(state)
     owner = reservation_owner(state)
     deadline = admission_deadline(admission_timeout)
@@ -518,7 +574,7 @@ def reserve_endpoints(state, *, admission_timeout=ADMISSION_TIMEOUT):
                 f"cannot lock reservation registry {safe_error_text(lock_path)}: "
                 f"{safe_error_text(exc)}") from exc
         records = endpoint_records(directory)
-        wanted = {str(port) for port in state["ports"].values()}
+        wanted = {str(port) for port in port_values}
         owned_ports = {port for port, previous in records.items() if previous == owner}
         if owned_ports and owned_ports != wanted:
             raise ServerError(f"launch generation {owner['generation']} already reserved different ports "
@@ -531,24 +587,28 @@ def reserve_endpoints(state, *, admission_timeout=ADMISSION_TIMEOUT):
             if previous != owner and previous["generation"] == owner["generation"]:
                 raise ServerError(f"launch generation {owner['generation']} already reserved by "
                                   f"{previous['data_dir']}; inspect its launch or reservations and reconcile before reuse")
-        for port in state["ports"].values():
+        for port in port_values:
             previous = records.get(str(port))
             if previous is not None and previous != owner:
                 # A missing or unreadable launch record is not a retirement.
                 raise ServerError(f"endpoint 127.0.0.1:{port} reserved by {previous['data_dir']}; "
                                   "inspect its launch or reservations and reconcile before reuse")
-        for port in state["ports"].values():
+        for port in port_values:
             records[str(port)] = owner
         atomic_json(directory / "owners.json", records)
 
 
 def valid_ports(ports):
-    return (isinstance(ports, dict) and set(ports) == set(PORTS) and
-            all(type(p) is int and 1 <= p <= 65535 for p in ports.values()) and
-            len(set(ports.values())) == len(PORTS))
+    if not _exact_dict(ports) or set(ports) != set(PORTS):
+        return False
+    values = list(ports.values())
+    return (all(type(p) is int and 1 <= p <= 65535 for p in values) and
+            len(set(values)) == len(PORTS))
 
 
 def endpoints_reserved(state):
+    if not _exact_dict(state):
+        return False
     try:
         directory = reservation_directory(state)
         owner = reservation_owner(state)
@@ -557,14 +617,16 @@ def endpoints_reserved(state):
         return False  # a malformed lifecycle record reserves nothing
     if not valid_ports(ports):
         return False
+    port_values = list(ports.values())
     # Damaged or unreadable owners.json must fail closed naming the file.
     records = endpoint_records(directory)
-    return all(records.get(str(port)) == owner for port in ports.values())
+    return all(records.get(str(port)) == owner for port in port_values)
 
 
 def _endpoint_record_identity(state):
-    record = (Path(state["data_dir"]) / "server.json"
-              if isinstance(state.get("data_dir"), str) and state["data_dir"].strip() and "\x00" not in state["data_dir"]
+    data_dir = state.get("data_dir")
+    record = (Path(data_dir) / "server.json"
+              if type(data_dir) is str and data_dir.strip() and "\x00" not in data_dir
               else "server.json")
     try:
         return reservation_directory(state), reservation_owner(state)
@@ -575,7 +637,7 @@ def _endpoint_record_identity(state):
 def release_endpoints(state, *, admission_timeout=ADMISSION_TIMEOUT, busy_as_error=True):
     # Caller holds the directory's exclusive lifecycle lease and has
     # established non-launch or termination. Never release another launch.
-    if type(state) is not dict:
+    if not _exact_dict(state):
         raise ServerError("invalid record server.json: expected object")
     deadline = admission_deadline(admission_timeout)
     if "endpoint_directory" not in state:
@@ -724,14 +786,15 @@ def endpoints(state):
 
 def require_launch_metadata(state, data=None):
     """Single structural owner for live/owned lifecycle record fields."""
-    is_dict = isinstance(state, dict)
+    is_dict = _exact_dict(state)
+    data_dir = state.get("data_dir") if is_dict else None
     record = (data / "server.json" if data is not None else
-              Path(state["data_dir"]) / "server.json"
-              if is_dict and isinstance(state.get("data_dir"), str) and state["data_dir"].strip()
+              Path(data_dir) / "server.json"
+              if type(data_dir) is str and data_dir.strip() and "\x00" not in data_dir
               else "server.json")
     if (not is_dict or not valid_ports(state.get("ports")) or
             not valid_pid(state.get("pid")) or
-            not all(isinstance(state.get(k), str) and state[k].strip()
+            not all(type(state.get(k)) is str and state[k].strip()
                     for k in ("version", "store_id", "data_dir", "log")) or
             type(state.get("provider_enabled")) is not bool):
         raise ServerError(f"invalid record {record}: missing or invalid launch metadata")
@@ -775,8 +838,8 @@ def healthy(state):
     # Readiness is meaningful only for the launch that reserved all four
     # endpoints before preflight. This excludes cooperating substitutions,
     # not arbitrary processes outside the reservation protocol.
-    version = state.get("version") if isinstance(state, dict) else None
-    if (not isinstance(version, str) or not version.strip() or
+    version = state.get("version") if _exact_dict(state) else None
+    if (type(version) is not str or not version.strip() or
             not same_domain(state) or not endpoints_reserved(state)):
         return False
     where = endpoints(state)
@@ -915,7 +978,7 @@ def reap_launched(pid, generation=None):
         launched = LAUNCHED.get(pid) if valid_pid(pid) else None
     if launched is not None:
         recorded = getattr(launched, "_cat_cafe_generation", None)
-        if recorded is not None and generation != recorded:
+        if recorded is not None and (type(generation) is not str or generation != recorded):
             return
         with contextlib.suppress(subprocess.TimeoutExpired):
             wait_launched(pid, launched, timeout=5)
@@ -933,12 +996,11 @@ def alive(pid, generation=_UNSET):
                 forget_launched(pid, launched)
                 # Manager-launched handles always carry _cat_cafe_generation;
                 # once reaped, never vouch for an untagged or other-generation query.
-                if recorded is None or (generation is not _UNSET and generation is not None and
-                                        generation == recorded):
+                if recorded is None or (type(generation) is str and generation == recorded):
                     return False
             elif not reaping:
                 same_gen = (recorded is None or generation is _UNSET or
-                            (generation is not None and generation == recorded))
+                            (type(generation) is str and generation == recorded))
                 if same_gen and launched.poll() is not None:
                     # Reaped just now from unreaped state under LAUNCHED_LOCK
                     # with no concurrent wait_launched: the OS could not have
@@ -967,8 +1029,8 @@ def linux_stat(pid):
 
 def generation_key(boot, ticks):
     """Admit the canonical Linux generation representation before comparison."""
-    if (not isinstance(boot, str) or not boot or boot != boot.strip() or
-            not isinstance(ticks, str) or not ticks.isascii() or not ticks.isdecimal() or
+    if (type(boot) is not str or not boot or boot != boot.strip() or
+            type(ticks) is not str or not ticks.isascii() or not ticks.isdecimal() or
             len(ticks) > 20 or (len(ticks) > 1 and ticks.startswith("0")) or
             int(ticks) > 2**64 - 1):
         return None
@@ -1002,7 +1064,7 @@ def linux_generation(pid, *, strict=False):
 def darwin_start_key(value):
     """Admit an LC_ALL=C TZ=UTC0 `ps -o lstart=` timestamp (valid Gregorian date
     and weekday, no trailing newline) and normalize spacing."""
-    if not isinstance(value, str) or not DARWIN_LSTART.fullmatch(value):
+    if type(value) is not str or not DARWIN_LSTART.fullmatch(value):
         return None
     normalized = " ".join(value.split())
     weekday, mon, day, _, year = normalized.split(" ")
@@ -1091,13 +1153,16 @@ def observe_identity(pid, generation=_UNSET):
 
 
 def same_process(current, witness):
+    if not (_exact_dict(current) and _exact_dict(witness) and
+            _exact_witness_value(current) and _exact_witness_value(witness)):
+        return False
     if sys.platform == "linux":
         # The generation (boot, start ticks) with cwd and argv identifies the
         # process; the executable path is provenance only, since moving,
         # replacing or deleting the cached binary changes it in procfs.
         current = {k: v for k, v in current.items() if k not in ("started", "exe")}
         witness = {k: v for k, v in witness.items() if k not in ("started", "exe")}
-    elif isinstance(current, dict) and isinstance(witness, dict):
+    else:
         cur_start = darwin_start_key(current.get("started"))
         wit_start = darwin_start_key(witness.get("started"))
         if cur_start is None or wit_start is None:
@@ -1108,13 +1173,16 @@ def same_process(current, witness):
 
 
 def recorded_generation(state, witness=None):
+    if not _exact_dict(state):
+        return None
     domain = state.get("domain")
     witness = state.get("process") if witness is None else witness
-    if (not isinstance(domain, dict) or domain.get("platform") != "linux" or
-            not isinstance(witness, dict)):
+    if (not _exact_dict(domain) or type(domain.get("platform")) is not str or
+            domain["platform"] != "linux" or type(domain.get("boot")) is not str or
+            not _exact_dict(witness)):
         return None
     key = generation_key(witness.get("boot"), witness.get("start_ticks"))
-    return key if key is not None and key[0] == domain.get("boot") else None
+    return key if key is not None and key[0] == domain["boot"] else None
 
 
 def generation_relation(state, *, strict=False):
@@ -1127,7 +1195,7 @@ def generation_relation(state, *, strict=False):
     if not valid_pid(state.get("pid")):
         return "unknown"
     current = linux_generation(state["pid"], strict=True) if strict else linux_generation(state["pid"])
-    if not isinstance(current, tuple) or len(current) != 2:
+    if type(current) is not tuple or len(current) != 2:
         if strict and current is not None:
             raise ServerError("process generation inspection failed; retain record")
         return "unknown"
@@ -1142,19 +1210,22 @@ def generation_relation(state, *, strict=False):
 
 
 def complete_process_witness(state, witness):
+    if not _exact_dict(state):
+        return False
     pid = state.get("pid")
-    if (not valid_pid(pid) or not isinstance(witness, dict) or
+    if (not valid_pid(pid) or not _exact_dict(witness) or
             type(witness.get("pgid")) is not int or witness["pgid"] != pid):
         return False
     if sys.platform == "linux":
         command = witness.get("command")
+        data_dir = state.get("data_dir")
         return (recorded_generation(state, witness) is not None and
-                isinstance(witness.get("exe"), str) and Path(witness["exe"]).is_absolute() and
-                isinstance(witness.get("cwd"), str) and witness["cwd"] == state.get("data_dir") and
-                isinstance(command, list) and bool(command) and bool(command[0]) and
-                all(isinstance(arg, str) for arg in command))
+                type(witness.get("exe")) is str and Path(witness["exe"]).is_absolute() and
+                type(witness.get("cwd")) is str and type(data_dir) is str and witness["cwd"] == data_dir and
+                type(command) is list and bool(command) and type(command[0]) is str and bool(command[0]) and
+                all(type(arg) is str for arg in command))
     return (darwin_start_key(witness.get("started")) is not None and
-            isinstance(witness.get("command"), str) and bool(witness["command"].strip()))
+            type(witness.get("command")) is str and bool(witness["command"].strip()))
 
 
 def ours(state):
@@ -1339,10 +1410,10 @@ def interrupted_launch_witness(state):
     exactly what start would have recorded. Absence proves nothing: a child
     between fork and exec does not carry the token yet.
     """
-    generation, binary = state.get("generation"), state.get("binary")
-    if (unsettled_mark(state) or not same_domain(state) or record_phase(state) != "starting" or
-            not isinstance(generation, str) or not generation.strip() or
-            not isinstance(binary, str) or not binary.strip() or "\x00" in binary or
+    generation, binary = (state.get("generation"), state.get("binary")) if _exact_dict(state) else (None, None)
+    if (not _exact_dict(state) or unsettled_mark(state) or not same_domain(state) or record_phase(state) != "starting" or
+            type(generation) is not str or not generation.strip() or
+            type(binary) is not str or not binary.strip() or "\x00" in binary or
             not Path(binary).is_absolute() or "pid" not in state or
             complete_process_witness(state, state.get("process"))):
         return None
@@ -1356,7 +1427,7 @@ def interrupted_launch_witness(state):
     elif valid_pid(pid):
         if has_process:
             proc = state["process"]
-            if (sys.platform != "linux" or not isinstance(proc, dict) or
+            if (sys.platform != "linux" or not _exact_dict(proc) or
                     set(proc) != {"boot", "start_ticks"}):
                 return None
             recorded = recorded_generation(state, proc)
@@ -1378,7 +1449,7 @@ def interrupted_launch_witness(state):
         if not complete_process_witness(trial, current):
             continue  # also requires a session leader (pgid == pid)
         command = current["command"]
-        if not (command[-1] == binary if isinstance(command, list) else
+        if not (command[-1] == binary if type(command) is list else
                 (command == escaped or command.endswith(" " + escaped))):
             continue
         if sys.platform == "linux" and recorded is not None and recorded_generation(trial, current) != recorded:
@@ -1400,7 +1471,7 @@ def superseded(state):
         if recorded is None:
             return False
         current = observe_identity(state["pid"], state.get("generation"))
-        observed = darwin_start_key(current.get("started")) if isinstance(current, dict) else None
+        observed = darwin_start_key(current.get("started")) if _exact_dict(current) else None
         return observed is not None and observed != recorded
     return generation_relation(state) == "different"
 
@@ -1408,12 +1479,13 @@ def superseded(state):
 def record_phase(state):
     """A record's phase: one reading everywhere (a record from before phases
     were recorded is running)."""
-    return state.get("phase", "running")
+    phase = state.get("phase", "running") if _exact_dict(state) else None
+    return phase if type(phase) is str else None
 
 
 def unsettled_mark(state):
     """Whether a record carries the unsettled mark settle_record writes."""
-    return isinstance(state.get("unsettled"), dict)
+    return _exact_dict(state) and _exact_dict(state.get("unsettled"))
 
 
 def is_reserving_intent(state):
@@ -1480,7 +1552,7 @@ def read_state(data):
     if state is not None:
         if state.get("data_dir") != str(data):
             raise ServerError(f"lifecycle record {data / 'server.json'} does not identify this data directory")
-        if "generation" in state and (not isinstance(state["generation"], str) or
+        if "generation" in state and (type(state["generation"]) is not str or
                                       not state["generation"].strip()):
             raise ServerError(f"invalid lifecycle generation in {data / 'server.json'}")
     return state
@@ -1507,7 +1579,7 @@ def store_identity(data, create=False):
     if record is None:
         raise ServerError(f"managed storage identity {path} is unavailable")
     identity = record.get("store_id")
-    if not isinstance(identity, str) or len(identity) != 32 or any(c not in "0123456789abcdef" for c in identity):
+    if type(identity) is not str or len(identity) != 32 or any(c not in "0123456789abcdef" for c in identity):
         raise ServerError(f"invalid managed storage identity in {path}")
     return identity
 
@@ -1528,11 +1600,12 @@ def managed_source(data, url, expected=None, *, check_health=True):
     if not state or not ours(state):
         raise ServerError("managed CAT Cafe source is not established")
     reserved, identity = owned_launch_integrity(state, data)
-    if (record_phase(state) != "running" or not reserved or
-            endpoints(state)["url"] != url.rstrip("/") or
+    normalized_url = (url[:-1] if url.endswith("/") else url) if type(url) is str else None
+    if (normalized_url is None or record_phase(state) != "running" or not reserved or
+            endpoints(state)["url"] != normalized_url or
             identity != state["store_id"] or (check_health and not healthy(state))):
         raise ServerError("managed CAT Cafe source is not established")
-    if expected is not None and state["store_id"] != expected:
+    if expected is not None and (type(expected) is not str or state["store_id"] != expected):
         raise ServerError("managed CAT Cafe storage identity changed")
     return state["store_id"]
 
@@ -1936,7 +2009,7 @@ def launch_remnants_unsettled(state):
     if is_reserving_intent(state):
         return False
     pgid, generation = state.get("pid"), state.get("generation")
-    has_gen = isinstance(generation, str) and bool(generation.strip())
+    has_gen = type(generation) is str and bool(generation.strip())
     if not has_gen and "endpoint_directory" in state:
         return True
     if not valid_pid(pgid):
@@ -1957,7 +2030,7 @@ def _end_launch_group_status(state):
         return True, False
     marked = unsettled_mark(state)
     pgid, generation = state.get("pid"), state.get("generation")
-    has_gen = isinstance(generation, str) and bool(generation.strip())
+    has_gen = type(generation) is str and bool(generation.strip())
     if not has_gen and ("endpoint_directory" in state or (marked and not valid_pid(pgid))):
         return False, False
     if not valid_pid(pgid) and not marked:
@@ -2136,7 +2209,7 @@ def same_darwin_start(state, *, strict=False):
     Enough for continued observation, never authority to signal."""
     witness = state.get("process")
     if (sys.platform != "darwin" or not in_process_domain(state, strict=strict) or
-            not isinstance(witness, dict) or
+            not _exact_dict(witness) or
             not valid_pid(state.get("pid"))):
         return False
     recorded = darwin_start_key(witness.get("started"))
@@ -2251,7 +2324,7 @@ def reconcile_orphan_locked(data, expected, reason, *, admission_timeout=ADMISSI
 def reconcile(data, reason, *, expected_record=None, expected_reservation=None,
               admission_timeout=ADMISSION_TIMEOUT):
     """Retire an exact predecessor on an explicit operator attestation."""
-    if not isinstance(reason, str) or not reason.strip():
+    if not _is_utf8_str(reason) or not reason.strip():
         raise ServerError("reconcile requires a reason")
     if ((expected_record is None) == (expected_reservation is None) or
             not valid_digest(expected_record if expected_record is not None else expected_reservation)):
@@ -2283,7 +2356,7 @@ def reconcile(data, reason, *, expected_record=None, expected_reservation=None,
         if observed == "owned":
             raise ServerError("server is owned and running; stop it instead of reconciling")
         pid, gen = state.get("pid"), state.get("generation")
-        has_gen = isinstance(gen, str) and bool(gen.strip())
+        has_gen = type(gen) is str and bool(gen.strip())
         if same_here:
             if observed != "stopped" and recorded_process_running(state, strict=True):
                 raise ServerError("recorded process generation still observable; retirement not established")
@@ -2292,7 +2365,8 @@ def reconcile(data, reason, *, expected_record=None, expected_reservation=None,
         if has_gen:
             recorded_domain = state.get("domain")
             if (sys.platform == "linux" and
-                    not (isinstance(recorded_domain, dict) and recorded_domain.get("platform") == "linux")):
+                    not (_exact_dict(recorded_domain) and type(recorded_domain.get("platform")) is str and
+                         recorded_domain["platform"] == "linux")):
                 try:
                     observation_domain()
                 except (OSError, ValueError, KeyError, TypeError, ServerError) as exc:
@@ -2421,13 +2495,17 @@ def _action_accepts_env(action):
 
 
 def _command_candidates(raw):
-    """Derive all reachable first-positional tokens directly from build_parser()._actions
-    without calling parse_known_args() or raising SystemExit.
+    """Derive all reachable first-positional tokens from build_parser() without
+    calling parse_known_args() or raising SystemExit.
 
-    Option-vs-positional classification follows argparse._parse_optional() (including
-    exact options, opt=value forms, abbreviations, negative numbers, and unmatched
-    tokens containing spaces). Ambiguous option prefixes branch over their matched
-    options' arities, and unknown single-token options without '=' branch over 0-or-1
+    Option-vs-positional classification delegates directly to the active
+    interpreter's parser._parse_optional() (handling exact options, opt=value
+    forms, single- and double-dash abbreviations, negative numbers, and tokens
+    containing spaces without duplicating CPython version differences). Ambiguous
+    long-option prefixes branch over matched arities and flag consumed `env` as
+    invalid; known short-option clusters consume no following token unless
+    `'-' + tok` prefixes a value-taking long option (such as `-http-port` or
+    `-health-port`); unknown single-token options without '=' branch over 0-or-1
     argument so typoed pre-command flags cannot mask `env`.
     """
     parser = build_parser()
@@ -2443,26 +2521,17 @@ def _command_candidates(raw):
                 long_opts[opt] = spec
             elif opt.startswith("-"):
                 short_opts[opt] = spec
-    neg_num = parser._negative_number_matcher
 
     def is_option(tok):
         if not tok.startswith("-") or tok == "-":
             return False
-        if tok == "--" or tok in long_opts or tok in short_opts:
+        if tok == "--":
             return True
-        if "=" in tok:
-            head = tok.partition("=")[0]
-            if head in long_opts or head in short_opts:
+        with contextlib.redirect_stderr(io.StringIO()):
+            try:
+                return parser._parse_optional(tok) is not None
+            except SystemExit:
                 return True
-        if tok.startswith("--"):
-            head = tok.partition("=")[0]
-            if any(k.startswith(head) for k in long_opts):
-                return True
-        elif tok[:2] in short_opts:
-            return True
-        if neg_num.match(tok) or " " in tok:
-            return False
-        return True
 
     def tag(tok):
         return tok if tok in commands else ""
@@ -2510,7 +2579,7 @@ def _command_candidates(raw):
                     if can_take:
                         if raw[i + 1] == "env":
                             consumed_env = True
-                            if matches and all(not long_opts[m][1] for m in matches if long_opts[m][0]):
+                            if matches:
                                 consumed_env_invalid = True
                         states[i + 2].update(cur)
                     else:
@@ -2527,6 +2596,13 @@ def _command_candidates(raw):
                     states[i + 2].update(cur)
                 else:
                     states[i + 1].update(cur)
+            elif tok[:2] in short_opts:
+                states[i + 1].update(cur)
+                if ("=" not in tok and can_take and not short_opts[tok[:2]][0] and
+                        any(k.startswith("-" + tok) and long_opts[k][0] for k in long_opts)):
+                    if raw[i + 1] == "env":
+                        consumed_env = True
+                    states[i + 2].update(cur)
             else:
                 states[i + 1].update(cur)
                 if "=" not in tok and can_take:

@@ -665,7 +665,7 @@ class Tests(unittest.TestCase):
             with self.subTest(status=status, data=data):
                 decision = cat_cafe.admit_observation(
                     {"operation": "jobs.get", "status": status, "data": data}, args, "read")
-                self.assertEqual(decision["contract"], "cat-cafe.observation/v15")
+                self.assertEqual(decision["contract"], "cat-cafe.observation/v16")
                 self.assertEqual(decision.get("status_inconsistent", False), not consistent)
         # Contract v7: only the job operations take the postcondition, and
         # only as a non-empty string; elsewhere no status is derived.
@@ -1278,7 +1278,7 @@ class Tests(unittest.TestCase):
                 {"operation": "jobs.get", "status": "acquired",
                  "capture": cat_cafe.Capture(body, True, 200).evidence()},
                 {"job_id": "j"}, "read")
-            self.assertEqual(dec["contract"], "cat-cafe.observation/v15")
+            self.assertEqual(dec["contract"], "cat-cafe.observation/v16")
             self.assertEqual(dec["measurement_projection"]["metrics"]["tone"]["status"], "invalid")
         ok_body = b'{"id":"j","status":"completed","scores":[{"metric_name":"tone","score_type":"categorical","label":"good"}]}'
         ok_proj = cat_cafe.measurement_projection("jobs.get", {"id": "j", "status": "completed"},
@@ -1537,7 +1537,7 @@ class Tests(unittest.TestCase):
              "paid_or_compute", "response data does not establish effect non-execution"),
         ):
             dec = cat_cafe.admit_observation(env, {}, eff)
-            self.assertEqual(dec["contract"], "cat-cafe.observation/v15")
+            self.assertEqual(dec["contract"], "cat-cafe.observation/v16")
             self.assertTrue(dec.get("status_inconsistent"), (env, eff, dec))
             self.assertRegex(dec.get("status_reason", ""), reason_pat)
             self.assertNotIn("collection_encoding", dec)
@@ -1551,7 +1551,7 @@ class Tests(unittest.TestCase):
             ({"operation": "jobs.submit", "status": "effect_unknown", "data": {"id": "j"}}, "paid_or_compute"),
         ):
             self.assertEqual(cat_cafe.admit_observation(env, {}, eff),
-                             {"contract": "cat-cafe.observation/v15"})
+                             {"contract": "cat-cafe.observation/v16"})
 
 
     def test_epoch7_regressions(self):
@@ -1642,7 +1642,7 @@ class Tests(unittest.TestCase):
              "read or local operation does not report rejected"),
         ):
             dec = cat_cafe.admit_measurement(env)
-            self.assertEqual(dec["contract"], "cat-cafe.observation/v15")
+            self.assertEqual(dec["contract"], "cat-cafe.observation/v16")
             self.assertTrue(dec.get("status_inconsistent"), (env, dec))
             self.assertRegex(dec.get("status_reason", ""), pat)
             dec["status_reason"].encode("utf-8")
@@ -2023,6 +2023,116 @@ class Tests(unittest.TestCase):
             already_interpreted=True,
         )
         self.assertTrue(bad_scores.get("status_inconsistent"))
+
+    def test_epoch10_regressions(self):
+        import cat_cafe
+        from unittest import mock
+
+        class StrSub(str):
+            pass
+
+        class FalsyStr(str):
+            def __bool__(self):
+                return False
+
+        class FalsyDict(dict):
+            def __bool__(self):
+                return False
+
+        class Boom:
+            def __bool__(self):
+                raise RuntimeError("boom")
+
+        # 1. Direct interpret/derive_status reject non-exact/non-JSON/surrogate evaluators.test error
+        #    and derive_status revision_id while preserving valid exact JSON values and NumericLexeme.
+        for bad_err in (FalsyStr("fatal"), StrSub("\ud800"), FalsyDict({"k": 1}),
+                        {"msg": "\ud800"}, float("nan"), Boom()):
+            with self.assertRaisesRegex(RemoteError, "unrecognized evaluator error"):
+                cat_cafe.interpret("evaluators.test", {
+                    "error": bad_err,
+                    "scores": [{"metric_name": "m", "score_type": "binary", "score": 1}],
+                })
+            with self.assertRaisesRegex(RemoteError, "unrecognized evaluator error"):
+                cat_cafe.derive_status("evaluators.test", {
+                    "error": bad_err,
+                    "scores": [{"metric_name": "m", "score_type": "binary", "score": 1}],
+                }, {})
+        self.assertEqual(
+            cat_cafe.interpret("evaluators.test", {"error": cat_cafe.NumericLexeme("0"), "scores": []}),
+            "inconclusive",
+        )
+        self.assertEqual(
+            cat_cafe.interpret("evaluators.test", {"error": cat_cafe.NumericLexeme("1"), "scores": []}),
+            "measurement_failed",
+        )
+        for bad_rev in (StrSub("\ud800"), StrSub("r1"), float("nan"), object()):
+            with self.assertRaisesRegex(RemoteError, "invalid revision_id encoding"):
+                cat_cafe.derive_status("jobs.get", {"id": "j", "status": "pending", "revision_id": bad_rev},
+                                       {"job_id": "j", "expected_revision_id": "r1"})
+        self.assertEqual(
+            cat_cafe.derive_status("jobs.get", {"id": "j", "status": "pending", "revision_id": 123},
+                                   {"job_id": "j", "expected_revision_id": "r1"}),
+            "measurement_mismatch",
+        )
+
+        # 2. _operation_name rejects __class__-spoofing non-strings cleanly without TypeError.
+        spoof = mock.Mock(spec=str)
+        self.assertIsNone(cat_cafe._operation_name(spoof))
+        with self.assertRaisesRegex(ContractError, "unknown operation"):
+            cat_cafe.describe(spoof)
+        self.assertIsNone(cat_cafe.measurement_projection(spoof, {}, None))
+        with self.assertRaises(RemoteError):
+            cat_cafe.interpret(spoof, {})
+
+        # 3. Capture.evidence enforces exact bool complete and int|None http_status.
+        for bad_cap in (
+            cat_cafe.Capture(b"{}", complete="yes", http_status=200),
+            cat_cafe.Capture(b"{}", complete=1, http_status=200),
+            cat_cafe.Capture(b"{}", complete=True, http_status=True),
+            cat_cafe.Capture(b"{}", complete=True, http_status="200"),
+            cat_cafe.Capture(b"{}", complete=True, http_status=object()),
+        ):
+            with self.assertRaises(ContractError):
+                bad_cap.evidence()
+
+        # 4. _decode_admitted requires exact str pure-JSON valid plan shape (no bytes/bytearray/KeyError/TypeError).
+        local_snap = authorized(plan("calibrate.binary", {"cases": []}), None).snapshot
+        for bad_snap in (
+            local_snap.encode("utf-8"),
+            bytearray(local_snap.encode("utf-8")),
+            "null",
+            "[]",
+            "{}",
+            '{"operation":"calibrate.binary","effect":"local","data":"\\ud800"}',
+            '{"operation":"unknown.op","effect":"read","method":"GET","path":"/","origin":"http://127.0.0.1:9","query":{},"body":null,"scope":{},"effective":{}}',
+            '{"body":null,"effect":"read","effective":{},"method":"DELETE","operation":"evaluators.list","origin":"http://127.0.0.1:9","path":"/api/v1/workspaces/w/projects/p/evaluators","query":{},"scope":{"project":"p","workspace":"w"}}',
+            " " + local_snap,
+        ):
+            with self.assertRaises(ContractError):
+                cat_cafe.acquire(cat_cafe.Admitted(bad_snap), None)
+            with self.assertRaises(ContractError):
+                cat_cafe.send(cat_cafe.Admitted(bad_snap), None)
+
+        # 5. validate rejects lone surrogates directly on string fields.
+        with self.assertRaisesRegex(ContractError, "valid Unicode"):
+            cat_cafe.validate("\ud800", {"type": "string"})
+
+        # 6. rules.preview / rules.backfill reject case-variant dry_run keys.
+        client = Client("http://127.0.0.1:9", "w", "p")
+        base_body = {"from": "2026-01-01T00:00:00Z", "to": "2026-01-02T00:00:00Z", "limit": 10}
+        for op_name, key, val in (
+            ("rules.backfill", "Dry_Run", True),
+            ("rules.backfill", "DRY_RUN", False),
+            ("rules.preview", "DRY_RUN", False),
+            ("rules.preview", "Dry_Run", True),
+        ):
+            with self.assertRaisesRegex(ContractError, "omit dry_run"):
+                plan(op_name, {"rule_id": "r1", "body": {**base_body, key: val}}, client)
+
+        # 7. jobs.submit rejects wrapper-only expected_revision_id inside body.
+        for key in ("expected_revision_id", "Expected_Revision_Id"):
+            with self.assertRaisesRegex(ContractError, "top-level wrapper postcondition"):
+                plan("jobs.submit", {"body": {"trace_id": "t1", key: "rev-1"}}, client)
 
 
 if __name__ == "__main__":

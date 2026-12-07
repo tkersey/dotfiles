@@ -1283,7 +1283,7 @@ class ContractTests(unittest.TestCase):
                 db.execute("UPDATE journal SET interpretation=? WHERE revision=3",(cli.encode(record),))
             self.assertEqual(cli.stored(path),view)
             with patch.object(cli,"INTERPRETATION_CONTRACT","cat-cafe.observation/v99"):
-                with self.assertRaisesRegex(ValueError,"interpreted under 'cat-cafe.observation/v15'; "
+                with self.assertRaisesRegex(ValueError,"interpreted under 'cat-cafe.observation/v16'; "
                                                        "this version replays only cat-cafe.observation/v99"):
                     cli.stored(path)
             self.assertEqual(cli.receipts(path)["receipts"][0]["id"],pending["receipt_id"])
@@ -3267,7 +3267,7 @@ class ContractTests(unittest.TestCase):
                      "request": {"type": "cat", "key": "cat:e", "operation": "evaluators.list", "arguments": {}},
                      "binding": {"effect": "read", "scope": SCOPE, "authorization": None}}
         for bad_code in (503, 500, 401, 302, None, True, "200"):
-            cap_bad = self.cat.Capture(b"null", True, bad_code).evidence()
+            cap_bad = {**self.cat.Capture(b"null", True, 200).evidence(), "http_status": bad_code}
             env_bad = cli.encode({"operation": "evaluators.list", "scope": {"workspace": "w", "project": "p"},
                                   "status": "acquired", "capture": cap_bad})
             interp = {"contract": cli.INTERPRETATION_CONTRACT,
@@ -3673,6 +3673,138 @@ class ContractTests(unittest.TestCase):
         with self.assertRaises(ValueError) as cm_bad_scope:
             cli.prepare_cat_cafe(bad_scope_mod, "run-e9", "1.0", req, None)
         self.assertNotIn("decline", str(cm_bad_scope.exception))
+
+    def test_epoch10_regressions(self):
+        import types
+        from unittest.mock import ANY
+
+        class DictSub(dict):
+            pass
+
+        class StrSub(str):
+            pass
+
+        class HashEvilStr(str):
+            def __hash__(self):
+                return str.__hash__(self)
+            def __eq__(self, other):
+                return True
+            def __ne__(self, other):
+                return False
+
+        sha_interp = "a" * 64
+        env_meas = cli.encode({"operation": "jobs.get", "scope": {"workspace": "w", "project": "p"},
+                               "status": "acquired",
+                               "capture": self.cat.Capture(b'{"id":"j","status":"completed","scores":[]}', True, 200).evidence()})
+        item_meas = {"request": {"type": "c", "key": "c:1", "operation": "jobs.get",
+                                 "arguments": {"job_id": "j"}},
+                     "binding": {"effect": "read", "scope": dict(SCOPE), "authorization": None,
+                                 "interpreter_sha256": sha_interp}}
+        base_meas = {"contract": cli.INTERPRETATION_CONTRACT,
+                     "envelope_sha256": cli.evidence_ref(env_meas)["sha256"],
+                     "interpreter_sha256": sha_interp,
+                     "expected_interpreter_sha256": sha_interp,
+                     "observed_status": "unverified_measurement",
+                     "data_from_capture": True}
+
+        # 1. cat_observation rejects empty/whitespace-only reason markers.
+        for blank in ("", "   "):
+            with self.assertRaisesRegex(ValueError, "projection_rejected"):
+                cli.cat_observation(item_meas, env_meas, {**base_meas, "projection_rejected": blank})
+            with self.assertRaisesRegex(ValueError, "status_reason"):
+                cli.cat_observation(item_meas, env_meas, {
+                    **base_meas, "observed_status": "failed", "status_inconsistent": True, "status_reason": blank,
+                })
+            with self.assertRaisesRegex(ValueError, "observed_error"):
+                cli.cat_observation(item_meas, env_meas, {
+                    **base_meas, "observed_status": "failed", "observed_error": blank,
+                })
+
+        # 2. capture_integrity rejects tuples, int keys, surrogate pairs, subclasses, surrogate keys, and deep nesting.
+        cap_list = self.cat.Capture(b"[1,2]", True, 200).evidence()
+        cap_obj = self.cat.Capture(b'{"1":2}', True, 200).evidence()
+        cap_astral = self.cat.Capture('"\U0001f600"'.encode("utf-8"), True, 200).evidence()
+        self.assertFalse(cli.capture_integrity({"capture": cap_list, "data": (1, 2)}))
+        self.assertFalse(cli.capture_integrity({"capture": cap_obj, "data": {1: 2}}))
+        self.assertFalse(cli.capture_integrity({"capture": cap_astral, "data": "\ud83d\ude00"}))
+        self.assertFalse(cli.capture_integrity({"capture": cap_obj, "data": DictSub({"1": 2})}))
+        self.assertFalse(cli.capture_integrity({"capture": cap_list, "\ud800": 1}))
+        deep = 1
+        for _ in range(1300):
+            deep = [deep]
+        self.assertFalse(cli.capture_integrity({"capture": self.cat.Capture(b"1", True, 200).evidence(), "data": deep}))
+
+        # 3. Direct cat_observation runs require_admitted on interpretation and unaliases projection & scope.
+        cap_sha = self.cat.Capture(b'{"id":"j","status":"completed","scores":[]}', True, 200).evidence()["sha256"]
+        for bad_interp in (
+            {**base_meas, "projection_rejected": "bad \ud800"},
+            {**base_meas, "projection_rejected": "ok", "\ud800": 1},
+            {**base_meas, "measurement_projection": {"source": "capture", "capture_sha256": cap_sha, "x": (1, 2)}},
+            {**base_meas, "measurement_projection": {"source": "capture", "capture_sha256": cap_sha, "x": 1.5}},
+            {**base_meas, "measurement_projection": {"source": "capture", "capture_sha256": cap_sha, "x": 2**80}},
+            {**base_meas, "measurement_projection": {"source": "capture", "capture_sha256": cap_sha, "x": "\ud83d\ude00"}},
+            {**base_meas, "measurement_projection": {"source": "capture", "capture_sha256": cap_sha, "x": deep}},
+        ):
+            with self.assertRaises(ValueError):
+                cli.cat_observation(item_meas, env_meas, bad_interp)
+        proj = {"source": "capture", "capture_sha256": cap_sha}
+        res, summ = cli.cat_observation(item_meas, env_meas, {**base_meas, "measurement_projection": proj})
+        proj["tampered"] = True
+        item_meas["binding"]["scope"]["project"] = "tampered"
+        self.assertNotIn("tampered", res["measurement_projection"])
+        self.assertEqual(summ["measurement_projection"]["sha256"], cli.digest(res["measurement_projection"]))
+        self.assertEqual(res["scope"]["project"], SCOPE["project"])
+
+        # 4. prepare_cat_cafe: single scope path, non-null remote client/scope, unbound effectful byte budget,
+        #    and direct request admission (operation exact str, scope validation, local null scope).
+        scope_b = {**SCOPE, "project": "much-longer-project-name"}
+        req_r = {"type": "c", "key": "c:1", "operation": "traces.get", "arguments": {"trace_id": "t"}}
+        req_r_scoped = {**req_r, "scope": scope_b}
+        req_eff = {"type": "c", "key": "c:1", "operation": "scores.record", "arguments": {"body": {"trace_id": "t"}}}
+        auth_b = {"run": "r1", "occurrence": "1.0", "operation": "scores.record",
+                  "scope": scope_b, "arguments": {"body": {"trace_id": "t"}}}
+
+        def make_mod(*, client_fn=lambda: object(), scope_fn=lambda c: scope_b, plan_fn=None):
+            return types.SimpleNamespace(
+                INTERPRETATION_CONTRACT=cli.INTERPRETATION_CONTRACT,
+                __gamelan_source_sha256__=sha_interp,
+                ContractError=self.cat.ContractError,
+                describe=lambda op: {"effect": cli.CAT_EFFECTS[op]},
+                Client=types.SimpleNamespace(from_env=client_fn),
+                scope_of=scope_fn,
+                plan=plan_fn or (lambda op, args, client: (_ for _ in ()).throw(self.cat.ContractError("request exceeds byte budget"))),
+                authorized=lambda prep, cb: prep,
+            )
+
+        with self.assertRaisesRegex(ValueError, "not both"):
+            cli.prepare_cat_cafe(make_mod(), "r1", "1.0", req_r, None, default_scope=SCOPE, cat_scopes=[])
+        with self.assertRaisesRegex(ValueError, "admit the default CAT Cafe scope"):
+            cli.prepare_cat_cafe(make_mod(), "r1", "1.0", req_r_scoped, None, default_scope=None, has_explicit_scope=True)
+
+        # None client or None scope from custom module on remote op fails without permanent-decline advice.
+        for bad_mod in (make_mod(client_fn=lambda: None), make_mod(scope_fn=lambda c: None)):
+            for rq in (req_r, req_r_scoped):
+                with self.assertRaises(ValueError) as cm:
+                    cli.prepare_cat_cafe(bad_mod, "r1", "1.0", rq, None, cat_scopes=[scope_b])
+                self.assertNotIn("decline", str(cm.exception))
+
+        # Unbound run (cat_scopes=[]) effectful byte-budget rejection with matching authorization does NOT advise decline.
+        with self.assertRaises(ValueError) as cm_eff:
+            cli.prepare_cat_cafe(make_mod(), "r1", "1.0", req_eff, auth_b, cat_scopes=[])
+        self.assertIn("byte budget", str(cm_eff.exception))
+        self.assertNotIn("decline", str(cm_eff.exception))
+
+        # Local op with explicit scope: None is rejected; wildcard ANY scope and subclass operation rejected.
+        req_local_null_scope = {"type": "c", "key": "c:1", "operation": "calibrate.binary",
+                                "arguments": {"cases": []}, "scope": None}
+        with self.assertRaisesRegex(ValueError, "local operation has no remote scope"):
+            cli.prepare_cat_cafe(make_mod(), "r1", "1.0", req_local_null_scope, None, cat_scopes=[])
+        with self.assertRaises(ValueError):
+            cli.prepare_cat_cafe(make_mod(), "r1", "1.0", {**req_r, "scope": ANY}, None, cat_scopes=[scope_b])
+        with self.assertRaisesRegex(ValueError, "invalid CAT Cafe operation name"):
+            cli.prepare_cat_cafe(make_mod(), "r1", "1.0", {**req_r, "operation": HashEvilStr("traces.get")}, None)
+        with self.assertRaisesRegex(ValueError, "invalid CAT Cafe operation name"):
+            cli.prepare_cat_cafe(make_mod(), "r1", "1.0", {**req_r, "operation": StrSub("traces.get")}, None)
 
     def test_parser(self):
         for text in ('{"a":1,"a":2}', '{"a":1.0}', '{"a":9223372036854775808}'):

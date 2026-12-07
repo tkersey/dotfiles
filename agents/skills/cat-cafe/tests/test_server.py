@@ -3896,6 +3896,182 @@ class ServerTests(unittest.TestCase):
             with self.assertRaisesRegex(server.ServerError, "expected object"):
                 server.release_endpoints(bad_state)
 
+    def test_epoch10_regressions(self):
+        from unittest import mock
+
+        class EvilEqStr(str):
+            def __eq__(self, other):
+                return True
+            def __ne__(self, other):
+                return False
+            def rstrip(self, chars=None):
+                return self
+
+        class GhostKey(str):
+            def __eq__(self, other):
+                return False
+            def __ne__(self, other):
+                return True
+            def __hash__(self):
+                return str.__hash__(self)
+
+        class SelfStripStr(str):
+            def strip(self, chars=None):
+                return "nonblank"
+
+        class FakeSplitLstart(str):
+            def split(self, sep=None, maxsplit=-1):
+                return ["Mon", "Jan", "1", "00:00:00", "2024"]
+
+        class EvilFloat(float):
+            def __lt__(self, other):
+                return False
+            def __le__(self, other):
+                return True
+            def __gt__(self, other):
+                return True
+            def __ge__(self, other):
+                return True
+
+        class DictSub(dict):
+            pass
+
+        # 1. CLI _command_candidates / main parity on ambiguous long prefixes,
+        #    non-long-prefix -h clusters, and CPython 3.13+ single-dash '-=...' space tokens.
+        for amb_raw in (
+            ["--help", "--a", "env"],
+            ["-h", "--a", "env"],
+            ["--help", "--expected", "env"],
+            ["-h", "--expected", "env"],
+            ["--a", "env", "--"],
+            ["--expected", "env", "--"],
+        ):
+            with self.subTest(amb_raw=amb_raw):
+                out = io.StringIO()
+                with contextlib.redirect_stdout(out), contextlib.redirect_stderr(io.StringIO()):
+                    self.assertEqual(server.main(amb_raw), 2)
+                self.assertEqual(out.getvalue(), "false\n")
+
+        # Ambiguous prefix before explicit non-env subcommand stays outside env_boundary.
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(io.StringIO()):
+            with self.assertRaises(SystemExit) as cm:
+                server.main(["--a", "env", "status"])
+        self.assertEqual(cm.exception.code, 2)
+        self.assertEqual(out.getvalue(), "")
+
+        # Known 0-arg short-option clusters that do not prefix a value-taking long option
+        # do not swallow 'status' in front of 'env'.
+        for cluster_status in (["-hx", "status", "env"], ["-h ", "status", "env"]):
+            with self.subTest(cluster_status=cluster_status):
+                self.assertEqual(server.invoked_command(cluster_status), "status")
+                with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+                    with self.assertRaises(SystemExit) as expected_cm:
+                        server.build_parser().parse_known_args(cluster_status)
+                out = io.StringIO()
+                with contextlib.redirect_stdout(out), contextlib.redirect_stderr(io.StringIO()):
+                    with self.assertRaises(SystemExit) as actual_cm:
+                        server.main(cluster_status)
+                self.assertEqual(actual_cm.exception.code, expected_cm.exception.code)
+
+        # Single-dash '-=...' tokens containing spaces track active interpreter argparse._parse_optional.
+        parser = server.build_parser()
+        with contextlib.redirect_stderr(io.StringIO()):
+            try:
+                dash_eq_is_opt = parser._parse_optional("-=a b") is not None
+            except SystemExit:
+                dash_eq_is_opt = True
+        for raw_eq in (["-=a b", "env"], ["-h", "-=a b", "env"], ["--data-dir", "env", "-=a b"]):
+            with self.subTest(raw_eq=raw_eq, dash_eq_is_opt=dash_eq_is_opt):
+                out = io.StringIO()
+                with contextlib.redirect_stdout(out), contextlib.redirect_stderr(io.StringIO()):
+                    if dash_eq_is_opt:
+                        self.assertEqual(server.main(raw_eq), 2)
+                        self.assertEqual(out.getvalue(), "false\n")
+                    else:
+                        with self.assertRaises(SystemExit):
+                            server.main(raw_eq)
+        self.assertEqual(
+            server.invoked_command(["-=a b", "env"]),
+            "env" if dash_eq_is_opt else None,
+        )
+        self.assertEqual(
+            server.invoked_command(["-=a b", "status"]),
+            "status" if dash_eq_is_opt else None,
+        )
+
+        # 2. Reservation validators enforce exact built-in dict/str types, exact keys, and single read.
+        with tempfile.TemporaryDirectory() as td:
+            ep_dir = Path(td) / "endpoint-reservations" / server.network_domain_key({"platform": sys.platform})
+            ports_a = {"http": 43001, "otlp_grpc": 43002, "otlp_http": 43003, "health": 43004}
+            victim = {
+                "data_dir": str(Path(td) / "victim"),
+                "generation": "gen-victim",
+                "store_id": "a" * 32,
+                "domain": {"platform": sys.platform},
+                "endpoint_directory": str(ep_dir),
+                "ports": ports_a,
+            }
+            server.reserve_endpoints(victim)
+            impostor = {
+                **victim,
+                "data_dir": EvilEqStr(str(Path(td) / "attacker")),
+                "generation": EvilEqStr("gen-atk"),
+                "store_id": EvilEqStr("b" * 32),
+            }
+            self.assertFalse(server.valid_reservation_owner({k: impostor[k] for k in ("data_dir", "generation", "store_id")}))
+            self.assertFalse(server.valid_ports(DictSub(ports_a)))
+            self.assertFalse(server.endpoints_reserved(impostor))
+            with self.assertRaises(server.ServerError):
+                server.reserve_endpoints(impostor)
+            with self.assertRaises(server.ServerError):
+                server.release_endpoints(impostor)
+            ghost_state = {GhostKey("endpoint_directory"): str(ep_dir), "data_dir": victim["data_dir"]}
+            with self.assertRaises(server.ServerError):
+                server.release_endpoints(ghost_state)
+            self.assertTrue(server.endpoints_reserved(victim))
+            server.release_endpoints(victim)
+            self.assertFalse(server.endpoints_reserved(victim))
+
+        # 3. managed_source rejects non-str/subclass url and expected and multi-slash URLs.
+        with tempfile.TemporaryDirectory() as td:
+            data = Path(td).resolve()
+            fake_state = {
+                "phase": "running",
+                "data_dir": str(data),
+                "store_id": "a" * 32,
+                "ports": {"http": 43101, "otlp_grpc": 43102, "otlp_http": 43103, "health": 43104},
+            }
+            with (
+                mock.patch.object(server, "read_state", return_value=fake_state),
+                mock.patch.object(server, "ours", return_value=True),
+                mock.patch.object(server, "owned_launch_integrity", return_value=(True, "a" * 32)),
+            ):
+                self.assertEqual(server.managed_source(data, "http://127.0.0.1:43101", "a" * 32, check_health=False), "a" * 32)
+                self.assertEqual(server.managed_source(data, "http://127.0.0.1:43101/", "a" * 32, check_health=False), "a" * 32)
+                for bad_url in (None, 123, "http://127.0.0.1:43101///", EvilEqStr("http://127.0.0.1:9999")):
+                    with self.assertRaises(server.ServerError):
+                        server.managed_source(data, bad_url, "a" * 32, check_health=False)
+                for bad_exp in (123, EvilEqStr("b" * 32)):
+                    with self.assertRaises(server.ServerError):
+                        server.managed_source(data, "http://127.0.0.1:43101", bad_exp, check_health=False)
+
+        # 4. reconcile rejects str-subclass whitespace and lone-surrogate reasons.
+        for bad_reason in (SelfStripStr("   "), "\ud800", "bad \udcff"):
+            with self.assertRaisesRegex(server.ServerError, "reconcile requires a reason"):
+                server.reconcile("/tmp/unused", bad_reason, expected_record="0" * 64)
+
+        # 5. generation_key, darwin_start_key, validate_timeout, same_process_domain reject subclasses.
+        self.assertIsNone(server.generation_key(EvilEqStr("boot"), "1"))
+        self.assertIsNone(server.generation_key("boot", EvilEqStr("1")))
+        self.assertIsNone(server.darwin_start_key(FakeSplitLstart("Mon Feb 31 00:00:00 2024")))
+        with self.assertRaises(server.ServerError):
+            server.validate_timeout(EvilFloat(-999.0), "timeout")
+        self.assertFalse(server.same_process_domain({"domain": {"platform": EvilEqStr("other")}}))
+        ts = "Thu Jan  1 00:00:00 1970"
+        self.assertFalse(server.same_process({"pgid": 1, "started": ts, "command": "/bin/c"},
+                                             {"pgid": True, "started": ts, "command": "/bin/c"}))
+
 
 if __name__ == "__main__":
     unittest.main()
