@@ -6,11 +6,12 @@ import {dirname, resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+const findingRulesPath = '../consilium/references/finding-cross-review.md';
 const paths = ['SKILL.md', 'construction.md', 'architecture.md', 'counterexamples.md', 'agents/openai.yaml',
   'review-closeout.md', 'references/review-contract.md',
   'references/review-contract.json', 'references/closure.md', 'recurrence.md',
   '../universalist/references/claim-appropriate-proof.md', '../consilium/SKILL.md',
-  '../consilium/references/transports.md', '../ship/existing-publication.md', '../ship/references/ship-record.md', 'tests/construction-comparison.md'];
+  findingRulesPath, '../consilium/references/transports.md', '../ship/existing-publication.md', '../ship/references/ship-record.md', 'tests/construction-comparison.md'];
 const sources = Object.fromEntries(paths.map(path =>
   [path, readFileSync(resolve(root, path), 'utf8')]));
 const hash = source => createHash('sha256').update(source).digest('hex');
@@ -167,7 +168,9 @@ function check(src) {
   assert.equal(consilium.finding_admission_ref, 'agents/skills/consilium/SKILL.md#' + crossReview);
   assert(panelSource.includes('(#' + crossReview + ')'));
   assert(section(src['review-closeout.md'], 'Consilium review').includes('(' + panelPath + '#' + crossReview + ')'));
-  const ballot = section(src[panelPath], 'Actuating finding cross-review');
+  const ballotRoute = section(src[panelPath], 'Actuating finding cross-review');
+  assert(ballotRoute.includes('(references/finding-cross-review.md)'), 'missing finding cross-review rules');
+  const ballot = src[findingRulesPath];
   const rows = [...ballot.matchAll(/^\| (\d+) \| (\d+) \| (\d+) \|$/gm)]
     .map(match => match.slice(1).map(Number));
   assert.deepEqual(rows.map(([seats]) => seats).sort(), [2, 3]);
@@ -303,10 +306,10 @@ function check(src) {
 
 check(sources);
 const mutations = [
-  ['sole reporter admits a finding', '../consilium/SKILL.md', '| 3 | 3 | 2 |', '| 3 | 3 | 1 |'],
-  ['early majority skips the second peer', '../consilium/SKILL.md', '| 3 | 3 | 2 |', '| 3 | 2 | 2 |'],
-  ['two-seat split admits a finding', '../consilium/SKILL.md', '| 2 | 2 | 2 |', '| 2 | 2 | 1 |'],
-  ['one blocker escalates a confirmed advisory', '../consilium/SKILL.md', 'only when a majority also supports that severity', 'when any reviewer raises that severity'],
+  ['sole reporter admits a finding', findingRulesPath, '| 3 | 3 | 2 |', '| 3 | 3 | 1 |'],
+  ['early majority skips the second peer', findingRulesPath, '| 3 | 3 | 2 |', '| 3 | 2 | 2 |'],
+  ['two-seat split admits a finding', findingRulesPath, '| 2 | 2 | 2 |', '| 2 | 2 | 1 |'],
+  ['one blocker escalates a confirmed advisory', findingRulesPath, 'only when a majority also supports that severity', 'when any reviewer raises that severity'],
   ['two sessions from one family can close', '../consilium/SKILL.md', 'len(active_families) >= 2', 'len(active_families) >= 1'],
   ['requires a third family for a two-seat panel', '../consilium/SKILL.md', 'len(active_families) >= 2', 'len(active_families) >= 3'],
   ['panel bypasses shared quorum', '../consilium/SKILL.md', 'Enter it only with [cross-family quorum]', 'Ignore [cross-family quorum]'],
