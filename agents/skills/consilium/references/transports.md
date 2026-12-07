@@ -130,7 +130,8 @@ the edit-pass `denyWrite` and these three lines changed:
 ## Codex CLI (`codex`)
 
 ```bash
-# Run inside a script or shell function (do not paste raw `exit 1` into an interactive shell).
+# Keep the scratch directory and preflight exits local to this launch.
+(
 # Resolve host-side tooling outside the checkout. Subject-scoped Codex calls below select $repo.
 cd "$scratch" || exit 1
 tmp_phys=$(cd "${TMPDIR:-/tmp}" && pwd -P)
@@ -163,6 +164,7 @@ printf '%s' "$verified_json" | jq -e --argjson orig "$mcp_json" '
 ' >/dev/null || exit 1
 
 # Build a :minimal allowlist profile (deduplicated realpaths; fails closed on grant/deny overlap).
+# Expand optional arrays safely under nounset on macOS Bash 3.2.
 # Edit pass: pass mode=rw (grants $repo="write", keeps $repo/.git, $git_dir, $git_common="read").
 ro_fs=$(uv run --no-project python -c '
 import json, os, sys
@@ -193,7 +195,7 @@ for d in denies:
     m[d] = "none"
 prof = "consilium_ro" if mode == "ro" else "consilium_rw"
 print(f"permissions.{prof}.filesystem={{" + ",".join(f"{k(p)}={k(v)}" for p, v in m.items()) + "}")
-' ro "$repo" "$git_dir" "$git_common" "$tmp_phys" "${refs[@]}" -- "$scratch" "${peer_state[@]}") || exit 1
+' ro "$repo" "$git_dir" "$git_common" "$tmp_phys" ${refs[@]+"${refs[@]}"} -- "$scratch" ${peer_state[@]+"${peer_state[@]}"}) || exit 1
 
 codex_cfg_args=(-c "$reasoning_override" -c 'web_search="disabled"' -c 'notify=[]'
   -c "$mcp_override" -c 'sandbox_mode="read-only"' -c 'default_permissions="consilium_ro"'
@@ -263,11 +265,11 @@ assert len(arg0_hits) <= 1, f"multiple arg0 helpers: {sorted(arg0_hits)}"
 assert allowed_reads == actual_reads, f"read mismatch: {actual_reads} != {allowed_reads}"
 assert allowed_writes == actual_writes, f"write mismatch: {actual_writes} != {allowed_writes}"
 assert expected_denies <= actual_denies, f"missing denies: {expected_denies - actual_denies}"
-' ro "$repo" "$git_dir" "$git_common" "$tmp_phys" "${refs[@]}" -- "$scratch" "${peer_state[@]}" || exit 1
+' ro "$repo" "$git_dir" "$git_common" "$tmp_phys" ${refs[@]+"${refs[@]}"} -- "$scratch" ${peer_state[@]+"${peer_state[@]}"} || exit 1
 
 # 2. Fail-closed runtime probe: verify every target is parent-readable BEFORE testing denial.
 [ -n "$ungranted_sibling" ] || exit 1
-probe_targets=("$scratch" /tmp "$tmp_phys" "$ungranted_sibling" "${peer_state[@]}")
+probe_targets=("$scratch" /tmp "$tmp_phys" "$ungranted_sibling" ${peer_state[@]+"${peer_state[@]}"})
 for p in "$repo" "${probe_targets[@]}"; do
   [ -d "$p" ] && ls "$p" >/dev/null 2>&1 || exit 1
 done
@@ -292,6 +294,7 @@ GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null GIT_OPTIONAL_LOCKS=0 \
   codex exec --cd "$repo" --model "$model" "${codex_disable[@]}" "${codex_cfg_args[@]}" \
   --json --output-last-message "$report" \
   - <"$prompt" >"$events" 2>"$diagnostics"
+)
 ```
 
 - **Sandbox precedence (omit CLI `-s` when using `default_permissions`):** shared

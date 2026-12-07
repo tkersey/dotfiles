@@ -142,6 +142,11 @@ function check(src) {
     'same-key contacts must follow their selected loop');
   assert(panel.includes("give that same seat a read-only follow-up on its original key") &&
     panel.includes('count the completed review once.'), 'a held vote needs its own completed inquiry');
+  assert(panel.includes('the reviewer can still see the relevant earlier observations') &&
+    panel.includes('give a fresh isolated session of that seat its own original result separately.'),
+    'recovery may lose the deciding reviewer’s context');
+  assert(panel.includes('the deciding reviewer inspected the omitted change together with the earlier evidence it affects and reassessed the whole-patch verdict.'),
+    'separate partial observations can be pooled into a whole-patch vote');
   assert(panel.includes('Under either schedule, each objecting seat gets at most one rebuttal'), 'serial panel cannot rebut');
   const closeout = normalized(section(src['review-closeout.md'], 'Consilium review'));
   assert(closeout.includes('SHA-256 of those common bytes, excluding the digest itself.'), 'missing panel hash preimage');
@@ -181,7 +186,7 @@ function check(src) {
   // Pin the authorized construction-return routing and screen-hold basis; the epoch,
   // supersession, and convergence sections stay hash-protected in test-composition-contract.sh.
   assert.equal(blob(src['review-closeout.md']), '2c5e53fc321197be8b382dd1e2d397cb0a139153');
-  assert.equal(blob(src['references/review-contract.json']), 'f3129dce3ee101b65a4ca888c914ee2b47fdbe53');
+  assert.equal(blob(src['references/review-contract.json']), 'f46f16de084f8f01c53d7a8ef2c41633ac1f8e06');
   for (const route of ['(construction.md#construction-rules)',
     '(construction.md#simulation-first-correctness)',
     '(counterexamples.md#re-inject-confirmed-defects)',
@@ -229,6 +234,8 @@ const mutations = [
   ['transport implicitly requires a vote', '../consilium/references/transports.md', 'unusable assignment result', 'unusable verdict'],
   ['shared scheduling overrides a panel action', '../consilium/SKILL.md', 'action authorized by the bound', 'standalone action authorized by the bound'],
   ['parent substitutes for the independent reader', '../consilium/SKILL.md', 'give that same seat a read-only follow-up', 'give the parent a read-only follow-up'],
+  ['session identity substitutes for retained observations', '../consilium/SKILL.md', 'the reviewer can still see the relevant earlier observations', 'the session identifier matches'],
+  ['pool partial reviews', '../consilium/SKILL.md', 'the deciding reviewer inspected the omitted change together', 'the combined transcripts show the omitted change'],
   ['serial panel loses rebuttal', '../consilium/SKILL.md', 'Under either schedule, each objecting seat', 'Only under parallel scheduling, each objecting seat'],
   ['Ship credits the final reply in isolation', '../ship/existing-publication.md', 'each CLI session or', 'only the final CLI session or'],
   ['unanimous approvals bypass an admitted repair', '../consilium/SKILL.md', '| yes | eligible writer | any | Assign repair |', '| yes | eligible writer | all approved | CONVERGED |'],

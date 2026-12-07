@@ -128,9 +128,10 @@ A poll, resume, or unchanged obligation never creates a new key.
 
 Read [transports](references/transports.md) before launching any peer CLI: it
 owns the verified flags, enforced read-only and edit boundaries, and failure
-classification. Run every external pass in a **fresh session** on the exact
-frozen SHA. In standalone campaigns the host seat may review in its own
-context or through a fresh subagent or CLI pass. An [Actuating panel](#actuating-panel)
+classification. Start each external assignment in a **fresh session** on the
+exact frozen SHA. A permitted follow-up may continue its own isolated review
+under the [panel recovery rule](#actuating-panel). In standalone campaigns
+the host seat may review in its own context or through a fresh subagent or CLI pass. An [Actuating panel](#actuating-panel)
 requires an isolated reviewer for that seat. Verify reported model metadata wherever
 the CLI exposes it.
 
@@ -179,11 +180,20 @@ premise changes, drain outstanding attempts, preserve their findings, and
 re-enter the table on the new binding. Credit only matching votes.
 
 For a returned current-key review, hold the vote while required evidence is
-missing. First inspect its original session. If the seat missed part of the
+missing. Inspect its original session first. If the seat missed part of the
 patch, give that same seat a read-only follow-up on its original key. Deliver
-the frozen premise unchanged and identify the omitted material separately.
-Have the seat inspect it and reassess its verdict. Preserve both responses and
-count the completed review once. Use Actuating's [observation recovery](../actuating/references/review-contract.md#review-credit-admission)
+the frozen premise unchanged and identify the omission separately. Resume the
+original session when the transport can preserve the bound read-only context
+and the reviewer can still see the relevant earlier observations. Otherwise
+give a fresh isolated session of that seat its own original result separately.
+Have it reread the relevant frozen source or supply those bytes inline within
+the original read boundary. Keep private session logs outside its grants.
+
+Require evidence that the deciding reviewer inspected the omitted change together
+with the earlier evidence it affects and reassessed the whole-patch verdict.
+For example, a changed caller and callee must be assessed together when their
+contract depends on both. Preserve both responses and count the completed review once.
+Use Actuating's [observation recovery](../actuating/references/review-contract.md#review-credit-admission)
 within the bound permissions and resources. If an active seat still lacks
 required evidence and recovery is exhausted, report `HALTED (blocked)`.
 Incomplete inspection alone never removes a seat from quorum.
