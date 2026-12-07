@@ -134,7 +134,7 @@ After the source owner accepts withdrawal, identify the exact prior immutable
 note and the evidence supporting the change:
 
 ```bash
-uv run \
+uv run --no-project \
   "$memory_source_notes_root/scripts/source_memory_note.py" append \
   --source learnings --operation retract \
   --catalog-root "$ledger_home" --store-id "<context.store_id>" \
@@ -206,7 +206,7 @@ A note can be authoritative that Phase 2 must consider an event while remaining 
 
 - a negative-ledger note is a projected snapshot; `$negative-ledger` and its passive Negative Evidence definition own current route state in the personal store selected through `$ledger`;
 - a learnings note admits a row; `$learnings` owns the full event in its selected personal store;
-- a Synesthesia note may itself be canonical when it records explicit endorsement, correction, rejection, retraction, reopening, or a durable boundary.
+- a Synesthesia note is a derived immutable admission; `$synesthesia` and its passive `synesthesia/protocol` definition own the canonical event stream in `.ledger/synesthesia/events.jsonl` selected through `$ledger`.
 
 ## Instruction deployment
 

@@ -1,4 +1,4 @@
-#!/usr/bin/env -S uv run python
+#!/usr/bin/env -S uv run --no-project python
 """Inspect or copy controlled extension instructions into the selected native layout."""
 from __future__ import annotations
 

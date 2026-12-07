@@ -36,7 +36,7 @@ Document subtle dependencies where maintainers need them rather than duplicating
 every property into a separate artifact.
 
 For Zig 0.17, atomic order metadata is `std.lang.AtomicOrder`; inspect the selected
-compiler and [language reference](https://ziglang.org/documentation/0.17.0/)
+compiler and [language reference](https://ziglang.org/documentation/0.17.1/)
 for the actual operation's accepted orders. Typical reasoning:
 
 - `.monotonic` can suffice for an independent statistic that publishes no other memory.

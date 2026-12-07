@@ -60,7 +60,7 @@ owns both accounting and user/PR narration. A held required obligation remains
 incomplete even when receipts say `clean`. Keep material limitations and the
 authorized bounded or non-complete outcome when required evidence is unavailable.
 Executor or standard-policy changes require a newly bound campaign; never mix
-native and subagent streaks.
+streaks across `codex`, `claude`, and `subagents`.
 
 An exact same-claim witness revokes family exclusion immediately. A sanctioned
 path absent from the source-derived coverage basis revokes that claim. Reopen the causal

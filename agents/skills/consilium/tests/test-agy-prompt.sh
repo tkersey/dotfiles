@@ -8,79 +8,84 @@ trap 'rm -rf "$tmp"' EXIT
 scratch="$tmp/artifacts/round one"
 repo="$tmp/review worktree"
 mkdir -p "$repo" "$scratch/bin" "$tmp/entry/caller"
-export scratch UV_OFFLINE=1 UV_PYTHON_DOWNLOADS=never
-printf '%s\n' 3.250.0 > "$repo/.python-version"
-
-# Exercise the published launch command with an argv recorder in place of agy.
-for block in 'Host toolchain' 'Native executable' 'Host Python' 'Antigravity CLI'; do
+export scratch repo
+for block in 'Host toolchain' 'Native executable' 'Antigravity CLI'; do
   awk -v heading="$block" -f "$tests/transport-block.awk" "$transport" > "$scratch/$block"
 done
-cat > "$scratch/bin/agy" <<'SH'
+
+# Only cat and the recorder are on the transport's PATH.
+ln -s "$(type -P cat)" "$scratch/bin/cat"
+cat > "$scratch/bin/agy" <<'NATIVE'
 #!/bin/sh
 set -eu
+: > "$scratch/dispatched"
 test "$(pwd -P)" = "$(cd "$repo" && pwd -P)"
 test "$PATH" = "$expected_path"
-while [ "$1" != --settings ]; do shift; done
-test "$(cat "$2")" = 'settings fixture'
+if IFS= read -r line; then exit 1; fi
+test "$#" -eq 12
+test "$1" = --model && test "$2" = "$model" || exit 1
+test "$3" = --effort && test "$4" = "$effort" || exit 1
+test "$5" = --sandbox && test "$6" = --disable-slash-commands || exit 1
+test "$7" = --settings && test "$(cat "$8")" = 'settings fixture' || exit 1
+shift 8
+test "$1" = --output-format && test "$2" = json && test "$3" = -p || exit 1
+printf '%s' "$4"
 printf '%s\n' 'diagnostic fixture' >&2
-while [ "$#" -gt 2 ]; do shift; done
-test "$1" = -p
-printf '%s' "$2"
-SH
+exit "${fixture_status:-0}"
+NATIVE
 chmod +x "$scratch/bin/agy"
-real_uv=$(type -P uv)
-python_bin=$("$real_uv" python find --system)
-installed_dirs=("${real_uv%/*}" /usr/bin /bin)
-installed_path="${real_uv%/*}:/usr/bin:/bin"
-export expected_path="$installed_path"
-cli="$scratch/bin/agy"
+cli=agy
 launch_agy() (
-  # No tool is available from the ambient entry. Only host_dirs supplies the tools.
   PATH=.
   source "$scratch/Host toolchain" || exit 1
   source "$scratch/Native executable" || exit 1
-  source "$scratch/Host Python" || exit 1
   source "$scratch/Antigravity CLI"
 )
 printf '%s\n' 'settings fixture' > "$scratch/settings"
-export repo model=gemini-4-carbon-high effort=high settings="$scratch/settings"
+export model=gemini-4-carbon-high effort=high settings="$scratch/settings"
 export prompt="$scratch/prompt bytes" out="$scratch/out" diagnostics="$scratch/err"
-
-# The caller can start inside a checkout with an unavailable interpreter pin.
+host_dirs=("$scratch/bin")
+export expected_path="$scratch/bin"
 cd "$repo"
-host_dirs=("${installed_dirs[@]}")
-for ending in '' '\n' '\n\n' '\r\n\n'; do
-  printf '%s%b' 'Réview "$(echo literal)"' "$ending" > "$prompt"
-  launch_agy
+for bytes in '' '/Réview "$(echo literal)"' '\n' 'review\n\n' 'review\r\n\n' 'byte\377.'; do
+  printf '%b' "$bytes" > "$prompt"
+  launch_agy <<< 'parent stdin'
   cmp "$prompt" "$out"
 done
 
-# Relative attempt paths are anchored in the worktree, even when invoked elsewhere.
+# Caller-relative host installation and worktree-relative attempt files.
 cd "$tmp/entry/caller"
-# The authorized uv installation has a caller-relative directory.
-mkdir "tool bin"
-export real_uv
-cat > "tool bin/uv" <<'UV'
-#!/bin/sh
-pwd -P > "$scratch/uv-cwd"
-exec "$real_uv" "$@"
-UV
-chmod +x "tool bin/uv"
-host_dirs=("tool bin" "${installed_dirs[@]}")
-expected_path="$PWD/tool bin:$installed_path"
+host_dirs=('../../artifacts/round one/bin')
+expected_path="$PWD/${host_dirs[0]}"
 attempt='../artifacts/round one'
 prompt="$attempt/prompt bytes"; settings="$attempt/settings"
 out="$attempt/relative out"; diagnostics="$attempt/relative err"
-launch_agy
-test "$(cat "$scratch/uv-cwd")" = "$(pwd -P)"
+export fixture_status=23
+status=0
+launch_agy || status=$?
+test "$status" -eq 23
 cmp "$scratch/prompt bytes" "$scratch/relative out"
 test "$(cat "$scratch/relative err")" = 'diagnostic fixture'
+unset fixture_status
 
-# An unrepresentable argument must fail before a different prompt reaches agy.
+expect_no_dispatch() {
+  rm -f "$scratch/dispatched"
+  if launch_agy; then
+    echo "agy accepted $1" >&2
+    exit 1
+  fi
+  test ! -e "$scratch/dispatched"
+}
 printf 'before\000after' > "$scratch/prompt bytes"
-if launch_agy; then
-  echo 'agy accepted a prompt containing NUL' >&2
-  exit 1
-fi
-test ! -s "$scratch/relative out"
-echo 'consilium: agy launch preserves prompt bytes and rejects embedded NUL'
+expect_no_dispatch 'a prompt containing NUL'
+printf 'after\000' > "$scratch/prompt bytes"
+expect_no_dispatch 'a prompt ending in NUL'
+printf 'frozen bytes' > "$scratch/prompt bytes"
+(
+  # A reader can produce all bytes and still fail at EOF.
+  cat() { command cat "$@" && return 17; }
+  expect_no_dispatch 'a failed read'
+)
+prompt="$attempt/missing"
+expect_no_dispatch 'a missing input'
+echo 'consilium: agy preserves prompt bytes, cwd, streams and status with only OS tools'

@@ -15,6 +15,7 @@ catalog="$tmp/personal-custody"
 mkdir -p "$repo"
 git -C "$repo" init -q
 git -C "$repo" -c user.name=Fixture -c user.email=fixture@example.invalid \
+  -c commit.gpgsign=false -c tag.gpgsign=false -c core.hooksPath=/dev/null \
   commit --allow-empty -qm fixture
 
 "$ledger_bin" definition check \

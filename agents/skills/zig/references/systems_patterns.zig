@@ -1,4 +1,4 @@
-//! Systems-engineering review snippets for Zig 0.16-style code.
+//! Systems-engineering review snippets for Zig 0.17.1-style code.
 //! These are adaptable patterns, not a standalone library.
 
 const std = @import("std");

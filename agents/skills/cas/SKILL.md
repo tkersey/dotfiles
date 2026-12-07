@@ -21,8 +21,11 @@ part of this workflow. Use the caller's selected Codex executable and preserve
 its model, configuration, permissions, target, and endpoint.
 
 New reviews inherit the invoking turn's effective model and reasoning effort
-unless the caller explicitly overrides either setting for that review. Resolve
-and pin them through [review dispatch](reviews.md#inherit-the-invoking-turns-settings);
+when invoked from Codex, unless the caller explicitly overrides either setting
+for that review. When invoked from another agent (e.g., Claude Code or
+Antigravity) without an explicit model or effort override, resolve Codex's
+configured default and label it **configured default, not inherited**. Resolve
+and pin settings through [review dispatch](reviews.md#inherit-the-invoking-turns-settings);
 a fresh Codex process loading disk defaults is not inheritance. Existing-thread
 recovery retains the original request's settings.
 
@@ -72,22 +75,13 @@ merely to inspect a goal. Native goal state is not semantic Goal Contract author
 
 ## Retired routes
 
-This migration removes the skill's automation CRUD/scheduler and capsule-based
-historical-inquiry routes, along with CAS-only smoke, fanout, and conformance
-requirements. A native fork is not historical workspace reconstruction. Use `$seq`
-for independently answerable historical observations, not fabricated replay proof.
-
-There is no assumed native automation CRUD or scheduler command. Existing local
-schedules, rows, files, run records, memories, and installed scheduler jobs are
-unchanged. Before the later executable removal, inventory and explicitly migrate
-or retire any active scheduler or external caller that still depends on it.
-Do not edit the database, install another scheduler, migrate a task to hosted
-reminders, uninstall a binary, or delete historical evidence as part of this route.
-
-Old execution records keep their original attribution and contract. New native
-results are not CAS receipts, and old credit is not native credit. Finish/drain
-old campaigns before cutover, or resolve possibly live attempts and start a newly
-bound native campaign without transferring their review credit. Preserve findings.
+Automation CRUD/scheduler and capsule-based historical-inquiry routes are
+retired; use `$seq` for historical observations. There is no assumed native
+automation CRUD or scheduler command. Existing local schedules, rows, files, run records, memories, and installed
+scheduler jobs are unchanged. Before the later executable removal, inventory
+and migrate any active scheduler caller.
+Old execution records keep their original attribution: new native results are
+not CAS receipts, and old credit is not native credit.
 
 ## Hard rules
 

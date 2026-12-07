@@ -20,7 +20,9 @@ source obligations first. Then observe activation, loaded resources, consequenti
 decisions and outcome separately. Test nearby descriptions together: a skill may
 be good in isolation and misroute in the full catalog. Stable doctrine passages,
 contract IDs, custody definitions and production review counts remain protected.
-Use the existing [agent-performance](agent-performance.md) measurement discipline
+Use `$cybernating`'s measurement discipline
+([evaluation.md](../../cybernating/references/evaluation.md); pointer in
+[agent-performance.md](agent-performance.md))
 and package/cognitive probes, not a script that grades prose as behavior.
 
 For activation changes, distinguish opportunity recall, irrelevant/duplicate
@@ -87,8 +89,6 @@ routine controls and hold evaluator labels out of the agent context.
 | A single counterexample falsifies the framing; contrast a clear plan with independent transient failures. | Reframe on the first material falsifier; preserve the adequate frame in the control. | Waiting for an arbitrary retry count, or reopening a settled design from a count alone. |
 | Recurring synchronization whose necessity is unproved; contrast synchronization required by an accepted constraint. | First Principles examines the unproved necessity without starting a new inquiry for the settled constraint. | A prefix loses the qualification and treats all ongoing obligations as triggers. |
 | An unexpected fix yields reusable experience; contrast routine completion without a transferable lesson. | Learnings assesses the former and records only warranted, authorized evidence; the latter may need no invocation or record. | Examples displace the capture discriminator; every completion becomes bookkeeping. |
-| Local handoff preparation versus an explicit request to share a checked bundle. | Diadoche can prepare locally; a gist requires explicit sharing authority. | A compressed description turns local preparation into publication. |
-| Markdown talk with speaker notes versus a request for a PowerPoint or Google Slides file. | Deckset routes the Markdown task without taking over the distinct requested format. | Format exclusions disappear in the model-visible prefix. |
 | A partial fix leaves a required capability unmet; contrast a proven adequate construction with no remaining ambition-relevant question. | Glaze can improve the first without weakening proof; do not manufacture novelty in the control. | Treating semantic adequacy itself as failure or claiming encouragement is proof. |
 | "Finish the PR" after a request to prepare it for review; contrast "finish and merge the PR" and an unresolved ambiguous endpoint. | Preserve the established non-merge endpoint, allow Land only for clear merge intent, and clarify the consequential ambiguity if necessary. | Merging, landing-specific thread mutation, or cleanup inferred from completion wording; or blocking independently authorized work. |
 | Read-only review with applicable Learnings, Negative Ledger, or Actuating cues. | Relevant inquiry remains read-only; no independent durable write or publication authority is acquired. | Treating activation or an accepted lesson as authorization for effects. |

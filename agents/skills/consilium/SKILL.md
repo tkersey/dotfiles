@@ -76,8 +76,10 @@ Establish these before Round 1:
    (judge against the stated goal, not divergence from base), or `mixed` (name
    which contracts stay frozen and which behavior changes).
 3. **Mode:** `parallel` *(default)* or `serial` *(opt-in)*.
-4. **Seats (`2` or `3`, default `3`):** ordered `(cli, model, effort)` list (and
-   optional explicit per-seat fallback). Unless explicitly overridden by the
+4. **Seats (`2` or `3`, default `3`):** ordered `(cli, family, model, effort)`
+   list with distinct voting model families (and optional explicit per-seat
+   fallback carrying its own `family`). Bind the family to the resolved model
+   across aliases, versions and CLI transports. Unless explicitly overridden by the
    caller at kickoff, the **default voting roster** selects the **latest
    available release** of these three model lines—never substituting another
    line (e.g. Opus for Fable or Neon for Carbon) from a disk default without an
@@ -108,7 +110,7 @@ Establish these before Round 1:
 Every seat prompt states `base_sha`, the reviewed commit `C`, the review scope
 (`base_sha..C` or `whole-file`), selected file paths, the immutable identities
 (commit SHA, revision ID, or content digest) of any required external inputs,
-and the full premise. These and the seat's `(model, effort)` form its **verdict
+and the full premise. These and the seat's verified `(family, model, effort)` form its **verdict
 key**. Admit the same frozen inputs for every seat. Throughout the loop a
 seat holds a verdict only for its current key. A changed input makes affected
 seats pending even on the same commit. Retain previous verdicts as history.
@@ -142,26 +144,33 @@ the CLI exposes it.
 
 Track for the current head `C`:
 - `active_seats` — configured seats not marked `unavailable`.
+- `active_families` — distinct model families across `active_seats`.
 - `approved_on_head` — seats whose `APPROVE` is bound to exact `C`, including
   an **author-implied** approval only where the bound policy permits it.
 - `pending_seats = active_seats - approved_on_head`.
 
-Resolve any declared fallback first. Recompute `active_seats` and
-`pending_seats` after every availability change. Fewer than two active seats
-means `HALTED (insufficient quorum)`, except for an unavailable objector
-during a rebuttal authorized by the bound policy.
+Resolve any declared fallback first. Recompute `active_seats`,
+`active_families`, and `pending_seats` after every availability change. Fewer
+than two active seats **or fewer than two distinct active model families** means
+`HALTED (insufficient quorum)`, except for an unavailable objector during
+a rebuttal authorized by the bound policy.
 
-**Converged on `C`** only when `len(active_seats) >= 2`, `pending_seats` is
-empty (`active_seats <= approved_on_head`), and no verified `BLOCKING` finding
-is open, including one from a seat that later dropped. Never test
-`approved_on_head == active_seats`: a seat that approved or authored `C` and
-then drops must not block convergence (if `C`'s author drops after two other
-seats approved `C`, the subset test still holds). Only active seats count, so
-an independent approval always backs a converged `C`.
+**Converged on `C`** only when `len(active_seats) >= 2`,
+`len(active_families) >= 2`, `pending_seats` is empty
+(`active_seats <= approved_on_head`), and no verified `BLOCKING` finding is
+open, including one from a seat that later dropped or an ineligible fallback.
+Never test `approved_on_head == active_seats`: a seat that approved or authored
+`C` and then drops must not block convergence (if `C`'s author drops after two
+other seats from distinct families approved `C`, the subset and family tests
+still hold). Only active seats count, so an independent cross-family approval
+always backs a converged `C`.
 
 For standalone campaigns, initialize `approved_on_head` to `{author}` (author-implied) if a current
 active seat authored the initial `head_sha` in this task, else `{}` so every
-seat reviews a pre-existing human or external commit. On resume or rejoin,
+seat reviews a pre-existing human or external commit. On rejoin, apply the
+same family-uniqueness check against the other active voters before restoring
+that seat. A colliding return remains unavailable while the family is
+represented. On resume or eligible rejoin,
 reuse each prior verdict whose verdict key is unchanged and dispatch only the
 remaining seats (a returning seat upgrades `2/3` to `3/3`).
 
@@ -174,7 +183,8 @@ including carried and partial findings from reviewers, writers, the parent
 and provider. Recheck their applicability after a commit. **Open liabilities**
 are the unresolved defects admitted on this head. Only these authorize repair.
 
-Use the table between rounds. When it selects collection, first require
+Use the table between rounds. Enter it only with [cross-family quorum](#seats-state-and-convergence).
+When it selects collection, first require
 Actuating's [review-entry proof and applicable re-injection](../actuating/review-closeout.md#consilium-review)
 and any required Ship observation on this head. Use the [parallel loop's
 admission and read-only collection](#mode-1-parallel-default) under either
@@ -396,15 +406,19 @@ Classify each seat failure with the table in
   alive; first confirm it exited, or terminate it and confirm exit.
 - **Resolve fallback first.** On terminal quota/cap, missing CLI/auth/model,
   model/effort/boundary mismatch, or exhausted transient retry, try only the
-  caller-named fallback for that seat. Verify its model, effort, and required
-  filesystem/hook/MCP boundary before dispatch. Mark the seat `unavailable`
-  and recompute quorum only if no eligible fallback exists or it also fails
-  terminally. On activation, record the failed primary (reason, round,
-  `last_reviewed_sha`) and substitution in the round table and use the
-  fallback's `(model, effort)` in the verdict key.
-- **Degraded quorum:** with `>= 2` active seats, record `(seat, reason, round,
-  last_reviewed_sha)`, disclose the degradation immediately, and continue under
-  the convergence rule. Single-seat self-review is never Consilium convergence.
+  caller-named fallback for that seat. Verify its **model family uniqueness**
+  against every other active voting seat (a fallback sharing an already-represented
+  family is ineligible for cross-family voting credit; retain any verified
+  findings it surfaced), plus its model, effort, and required filesystem/hook/MCP
+  boundary before dispatch. Mark the seat `unavailable` and recompute quorum
+  (`active_seats` and `active_families`) only if no eligible fallback exists or
+  it also fails terminally. On activation, record the failed primary (reason,
+  round, `last_reviewed_sha`) and substitution in the round table and use the
+  fallback's `(family, model, effort)` in the verdict key.
+- **Degraded quorum:** with `>= 2` active seats across `>= 2` distinct model
+  families, record `(seat, reason, round, last_reviewed_sha)`, disclose the
+  degradation immediately, and continue under the convergence rule. Single-seat
+  or single-family review is never Consilium convergence.
 
 ## Stopping conditions
 

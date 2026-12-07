@@ -11,6 +11,7 @@ import copy
 import importlib.util
 import io
 import json
+import os
 import subprocess
 import tempfile
 import unittest
@@ -337,6 +338,224 @@ class AdmissionTests(unittest.TestCase):
             self.assertEqual(A.cmd_admission(args), 0)
             writer.assert_not_called()
             digest.assert_not_called()
+
+    def test_digest_output_rejects_protected_memory_paths_and_partial_default(self):
+        default_path = A.default_digest_path(self.home)
+        forbidden = (
+            self.layout.notes_dir / "MSN-20261001T000000Z-0000000000000001.md",
+            self.layout.resources_dir / ".." / "notes" / "MSN-escape.md",
+            self.layout.memory_root / "memory_summary.md",
+            self.layout.memory_root / "extensions/learnings/notes/MSN-1.md",
+            self.layout.instructions_path,
+            self.home / "memories" / "MEMORY.md",
+            self.repo / ".ledger" / "synesthesia" / "events.jsonl",
+        )
+        for target in forbidden:
+            with self.subTest(target=target), self.assertRaises(A.ValidationError):
+                A.generate_memory_digest(self.home, output=target)
+        for kwargs in ({"include_inactive": False}, {"limit": 1}):
+            with self.subTest(kwargs=kwargs), self.assertRaises(A.ValidationError):
+                A.generate_memory_digest(self.home, output=default_path, **kwargs)
+
+    def test_digest_output_rejects_symlink_parent_traversal_and_case_aliases(self):
+        default_path = A.default_digest_path(self.home)
+        outside = Path(self.temp.name) / "outside" / "nested"
+        outside.mkdir(parents=True, exist_ok=True)
+        link = Path(self.temp.name) / "sym"
+        link.symlink_to(outside, target_is_directory=True)
+        with self.assertRaisesRegex(A.ValidationError, "symlink"):
+            A.generate_memory_digest(self.home, output=link / ".." / "escape.md")
+        case_forbidden = (
+            self.home / "MEMORIES" / "MEMORY.md",
+            self.home / "MEMORIES_V2" / "memory_summary.md",
+            self.layout.memory_root / "EXTENSIONS" / "synesthesia" / "NOTES" / "MSN-1.md",
+            self.repo / ".LEDGER" / "synesthesia" / "events.jsonl",
+        )
+        for target in case_forbidden:
+            with self.subTest(target=target), self.assertRaises(A.ValidationError):
+                A.generate_memory_digest(self.home, output=target)
+        case_default = default_path.parent / default_path.name.upper()
+        for kwargs in ({"include_inactive": False}, {"limit": 1}):
+            with self.subTest(kwargs=kwargs, phase="missing"), self.assertRaises(A.ValidationError):
+                A.generate_memory_digest(self.home, output=case_default, **kwargs)
+        default_path.parent.mkdir(parents=True, exist_ok=True)
+        default_path.write_text("existing\n", encoding="utf-8")
+        ext_dir = Path(self.temp.name) / "external-shared"
+        ext_dir.mkdir(exist_ok=True)
+        ext_dir.chmod(0o755)
+        hardlink = ext_dir / "default-hardlink.md"
+        hardlink.hardlink_to(default_path)
+        existing_aliases = [hardlink]
+        if A._safe_samefile(default_path, case_default):
+            existing_aliases.append(case_default)
+        for target in existing_aliases:
+            with self.subTest(target=target, phase="existing"), self.assertRaises(A.ValidationError):
+                A.generate_memory_digest(self.home, output=target, include_inactive=False)
+        # Full export via external hardlink detaches the hardlink without mutating default_path
+        # or chmodding the unowned external directory.
+        default_path.parent.chmod(0o755)
+        with patch.object(A, "_require_synesthesia_validator", return_value=Path("/test/ledger")):
+            written = A.generate_memory_digest(self.home, output=hardlink, generated_at="2026-10-01T00:00:00Z")
+            self.assertEqual(written["status"], "written")
+            self.assertEqual(ext_dir.stat().st_mode & 0o777, 0o755)
+            self.assertFalse(A._safe_samefile(default_path, hardlink))
+            self.assertEqual(default_path.read_text(encoding="utf-8"), "existing\n")
+            cached = A.generate_memory_digest(self.home, output=hardlink, generated_at="2026-10-01T00:01:00Z")
+            self.assertEqual(cached["status"], "current")
+            nested = ext_dir / "new-a" / "new-b" / "export.md"
+            A.generate_memory_digest(self.home, output=nested, generated_at="2026-10-01T00:02:00Z")
+            self.assertEqual(ext_dir.stat().st_mode & 0o777, 0o755)
+            self.assertEqual((ext_dir / "new-a").stat().st_mode & 0o777, 0o700)
+            self.assertEqual((ext_dir / "new-a" / "new-b").stat().st_mode & 0o777, 0o700)
+            A.generate_memory_digest(self.home, generated_at="2026-10-01T00:03:00Z")
+            self.assertEqual(default_path.parent.stat().st_mode & 0o777, 0o700)
+        # Non-directory and nonexistent intermediate parent traversals before normpath are rejected.
+        readme = ext_dir / "README.md"
+        readme.write_text("file\n", encoding="utf-8")
+        with self.assertRaisesRegex(A.ValidationError, "non-directory"):
+            A.generate_memory_digest(self.home, output=readme / ".." / "sibling.md")
+        with self.assertRaisesRegex(A.ValidationError, "nonexistent"):
+            A.generate_memory_digest(self.home, output=ext_dir / "missing" / "sub" / ".." / "sibling.md")
+        self.assertFalse((ext_dir / "sibling.md").exists())
+        # Symlinked layout.resources_dir cannot grant write or chmod authority over external or notes dirs.
+        alt_home = Path(self.temp.name).resolve() / "alt-codex"
+        alt_memory = alt_home / "memories_v2"
+        alt_syn = alt_memory / "extensions" / "synesthesia"
+        alt_notes = alt_syn / "notes"
+        alt_notes.mkdir(parents=True)
+        alt_layout = A.MemoryLayout(
+            "synesthesia", alt_home, "v2", alt_memory, alt_syn,
+            alt_notes, alt_syn / "instructions.md", alt_syn / "resources",
+        )
+        shared = Path(self.temp.name).resolve() / "shared-target"
+        shared.mkdir()
+        shared.chmod(0o755)
+        with (
+            patch.object(A, "layout_for", return_value=alt_layout),
+            patch.object(A, "selected_layout", return_value=alt_layout),
+            patch.object(A, "_require_synesthesia_validator", return_value=Path("/test/ledger")),
+        ):
+            (alt_syn / "resources").symlink_to(shared, target_is_directory=True)
+            with self.assertRaisesRegex(A.ValidationError, "symlink"):
+                A.generate_memory_digest(alt_home, output=shared / "out.md")
+            self.assertEqual(shared.stat().st_mode & 0o777, 0o755)
+            self.assertFalse((shared / "out.md").exists())
+            (alt_syn / "resources").unlink()
+            (alt_syn / "resources").symlink_to(alt_notes, target_is_directory=True)
+            with self.assertRaisesRegex(A.ValidationError, "symlink"):
+                A.generate_memory_digest(alt_home, output=alt_notes / "MSN-forged.md")
+            self.assertFalse((alt_notes / "MSN-forged.md").exists())
+        # Concurrent swap of verified owned resources dir is rejected before any fchmod or write.
+        swap_home = Path(self.temp.name).resolve() / "swap-codex"
+        swap_res = swap_home / "memories_v2" / "extensions" / "synesthesia" / "resources"
+        swap_res.mkdir(parents=True)
+        anchor = A._capture_owned_anchor(swap_res)
+        backup = swap_home / "resources-old"
+        swap_res.rename(backup)
+        replacement = swap_home / "unowned-replacement"
+        replacement.mkdir()
+        replacement.chmod(0o755)
+        replacement.rename(swap_res)
+        with self.assertRaisesRegex(A.ValidationError, "changed during digest write"):
+            A._atomic_write_regular(swap_res / "sub" / "digest.md", b"x", owned_anchor=anchor)
+        self.assertEqual(swap_res.stat().st_mode & 0o777, 0o755)
+        self.assertFalse((swap_res / "sub").exists())
+        # Swapping an intermediate parent to a symlink after anchor capture is caught via O_NOFOLLOW.
+        swap_res.rmdir()
+        swap_res.symlink_to(shared, target_is_directory=True)
+        with self.assertRaisesRegex(A.ValidationError, "symlink"):
+            A._atomic_write_regular(swap_res / "sub" / "digest.md", b"x", owned_anchor=anchor)
+        self.assertEqual(shared.stat().st_mode & 0o777, 0o755)
+        self.assertFalse((shared / "sub").exists())
+
+        # Moving an existing owned anchor away rejects without recreating a stray directory.
+        swap_res.unlink()
+        with self.assertRaisesRegex(A.ValidationError, "disappeared during digest write"):
+            A._atomic_write_regular(swap_res / "sub" / "digest.md", b"x", owned_anchor=anchor)
+        self.assertFalse(swap_res.exists())
+        self.assertFalse(swap_res.is_symlink())
+        # Restoring an existing anchor fails closed when a missing suffix component drifts.
+        missing_home = Path(self.temp.name).resolve() / "missing-codex"
+        missing_syn = missing_home / "memories_v2" / "extensions" / "synesthesia"
+        missing_syn.mkdir(parents=True)
+        missing_anchor = A._capture_owned_anchor(missing_syn / "resources")
+        with self.assertRaisesRegex(A.ValidationError, "drifted during digest write"):
+            A._atomic_write_regular(missing_syn / "other" / "digest.md", b"x", owned_anchor=missing_anchor)
+        self.assertFalse((missing_syn / "other").exists())
+        # Search-only (0111) ancestor directories remain traversable for digest writes via O_SEARCH / O_PATH.
+        if hasattr(os, "O_SEARCH") or hasattr(os, "O_PATH"):
+            gate = Path(self.temp.name).resolve() / "search-only-gate"
+            inner_home = gate / "codex"
+            inner_mem = inner_home / "memories_v2"
+            inner_syn = inner_mem / "extensions" / "synesthesia"
+            inner_res = inner_syn / "resources"
+            inner_res.mkdir(parents=True)
+            inner_res.chmod(0o755)
+            inner_layout = A.MemoryLayout(
+                "synesthesia", inner_home, "v2", inner_mem, inner_syn,
+                inner_syn / "notes", inner_syn / "instructions.md", inner_res,
+            )
+            gate.chmod(0o111)
+            self.addCleanup(lambda: gate.exists() and gate.chmod(0o755))
+            try:
+                with (
+                    patch.object(A, "layout_for", return_value=inner_layout),
+                    patch.object(A, "selected_layout", return_value=inner_layout),
+                    patch.object(A, "_require_synesthesia_validator", return_value=Path("/test/ledger")),
+                ):
+                    res = A.generate_memory_digest(inner_home, generated_at="2026-10-01T00:05:00Z")
+                self.assertEqual(res["status"], "written")
+                self.assertEqual(inner_res.stat().st_mode & 0o777, 0o700)
+                self.assertTrue((inner_res / A.DIGEST_FILENAME).is_file())
+            finally:
+                gate.chmod(0o755)
+        # Moving the destination directory concurrently before replace returns raises ValidationError.
+        race_dir = Path(self.temp.name).resolve() / "race-dir"
+        moved_dir = Path(self.temp.name).resolve() / "race-dir-moved"
+        race_dir.mkdir()
+        real_replace = os.replace
+        def moving_replace(src, dst, **kwargs):
+            race_dir.rename(moved_dir)
+            return real_replace(src, dst, **kwargs)
+        with patch.object(A.os, "replace", side_effect=moving_replace):
+            with self.assertRaisesRegex(A.ValidationError, "changed during write"):
+                A._atomic_write_regular(race_dir / "digest.md", b"payload")
+        self.assertFalse((race_dir / "digest.md").exists())
+
+    def test_digest_cache_checks_requested_render_mode_and_limit(self):
+        self.layout.notes_dir.mkdir(parents=True, exist_ok=True)
+        export = Path(self.temp.name) / "export.md"
+        with patch.object(A, "_require_synesthesia_validator", return_value=Path("/test/ledger")):
+            full = A.generate_memory_digest(self.home, output=export, generated_at="2026-10-01T00:00:00Z")
+            self.assertEqual(full["status"], "written")
+            self.assertIn("render_mode: full\n", export.read_text(encoding="utf-8"))
+            same = A.generate_memory_digest(self.home, output=export, generated_at="2026-10-01T00:01:00Z")
+            self.assertEqual(same["status"], "current")
+            partial = A.generate_memory_digest(
+                self.home,
+                output=export,
+                include_inactive=False,
+                generated_at="2026-10-01T00:02:00Z",
+            )
+            self.assertEqual(partial["status"], "written")
+            self.assertIn("render_mode: active-only\n", export.read_text(encoding="utf-8"))
+            limited = A.generate_memory_digest(
+                self.home,
+                output=export,
+                include_inactive=False,
+                limit=5,
+                generated_at="2026-10-01T00:03:00Z",
+            )
+            self.assertEqual(limited["status"], "written")
+            self.assertIn("entry_limit: 5\n", export.read_text(encoding="utf-8"))
+            limited_same = A.generate_memory_digest(
+                self.home,
+                output=export,
+                include_inactive=False,
+                limit=5,
+                generated_at="2026-10-01T00:04:00Z",
+            )
+            self.assertEqual(limited_same["status"], "current")
 
 
 if __name__ == "__main__":

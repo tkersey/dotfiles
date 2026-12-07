@@ -37,7 +37,54 @@ class AdapterContextTests(unittest.TestCase):
                                      "CODEX_HOME": str(self.root / "codex"), "LEDGER_HOME": ""})
         env.start()
         self.addCleanup(env.stop)
-        self.selected = context.resolve(self.repo, initialize=True, confirm_no_writers=True)
+        self.selected = context.owner_context(
+            self.repo,
+            adapter.SOURCE_DEFINITION,
+            maintain=True,
+            confirm_no_writers=True,
+        )
+        record = {
+            "record_version": "NER-v2",
+            "kind": "realization_route",
+            "status": "active",
+            "repository_id": self.selected["repository_id"],
+            "artifact_state_id": "a" * 40,
+            "route_id": "adapter-context-fixture",
+            "exclusion_scope": "route",
+            "hypothesis": "Fixture route hypothesis.",
+            "attempted_change": "Fixture attempted change.",
+            "observed_outcome": "Fixture observed outcome.",
+            "failure_class": "local-regression",
+            "confidence": "high",
+            "source_refs": [{"kind": "test", "ref": "fixture:adapter-context"}],
+            "falsifying_evidence": ["Fixture falsifying evidence."],
+            "exclusion_rule": "Fixture exclusion rule.",
+            "applicability_conditions": ["Fixture applicability condition."],
+            "reopening_criteria": [{"id": "once", "condition": "Fixture reopening criterion."}],
+            "next_search_hint": "Fixture next search hint.",
+            "applicable_paths": ["src/fixture.py"],
+        }
+        capture = subprocess.run(
+            [
+                os.environ["LEDGER_BIN"],
+                "transact",
+                "--definition",
+                str(adapter.SOURCE_DEFINITION),
+                *self.selected["native_args"],
+                "--operation",
+                "capture",
+                "--param",
+                "capture_key=fixture",
+                "--input",
+                "capture=-",
+                "--format",
+                "json",
+            ],
+            input=json.dumps({"record": record}).encode(),
+            capture_output=True,
+            timeout=15,
+        )
+        self.assertEqual(capture.returncode, 0, capture.stdout + capture.stderr)
         self.args = adapter.build_parser().parse_args(["admit", "--catalog-root", str(context.storage_home()), "--repo", str(self.repo), "--id", "NEG-000001"])
         self.raw = b'{ "payload": {"neg_id":"NEG-000001", "status":"active", "projection_fingerprint":"exact"} }\n'
         self.calls = []
@@ -134,6 +181,28 @@ class AdapterContextTests(unittest.TestCase):
             value = self.selected | {"storage_mutated": False} | change
             with patch.object(adapter, "_run", return_value=subprocess.CompletedProcess([], 0, json.dumps(value).encode(), b"")), self.assertRaises(adapter.AdapterError):
                 adapter.resolve_custody(self.repo, catalog_root=str(context.storage_home()))
+
+    def test_unprepared_owner_is_rejected_without_mutation(self):
+        unprepared = self.root / "unprepared"
+        unprepared.mkdir()
+        subprocess.run(["git", "-C", str(unprepared), "init", "-q"], check=True)
+        resolved = context.resolve(unprepared, initialize=True, confirm_no_writers=True)
+        args = adapter.build_parser().parse_args([
+            "inspect",
+            "--catalog-root",
+            str(context.storage_home()),
+            "--repo",
+            str(unprepared),
+            "--id",
+            "NEG-000001",
+        ])
+        with patch.object(adapter, "_run", side_effect=self.run_mock_native), \
+             self.assertRaises(adapter.AdapterError) as exc:
+            adapter.inspect_projection(args)
+        self.assertIn("OwnerPreparationRequired", str(exc.exception))
+        self.assertEqual(len(self.calls), 1)
+        self.assertEqual(self.calls[0][0][1], "context")
+        self.assertFalse((Path(resolved["store_root"]) / ".ledger/negative-ledger").exists())
 
     def test_global_instructions_delegate_instead_of_naming_storage(self):
         text = (SKILLS.parent / "AGENTS.md").read_text()

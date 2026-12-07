@@ -294,6 +294,12 @@ try {
   // and the running total unchanged. It asserts no usage and must not conflict with its neighbor.
   const markerInfo = { total_token_usage: usage(10, 0, 0, 0), last_token_usage: { input_tokens: 0, cached_input_tokens: 0, output_tokens: 0, reasoning_output_tokens: 0, total_tokens: 4 } };
   check('compaction-marker', [first, markerInfo, next], { verdict: 'valid', transition_count: 2, total_tokens: 20, no_usage_observation_count: 1, invalid_observation_count: 0, ambiguous_observation_count: 0 });
+  const badMarkerCached = { total_token_usage: { input_tokens: 10, cached_input_tokens: 11, output_tokens: 0, reasoning_output_tokens: 0, total_tokens: 10 }, last_token_usage: markerInfo.last_token_usage };
+  check('compaction-marker-cached-gt-input', [first, badMarkerCached, next], { verdict: 'invalid', invalid_observation_count: 1, no_usage_observation_count: 0 });
+  const badMarkerReasoning = { total_token_usage: { input_tokens: 10, cached_input_tokens: 0, output_tokens: 5, reasoning_output_tokens: 6, total_tokens: 15 }, last_token_usage: markerInfo.last_token_usage };
+  check('compaction-marker-reasoning-gt-output', [first, badMarkerReasoning, next], { verdict: 'invalid', invalid_observation_count: 1, no_usage_observation_count: 0 });
+  const badMarkerNegative = { total_token_usage: { input_tokens: -1, cached_input_tokens: 0, output_tokens: 1, reasoning_output_tokens: 0, total_tokens: 0 }, last_token_usage: markerInfo.last_token_usage };
+  check('compaction-marker-negative-total', [first, badMarkerNegative, next], { verdict: 'invalid', invalid_observation_count: 1, no_usage_observation_count: 0 });
   const markerTree = join(temporary, 'compaction-marker-tree');
   session(markerTree, 'marker-root', [first, markerInfo]);
   session(markerTree, 'marker-fork', [fresh(7)], 'marker-root', { subagent_history_start_ordinal: 50 }, [51]);

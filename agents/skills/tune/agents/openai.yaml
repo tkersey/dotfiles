@@ -2,20 +2,19 @@ policy:
   allow_implicit_invocation: true
 interface:
   display_name: "Tune"
-  short_description: "Create and tune skills; optimize code and agents"
+  short_description: "Create/edit skills and optimize software"
   default_prompt: >
-    Use $tune to create, edit, or tune skills and optimize software or agents.
-    Select the target before the procedure; keep create, edit, and tune intent
-    separate from inspect/apply and publication authority. Inspection protects
-    the target; disposable observations need their own existing permission,
-    and explicit no-file limits prohibit even scratch writes. For performance
-    work, baseline representative workloads, identify the limiting mechanism,
-    make an attributable intervention, and verify protected behavior and
-    end-to-end gains. Protect agent quality, reliability, and cost per successful
-    task, not token counts alone. Retain complete skill creation, direct editing,
-    evidence-backed diagnosis, semantic-weakness selection, and conditional
-    cognitive compilation. Do not impose skill-authoring prerequisites on
-    ordinary code optimization or performance benchmarks on mechanical skill
-    edits. Report measured results, tradeoffs, rejected experiments, and
-    uncertainty without overstating proof. Evaluation-only review variants do
-    not alter production contracts, model policy, or closure credit.
+    Use $tune to create or edit skill packages and profile or optimize measured
+    software performance (latency, throughput, memory, allocations, I/O, or
+    tool/harness code). Route eval failure attribution and iterative prompt,
+    skill, or agent eval optimization to $cybernating. Select the target before
+    the procedure; keep create, edit, and tune intent separate from
+    inspect/apply and publication authority. Inspection protects the target;
+    disposable observations need their own existing permission, and explicit
+    no-file limits prohibit even scratch writes. For software performance work,
+    baseline representative workloads, identify the limiting mechanism, make an
+    attributable intervention, and verify protected behavior and end-to-end
+    gains. Do not impose skill-authoring prerequisites on ordinary code
+    optimization or performance benchmarks on mechanical skill edits. Report
+    measured results, tradeoffs, rejected experiments, and uncertainty without
+    overstating proof.

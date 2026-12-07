@@ -59,7 +59,7 @@ source evidence; historical absence still needs a complete relevant horizon.
 
 ```text
 definition
-  ${CODEX_HOME:-$HOME/.codex}/skills/review-fold/definitions/ledger/counterexample-corpus.json
+  <review_fold_skill_root>/definitions/ledger/counterexample-corpus.json
 
 logical slot in Ledger personal custody
   review-fold/counterexamples/events.jsonl
@@ -78,7 +78,7 @@ Use the `ledger_home` selected by Ledger. Start a corpus read with its owner-rea
 route, including analysis with false or omitted `corpus_write_authorized`:
 
 ```bash
-counterexample_owner="$(realpath "${CODEX_HOME:-$HOME/.codex}/skills/review-fold")"
+counterexample_owner="$(realpath "${review_fold_skill_root:?Bind review_fold_skill_root to the loaded Review Fold package}")"
 counterexample_definition="$counterexample_owner/definitions/ledger/counterexample-corpus.json"
 counterexample_manifest="$counterexample_owner/migration.json"
 

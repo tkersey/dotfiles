@@ -17,11 +17,24 @@ that a per-turn override superseded. Do not resume a thread merely to inspect it
 Read only the needed metadata, not unrelated conversations or private reasoning.
 
 An absent effort is unresolved unless native effective settings or the selected
-model's applicable default establish it. Do not guess `medium`, infer settings
-from a model name in prose, or silently fall back to disk configuration. If a
-required value cannot be established, report the missing value before dispatch;
-an explicit caller selection can supply it. Preserve the selected provider and
-endpoint; unavailable model/effort combinations do not authorize substitution.
+model's applicable default establish it. Inside a Codex host session, do not
+guess `medium`, infer settings from a model name in prose, or silently fall back
+to disk configuration.
+
+- **Invoked from Claude Code, Antigravity, or another non-Codex agent:** a
+  non-Codex host model does not transfer and no invoking `CODEX_THREAD_ID`
+  exists for the caller's turn. Use any explicit caller selection first; for any
+  unspecified field, resolve Codex's configured `review_model` first (falling
+  back to `model` when `review_model` is unset) for both native review
+  transports (`exec review` and direct app-server `review/start`), along with
+  `model_reasoning_effort`, from the active Codex configuration,
+  pin them explicitly via `-c` / `--model`, and report them as **configured
+  default, not inherited**.
+
+If a required value still cannot be established, report the missing value before
+dispatch; an explicit caller selection can supply it. Preserve the selected
+provider and endpoint; unavailable model/effort combinations do not authorize
+substitution.
 
 Set `selected_model` and `selected_effort` to those resolved values. Encode the
 configuration strings rather than interpreting their contents as shell code:

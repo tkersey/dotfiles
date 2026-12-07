@@ -50,12 +50,14 @@ authoritative.
 Do not update or rewrite the PR branch merely because it is behind. First read
 live repository policy and select the authorized route.
 
-When a direct branch update is required and permitted:
+When a direct branch update is required and permitted (Land's scoped freshness
+exception; repair commits still publish through Ship), prefer rebase over merge
+commits:
 
 ```bash
-gh pr update-branch "$pr" --repo "$repo"
-# or, only when policy explicitly selects it:
 gh pr update-branch "$pr" --repo "$repo" --rebase
+# or, only when explicitly requested, required by repo policy, or needed to preserve shared history:
+gh pr update-branch "$pr" --repo "$repo"
 ```
 
 Any branch update publishes a new head. Close the current landing epoch as
@@ -402,7 +404,7 @@ Evaluate:
 
 ```bash
 land_skill_root="$(realpath "$HOME/.agents/skills/land")"
-uv run python3 "$land_skill_root/scripts/evaluate_preflight.py" snapshot.json
+uv run --no-project python3 -I "$land_skill_root/scripts/evaluate_preflight.py" snapshot.json
 ```
 
 The evaluator is pure. It performs no network, Git, filesystem, merge, thread
@@ -570,12 +572,16 @@ rm -rf <worktree-path>
 
 Refetch inventory and prove the exact association disappeared.
 
-For an absent stale `prunable` path, `git worktree prune --verbose` may remove
-administrative metadata. Inventory before and after, and report every removed
-record.
+For an absent stale `prunable` path, do **not** run repository-wide
+`git worktree prune` during branch-scoped cleanup because it can drop unrelated
+worktree metadata. Preserve and report the exact stale record (path, branch,
+and `HEAD` OID) unless a target-specific operation or explicit global-prune
+authorization applies.
 
 Completion requires no record with `branch refs/heads/<head_ref>`. Detached
-worktrees remain untouched.
+worktrees remain untouched; however, a detached worktree currently rebasing or
+bisecting `<head_ref>` (detected via its admin dir in Section 12) stays preserved
+as a blocker against deleting `refs/heads/<head_ref>`.
 
 ## 12. Branch cleanup
 
@@ -601,18 +607,140 @@ current worktree is on the updated base branch
 cleanup policy requests deletion
 ```
 
-Under squash or rebase merge, force deletion may be necessary after those exact
-proofs:
+Under every merge strategy (squash, rebase, or merge commit), preserve **both**
+safety guarantees: (1) no worktree has `refs/heads/$head_ref` attached or
+reserved by an in-progress Git operation, and (2) the deleted ref is a direct
+(non-symbolic) ref equal to the exact verified `$landed_oid`. Check every Git
+command's exit status explicitly — never negate a pipeline (`! cmd | grep`),
+which enters deletion when `cmd` fails even under `set -o pipefail`.
+
+**Require exclusive local repository access across the entire Steps 2–8
+sequence.** Standard Git CLI ref transactions cannot lock out a concurrent
+`git switch`, base-branch update, `git worktree add`, rebase start, or bisect
+start (nor does Git CLI offer a cross-store atomic transaction spanning ref
+locks and `.git/config.lock`). When exclusive local repository access cannot be
+established before Step 2 and held through Step 8, **preserve** both
+`refs/heads/$head_ref` and `branch.$head_ref.*` config (`preserved`) and report
+the reason rather than acting on stale branch/base state or racing concurrent
+worktree attachment or branch recreation.
+
+Before calling `git update-ref --no-deref -d` (Steps 2–8 held under exclusive
+local repository access):
+
+1. Validate `git check-ref-format "refs/heads/$head_ref"` and verify both
+   `$landed_oid` (the PR head commit OID) and `$merge_commit_oid` (the verified
+   post-merge `mergeCommit.oid` from Section 10) are full hex OIDs matching the
+   repository object format (40 SHA-1 / 64 SHA-256).
+2. Under exclusive access, classify exact ref existence without treating a
+   dangling symbolic ref as absent:
+   - First run `git symbolic-ref -q --no-recurse "refs/heads/$head_ref"` (`0` =
+     live **or** dangling symbolic ref -> `obstructed`; `1` = not a symbolic ref;
+     any other exit -> `obstructed`).
+   - Next run `git show-ref --exists "refs/heads/$head_ref"` (Git `>= 2.43`:
+     `2` = `already-absent`, leave config untouched; `0` = exists; any other exit
+     -> `obstructed`). On Git `< 2.43` (only after `symbolic-ref -q --no-recurse`
+     exited `1`), run `git show-ref --verify --quiet -- "refs/heads/$head_ref"`
+     (`0` = valid direct ref; `1` = `already-absent`; `>1`, e.g. `128` for a
+     corrupt ref pointing at a missing object, -> `obstructed`). Do **not** rely
+     on empty `git for-each-ref` output alone, because `for-each-ref` exits `0`
+     with empty output for a dangling symbolic ref.
+   - Then read exact ref metadata via `git for-each-ref --format='%(refname)%00%(objectname)%00%(symref)%00%(worktreepath)' -- "refs/heads/$head_ref"`
+     and filter to exact `refname == "refs/heads/$head_ref"` (non-zero exit,
+     missing row after existence was confirmed, or non-empty `symref` ->
+     `obstructed`; `objectname != $landed_oid` -> `preserved`; non-empty
+     `worktreepath` -> `preserved`).
+3. Still under exclusive access, confirm current `HEAD` attaches to
+   `refs/heads/$base_ref` (`git symbolic-ref -q HEAD`). For **every** merge
+   strategy (merge commit, squash, and rebase), verify the **fully qualified**
+   local base branch contains the verified post-merge commit:
+   `git merge-base --is-ancestor "$merge_commit_oid" "refs/heads/$base_ref"`
+   (`0` = pass, `1` = preserve because the local base lacks the landed change,
+   `>1` = obstructed/unfetched — never use short `"$base_ref"`, which resolves a
+   same-named tag first). For merge commits, **also** check
+   `git merge-base --is-ancestor "$landed_oid" "refs/heads/$base_ref"`
+   (`0` = pass, `1` = preserve, `>1` = obstructed).
+4. Still under exclusive access, inspect
+   `git worktree list --porcelain -z` (fail-closed on non-zero exit) **and**
+   every worktree admin directory (`$common_dir` and `$common_dir/worktrees/*`,
+   resolved via `git rev-parse --path-format=absolute --git-common-dir`, which
+   works across both `files` and `reftable` ref backends even for bare, moved,
+   locked, or `prunable` worktrees):
+   - Attached `HEAD` (including symref chains and bare main `HEAD`): walk
+     `git --git-dir="$wt_gitdir" symbolic-ref -q [--no-recurse] HEAD` (`0` matching
+     `refs/heads/$head_ref` -> hold; `1` = detached; any other exit -> hold).
+     Never read `$wt_gitdir/HEAD` directly (it is a dummy stub under `reftable`).
+   - Rebase (merge/interactive): hold if `$wt_gitdir/rebase-merge/head-name`
+     equals `refs/heads/$head_ref` or is unreadable when `rebase-merge/` exists;
+     also hold if `$wt_gitdir/rebase-merge/update-refs` or `git-rebase-todo`
+     targets `refs/heads/$head_ref` (`--update-refs` stacked branches).
+   - Rebase (`--apply`): hold if `$wt_gitdir/rebase-apply/head-name` equals
+     `refs/heads/$head_ref` or is unreadable.
+   - Bisect: hold if `$wt_gitdir/BISECT_START` equals `$head_ref` (short branch
+     name without `refs/heads/`) or `refs/heads/$head_ref`, or is unreadable.
+   - Any unreadable or half-initialized worktree entry -> fail closed (`obstructed`).
+5. Snapshot existing local tracking entries via `git config --local --list --null`
+   (fail-closed on non-zero exit). Split each NUL-delimited record at its first
+   newline into `(key, has_value, value)` (using empty string `""` and
+   `has_value = false` when no newline is present for a valueless boolean key).
+   Split `key` at its **first** `.` (`section`) and **last** `.` (`varname`; Git
+   config variable names cannot contain `.`), keeping **only** entries with at
+   least two dots where `section == "branch"` and the exact middle subsection
+   equals `$head_ref` (never a raw `branch.$head_ref.` prefix, which conflates
+   `topic` and `topic.docs`). If any kept entry is valueless (`has_value = false`,
+   e.g. bare `rebase`), verify **before** Step 6 that the installed Git safely
+   supports `--unset-all --fixed-value` on valueless keys (Git `< 2.46.1` fails
+   or crashes on valueless entries—e.g. Git `2.43.0` SIGSEGVs with exit `139`
+   leaving a `.lock` file behind, and Git `2.46.0` fails on valueless true
+   entries; fixed in `2.46.1`) by testing inside a dedicated disposable
+   `mktemp -d` directory (always cleaned with `rm -rf` so any crashed `.lock`
+   file is discarded) using a temp config containing
+   `[test]\n\tflag\n\tflag = keep\n`, running
+   `git config --file "$tmp_dir/cfg" --unset-all --fixed-value -- test.flag ""`,
+   and confirming exit `0`, only `test.flag=keep` remaining (bare `flag`
+   removed), and no `.lock` file created. If that capability check fails,
+   **preserve** both `refs/heads/$head_ref` and `branch.$head_ref.*` config
+   (`obstructed`) rather than deleting the ref and stranding tracking config or
+   leaving `.git/config.lock` behind an `already-absent` retry.
+6. Still under exclusive access from Step 2, delete the ref atomically without
+   dereferencing symrefs:
 
 ```bash
-git branch -D -- "$head_ref"
+git update-ref --no-deref -d "refs/heads/$head_ref" "$landed_oid"
 ```
 
-For a merge commit, prefer ordinary safe deletion when possible:
+If deletion exits non-zero, leave config untouched and re-run Step 2 to classify
+`preserved` (drifted/locked), `already-absent`, or `obstructed`.
+
+7. **Tracking-config cleanup:** Still under exclusive access from Step 2, confirm
+   `refs/heads/$head_ref` is absent using the Step 2 check (`symbolic-ref -q
+   --no-recurse` exits `1` and `show-ref --exists` exits `2`, or `< 2.43`
+   `show-ref --verify --quiet` exits `1`; any other result -> hold config and
+   report). Preserve `has_value` when deduplicating the Step 5 snapshotted
+   `(varname, has_value, value)` tuples:
+   - For valued entries (`has_value = true`), unset via:
 
 ```bash
-git branch -d -- "$head_ref"
+git config --local --unset-all --fixed-value -- "branch.$head_ref.<varname>" "<value>"
 ```
+
+   - For valueless boolean entries (`has_value = false`), invoke the same
+     `--unset-all --fixed-value -- "branch.$head_ref.<varname>" ""` form
+     **only** after the Step 5 disposable-directory capability check passed
+     (on Git `>= 2.46.1`, `""` removes valueless and empty-string entries
+     without removing non-empty valued siblings; if both `(varname, false, "")`
+     and `(varname, true, "")` were snapshotted for the same `varname`, issue
+     the `""` call only once so a second call cannot fail with exit `5`;
+     otherwise Step 5 already held `obstructed` before Step 6).
+
+   Using `--unset-all` avoids exit `5` when `.git/config` contains repeated
+   identical key/value entries. Check every exit status explicitly
+   (never `git config --remove-section ... 2>/dev/null || true`, which can wipe
+   unrelated/recreated config and hide `.git/config.lock` contention); remove an
+   empty `[branch "$head_ref"]` header only if a fresh exact-subsection re-read
+   shows zero remaining keys.
+8. Perform post-delete readback (Step 2 absence check and Step 4 reservation
+   scan) to verify no concurrent race occurred and record the deleted
+   `$landed_oid` in `LAND-v2` for recovery (`git branch "$head_ref" "$landed_oid"`).
 
 Never rely on `gh pr merge --delete-branch` for these decisions.
 

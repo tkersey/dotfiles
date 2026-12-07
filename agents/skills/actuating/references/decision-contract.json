@@ -151,7 +151,7 @@
           "owner-issued proof, review, counterexample, and publication evidence as applicable"
         ],
         "success_signals": [
-          "Git owns realization; verifiers own executed proof; the selected executor or each bound Consilium seat owns its original review execution evidence; Review Fold owns CEX admission; Ledger owns automatic custody preparation; Ship owns public effects",
+          "Git owns realization; verifiers own executed proof; the selected standard executor (Codex, Claude, or host subagent) or each bound Consilium seat owns its original review execution evidence; Review Fold owns CEX admission; Ledger owns automatic custody preparation; Ship owns public effects",
           "analysis forbids new semantic captures while automatic corpus preparation precedes projection without separate approval, subject to explicit file/custody-maintenance constraints",
           "current applicability and closure are derived from owner evidence; useful conditional arguments remain with existing owners, not a separate Actuating store",
           "direct source binding preserves outcomes, non-goals, scope, compatibility, migration, and deciding observations",
@@ -485,12 +485,12 @@
           "standard policy: new campaigns select their default executor by host; recorded execution mode survives resume; subagents requires explicit selection outside hosts whose default is subagents and changes execution and standard instructions without changing scheduling, scope, adjudication, recovery, or convergence"
         ],
         "failure_signals": [
-          "custom instructions replace changeset-native standard in codex mode, or file-standard credit enters changeset convergence",
+          "custom instructions replace changeset-native standard in codex or claude mode, or file-standard credit enters changeset convergence",
           "live provider finding omitted while dependent action proceeds",
           "self-discovered material evidence omitted from adjudication before convergence",
           "absence in incomplete history proves first occurrence or elimination",
           "one file result replaces its six independent lenses, or credit substitutes for another scope, lens, or changed head",
-          "execution modes mix credit, subagent output impersonates native Codex execution evidence, or an unavailable executor silently falls back"
+          "execution modes mix credit, one executor's output impersonates another runtime's execution evidence (codex, claude, or subagents), or an unavailable executor silently falls back"
         ],
         "rationale": "Review supplies falsification evidence; it neither chooses repairs nor silently adds requirements."
       },
@@ -581,7 +581,7 @@
           "every confirmed defect is re-injected before a head carrying its fix becomes reviewable or is published; a miss first extends the generator or oracle; every re-injected defect pins a seed and trace that fail on the defective version and pass with the fix",
           "a defect the simulator cannot be extended to express receives the ordinary control and leaves that law's simulation evidence unresolved, blocking dependent reviewability and completion until the simulator expresses it or the user accepts the gap",
           "the pre-epoch screen observes the complete patch, records screen_disposition, binds its exact head, opens no epoch, and earns no credit; the initial inventory and five-clean convergence are unchanged; a summary-only patch observation holds every changeset standard",
-          "screening stops when a screen passes or the fifth screen returns; the first epoch then opens whatever the fifth screen's disposition, adjudicating its unresolved findings through Review Fold with the epoch's findings; once any review epoch has opened, a successor goes straight to the next epoch without a screen",
+          "screening stops when a screen passes or the fifth screen returns; after the fifth screen, an observation-only hold opens the first epoch directly (adjudicating its unresolved findings through Review Fold with the epoch's findings), while an admitted current invalidating finding repairs to a reviewable successor head before opening the first epoch without running a sixth screen; once any review epoch has opened, a successor goes straight to the next epoch without a screen",
           "recurring sequence- or trace-dependent findings calibrate the applicable simulator or property-test generator and oracle; pure software is reclassified only when evidence establishes a previously missed stateful or concurrent property",
           "candidate-invalidating screen returns count toward construction progress while observation-only holds retain recovery history and applicable causal triggers; neither counts as a review epoch or earns review credit; each hold basis states whether an admitted finding invalidated the candidate",
           "analyze classifies and judges against these rules without building, extending, or running mutating controls",

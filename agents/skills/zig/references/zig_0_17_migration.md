@@ -2,8 +2,8 @@
 
 Use for an actual 0.17 upgrade or a version-sensitive decision. This is not an
 instruction to upgrade a pinned project or load every reference. Release facts
-are anchored in [0.17 notes](https://ziglang.org/download/0.17.0/release-notes.html)
-and the [matching language reference](https://ziglang.org/documentation/0.17.0/).
+are anchored in [0.17 notes](https://ziglang.org/download/0.17.1/release-notes.html)
+and the [matching language reference](https://ziglang.org/documentation/0.17.1/).
 Verify later patches and development builds separately.
 
 ## Prioritize meaning before spelling

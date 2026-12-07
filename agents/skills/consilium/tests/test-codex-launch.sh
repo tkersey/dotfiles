@@ -1,14 +1,15 @@
 #!/usr/bin/env bash
-set -e
+set -eu
 
 tests=$(cd "$(dirname "$0")" && pwd -P)
-transport="$tests/../references/transports.md"
+consilium_skill_root=$(cd "$tests/.." && pwd -P)
+transport="$consilium_skill_root/references/transports.md"
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 scratch="$tmp/host"
 repo="$tmp/review worktree"
 mkdir -p "$scratch/tool bin" "$repo" "$tmp/entry/caller"
-for block in 'Host toolchain' 'Native executable' 'Host Python' 'Codex CLI'; do
+for block in 'Host toolchain' 'Native executable' 'Host JSON' 'Host Python' 'Codex CLI'; do
   awk -v heading="$block" -f "$tests/transport-block.awk" "$transport" > "$scratch/$block"
 done
 launch="$scratch/Codex CLI"
@@ -33,6 +34,9 @@ chmod +x "$scratch/tool bin/codex"
 export scratch UV_OFFLINE=1 UV_PYTHON_DOWNLOADS=never
 codex() { return 99; }  # A bare lookup during the test must never contact a live service.
 real_uv=$(type -P uv)
+# Keep an explicit caller-relative encoder anchored at fixture entry.
+source "$scratch/Host JSON"
+JAQ_BIN=$json_tool
 # Two valid host interpreters make the caller's choice observable.
 "$real_uv" venv --no-project --quiet --python "$("$real_uv" python find --system)" "$tmp/selected Python"
 python_bin="$tmp/selected Python/bin/python"
@@ -62,6 +66,7 @@ pwd -P >> "$scratch/uv-cwd"
 exec "$real_uv" "$@"
 UV
 chmod +x "$scratch/tool bin/uv"
+source "$scratch/Host JSON"
 source "$scratch/Host Python"
 printf '%s\n' 3.250.0 > .python-version
 effort=xhigh

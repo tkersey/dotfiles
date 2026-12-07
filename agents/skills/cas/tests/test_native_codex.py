@@ -102,8 +102,8 @@ class Provider:
         self.thread.join(10)
 
 
-def git(repo: Path, *args: str) -> str:
-    return subprocess.check_output(["git", "-C", str(repo), *args], text=True).strip()
+def git(repo: Path, *args: str, env: dict[str, str]) -> str:
+    return subprocess.check_output(["git", "-C", str(repo), *args], text=True, env=env).strip()
 
 
 def native_output(records: list[dict], thread_id: str, base: str, cwd: str) -> tuple[str, dict]:
@@ -188,18 +188,6 @@ class NativeQualification(unittest.TestCase):
         self.provider = Provider()
         self.addCleanup(self.temp.cleanup)
         self.addCleanup(self.provider.close)
-        self.repo = self.root / "repo"
-        self.repo.mkdir()
-        git(self.repo, "init", "-q")
-        git(self.repo, "config", "user.name", "Native Fixture")
-        git(self.repo, "config", "user.email", "fixture@localhost")
-        (self.repo / "example.txt").write_text("before\n")
-        git(self.repo, "add", ".")
-        git(self.repo, "commit", "-qm", "base")
-        self.base = git(self.repo, "rev-parse", "HEAD")
-        (self.repo / "example.txt").write_text("after\n")
-        git(self.repo, "commit", "-qam", "head")
-        self.head = git(self.repo, "rev-parse", "HEAD")
         self.home = self.root / "home"
         self.home.mkdir()
         (self.home / "config.toml").write_text(f'''model = "gpt-6-astra"
@@ -222,15 +210,38 @@ requires_openai_auth = false
         stub = poison / "cas"
         stub.write_text('#!/bin/sh\nprintf "unexpected CAS invocation\\n" >> "$CODEX_HOME/cas-invoked"\nexit 99\n')
         stub.chmod(0o755)
-        self.env = {"PATH": str(poison) + os.pathsep + os.environ["PATH"],
-                    "HOME": str(self.home), "CODEX_HOME": str(self.home),
-                    "LANG": "C.UTF-8", "TERM": "dumb", "TMPDIR": str(self.root)}
+        self.env = {
+            "PATH": str(poison) + os.pathsep + os.environ["PATH"],
+            "HOME": str(self.home),
+            "CODEX_HOME": str(self.home),
+            "GIT_CONFIG_GLOBAL": "/dev/null",
+            "GIT_CONFIG_SYSTEM": "/dev/null",
+            "GIT_CONFIG_NOSYSTEM": "1",
+            "GIT_TERMINAL_PROMPT": "0",
+            "LANG": "C.UTF-8",
+            "TERM": "dumb",
+            "TMPDIR": str(self.root),
+        }
+        self.repo = self.root / "repo"
+        self.repo.mkdir()
+        git(self.repo, "init", "-q", env=self.env)
+        git(self.repo, "config", "core.hooksPath", "/dev/null", env=self.env)
+        git(self.repo, "config", "commit.gpgsign", "false", env=self.env)
+        git(self.repo, "config", "user.name", "Native Fixture", env=self.env)
+        git(self.repo, "config", "user.email", "fixture@localhost", env=self.env)
+        (self.repo / "example.txt").write_text("before\n")
+        git(self.repo, "add", ".", env=self.env)
+        git(self.repo, "commit", "-qm", "base", env=self.env)
+        self.base = git(self.repo, "rev-parse", "HEAD", env=self.env)
+        (self.repo / "example.txt").write_text("after\n")
+        git(self.repo, "commit", "-qam", "head", env=self.env)
+        self.head = git(self.repo, "rev-parse", "HEAD", env=self.env)
         self.provider.answer = json.dumps(self.clean())
 
     def tearDown(self) -> None:
         self.assertFalse((self.home / "cas-invoked").exists())
-        self.assertEqual(git(self.repo, "rev-parse", "HEAD"), self.head)
-        self.assertEqual(git(self.repo, "status", "--porcelain"), "")
+        self.assertEqual(git(self.repo, "rev-parse", "HEAD", env=self.env), self.head)
+        self.assertEqual(git(self.repo, "status", "--porcelain", env=self.env), "")
 
     @staticmethod
     def clean() -> dict:
@@ -326,10 +337,10 @@ requires_openai_auth = false
         self.assertIn(instructions, texts)
 
     def delete_fixture_file(self) -> dict:
-        git(self.repo, "rm", "example.txt")
-        git(self.repo, "commit", "-qm", "delete fixture")
-        self.head = git(self.repo, "rev-parse", "HEAD")
-        self.assertEqual(git(self.repo, "show", f"{self.base}:example.txt"), "before")
+        git(self.repo, "rm", "example.txt", env=self.env)
+        git(self.repo, "commit", "-qm", "delete fixture", env=self.env)
+        self.head = git(self.repo, "rev-parse", "HEAD", env=self.env)
+        self.assertEqual(git(self.repo, "show", f"{self.base}:example.txt", env=self.env), "before")
         self.assertFalse((self.repo / "example.txt").exists())
         report = self.clean()
         report["overall_correctness"] = "patch is incorrect"

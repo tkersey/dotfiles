@@ -78,7 +78,7 @@ After the source owner accepts admission, load `$memory-source-notes` and use it
 validated adapter with the same resolved custody as capture/recall:
 
 ```bash
-uv run \
+uv run --no-project \
   "$memory_source_notes_root/scripts/source_memory_note.py" append \
   --source learnings --operation admit \
   --catalog-root "$ledger_home" --store-id "<context.store_id>" \

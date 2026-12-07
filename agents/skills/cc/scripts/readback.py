@@ -616,10 +616,12 @@ def standard(events: list[dict], target: str, level: str, problems: list[str], f
         every_limited, completing_limited = limited_reads(command, target)
         # A completed chain is attributable when its completing group holds a full target read;
         # if every completing read is path-limited, only a whole-reference match attributes it.
-        if (read["ok"] and shape == "chain" and completion_bound and completing_limited
-                and not reference_observed(text_of(part.get("content")), reference)):
-            read.update(ok=False, attributable=False,
-                        reason="a chain's output cannot show which read printed a path-limited patch")
+        if read["ok"] and shape == "chain" and completion_bound and completing_limited:
+            if reference_observed(text_of(part.get("content")), reference):
+                read["reference_matched"] = True
+            else:
+                read.update(ok=False, attributable=False,
+                            reason="a chain's output cannot show which read printed a path-limited patch")
         elif (read["ok"] and (target == "-" or shape == "direct" and every_limited)
                 and not PATCH_TEXT.search(text_of(part.get("content")))):
             read.update(ok=False, reason="current-diff or path-limited read showed no patch")
@@ -674,9 +676,17 @@ def standard(events: list[dict], target: str, level: str, problems: list[str], f
     return evidence
 
 
+_SAFE_SID_RE = re.compile(r"^[A-Za-z0-9._-]+$")
+
+
 def transcript_paths(sid: str) -> list[Path]:
+    if not isinstance(sid, str) or sid in {"", ".", ".."} or not _SAFE_SID_RE.fullmatch(sid):
+        return []
     root = Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude") / "projects"
-    return sorted(root.glob(f"*/{sid}.jsonl"))
+    return sorted(
+        p for p in root.glob(f"*/{sid}.jsonl")
+        if p.name == f"{sid}.jsonl" and p.parent.parent == root
+    )
 
 
 def transcript(sid: str, problems: list[str],

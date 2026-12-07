@@ -20,9 +20,11 @@ may create, update, or promote a pull request, or read-only observe and adopt an
 exact already-public default-branch subject that no current PR tuple can
 truthfully represent. It never merges.
 
-Ship is the sole public-effect and publication-evidence owner. Actuating
-supplies current Git and validation facts; Ship does not require an Actuating
-closure receipt, Construction reference, Evidence head, or Ledger event.
+Ship is the sole owner of pushes, PR creation/update/promotion, and publication
+proof blocks (distinct from `$land`'s authorized merge, policy-mandated
+`gh pr update-branch`, and post-merge cleanup). Actuating supplies current Git
+and validation facts; Ship does not require an Actuating closure receipt,
+Construction reference, Evidence head, or Ledger event.
 
 ```text
 validated complete work -> ready PR

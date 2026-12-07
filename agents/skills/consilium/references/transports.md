@@ -82,7 +82,23 @@ version and model discovery, configuration checks, probes, and every launch.
 Apply the availability rules if the selected installation cannot be established.
 Bind a fallback separately when it becomes the selected seat.
 
-## Host Python for Codex and Antigravity
+## Host JSON for Claude and Codex
+
+Bind the host-selected encoder in the caller directory. When the host supplies
+`JAQ_BIN`, use that installation for generation and validation. Otherwise select
+`jaq`, falling back to `jq` on the trusted host path.
+
+```bash
+case ${JAQ_BIN:-} in
+  '') json_tool=$(type -P jaq || type -P jq) || exit 1 ;;
+  */*) json_tool=$JAQ_BIN ;;
+  *) json_tool=$(type -P -- "$JAQ_BIN") || exit 1 ;;
+esac
+[[ $json_tool == /* ]] || json_tool="$PWD/$json_tool"
+[[ -f $json_tool && -x $json_tool ]] || exit 1
+```
+
+## Host Python for Codex
 
 Supply `python_bin` from the host's interpreter selection, including an
 authorized uv-managed or virtual-environment installation. Use its concrete
@@ -104,19 +120,19 @@ Both passes use the hardened [`$cc`](../../cc/SKILL.md) envelope. Before
 dispatch, inspect effective managed `env`, global and per-model
 `maxEffortLevel` caps, and managed hooks, plugins, and MCP. Hold the seat if
 policy lowers or changes the pinned effort, overrides the sandbox, or cannot be
-established. Generate per-attempt settings with a JSON encoder (`jq` or `jaq`):
+established. Generate per-attempt settings with the bound JSON encoder.
 
 ```bash
-jq -n --arg repo "$repo" --arg git_dir "$git_dir" --arg git_common "$git_common" \
+"$json_tool" -n --arg repo "$repo" --arg git_dir "$git_dir" --arg git_common "$git_common" \
   --arg scratch "$scratch" '
   {disableAllHooks: true, autoMemoryEnabled: false,
    sandbox: {enabled: true, failIfUnavailable: true,
      autoAllowBashIfSandboxed: false, allowUnsandboxedCommands: false,
      excludedCommands: [],
      filesystem: {disabled: false,
-       denyWrite: [$repo, $git_dir, $git_common],
+       denyWrite: ([$repo, $git_dir, $git_common, $scratch] + $ARGS.positional),
        denyRead: ([$scratch] + $ARGS.positional)}}}
-' --args ${peer_state[@]+"${peer_state[@]}"} >"$settings"   # edit pass: denyWrite: [$git_dir, $git_common, ($repo + "/.git")]
+' --args ${peer_state[@]+"${peer_state[@]}"} >"$settings" || exit 1   # edit pass: denyWrite: ([$git_dir, $git_common, ($repo + "/.git"), $scratch] + $ARGS.positional)
 
 sid=$(uuidgen | tr '[:upper:]' '[:lower:]')
 read_tools=(Read Grep Glob
@@ -215,24 +231,17 @@ reasoning_override=$("${host_python[@]}" -c \
 codex_disable=(--disable plugins --disable remote_plugin --disable hooks
   --disable memories --disable multi_agent_v2 --disable apps)
 
+# The host binds consilium_skill_root to its trusted, loaded package before inspecting the candidate.
+consilium_sandbox=$(realpath "${consilium_skill_root:?}/scripts/codex_sandbox.py") || exit 1
+[[ -f $consilium_sandbox && -r $consilium_sandbox ]] || exit 1
+
 # Run from $repo so project-scoped MCP config matches the seat's effective inventory.
 mcp_json=$(cd "$repo" && "$seat_bin" mcp list --json "${codex_disable[@]}") || exit 1
-mcp_override=$(printf '%s' "$mcp_json" | "${host_python[@]}" -c '
-import json, sys
-def toml_key(s):
-    if any(ord(c) < 0x20 or ord(c) == 0x7f or 0xd800 <= ord(c) <= 0xdfff for c in s):
-        raise SystemExit(f"unsupported character in MCP name: {s!r}")
-    return json.dumps(s, ensure_ascii=False)
-data = json.load(sys.stdin)
-if not isinstance(data, list):
-    raise SystemExit("expected JSON array from codex mcp list")
-names = [e["name"] for e in data]
-entries = ",".join(f"{toml_key(n)}={{enabled=false}}" for n in names)
-print(f"mcp_servers={{{entries}}}")') || exit 1
+mcp_override=$(printf '%s' "$mcp_json" | "${host_python[@]}" "$consilium_sandbox" mcp-override) || exit 1
 
 # Require valid JSON and every listed server disabled by exact name (hold seat otherwise).
 verified_json=$(cd "$repo" && "$seat_bin" mcp list --json "${codex_disable[@]}" -c "$mcp_override") || exit 1
-printf '%s' "$verified_json" | jq -e --argjson orig "$mcp_json" '
+printf '%s' "$verified_json" | "$json_tool" -e --argjson orig "$mcp_json" '
   type == "array"
   and (map(.name) | sort) == ($orig | map(.name) | sort)
   and all(.[]; .enabled == false)
@@ -241,36 +250,8 @@ printf '%s' "$verified_json" | jq -e --argjson orig "$mcp_json" '
 # Build a :minimal allowlist profile (deduplicated realpaths; fails closed on grant/deny overlap).
 # Expand optional arrays safely under nounset on macOS Bash 3.2.
 # Edit pass: pass mode=rw (grants $repo="write", keeps $repo/.git, $git_dir, $git_common="read").
-ro_fs=$("${host_python[@]}" -c '
-import json, os, sys
-def k(s):
-    if any(ord(c) < 0x20 or ord(c) == 0x7f or 0xd800 <= ord(c) <= 0xdfff for c in s):
-        raise SystemExit(f"unsupported character in path: {s!r}")
-    return json.dumps(s, ensure_ascii=False)
-mode, repo, gd, gc, tmp_p, *rest = sys.argv[1:]
-sep = rest.index("--")
-refs, extra_denies = rest[:sep], rest[sep + 1:]
-m = {":minimal": "read"}
-for tc in ("/Library/Developer/CommandLineTools", "/opt/homebrew"):
-    if os.path.exists(tc):
-        m[os.path.realpath(tc)] = "read"
-grants = [os.path.realpath(p) for p in (repo, gd, gc, *refs)]
-for p in grants:
-    m[p] = "read"
-if mode == "rw":
-    m[os.path.realpath(repo)] = "write"
-    for p in (os.path.join(repo, ".git"), gd, gc):
-        m[os.path.realpath(p)] = "read"
-denies = [os.path.realpath(p) for p in ("/private/tmp", "/tmp", tmp_p, *extra_denies) if os.path.exists(p)]
-for g in grants:
-    for d in denies:
-        if os.path.commonpath([g, d]) == d:
-            raise SystemExit(f"granted path {g} sits inside denied root {d}")
-for d in denies:
-    m[d] = "none"
-prof = "consilium_ro" if mode == "ro" else "consilium_rw"
-print(f"permissions.{prof}.filesystem={{" + ",".join(f"{k(p)}={k(v)}" for p, v in m.items()) + "}")
-' ro "$repo" "$git_dir" "$git_common" "$tmp_phys" ${refs[@]+"${refs[@]}"} -- "$scratch" ${peer_state[@]+"${peer_state[@]}"}) || exit 1
+ro_fs=$("${host_python[@]}" "$consilium_sandbox" fs-override \
+  ro "$repo" "$git_dir" "$git_common" "$tmp_phys" ${refs[@]+"${refs[@]}"} -- "$scratch" ${peer_state[@]+"${peer_state[@]}"}) || exit 1
 
 codex_cfg_args=(-c "$reasoning_override" -c 'web_search="disabled"' -c 'notify=[]'
   -c "$mcp_override" -c 'sandbox_mode="read-only"' -c 'default_permissions="consilium_ro"'
@@ -278,69 +259,8 @@ codex_cfg_args=(-c "$reasoning_override" -c 'web_search="disabled"' -c 'notify=[
 
 # 1. Verify the exact dispatch flags resolve strictly to authorized entries (no :root, no extra grants).
 prompt_input=$(cd "$repo" && "$seat_bin" debug prompt-input "${codex_disable[@]}" "${codex_cfg_args[@]}") || exit 1
-printf '%s' "$prompt_input" | "${host_python[@]}" -c '
-import json, os, re, sys
-import xml.etree.ElementTree as ET
-mode, repo, gd, gc, tmp_p, *rest = sys.argv[1:]
-sep = rest.index("--")
-refs, extra_denies = rest[:sep], rest[sep + 1:]
-allowed_reads = {os.path.realpath(p) for p in (repo, gd, gc, *refs)}
-for tc in ("/Library/Developer/CommandLineTools", "/opt/homebrew"):
-    if os.path.exists(tc):
-        allowed_reads.add(os.path.realpath(tc))
-allowed_writes = set()
-if mode == "rw":
-    allowed_reads.discard(os.path.realpath(repo))
-    allowed_writes.add(os.path.realpath(repo))
-    for p in (os.path.join(repo, ".git"), gd, gc):
-        allowed_reads.add(os.path.realpath(p))
-expected_denies = {os.path.realpath(p) for p in ("/private/tmp", "/tmp", tmp_p, *extra_denies) if os.path.exists(p)}
-codex_tmp = os.path.realpath(os.path.join(os.environ.get("CODEX_HOME", os.path.expanduser("~/.codex")), "tmp"))
-arg0_re = re.compile("^" + re.escape(codex_tmp) + r"/arg0-[^/]+/codex-arg0[^/]+$")
-def walk_text(obj):
-    if isinstance(obj, str): yield obj
-    elif isinstance(obj, dict):
-        for v in obj.values(): yield from walk_text(v)
-    elif isinstance(obj, list):
-        for v in obj: yield from walk_text(v)
-xml_hits = [m.group(0) for s in walk_text(json.load(sys.stdin))
-            for m in re.finditer(r"<permission_profile[^>]*>.*?</permission_profile>", s, re.S)]
-assert len(xml_hits) == 1, f"expected 1 permission_profile, got {len(xml_hits)}"
-root = ET.fromstring(xml_hits[0])
-fs = root.find("file_system")
-assert fs is not None and fs.attrib.get("type") == "restricted", xml_hits[0]
-seen_minimal, actual_reads, actual_writes, actual_denies, arg0_hits = False, set(), set(), set(), set()
-for entry in fs:
-    assert entry.tag == "entry" and len(entry) == 1, ET.tostring(entry, encoding="unicode")
-    acc, child = entry.attrib.get("access"), entry[0]
-    if child.tag == "special":
-        assert acc == "read" and child.text == ":minimal", ET.tostring(entry, encoding="unicode")
-        seen_minimal = True
-    elif child.tag == "path" and child.text:
-        p = child.text
-        if acc == "read":
-            if p in allowed_reads:
-                actual_reads.add(p)
-            elif arg0_re.match(p):
-                arg0_hits.add(p)
-            else:
-                raise SystemExit(f"unexpected read grant: {p}")
-        elif acc == "write":
-            assert p in allowed_writes, f"unexpected write grant: {p}"
-            actual_writes.add(p)
-        elif acc == "deny":
-            assert entry.attrib.get("escalatable") == "false", f"escalatable deny: {p}"
-            actual_denies.add(p)
-        else:
-            raise SystemExit(f"unexpected access mode: {acc}")
-    else:
-        raise SystemExit("unexpected entry child: " + ET.tostring(entry, encoding="unicode"))
-assert seen_minimal, "missing :minimal"
-assert len(arg0_hits) <= 1, f"multiple arg0 helpers: {sorted(arg0_hits)}"
-assert allowed_reads == actual_reads, f"read mismatch: {actual_reads} != {allowed_reads}"
-assert allowed_writes == actual_writes, f"write mismatch: {actual_writes} != {allowed_writes}"
-assert expected_denies <= actual_denies, f"missing denies: {expected_denies - actual_denies}"
-' ro "$repo" "$git_dir" "$git_common" "$tmp_phys" ${refs[@]+"${refs[@]}"} -- "$scratch" ${peer_state[@]+"${peer_state[@]}"} || exit 1
+printf '%s' "$prompt_input" | "${host_python[@]}" "$consilium_sandbox" verify-profile \
+  ro "$repo" "$git_dir" "$git_common" "$tmp_phys" ${refs[@]+"${refs[@]}"} -- "$scratch" ${peer_state[@]+"${peer_state[@]}"} || exit 1
 
 # 2. Fail-closed runtime probe: verify every target is parent-readable BEFORE testing denial.
 [ -n "$ungranted_sibling" ] || exit 1
@@ -440,27 +360,26 @@ takes the prompt as its **argument**, so every other flag comes first. A bare
 
 ```bash
 (
-  case $out in /*) ;; *) out="$repo/$out" ;; esac
-  case $diagnostics in /*) ;; *) diagnostics="$repo/$diagnostics" ;; esac
+  cd -- "$repo" || exit 1
   exec </dev/null >"$out" 2>"$diagnostics" || exit 1
-  exec "${host_python[@]}" -c '
-import os, sys
-from pathlib import Path
-binary, worktree, prompt_file, host_path = sys.argv[1:5]
-os.environ["PATH"] = host_path  # uv prepends its Python environment to PATH
-os.chdir(worktree)
-prompt = Path(prompt_file).read_bytes()
-os.execv(binary, ["agy", *sys.argv[5:], "-p", prompt])
-' "$seat_bin" "$repo" "$prompt" "$host_path" --model "$model" --effort "$effort" --sandbox \
-  --disable-slash-commands --settings "$settings" --output-format json
+  prompt_arg=$(
+    set -o pipefail
+    cat <"$prompt" | {
+      status=0
+      LC_ALL=C IFS= read -r -d '' bytes || status=$?
+      [[ $status == 1 ]] || exit 1  # EOF returns 1. Finding a NUL returns 0.
+      printf '%s.' "$bytes"         # Keep trailing newlines through command substitution.
+    }
+  ) || exit 1
+  exec -a agy "$seat_bin" --model "$model" --effort "$effort" --sandbox \
+    --disable-slash-commands --settings "$settings" --output-format json -p "${prompt_arg%.}"
 )
 ```
 
-Launch the bound host interpreter from the caller. The worktree is the base for
-relative prompt, settings, output and diagnostic paths, and the native CLI's
-working directory. Pass the frozen prompt bytes as one argument, including
-trailing newlines. An embedded NUL or an argument too large for the host fails
-at launch. Report that limitation and retain the original input.
+The worktree is the base for relative prompt, settings, output and diagnostic
+paths, and the native CLI's working directory. A read error or an embedded NUL
+holds the attempt before dispatch. An argument too large for the host fails at
+dispatch. Report the limitation and retain the frozen input.
 
 - Run `"$seat_bin" models` before dispatch. Antigravity exposes effort-suffixed
   model IDs. Pin the verified model ID and omit or match `--effort`.
@@ -500,8 +419,14 @@ Encode each permission rule as a string with its paths expanded.
   `command(regex:...)` matches per whitespace-separated token.
 - **Review.** Also deny `write_file(*)` and the literal command prefixes for
   `rm`, `mv`, `cp`, `tee`, `touch`, `mkdir`, `chmod`, and `sed -i`
-  (e.g., `command(sed -i)`). Read-only Git commands can write via `--output`.
-  Always check `HEAD` and worktree status after the pass.
+  (e.g., `command(sed -i)`). Because read-only Git commands can write via
+  `--output`, **verify OS-level filesystem write denial** on `$repo`, `$git_dir`,
+  `$git_common`, and `$scratch` before dispatch (e.g., probe `git diff --output`
+  to a throwaway path inside the worktree or scratch and confirm denial); hold
+  the `agy` seat when the transport cannot enforce write denial — a clean
+  post-hoc `HEAD` and `git status --porcelain` alone misses mid-run writes and
+  ignored files. Still recheck `HEAD` and `git status --porcelain --ignored=matching`
+  after every pass.
 - **Edit.** Allow `write_file("$repo")` and deny `write_file("$git_dir")`,
   `write_file("$git_common")`, `write_file("$repo/.git")`, and
   `write_file("$ref")` for every granted external reference path.

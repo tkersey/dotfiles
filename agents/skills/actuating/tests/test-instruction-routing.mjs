@@ -116,6 +116,18 @@ function check(src) {
   assert(section(src['review-closeout.md'], 'Consilium review').includes('(' + panelPath + '#actuating-panel)'));
   const panelSource = section(src[panelPath], 'Actuating panel');
   checkPanelDecisions(panelSource);
+  const seatRules = normalized(section(src[panelPath], 'Seats, state, and convergence'));
+  const minimum = seatRules.match(/`len\(active_families\) >= (\d+)`/);
+  assert(minimum && seatRules.includes('distinct model families across `active_seats`'),
+    'quorum must count the families of the currently active reviewers');
+  for (const [families, eligible] of [
+    [['Astra', 'Astra'], false], [['Fable', 'Astra'], true], [['Fable', 'Astra', 'Carbon'], true]
+  ]) assert.equal(new Set(families).size >= Number(minimum[1]), eligible);
+  assert(normalized(panelSource).includes('Enter it only with [cross-family quorum](#seats-state-and-convergence)') &&
+    seatRules.includes('same family-uniqueness check against the other active voters before restoring that seat') &&
+    normalized(section(src[panelPath], 'Availability and degraded quorum')).includes(
+      'Verify its **model family uniqueness** against every other active voting seat'),
+    'panel, substitution and rejoin must share voting eligibility');
   const panel = normalized(panelSource);
   assert(panel.includes('(#mode-1-parallel-default) under either schedule'), 'serial bypasses the review and rebuttal loop');
   assert(panel.includes('Review assignments are read-only.'), 'reviewer can edit before adjudication');
@@ -185,8 +197,8 @@ function check(src) {
     assert.equal(hash(section(review, heading)), digest, heading);
   // Pin the authorized construction-return routing and screen-hold basis; the epoch,
   // supersession, and convergence sections stay hash-protected in test-composition-contract.sh.
-  assert.equal(blob(src['review-closeout.md']), '2c5e53fc321197be8b382dd1e2d397cb0a139153');
-  assert.equal(blob(src['references/review-contract.json']), 'f46f16de084f8f01c53d7a8ef2c41633ac1f8e06');
+  assert.equal(blob(src['review-closeout.md']), 'a329be873e3dce0fbebf26adf7f5f4eac8a593f4');
+  assert.equal(blob(src['references/review-contract.json']), '5dc095d477d53e8a0fd3920897bd37a3caaa60dc');
   for (const route of ['(construction.md#construction-rules)',
     '(construction.md#simulation-first-correctness)',
     '(counterexamples.md#re-inject-confirmed-defects)',
@@ -227,6 +239,11 @@ function check(src) {
 
 check(sources);
 const mutations = [
+  ['two sessions from one family can close', '../consilium/SKILL.md', 'len(active_families) >= 2', 'len(active_families) >= 1'],
+  ['requires a third family for a two-seat panel', '../consilium/SKILL.md', 'len(active_families) >= 2', 'len(active_families) >= 3'],
+  ['panel bypasses shared quorum', '../consilium/SKILL.md', 'Enter it only with [cross-family quorum]', 'Ignore [cross-family quorum]'],
+  ['returning seat skips family eligibility', '../consilium/SKILL.md', 'same family-uniqueness check', 'old seat count'],
+  ['fallback shares a voting family', '../consilium/SKILL.md', 'Verify its **model family uniqueness**', 'Skip its **model family uniqueness**'],
   ['decide before the round drains', '../consilium/SKILL.md', 'Complete the admitted round', 'Interrupt the admitted round'],
   ['every commit enters review', '../consilium/SKILL.md', 'Re-enter the table after either a commit or a no-change return.', 'Start review immediately after every commit.'],
   ['rebut a missing vote', '../consilium/SKILL.md', '| missing current-key review | Collect missing reviews |', '| missing current-key review | Rebut |'],

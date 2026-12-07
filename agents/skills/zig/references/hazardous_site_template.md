@@ -2,7 +2,7 @@
 
 Use one file per nontrivial hazard site or per tightly coupled cluster.
 
-```text
+````text
 # site-<id>: <file>:<line> <operation>
 
 ## Operation
@@ -63,7 +63,7 @@ Alternatives considered:
 - [ ] Layout/ABI/endian proof
 - [ ] FFI contract proof
 - [ ] Atomic/concurrency proof
-- [ ] Build-mode proof: Debug / ReleaseSafe / ReleaseFast / ReleaseSmall
+- [ ] Build-mode proof: debug / safe / fast / small
 - [ ] Target matrix proof
 - [ ] Fuzz/differential proof
 - [ ] Benchmark/profile proof
@@ -83,10 +83,10 @@ Commands:
 ```bash
 zig version
 zig fmt --check .
-zig build test -Doptimize=Debug
-zig build test -Doptimize=ReleaseSafe
-zig build test -Doptimize=ReleaseFast
-zig build test -Doptimize=ReleaseSmall
+zig build test -Doptimize=debug
+zig build test -Doptimize=safe
+zig build test -Doptimize=fast
+zig build test -Doptimize=small
 ```
 
 Results:
@@ -98,4 +98,4 @@ Results:
 ## Residual risk
 
 What remains unproven, and why?
-```
+````

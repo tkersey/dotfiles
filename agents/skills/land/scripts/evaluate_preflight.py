@@ -5,12 +5,28 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import sys
 from pathlib import Path
 from typing import Any
 
 VERSION = "LAND-PREFLIGHT-v2"
 IDENTITY = ("repository", "pr_number", "base_ref", "head_repository", "head_ref", "head_oid")
+GIT_OID_RE = re.compile(r"^[0-9a-f]{40}(?:[0-9a-f]{24})?$")
+
+
+def is_git_oid(value: Any) -> bool:
+    return isinstance(value, str) and bool(GIT_OID_RE.fullmatch(value))
+
+
+def _identity_value_valid(field: str, value: Any) -> bool:
+    if isinstance(value, bool):
+        return False
+    if field == "pr_number":
+        return isinstance(value, int) and value > 0
+    if field == "head_oid":
+        return is_git_oid(value)
+    return isinstance(value, str) and bool(value)
 ROUTES = {"immediate": "merge-now", "queue": "queue-and-wait", "auto": "auto-merge-and-wait"}
 DISPOSITIONS = {
     "fixed-and-evidenced", "already-satisfied-and-evidenced",
@@ -92,10 +108,10 @@ def resolution_records(reviews: dict[str, Any], head: Any,
             ids.append(tid)
         if not isinstance(concern, str) or not concern:
             issue(blockers, "REVIEW_RESOLUTION_CONCERN_REF_INVALID", f"thread {tid!r} requires concern_ref")
-        if not isinstance(observed, str) or not observed:
-            issue(blockers, "REVIEW_RESOLUTION_OBSERVED_HEAD_INVALID", f"thread {tid!r} requires observed_head_oid")
-        if not isinstance(resolved, str) or not resolved:
-            issue(blockers, "REVIEW_RESOLUTION_RESOLVED_HEAD_INVALID", f"thread {tid!r} requires resolved_head_oid")
+        if not is_git_oid(observed):
+            issue(blockers, "REVIEW_RESOLUTION_OBSERVED_HEAD_INVALID", f"thread {tid!r} requires valid Git OID observed_head_oid")
+        if not is_git_oid(resolved):
+            issue(blockers, "REVIEW_RESOLUTION_RESOLVED_HEAD_INVALID", f"thread {tid!r} requires valid Git OID resolved_head_oid")
         elif resolved != head:
             issue(blockers, "REVIEW_RESOLUTION_STALE_HEAD", f"thread {tid!r} was evidenced at {resolved!r}, not {head!r}")
         if authority not in AUTHORITIES:
@@ -134,30 +150,41 @@ def evaluate(snapshot: dict[str, Any]) -> dict[str, Any]:
     if not observed:
         issue(blockers, "SCHEMA_OBSERVED_MISSING", "observed must be an object")
     identity_ok = True
+    head_ok = False
     for field in IDENTITY:
         want, got = expected.get(field), observed.get(field)
+        field_ok = False
         if want in (None, ""):
-            identity_ok = False
             issue(blockers, "TARGET_EXPECTED_FIELD_MISSING", f"expected.{field} is required")
         elif got in (None, ""):
-            identity_ok = False
             issue(blockers, "TARGET_OBSERVED_FIELD_MISSING", f"observed.{field} is required")
-        elif want != got:
-            identity_ok = False
+        elif (
+            not _identity_value_valid(field, want)
+            or not _identity_value_valid(field, got)
+            or type(want) is not type(got)
+            or want != got
+        ):
             code = "TARGET_HEAD_MISMATCH" if field == "head_oid" else "TARGET_IDENTITY_MISMATCH"
             issue(blockers, code, f"{field} expected {want!r} but observed {got!r}")
+        else:
+            field_ok = True
+        identity_ok = identity_ok and field_ok
+        if field == "head_oid":
+            head_ok = field_ok
     gate(gates, "target_identity", identity_ok)
-    gate(gates, "exact_head", bool(expected.get("head_oid")) and expected.get("head_oid") == observed.get("head_oid"))
+    gate(gates, "exact_head", head_ok)
 
     state = observed.get("state")
     if state not in {"OPEN", "MERGED", "CLOSED"}:
         issue(blockers, "PR_STATE_UNKNOWN", f"unsupported observed.state: {state!r}")
     if state == "MERGED":
-        post = bool(observed.get("merged_at")) and bool(observed.get("merge_commit_oid"))
-        if not observed.get("merged_at"):
+        merged_at = observed.get("merged_at")
+        merge_commit = observed.get("merge_commit_oid")
+        post = isinstance(merged_at, str) and bool(merged_at) and is_git_oid(merge_commit)
+        if not isinstance(merged_at, str) or not merged_at:
             issue(blockers, "MERGED_AT_MISSING", "MERGED state requires observed.merged_at")
-        if not observed.get("merge_commit_oid"):
-            issue(blockers, "MERGE_COMMIT_MISSING", "MERGED state requires observed.merge_commit_oid")
+        if not is_git_oid(merge_commit):
+            issue(blockers, "MERGE_COMMIT_MISSING", "MERGED state requires valid Git OID observed.merge_commit_oid")
         gate(gates, "pr_state", post)
         for name in ("review_inventory", "review_reconciliation", "review_decision", *NA_GATES):
             gate(gates, name, "not-applicable")
@@ -201,6 +228,12 @@ def evaluate(snapshot: dict[str, Any]) -> dict[str, Any]:
     unbound = sorted((live | done) - started)
     if unbound:
         issue(blockers, "REVIEW_RECONCILIATION_SCOPE_MISMATCH", f"threads are absent from initial unresolved set: {unbound!r}")
+    if reviews.get("review_decision") == "CHANGES_REQUESTED" and requested is False:
+        issue(
+            blockers,
+            "REVIEW_DECISION_CONTRADICTION",
+            "reviews.review_decision is 'CHANGES_REQUESTED' while requested_changes_active is false",
+        )
 
     if blockers:
         gate(gates, "review_reconciliation", False)
@@ -291,7 +324,7 @@ def evaluate(snapshot: dict[str, Any]) -> dict[str, Any]:
         gate(gates, "branch_freshness", "not-applicable")
     else:
         freshness = strict is False or (strict is True and current is True)
-        if not freshness:
+        if strict is True and current is False:
             issue(blockers, "BRANCH_NOT_CURRENT", "strict policy requires the PR branch to be current")
         gate(gates, "branch_freshness", freshness)
     gate(gates, "repository_policy", policy_ok and method_ok and admin is False)
