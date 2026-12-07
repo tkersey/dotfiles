@@ -110,7 +110,7 @@ def xdg_home(var, *default):
         if (raw == "~" or raw.startswith("~/")) and os.environ.get("HOME") == "":
             raise ServerError(f"HOME must be an absolute path for {var}")
         try:
-            base = Path(raw).expanduser()
+            base = Path(raw).expanduser() if raw.startswith("~") else Path(raw)
         except (RuntimeError, ValueError) as exc:
             raise ServerError(f"cannot expand {var}") from exc
         if not base.is_absolute():
@@ -152,8 +152,8 @@ def canonical_data_dir(data):
     if (raw == "~" or raw.startswith("~/")) and os.environ.get("HOME") == "":
         raise ServerError("invalid --data-dir: HOME must be an absolute path")
     try:
-        expanded = Path(raw).expanduser()
-        if (raw == "~" or raw.startswith("~/")) and not expanded.is_absolute():
+        expanded = Path(raw).expanduser() if raw.startswith("~") else Path(raw)
+        if raw.startswith("~") and not expanded.is_absolute():
             raise ServerError("invalid --data-dir: HOME must be an absolute path")
         return expanded.resolve()
     except ServerError:
@@ -376,12 +376,28 @@ def _exact_dict(value):
     return type(value) is dict and all(type(k) is str and not _has_surrogate_pair(k) for k in value)
 
 
+DOMAIN_KEYS = {
+    "linux": frozenset({"platform", "boot", "pid_ns", "net_ns"}),
+    "darwin": frozenset({"platform"}),
+}
+
+
+def _fsencodable(value):
+    try:
+        os.fsencode(value)
+    except (TypeError, ValueError, UnicodeEncodeError):
+        return False
+    return True
+
+
 def _valid_domain_record(domain):
-    return (_exact_dict(domain) and type(domain.get("platform")) is str and
-            bool(domain["platform"].strip()) and
-            all(type(v) is str and bool(v.strip()) and "\x00" not in v and
-                not _has_surrogate_pair(v) for v in domain.values()) and
-            (domain["platform"] != "darwin" or "pid_ns" not in domain))
+    if not _exact_dict(domain):
+        return False
+    plat = domain.get("platform")
+    if type(plat) is not str or plat not in DOMAIN_KEYS or set(domain) != DOMAIN_KEYS[plat]:
+        return False
+    return all(type(v) is str and bool(v) and v == v.strip() and "\x00" not in v and
+               not _has_surrogate_pair(v) for v in domain.values())
 
 
 def _same_platform_domain(domain, platform):
@@ -492,6 +508,7 @@ def valid_reservation_owner(owner):
     return (_exact_dict(owner) and set(owner) == {"data_dir", "generation", "store_id"} and
             all(type(v) is str and v.strip() and "\x00" not in v and
                 not _has_surrogate_pair(v) for v in owner.values()) and
+            _fsencodable(owner["data_dir"]) and _fsencodable(owner["generation"]) and
             Path(owner["data_dir"]).is_absolute())
 
 
@@ -717,11 +734,11 @@ def resolve_explicit_archive(archive):
     if (raw == "~" or raw.startswith("~/")) and os.environ.get("HOME") == "":
         raise ServerError("HOME must be an absolute path to expand --archive")
     try:
-        path = Path(raw).expanduser()
+        path = Path(raw).expanduser() if raw.startswith("~") else Path(raw)
         os.fsencode(str(path))
     except (RuntimeError, ValueError, UnicodeEncodeError) as exc:
         raise ServerError(f"invalid --archive: {safe_error_text(exc)}") from exc
-    if (raw == "~" or raw.startswith("~/")) and not path.is_absolute():
+    if raw.startswith("~") and not path.is_absolute():
         raise ServerError("HOME must be an absolute path to expand --archive")
     if "\x00" in str(path):
         raise ServerError("--archive contains NUL byte")
@@ -1062,6 +1079,7 @@ def linux_stat(pid):
 def generation_key(boot, ticks):
     """Admit the canonical Linux generation representation before comparison."""
     if (type(boot) is not str or not boot or boot != boot.strip() or
+            "\x00" in boot or _has_surrogate_pair(boot) or
             type(ticks) is not str or not ticks.isascii() or not ticks.isdecimal() or
             len(ticks) > 20 or (len(ticks) > 1 and ticks.startswith("0")) or
             int(ticks) > 2**64 - 1):
@@ -1218,9 +1236,7 @@ def recorded_generation(state, witness=None):
         return None
     domain = state.get("domain")
     witness = state.get("process") if witness is None else witness
-    if (not _exact_dict(domain) or type(domain.get("platform")) is not str or
-            domain["platform"] != "linux" or type(domain.get("boot")) is not str or
-            not _exact_dict(witness)):
+    if not _same_platform_domain(domain, "linux") or not _exact_dict(witness):
         return None
     key = generation_key(witness.get("boot"), witness.get("start_ticks"))
     return key if key is not None and key[0] == domain["boot"] else None
@@ -1254,19 +1270,22 @@ def complete_process_witness(state, witness):
     if not _exact_dict(state):
         return False
     pid = state.get("pid")
-    if (not valid_pid(pid) or not _exact_dict(witness) or
+    if (not valid_pid(pid) or not _exact_dict(witness) or not _exact_witness_value(witness) or
             type(witness.get("pgid")) is not int or witness["pgid"] != pid):
         return False
     if sys.platform == "linux":
         command = witness.get("command")
         data_dir = state.get("data_dir")
+        exe = witness.get("exe")
+        cwd = witness.get("cwd")
         return (recorded_generation(state, witness) is not None and
-                type(witness.get("exe")) is str and Path(witness["exe"]).is_absolute() and
-                type(witness.get("cwd")) is str and type(data_dir) is str and witness["cwd"] == data_dir and
+                type(exe) is str and "\x00" not in exe and Path(exe).is_absolute() and
+                type(cwd) is str and "\x00" not in cwd and type(data_dir) is str and cwd == data_dir and
                 type(command) is list and bool(command) and type(command[0]) is str and bool(command[0]) and
-                all(type(arg) is str for arg in command))
+                all(type(arg) is str and "\x00" not in arg for arg in command))
+    cmd = witness.get("command")
     return (darwin_start_key(witness.get("started")) is not None and
-            type(witness.get("command")) is str and bool(witness["command"].strip()))
+            type(cmd) is str and bool(cmd.strip()) and "\x00" not in cmd)
 
 
 def ours(state):
@@ -1392,12 +1411,23 @@ def darwin_process_environ(pid, *, strict=False):
     return None
 
 
+def _launch_token_bytes(generation, *, strict=False):
+    if type(generation) is not str or "\x00" in generation or _has_surrogate_pair(generation):
+        if strict:
+            raise ServerError("process inspection failed; retain record")
+        return None
+    try:
+        return os.fsencode(f"{LAUNCH_ENV}={generation}")
+    except (UnicodeEncodeError, ValueError) as exc:
+        if strict:
+            raise ServerError("process inspection failed; retain record") from exc
+        return None
+
+
 def launch_token_carriers(generation, *, strict=False):
     """PIDs of visible processes whose environment carries this launch's generation."""
-    token = f"{LAUNCH_ENV}={generation}"
-    try:
-        token_bytes = token.encode("utf-8")
-    except UnicodeEncodeError:
+    token_bytes = _launch_token_bytes(generation, strict=strict)
+    if token_bytes is None:
         return []
     if sys.platform == "linux":
         found = []
@@ -1539,7 +1569,7 @@ def is_reserving_intent(state):
         return False
     owner = {k: state.get(k) for k in ("data_dir", "generation", "store_id")}
     return ("pid" in state and state.get("pid") is None and "process" not in state and
-            valid_reservation_owner(owner) and "endpoint_directory" in state and
+            valid_reservation_owner(owner) and reservation_identified(state) and
             valid_ports(state.get("ports")))
 
 
@@ -1767,6 +1797,7 @@ def _validate_launch_environment(archive):
 def start(data, ports, archive=None, timeout=60, providers=False, *, admission_timeout=ADMISSION_TIMEOUT):
     if not valid_ports(ports):
         raise ServerError("choose four distinct nonzero TCP ports")
+    ports = dict(ports)
     if type(providers) is not bool:
         raise ServerError("providers must be a boolean")
     archive_path = None
@@ -1796,6 +1827,9 @@ def start(data, ports, archive=None, timeout=60, providers=False, *, admission_t
 
 
 def start_locked(data, ports, archive, timeout, providers, *, admission_timeout=ADMISSION_TIMEOUT):
+    if not valid_ports(ports):
+        raise ServerError("choose four distinct nonzero TCP ports")
+    ports = dict(ports)
     state = read_state(data)
     retired_predecessor = False
     if state:
@@ -1843,7 +1877,7 @@ def start_locked(data, ports, archive, timeout, providers, *, admission_timeout=
     identity = store_identity(data, create=True)
     env = local_environment(data, binary, ports, providers)
     log_path = data / "server.log"
-    state = {"pid": None, "version": VERSION, "binary": str(binary), "ports": ports,
+    state = {"pid": None, "version": VERSION, "binary": str(binary), "ports": dict(ports),
              "data_dir": str(data), "log": str(log_path), "store_id": identity,
              "provider_enabled": providers, "generation": secrets.token_hex(16),
              "domain": domain, "endpoint_directory": str(ep_dir),
@@ -2025,10 +2059,8 @@ def carries_launch(pid, generation, *, strict=False):
     """Whether a process's environment, read, carries this launch's
     generation. Anything else (gone, unreadable, without it) proves nothing;
     with strict=True, inspection failures raise ServerError instead of False."""
-    token = f"{LAUNCH_ENV}={generation}"
-    try:
-        token_bytes = token.encode("utf-8")
-    except UnicodeEncodeError:
+    token_bytes = _launch_token_bytes(generation, strict=strict)
+    if token_bytes is None:
         return False
     if sys.platform == "linux":
         try:
@@ -2058,6 +2090,8 @@ def launch_remnants_unsettled(state):
         return True
     if is_reserving_intent(state):
         return False
+    if record_phase(state) == "reserving":
+        return True
     pgid, generation = state.get("pid"), state.get("generation")
     has_gen = type(generation) is str and bool(generation.strip())
     if not has_gen and "endpoint_directory" in state:
@@ -2081,6 +2115,8 @@ def _end_launch_group_status(state):
     if is_reserving_intent(state):
         return True, False
     marked = unsettled_mark(state)
+    if record_phase(state) == "reserving" and not marked:
+        return False, False
     pgid, generation = state.get("pid"), state.get("generation")
     has_gen = type(generation) is str and bool(generation.strip())
     if not has_gen and ("endpoint_directory" in state or (marked and not valid_pid(pgid))):
@@ -2145,6 +2181,8 @@ def retire_launch(data, state, *, release=True, admission_timeout=ADMISSION_TIME
     where provable, reap it, and, once the group is settled, release its
     endpoints and delete its record. Returns {} when settled, else the
     unsettled report."""
+    if not _exact_dict(state):
+        raise ServerError("invalid lifecycle record")
     if end_launch_group is _DEFAULT_END_LAUNCH_GROUP:
         settled, did_signal = _end_launch_group_status(state)
     else:
@@ -2175,12 +2213,12 @@ def settle_record(data, state, settled):
     group) and its endpoint reservation stay: the record is marked, every later
     stop or start re-examines the group (and settles it once it ended), status
     reports it, and reconcile --expected-record retires it on attestation."""
+    if not _exact_dict(state):
+        raise ServerError("invalid lifecycle record")
     record = data / "server.json"
     if settled:
         record.unlink(missing_ok=True)
         return {}
-    if not _exact_dict(state):
-        raise ServerError("invalid lifecycle record")
     if unsettled_mark(state):
         return {"launch_group": "unsettled", **record_ref(state)}  # already marked
     marked = {**state, "unsettled": {
@@ -2503,7 +2541,8 @@ COMMAND_OPTIONS = {
 def build_parser():
     """The single authoritative CLI grammar."""
     parser = argparse.ArgumentParser(description=__doc__,
-                                     formatter_class=argparse.RawDescriptionHelpFormatter)
+                                     formatter_class=argparse.RawDescriptionHelpFormatter,
+                                     allow_abbrev=False)
     parser.add_argument("command", choices=["start", "status", "env", "stop", "reservations", "reconcile"])
     parser.add_argument("--data-dir",
                         help=f"start/status/env/stop/reconcile: server state, logs and data (default: STATE_ROOT/{VERSION})")
@@ -2553,14 +2592,14 @@ def _command_candidates(raw):
     calling parse_known_args() or raising SystemExit.
 
     Option-vs-positional classification delegates directly to the active
-    interpreter's parser._parse_optional() (handling exact options, opt=value
-    forms, single- and double-dash abbreviations, negative numbers, and tokens
-    containing spaces without duplicating CPython version differences). Ambiguous
-    long-option prefixes branch over matched arities and flag consumed `env` as
-    invalid; known short-option clusters consume no following token unless
+    interpreter's parser._parse_optional() with allow_abbrev=False (handling
+    exact long options, opt=value forms, short-option clusters, negative
+    numbers, and tokens containing spaces without duplicating CPython version
+    differences). Known short-option clusters consume no following token unless
     `'-' + tok` prefixes a value-taking long option (such as `-http-port` or
-    `-health-port`); unknown single-token options without '=' branch over 0-or-1
-    argument so typoed pre-command flags cannot mask `env`.
+    `-health-port`); unknown single-token options without '=' (including
+    abbreviated long options) branch over 0-or-1 argument so typoed or
+    truncated pre-command flags cannot mask `env`.
     """
     parser = build_parser()
     long_opts = {}
@@ -2612,13 +2651,12 @@ def _command_candidates(raw):
             continue
         if is_option(tok) and tok.startswith("--"):
             opt, has_eq, _ = tok.partition("=")
-            matches = [opt] if opt in long_opts else [k for k in long_opts if k.startswith(opt)]
-            if len(matches) == 1:
-                takes, accepts_env = long_opts[matches[0]]
+            if opt in long_opts:
+                takes, accepts_env = long_opts[opt]
                 if takes and not has_eq and can_take:
                     if raw[i + 1] == "env":
                         consumed_env = True
-                        if not accepts_env:
+                        if not accepts_env and None in cur:
                             consumed_env_invalid = True
                     states[i + 2].update(cur)
                 else:
@@ -2626,18 +2664,11 @@ def _command_candidates(raw):
             elif has_eq:
                 states[i + 1].update(cur)
             else:
-                arities = {long_opts[m][0] for m in matches} if matches else {False, True}
-                if False in arities:
-                    states[i + 1].update(cur)
-                if True in arities:
-                    if can_take:
-                        if raw[i + 1] == "env":
-                            consumed_env = True
-                            if matches:
-                                consumed_env_invalid = True
-                        states[i + 2].update(cur)
-                    else:
-                        states[i + 1].update(cur)
+                states[i + 1].update(cur)
+                if can_take:
+                    if raw[i + 1] == "env":
+                        consumed_env = True
+                    states[i + 2].update(cur)
             continue
         if is_option(tok):
             if tok in short_opts:
@@ -2645,7 +2676,7 @@ def _command_candidates(raw):
                 if takes and can_take:
                     if raw[i + 1] == "env":
                         consumed_env = True
-                        if not accepts_env:
+                        if not accepts_env and None in cur:
                             consumed_env_invalid = True
                     states[i + 2].update(cur)
                 else:
@@ -2674,8 +2705,8 @@ def _command_candidates(raw):
 
 def invoked_command(raw):
     """The unique known subcommand found by scanning raw against build_parser()'s
-    grammar (abbreviations, "--", option values, -h/--help), or None when absent,
-    unrecognized, or ambiguous across typoed/ambiguous options."""
+    exact-option grammar ("--", option values, -h/--help), or None when absent,
+    unrecognized, or ambiguous across unknown/truncated options."""
     terminals, commands, _, _, _ = _command_candidates(raw)
     if len(terminals) == 1:
         only = next(iter(terminals))
@@ -2687,10 +2718,9 @@ def main(argv=None):
     raw = sys.argv[1:] if argv is None else list(argv)
     terminals, _, saw_double_dash, consumed_env, consumed_env_invalid = _command_candidates(raw)
     env_consumed = (
-        None in terminals
-        and terminals <= {None, ""}
+        terminals <= {None, ""}
         and consumed_env
-        and (consumed_env_invalid or (not saw_double_dash and not _exits_zero_help(raw)))
+        and (consumed_env_invalid or (None in terminals and not saw_double_dash and not _exits_zero_help(raw)))
     )
     if "env" in terminals or env_consumed:
         return env_boundary(raw)
@@ -2718,13 +2748,13 @@ def env_boundary(raw):
         # `eval "$(server.py env)"` fails instead of succeeding silently.
         return emit(captured.getvalue().rstrip("\n"), 0, lost=1, fallback="false")
     warn(captured.getvalue().rstrip("\n"))
-    return emit("false", code or 2)  # no export reached stdout: never 0, help included
+    return emit("false", code or 2, fallback="false")  # no export reached stdout: never 0, help included
 
 
 def run(raw):
     parser = build_parser()
-    # argparse itself identifies the command (abbreviations, "--", option
-    # values); unknown arguments come back as extras.
+    # argparse itself identifies the command (exact options, "--", option
+    # values); unknown or truncated arguments come back as extras.
     args, extras = parser.parse_known_args(raw)
     if extras:
         parser.error("unrecognized arguments: " + " ".join(extras))
@@ -2776,18 +2806,33 @@ def run(raw):
     return emit(json.dumps(failure), 1)
 
 
+def _encoding_matches_utf8(text, encoding):
+    if encoding is None or encoding == "":
+        return True
+    if type(encoding) is not str:
+        return False
+    try:
+        return text.encode(encoding, "strict") == text.encode("utf-8")
+    except (UnicodeEncodeError, LookupError, TypeError):
+        return False
+
+
 def warn(text):
     """Write to stderr only. With stderr closed (None), print(file=sys.stderr)
     would write to stdout, which for env would reach `eval`."""
     if text and sys.stderr is not None:
+        payload = text
+        encoding = getattr(sys.stderr, "encoding", None)
+        if not _encoding_matches_utf8(text + "\n", encoding):
+            payload = text.encode("ascii", "backslashreplace").decode("ascii")
         try:
-            print(text, file=sys.stderr)
+            print(payload, file=sys.stderr)
             sys.stderr.flush()
         except UnicodeEncodeError:
-            with contextlib.suppress(OSError, ValueError):
+            with contextlib.suppress(OSError, ValueError, AttributeError):
                 print(text.encode("ascii", "backslashreplace").decode("ascii"), file=sys.stderr)
                 sys.stderr.flush()
-        except (OSError, ValueError):
+        except (OSError, ValueError, AttributeError):
             pass
 
 
@@ -2796,15 +2841,27 @@ def emit(text, code, lost=None, fallback=None):
     (unless the output is the product: then `lost` is the status). Flushed
     here, so a loss is known now; settle_streams keeps interpreter exit from
     replacing the status."""
+    encoding_failed = False
     try:
+        encoding = getattr(sys.stdout, "encoding", None)
+        if not _encoding_matches_utf8(text + "\n", encoding):
+            encoding_failed = True
+            raise ValueError(f"stdout encoding {encoding!r} is not UTF-8")
         print(text)
         sys.stdout.flush()
     except (OSError, ValueError, AttributeError) as exc:  # closed, or no stdout at all
         warn("result could not be written to stdout; it follows:\n" + text)
-        if fallback is not None and isinstance(exc, UnicodeEncodeError):
+        if fallback is not None and (encoding_failed or isinstance(exc, UnicodeEncodeError)):
             with contextlib.suppress(OSError, ValueError, AttributeError):
-                print(fallback)
-                sys.stdout.flush()
+                fb_encoding = getattr(sys.stdout, "encoding", None)
+                if _encoding_matches_utf8(fallback + "\n", fb_encoding):
+                    print(fallback)
+                    sys.stdout.flush()
+                else:
+                    raw_buf = getattr(sys.stdout, "buffer", None)
+                    if raw_buf is not None:
+                        raw_buf.write((fallback + "\n").encode("ascii"))
+                        raw_buf.flush()
         return code if lost is None else lost
     return code
 

@@ -1283,7 +1283,7 @@ class ContractTests(unittest.TestCase):
                 db.execute("UPDATE journal SET interpretation=? WHERE revision=3",(cli.encode(record),))
             self.assertEqual(cli.stored(path),view)
             with patch.object(cli,"INTERPRETATION_CONTRACT","cat-cafe.observation/v99"):
-                with self.assertRaisesRegex(ValueError,"interpreted under 'cat-cafe.observation/v17'; "
+                with self.assertRaisesRegex(ValueError,"interpreted under 'cat-cafe.observation/v18'; "
                                                        "this version replays only cat-cafe.observation/v99"):
                     cli.stored(path)
             self.assertEqual(cli.receipts(path)["receipts"][0]["id"],pending["receipt_id"])
@@ -4048,6 +4048,171 @@ class ContractTests(unittest.TestCase):
             with self.assertRaises(SystemExit) as cm_ab:
                 cli.main(["assimilate", "x.db", "--ret", "later"])
             self.assertEqual(cm_ab.exception.code, 2)
+
+    def test_epoch12_regressions(self):
+        class StrSub(str):
+            pass
+
+        class FlipPath:
+            def __init__(self, *paths):
+                self.paths = list(paths)
+                self.calls = 0
+            def __fspath__(self):
+                idx = min(self.calls, len(self.paths) - 1)
+                self.calls += 1
+                return self.paths[idx]
+
+        # 1. cat_observation() enforces measurement_projection/projection_rejected BEFORE capture decode return.
+        scope_a = {"origin": "http://127.0.0.1:8080", "workspace": "w", "project": "proj-a"}
+        scope_b = {"origin": "http://127.0.0.1:8080", "workspace": "w", "project": "proj-b"}
+        env_scope_a = {"workspace": "w", "project": "proj-a"}
+        binding_read = {"effect": "read", "scope": scope_a, "authorization": None}
+
+        class MissingProjCat:
+            INTERPRETATION_CONTRACT = cli.INTERPRETATION_CONTRACT
+            __gamelan_source_sha256__ = "a" * 64
+            @staticmethod
+            def admit_observation(envelope, arguments, effect):
+                return {
+                    "contract": cli.INTERPRETATION_CONTRACT,
+                    "observed_status": "unverified_measurement",
+                    "data_from_capture": True,
+                }
+
+        for bad_raw in (b"not-json", b'{"a":1,"a":2}', b"1e400", b'"\\ud800"', b"\xff"):
+            cap = self.cat.Capture(bad_raw, True, 200).evidence()
+            ej = cli.encode({"operation": "jobs.get", "status": "acquired", "scope": env_scope_a, "capture": cap})
+            item = {"request": {"operation": "jobs.get", "arguments_json": '{"job_id":"j1"}'}, "binding": binding_read}
+            for st in ("unverified_measurement", "inconclusive"):
+                interp = {
+                    "contract": cli.INTERPRETATION_CONTRACT,
+                    "envelope_sha256": cli.evidence_ref(ej)["sha256"],
+                    "observed_status": st,
+                    "data_from_capture": True,
+                    "interpreter_sha256": "a" * 64,
+                }
+                with self.assertRaisesRegex(ValueError, "measurement_projection or projection_rejected"):
+                    cli.cat_observation(item, ej, interp)
+        # End-to-end execute_db leaves the receipt pending instead of committing malformed interpretation.
+        db = sqlite3.connect(":memory:")
+        try:
+            cli.initialize_db(db, cli.Machine(self.cat_program("jobs.get", {"job_id": "j1"}), "run-e12"))
+            v1 = cli.execute_db(db, START, 0)
+            oid = v1["ready"][0]["id"]
+            cli.execute_db(db, {"op": "claim", "id": oid, "binding": binding_read}, v1["revision"])
+            cap = self.cat.Capture(b"not-json", True, 200).evidence()
+            ej = cli.encode({"operation": "jobs.get", "status": "acquired", "scope": env_scope_a, "capture": cap})
+            obs = {"op": "cat-observe", "run": "run-e12", "id": oid, "envelope_json": ej, "receipt": "rc-1"}
+            res = cli.execute_db(db, obs, correlated=True, cat_module=MissingProjCat)
+            self.assertEqual(res["status"], "observation_retained")
+            self.assertIn("measurement_projection or projection_rejected", res["message"])
+            self.assertEqual(len(cli.pending_receipts(db)), 1)
+        finally:
+            db.close()
+
+        # 2. _validate_cat_item() validates explicit request['scope'] and binding['scope'] agreement.
+        cap_ok = self.cat.Capture(b'{"id":"t1"}', True, 200).evidence()
+        ej_b = cli.encode({"operation": "traces.get", "status": "acquired",
+                           "scope": {"workspace": "w", "project": "proj-b"}, "capture": cap_ok})
+        for bad_item in (
+            {"request": {"operation": "traces.get", "scope": scope_a},
+             "binding": {"effect": "read", "scope": scope_b, "authorization": None}},
+            {"request": {"operation": "traces.get", "scope": 123},
+             "binding": {"effect": "read", "scope": scope_b, "authorization": None}},
+            {"request": {"operation": "calibrate.binary", "scope": scope_a},
+             "binding": {"effect": "local", "scope": None, "authorization": None}},
+        ):
+            with self.assertRaises(ValueError):
+                cli.cat_attribution(bad_item, ej_b)
+
+        # 3. Machine.receipt() returns unaliased item copy and requires exact bool attribution_only.
+        m = cli.Machine(self.program, "run-alias")
+        v1 = m.apply(START)
+        oid = v1["ready"][0]["id"]
+        item_dec, *_ = m.receipt({"op": "decline", "run": "run-alias", "id": oid, "receipt": "d1", "reason": "skip"})
+        item_dec["state"] = "corrupted"
+        self.assertEqual(m.work[oid]["state"], "ready")
+        m.apply({"op": "claim", "id": oid})
+        op_res = {"op": "resolve", "run": "run-alias", "id": oid, "receipt": "r1", "outcome": "succeeded", "result": {}}
+        item_cl, *_ = m.receipt(op_res)
+        item_cl["state"] = "ready"
+        self.assertEqual(m.work[oid]["state"], "claimed")
+        with self.assertRaises(ValueError):
+            m.receipt(op_res, attribution_only="false")
+        with self.assertRaises(ValueError):
+            cli.require_admitted({"a": 1}, allow_float="false")
+        m.apply(op_res)
+        op_late = {"op": "resolve", "run": "run-alias", "id": oid, "receipt": "r2", "outcome": "failed", "result": {}}
+        item_done, *_ = m.receipt(op_late)
+        item_done["folded"] = False
+        self.assertTrue(m.completed[0]["folded"])
+
+        # 4. open_run(), read(), and dispatch_cat_cafe() enforce single-read _fspath_name() and exact oid before load.
+        with tempfile.TemporaryDirectory() as td:
+            p1 = Path(td) / "a.db"
+            p2 = Path(td) / "b.db"
+            jf = Path(td) / "prog.json"
+            jf.write_text('{"ok":1}', encoding="utf-8")
+            with self.assertRaises(ValueError):
+                cli.read(StrSub(str(jf)))
+            with self.assertRaises(ValueError):
+                cli.read("")
+            cli.initialize(p1, self.cat_program("calibrate.binary", {"cases": []}))
+            cli.stored(p1, START, 0)
+            p2.write_bytes(p1.read_bytes())
+            for bad_p in (StrSub(str(p1)), "", "   ", "a\x00b", b"/tmp/x.db"):
+                with self.assertRaises(ValueError):
+                    cli.open_run(bad_p)
+            fp = FlipPath(str(p1), str(p2), str(p2))
+            out_view = cli.dispatch_cat_cafe(fp, 1, "1.0", CAT_DIR)
+            self.assertEqual(fp.calls, 1)
+            self.assertEqual(out_view["status"], "quiescent")
+            self.assertEqual(len(cli.stored(p2)["ready"]), 1)
+            # Non-str equality-spoofing oid fails BEFORE executing skill_dir/scripts/cat_cafe.py.
+            marker = Path(td) / "executed"
+            evil_dir = Path(td) / "evil"
+            (evil_dir / "scripts").mkdir(parents=True)
+            (evil_dir / "scripts" / "cat_cafe.py").write_text(
+                f"from pathlib import Path\nPath({str(marker)!r}).write_text('boom')\n", encoding="utf-8"
+            )
+            with self.assertRaises(ValueError):
+                cli.dispatch_cat_cafe(p2, 1, unittest.mock.ANY, evil_dir)
+            with self.assertRaises(ValueError):
+                cli.dispatch_cat_cafe(p2, 1, StrSub("1.0"), evil_dir)
+            self.assertFalse(marker.exists())
+
+            # 5. assimilate_db() and simulate() snapshot PathLike cat_module once and validate through with retain_reason.
+            db2 = sqlite3.connect(":memory:")
+            try:
+                cli.initialize_db(db2, cli.Machine(self.program, "run-ret"))
+                v1 = cli.execute_db(db2, START, 0)
+                oid = v1["ready"][0]["id"]
+                cli.execute_db(db2, {"op": "claim", "id": oid}, v1["revision"])
+                r1 = cli.stage(db2, {"op": "resolve", "run": "run-ret", "id": oid, "receipt": "a", "outcome": "succeeded", "result": {}}, 2)
+                r2 = cli.stage(db2, {"op": "resolve", "run": "run-ret", "id": oid, "receipt": "b", "outcome": "failed", "result": {}}, 2)
+                for bad_through in ("bogus", True, -1, 0, r2):
+                    with self.assertRaises(ValueError):
+                        cli.assimilate_db(db2, retain_reason="unsafe", receipt_id=r1, through=bad_through)
+                for bad_mod in ("", "   ", StrSub(str(CAT_DIR)), FlipPath("")):
+                    with self.assertRaises(ValueError):
+                        cli.assimilate_db(db2, cat_module=bad_mod)
+                    with self.assertRaises(ValueError):
+                        cli.simulate(self.program, [], cat_module=bad_mod)
+                fp_mod = FlipPath(str(CAT_DIR), "/nonexistent/other")
+                cli.simulate(self.program, [], cat_module=fp_mod)
+                self.assertEqual(fp_mod.calls, 1)
+            finally:
+                db2.close()
+
+        # 6. gamelan_cli.emit() rejects non-UTF-8/BOM stdout encodings cleanly.
+        raw_out, raw_err = io.BytesIO(), io.BytesIO()
+        bom_out = io.TextIOWrapper(raw_out, encoding="utf-8-sig")
+        utf_err = io.TextIOWrapper(raw_err, encoding="utf-8")
+        with contextlib.redirect_stdout(bom_out), contextlib.redirect_stderr(utf_err):
+            rc = cli.emit('{"ok":true}', 0, keep=True)
+        self.assertEqual(rc, 0)
+        self.assertEqual(raw_out.getvalue(), b"")
+        self.assertIn('{"ok":true}', raw_err.getvalue().decode("utf-8"))
 
     def test_parser(self):
         for text in ('{"a":1,"a":2}', '{"a":1.0}', '{"a":9223372036854775808}'):

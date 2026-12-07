@@ -29,6 +29,7 @@ MAX_BYTES = 16 * 1024 * 1024
 MAX_NESTING = 256
 CHUNK = 64 * 1024
 JSON_TOKENS = re.compile(r'"[^"\\]*(?:\\.[^"\\]*)*("?)|[\[\]{}]', re.DOTALL)
+SURROGATES = re.compile('\\\\u[dD][89a-fA-F]|[\ud800-\udfff]')
 # A remote HTTP error alone does not establish rollback or non-execution.
 # Only an established pre-send failure is classified as rejected.
 
@@ -69,6 +70,8 @@ def require_json_value(value, *, max_depth=MAX_NESTING, allow_lexeme=False):
     """Ensure value is a pure JSON tree (string dict keys, lists not tuples,
     finite numbers, valid UTF-8 strings without lone or paired surrogates,
     and bounded nesting checked without recursion)."""
+    if type(allow_lexeme) is not bool:
+        raise ContractError("allow_lexeme must be a boolean")
     active = set()
     stack = [(value, 0, False)]
     while stack:
@@ -153,6 +156,20 @@ def _exact_dict(value):
     return type(value) is dict and all(_is_utf8_str(k) for k in value)
 
 
+def _require_text(value):
+    """Admitted strings are Unicode text: unpaired or literal surrogates fail."""
+    stack = [value]
+    while stack:
+        node = stack.pop()
+        if isinstance(node, str):
+            node.encode("utf-8")
+        elif isinstance(node, dict):
+            stack.extend(node)
+            stack.extend(node.values())
+        elif isinstance(node, list):
+            stack.extend(node)
+
+
 def decode(value, *, parse_int=None, parse_float=None, max_depth=MAX_NESTING):
     if type(value) is bytes:
         # JSON is UTF-8: never sniff UTF-16/32 or skip a BOM (Gamelan's rule
@@ -179,8 +196,11 @@ def decode(value, *, parse_int=None, parse_float=None, max_depth=MAX_NESTING):
                 raise ContractError("duplicate JSON member: " + safe_error_text(key))
             result[key] = item
         return result
-    return json.loads(value, parse_constant=reject_constant, parse_float=finite,
-                      parse_int=parse_int, object_pairs_hook=unique)
+    decoded = json.loads(value, parse_constant=reject_constant, parse_float=finite,
+                         parse_int=parse_int, object_pairs_hook=unique)
+    if SURROGATES.search(value):
+        _require_text(decoded)
+    return decoded
 
 
 def _probe_json_roundtrip(value, margin=32):
@@ -677,7 +697,7 @@ def decimal_score(text):
     return Fraction(text)
 
 
-INTERPRETATION_CONTRACT = "cat-cafe.observation/v17"
+INTERPRETATION_CONTRACT = "cat-cafe.observation/v18"
 MEASUREMENT_OPERATIONS = frozenset({"jobs.get", "jobs.submit", "jobs.replay", "evaluators.test"})
 # Statuses interpret() derives from a response: coverage, job progress and
 # measurement. Each is a claim about that response and is checked against it.
@@ -756,7 +776,10 @@ def measurement_projection(name, value, capture):
             raise ContractError(safe_error_text(exc)) from exc
     # Reuse decode()'s strict UTF-8, duplicate-member (with surrogate escaping),
     # and finite binary64 rules while keeping original numeric lexemes.
-    exact = decode(raw, parse_int=NumericLexeme, parse_float=NumericLexeme)
+    try:
+        exact = decode(raw, parse_int=NumericLexeme, parse_float=NumericLexeme)
+    except UnicodeEncodeError as exc:
+        raise ContractError(safe_error_text(exc)) from exc
     if not isinstance(exact, dict):
         raise ContractError("measurement response must be a JSON object")
     _require_projection_json(exact, allow_lexeme=True)
@@ -822,9 +845,9 @@ def measurement_coverage(projection):
     counts = {k: 0 for k in ("numeric", "categorical", "missing", "invalid", "withheld")}
     for record in projection["metrics"].values():
         counts[record["status"]] += 1
-    projection["coverage"] = {**projection["coverage"],
-                              "distinct_metrics": len(projection["metrics"]), "counts": counts}
-    return projection
+    coverage = {**projection["coverage"],
+                "distinct_metrics": len(projection["metrics"]), "counts": counts}
+    return {**projection, "coverage": coverage}
 
 
 def select_measurements(projection, withheld):
@@ -847,8 +870,9 @@ def select_measurements(projection, withheld):
             **{k: record[k] for k in ("score_type", "score_id") if k in record},
             "status": "withheld", "original_status": record["status"], "reason": reason,
         }
-    projection["metrics"].update(updates)
-    return measurement_coverage(projection)
+    copied = copy.deepcopy(projection)
+    copied["metrics"].update(copy.deepcopy(updates))
+    return measurement_coverage(copied)
 
 
 def verify_capture(capture, *, expected_data=None, check_data=False):
@@ -856,6 +880,8 @@ def verify_capture(capture, *, expected_data=None, check_data=False):
 
     Returns (Capture, decoded_value, None) on success, or (None, None, reason).
     """
+    if type(check_data) is not bool:
+        raise ContractError("check_data must be a boolean")
     try:
         if not _exact_dict(capture):
             return None, None, "response is not admissible JSON/capture"
@@ -895,6 +921,8 @@ def admit_measurement(envelope, arguments=None, *, already_interpreted=False, _e
     A supplied projection is only an assertion of the canonical result;
     never evaluate its arbitrary fields as measurements.
     """
+    if type(already_interpreted) is not bool:
+        raise ContractError("already_interpreted must be a boolean")
     result = {"contract": INTERPRETATION_CONTRACT}
     if not _exact_dict(envelope):
         return {**result, "status_inconsistent": True,
@@ -1551,13 +1579,22 @@ def execute(name, args, client=None, authorize=None):
     return send(authorized(plan(name, args, client), authorize), client)
 
 
+class _StoreOnce(argparse.Action):
+    """Reject repeated occurrences of composite JSON argument options."""
+
+    def __call__(self, parser, namespace, values, option_string=None):
+        if getattr(namespace, self.dest, None) is not None:
+            parser.error(f"argument {option_string}: may not be repeated")
+        setattr(namespace, self.dest, values)
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     parser.add_argument("operation", choices=["list", "describe", *OPERATIONS, *LOCAL])
     parser.add_argument("subject", nargs="?", help="operation for describe")
     group = parser.add_mutually_exclusive_group()
-    group.add_argument("--args", help="JSON argument object")
-    group.add_argument("--args-file", help="JSON argument object in a file")
+    group.add_argument("--args", action=_StoreOnce, help="JSON argument object")
+    group.add_argument("--args-file", action=_StoreOnce, help="JSON argument object in a file")
     parser.add_argument("--allow-effect", action="store_true", help="authorize this invocation only")
     ns = parser.parse_args(argv)
     # Only failures before anything executes are local rejections (exit 2).
@@ -1638,7 +1675,9 @@ def emit(text, code, lost, context):
     """
     try:
         encoding = getattr(sys.stdout, "encoding", None)
-        if encoding:
+        if encoding is not None and encoding != "":
+            if type(encoding) is not str:
+                raise ValueError(f"stdout encoding {encoding!r} is not UTF-8")
             line = text + "\n"
             try:
                 if line.encode(encoding, "strict") != line.encode("utf-8"):
@@ -1655,8 +1694,10 @@ def emit(text, code, lost, context):
             header = f"{context}: {exc}; it follows:"
             payload = text
             encoding = getattr(sys.stderr, "encoding", None)
-            if encoding:
+            if encoding is not None and encoding != "":
                 try:
+                    if type(encoding) is not str:
+                        raise ValueError("stderr encoding is not UTF-8")
                     if (header.encode(encoding, "strict") != header.encode("utf-8") or
                             payload.encode(encoding, "strict") != payload.encode("utf-8")):
                         raise ValueError("stderr encoding is not UTF-8")

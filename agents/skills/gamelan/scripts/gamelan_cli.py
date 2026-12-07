@@ -31,7 +31,7 @@ RECEIPTS = {"resolve", "cat-observe", "abandon", "decline"}
 # Format 2: journal digests omit the view's observation contract. Format 1
 # came only from pre-release builds; it is refused, never reinterpreted.
 STORE_VERSION = 2
-INTERPRETATION_CONTRACT = "cat-cafe.observation/v17"
+INTERPRETATION_CONTRACT = "cat-cafe.observation/v18"
 # Statuses CAT Cafe derives from a response; its interpreter checks each.
 INTERPRETED = ("ok", "partial", "pending", "unverified_measurement", "inconclusive",
                "measurement_failed")
@@ -180,6 +180,7 @@ def require_admitted(value, *, allow_float=False, max_depth=MAX_NESTING):
     decode), floats (unless allow_float), out-of-range integers, and nesting
     deeper than max_depth (default MAX_NESTING) without recursion.
     """
+    require(type(allow_float) is bool, "allow_float must be a boolean")
     active = set()
     stack = [(value, 0, False)]
     while stack:
@@ -237,7 +238,7 @@ def encode_admitted(value, *, max_depth=MAX_NESTING):
 
 
 def read(path):
-    return decode(Path(path).read_text(encoding="utf-8"))
+    return decode(Path(_fspath_name(path, "file path is empty")).read_text(encoding="utf-8"))
 
 
 def shape(value, keys):
@@ -441,6 +442,10 @@ def _validate_cat_item(item):
     validate_binding(binding)
     require(binding["effect"] == CAT_EFFECTS.get(request["operation"]),
             "CAT Cafe binding effect class differs from observation contract catalog")
+    if "scope" in request:
+        validate_scope(request["scope"])
+        require(binding["scope"] is not None and request["scope"] == binding["scope"],
+                "CAT Cafe request scope differs from claim")
     return request, binding
 
 
@@ -729,6 +734,9 @@ def cat_observation(item, envelope_json, interpretation):
     if status in (*INTERPRETED, "measurement_mismatch", "rejected"):
         require("interpreter_sha256" in interpretation,
                 "recorded interpretation omits interpreter digest")
+    if status in ("unverified_measurement", "inconclusive"):
+        require("measurement_projection" in interpretation or "projection_rejected" in interpretation,
+                "completed measurement observation requires measurement_projection or projection_rejected")
     if acquired and interpretation.get("data_from_capture") is True:
         try:
             data = external_json(base64.b64decode(envelope["capture"]["body"], validate=True))
@@ -767,9 +775,6 @@ def cat_observation(item, envelope_json, interpretation):
                     result[field] = value
     if "measurement_projection" in interpretation:
         result["measurement_projection"] = copy.deepcopy(interpretation["measurement_projection"])
-    if status in ("unverified_measurement", "inconclusive"):
-        require("measurement_projection" in interpretation or "projection_rejected" in interpretation,
-                "completed measurement observation requires measurement_projection or projection_rejected")
     if status in (*INTERPRETED, "measurement_mismatch"):
         require("data" in envelope, "positive status requires decoded response data")
         data_val = envelope["data"]
@@ -1160,8 +1165,9 @@ class Machine:
             self._tainted = True
             raise
 
-    def receipt(self, operation, interpretation=None, *, attribution_only=False):
-        """Validate attribution without evaluating a successor."""
+    def _receipt(self, operation, interpretation=None, *, attribution_only=False):
+        """Validate attribution without evaluating a successor (returns live item for apply)."""
+        require(type(attribution_only) is bool, "attribution_only must be a boolean")
         self._require_untainted()
         require(_exact_dict(operation), "operation must be an object")
         require_admitted(operation)
@@ -1217,6 +1223,14 @@ class Machine:
                 summary = {"reason": operation["reason"],
                            "observations": [public(o) for o in retained]}
         return item, late, outcome, result, summary
+
+    def receipt(self, operation, interpretation=None, *, attribution_only=False):
+        """Validate attribution without evaluating a successor."""
+        checked = self._receipt(operation, interpretation, attribution_only=attribution_only)
+        if checked is None:
+            return None
+        item, late, outcome, result, summary = checked
+        return copy.deepcopy(item), late, outcome, result, summary
 
     def apply(self, operation, rejection=None, interpretation=None):
         self._require_untainted()
@@ -1308,7 +1322,7 @@ class Machine:
             self.revision += 1
             self.affirmations.append({**operation, "revision": self.revision})
         elif op in RECEIPTS:
-            item, late, outcome, result, summary = self.receipt(operation, interpretation)
+            item, late, outcome, result, summary = self._receipt(operation, interpretation)
             self.revision += 1
             record = {"receipt": operation["receipt"], "result": result}
             if summary is not None:
@@ -1390,7 +1404,8 @@ class Machine:
 
 def open_run(path):
     # mode=rw refuses to create a run on a misspelled path.
-    db = sqlite3.connect(Path(path).absolute().as_uri() + "?mode=rw", uri=True, timeout=10)
+    raw = _fspath_name(path, "run path is empty")
+    db = sqlite3.connect(Path(raw).absolute().as_uri() + "?mode=rw", uri=True, timeout=10)
     db.execute("PRAGMA foreign_keys = ON")
     return db
 
@@ -1570,6 +1585,12 @@ def stage(db, operation, revision, correlated=False, *, expected_run=None):
     return receipt_id
 
 
+def _snapshot_cat_module(cat_module):
+    if isinstance(cat_module, (str, os.PathLike)):
+        return str(Path(_fspath_name(cat_module, "CAT Cafe skill directory is empty")).resolve())
+    return cat_module
+
+
 def assimilate_db(db, retain_reason=None, receipt_id=None, *, cat_module=None, through=None):
     """Admit a complete successor or retain evidence against its predecessor.
 
@@ -1579,15 +1600,18 @@ def assimilate_db(db, retain_reason=None, receipt_id=None, *, cat_module=None, t
     commit can report our receipt as unassimilated. A receipt that cannot be
     interpreted is named in the error: it may be blocking a later one.
     """
+    cat_module = _snapshot_cat_module(cat_module)
     require((retain_reason is None) == (receipt_id is None),
             "retention requires both a reason and the observed pending receipt id")
+    if through is not None:
+        require(type(through) is int and 0 < through < 2**63, "invalid receipt id")
     if retain_reason is not None:
         validate_utf8_name(retain_reason, "invalid retention reason or receipt id")
         require(type(receipt_id) is int and 0 < receipt_id < 2**63,
                 "invalid retention reason or receipt id")
+        require(through is None or through == receipt_id,
+                "through must match receipt_id when retaining")
         through = receipt_id
-    elif through is not None:
-        require(type(through) is int and 0 < through < 2**63, "invalid receipt id")
     while True:
         with db:
             db.execute("BEGIN IMMEDIATE")
@@ -1897,6 +1921,8 @@ def invoke_cat_cafe(module, request, prepared, client, binding):
 
 
 def dispatch_cat_cafe(path, revision, oid, skill_dir, authorization=None):
+    path = str(Path(_fspath_name(path, "run path is empty")).absolute())
+    validate_utf8_name(oid, "invalid occurrence identity")
     view = stored(path)
     validate_utf8_name(view.get("run"), "durable run dispatch requires a nonblank run identity")
     require(type(revision) is int and view["revision"] == revision,
@@ -1935,6 +1961,7 @@ def simulate(program, trace, run=None, cat_module=None):
     interpreted by the CAT Cafe skill (cat_module, or the one installed
     beside this skill), as in a durable run."""
     require(type(trace) is list, "trace must be a JSON array of operations")
+    cat_module = _snapshot_cat_module(cat_module)
     db = sqlite3.connect(":memory:")
     try:
         initialize_db(db, Machine(program, run))
@@ -2049,6 +2076,16 @@ def emit(text, code, keep=False):
     """Write the result; the exit status reflects the operation, not delivery
     (settle_streams keeps interpreter exit from replacing it)."""
     try:
+        encoding = getattr(sys.stdout, "encoding", None)
+        if encoding is not None and encoding != "":
+            if type(encoding) is not str:
+                raise ValueError(f"stdout encoding {encoding!r} is not UTF-8")
+            line = text + "\n"
+            try:
+                if line.encode(encoding, "strict") != line.encode("utf-8"):
+                    raise ValueError(f"stdout encoding {encoding!r} is not UTF-8")
+            except LookupError as exc:
+                raise ValueError(f"stdout encoding {encoding!r} is not UTF-8") from exc
         print(text)
         sys.stdout.flush()
     except (OSError, ValueError, AttributeError):

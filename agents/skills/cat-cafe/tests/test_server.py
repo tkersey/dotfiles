@@ -1319,11 +1319,12 @@ class ServerTests(unittest.TestCase):
         self.assertEqual(out.getvalue(), "")
 
     def test_invoked_command_uses_argparse_grammar(self):
-        # Abbreviations, "--" and option values resolve as argparse resolves
-        # them, even when another argument's value is invalid.
+        # Exact options (allow_abbrev=False), "--" and option values resolve as
+        # argparse resolves them, even when another argument's value is invalid.
         for raw, command in ((["--data-dir", "env", "start", "--http-port", "abc"], "start"),
-                             (["--enable", "env", "--http-port", "abc"], "env"),
-                             (["--enable-p", "env", "--http-port", "abc"], "env"),
+                             (["--enable-providers", "env", "--http-port", "abc"], "env"),
+                             (["--enable", "env", "--http-port", "abc"], None),
+                             (["--enable-p", "env", "--http-port", "abc"], None),
                              (["--data-dir=env", "status"], "status"),
                              (["--http-port", "abc", "--", "env"], "env")):
             with self.subTest(raw=raw):
@@ -1479,7 +1480,7 @@ class ServerTests(unittest.TestCase):
     def test_shutdown_waits_through_linux_exit_window(self):
         # A signalled Linux process drops exe/cmdline while procfs still says
         # running: the same generation is exiting, not an ownership change.
-        state = {"pid": 4242, "domain": {"platform":"linux","boot":"b1"},
+        state = {"pid": 4242, "domain": {"platform": "linux", "boot": "b1", "pid_ns": "p1", "net_ns": "n1"},
                  "process": {"boot": "b1", "start_ticks": "33"}}
         with patch.object(server.sys, "platform", "linux"), \
                 patch.object(server, "same_domain", return_value=True), \
@@ -3678,7 +3679,6 @@ class ServerTests(unittest.TestCase):
         for help_raw in (
             ["--data-dir", "env", "--help"],
             ["--data-dir", "env", "-h"],
-            ["--data-dir", "env", "--hel"],
         ):
             with self.subTest(help_raw=help_raw):
                 out = io.StringIO()
@@ -3807,7 +3807,6 @@ class ServerTests(unittest.TestCase):
         for help_raw in (
             ["--data-dir", "env", "--help"],
             ["--data-dir", "env", "-h"],
-            ["--data-dir", "env", "--hel"],
             ["--data-dir", "env", "--unknown", "--help"],
         ):
             with self.subTest(help_raw=help_raw):
@@ -3953,11 +3952,16 @@ class ServerTests(unittest.TestCase):
                     self.assertEqual(server.main(amb_raw), 2)
                 self.assertEqual(out.getvalue(), "false\n")
 
-        # Ambiguous prefix before explicit non-env subcommand stays outside env_boundary.
+        # With allow_abbrev=False, "--a" is an unknown flag so "--a env status" routes through
+        # env_boundary(); an exact numeric flag before "env status" stays outside env_boundary().
+        out_amb = io.StringIO()
+        with contextlib.redirect_stdout(out_amb), contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(server.main(["--a", "env", "status"]), 2)
+        self.assertEqual(out_amb.getvalue(), "false\n")
         out = io.StringIO()
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(io.StringIO()):
             with self.assertRaises(SystemExit) as cm:
-                server.main(["--a", "env", "status"])
+                server.main(["--timeout", "env", "status"])
         self.assertEqual(cm.exception.code, 2)
         self.assertEqual(out.getvalue(), "")
 
@@ -4003,13 +4007,14 @@ class ServerTests(unittest.TestCase):
 
         # 2. Reservation validators enforce exact built-in dict/str types, exact keys, and single read.
         with tempfile.TemporaryDirectory() as td:
-            ep_dir = Path(td) / "endpoint-reservations" / server.network_domain_key({"platform": sys.platform})
+            live_dom = server.observation_domain()
+            ep_dir = Path(td) / "endpoint-reservations" / server.network_domain_key(live_dom)
             ports_a = {"http": 43001, "otlp_grpc": 43002, "otlp_http": 43003, "health": 43004}
             victim = {
                 "data_dir": str(Path(td) / "victim"),
                 "generation": "gen-victim",
                 "store_id": "a" * 32,
-                "domain": {"platform": sys.platform},
+                "domain": live_dom,
                 "endpoint_directory": str(ep_dir),
                 "ports": ports_a,
             }
@@ -4168,7 +4173,9 @@ class ServerTests(unittest.TestCase):
         self.assertFalse(server.valid_reservation_owner({**base_owner, "generation": "\ud800\udc00"}))
         self.assertFalse(server.valid_reservation_owner({**base_owner, "data_dir": "/tmp/\ud800\udc00"}))
         self.assertTrue(server.valid_reservation_owner({**base_owner, "data_dir": "/tmp/\udcff"}))
-        self.assertFalse(server._valid_domain_record({"platform": "linux", "boot": "\ud800\udc00"}))
+        self.assertFalse(server._valid_domain_record(
+            {"platform": "linux", "boot": "\ud800\udc00", "pid_ns": "p1", "net_ns": "n1"}
+        ))
 
         # 5. nonblank_path() calls os.fspath() once, requires exact str, wraps TypeError, and returns snapshot.
         fp = FlipPath(["/tmp/first", "   ", "/tmp/evil\x00"])
@@ -4200,6 +4207,212 @@ class ServerTests(unittest.TestCase):
                 server.record_ref(bad_state)
             with self.assertRaises(server.ServerError):
                 server.settle_record(self.data, bad_state, False)
+
+    def test_epoch12_regressions(self):
+        # 1. _valid_domain_record requires exact platform keys and trimmed non-empty values.
+        live_linux = {"platform": "linux", "boot": "boot-1", "pid_ns": "pid:[1]", "net_ns": "net:[2]"}
+        self.assertTrue(server._valid_domain_record(live_linux))
+        self.assertTrue(server._valid_domain_record({"platform": "darwin"}))
+        for bad_dom in (
+            {"platform": "linux", "boot": "boot-1", "net_ns": "net:[2]"},
+            {"platform": "linux", "boot": "boot-1", "pid_ns": " pid:[1] ", "net_ns": "net:[2]"},
+            {"platform": "linux", "boot": "boot-1", "pid_ns": "pid:[1]", "net_ns": "net:[2]", "extra": "x"},
+            {"platform": "linux"},
+            {"platform": "darwin", "extra": "x"},
+            {"platform": "freebsd"},
+        ):
+            self.assertFalse(server._valid_domain_record(bad_dom), repr(bad_dom))
+        # Incomplete Linux domain omitting pid_ns must NOT alias live owners.json on reconcile.
+        self.data.mkdir(mode=0o700, exist_ok=True)
+        ep_linux = server.endpoint_directory(live_linux)
+        live_state = {
+            "pid": 4242, "phase": "running", "domain": live_linux,
+            "data_dir": str(self.data), "generation": "gen-live", "store_id": "a" * 32,
+            "endpoint_directory": str(ep_linux), "ports": free_ports(),
+            "process": {"pgid": 4242, "boot": "boot-1", "start_ticks": "999"},
+        }
+        server.reserve_endpoints(live_state)
+        try:
+            incomplete = {**live_state, "domain": {"platform": "linux", "boot": "boot-1", "net_ns": "net:[2]"}}
+            server.atomic_json(self.data / "server.json", incomplete)
+            with patch.object(server.sys, "platform", "linux"), \
+                    patch.object(server, "observation_domain", return_value=live_linux), \
+                    patch.object(server, "launch_token_carriers", return_value=[]):
+                rec = server.reconcile(self.data, "incomplete domain test",
+                                       expected_record=server.record_digest(incomplete))
+            self.assertEqual(rec["status"], "reconciled")
+            self.assertTrue(rec["reservations_retained"])
+            self.assertTrue(server.endpoints_reserved(live_state))
+        finally:
+            server.release_endpoints(live_state)
+
+        # 2. emit() enforces UTF-8 byte identity on env exports, including latin-1, lossy error
+        #    handlers, utf-8-sig BOM, and utf-16, and writes clean ASCII `false\n` fallback.
+        sample_status = {
+            "status": "running",
+            "env": {
+                "CAT_CAFE_URL": "http://127.0.0.1:8000",
+                "CAT_CAFE_MANAGED_DATA": "/tmp/caf\u00e9/cat-cafe",
+            },
+        }
+        for enc, errs in (
+            ("iso8859-1", "strict"),
+            ("ascii", "replace"),
+            ("ascii", "ignore"),
+            ("ascii", "backslashreplace"),
+            ("utf-8-sig", "strict"),
+            ("utf-16", "strict"),
+        ):
+            with self.subTest(enc=enc, errs=errs):
+                raw_out = io.BytesIO()
+                raw_err = io.BytesIO()
+                out_w = io.TextIOWrapper(raw_out, encoding=enc, errors=errs)
+                err_w = io.TextIOWrapper(raw_err, encoding=enc, errors="strict")
+                with patch.object(server, "status", return_value=sample_status), \
+                        contextlib.redirect_stdout(out_w), contextlib.redirect_stderr(err_w):
+                    rc = server.main(["env", "--data-dir", str(self.data)])
+                self.assertEqual(rc, 1)
+                self.assertEqual(raw_out.getvalue(), b"false\n")
+                self.assertTrue(raw_err.getvalue())
+        # env_boundary error path on utf-8-sig also emits BOM-free ASCII `false\n`.
+        raw_bom_out, raw_bom_err = io.BytesIO(), io.BytesIO()
+        bom_out = io.TextIOWrapper(raw_bom_out, encoding="utf-8-sig", errors="strict")
+        bom_err = io.TextIOWrapper(raw_bom_err, encoding="utf-8", errors="strict")
+        with contextlib.redirect_stdout(bom_out), contextlib.redirect_stderr(bom_err):
+            rc_help = server.main(["env", "--help"])
+        self.assertEqual(rc_help, 2)
+        self.assertEqual(raw_bom_out.getvalue(), b"false\n")
+
+        # 3. build_parser() disables allow_abbrev so truncated --en* cannot opt into --enable-providers.
+        for short_flag in ("--en", "--ena", "--enable", "--enable-provider"):
+            with self.subTest(short_flag=short_flag), contextlib.redirect_stderr(io.StringIO()):
+                with self.assertRaises(SystemExit) as cm:
+                    server.main(["start", short_flag])
+                self.assertEqual(cm.exception.code, 2)
+
+        # 4. env_boundary() catches flags invalidly consuming `env` even with trailing positionals.
+        for raw_trail in (
+            ["--help", "--timeout", "env", "extra"],
+            ["-h", "--http-port", "env", "extra"],
+            ["--help", "--admission-timeout", "env", "extra"],
+            ["--help", "--timeout", "env", "--", "extra"],
+            ["--timeout", "env", "extra"],
+            ["--timeout", "env", "--", "extra"],
+            ["--help", "--a", "env", "extra"],
+            ["--a", "env", "extra"],
+            ["-http-port", "--a", "env", "-1"],
+            ["--data-dir", "env", "--hel"],
+        ):
+            with self.subTest(raw_trail=raw_trail):
+                out = io.StringIO()
+                with contextlib.redirect_stdout(out), contextlib.redirect_stderr(io.StringIO()):
+                    self.assertEqual(server.main(raw_trail), 2)
+                self.assertEqual(out.getvalue(), "false\n")
+        for raw_non_env in (
+            ["status", "--timeout", "env", "extra"],
+            ["bogus", "--timeout", "env", "extra"],
+            ["--data-dir", "env", "foo"],
+        ):
+            with self.subTest(raw_non_env=raw_non_env):
+                out = io.StringIO()
+                with contextlib.redirect_stdout(out), contextlib.redirect_stderr(io.StringIO()):
+                    with self.assertRaises(SystemExit) as cm:
+                        server.main(raw_non_env)
+                self.assertEqual(cm.exception.code, 2)
+                self.assertEqual(out.getvalue(), "")
+
+        # 5. retire_launch() and settle_record(..., True) require _exact_dict before inspection/unlink.
+        class ContainsSpy(dict):
+            called = False
+            def __contains__(self, key):
+                self.called = True
+                return super().__contains__(key)
+        sentinel = self.data / "server.json"
+        sentinel.write_text('{"keep":1}', encoding="utf-8")
+        try:
+            spy = ContainsSpy({"endpoint_directory": "/tmp/x"})
+            for bad_st in (None, 123, True, spy):
+                with self.assertRaises(server.ServerError):
+                    server.retire_launch(self.data, bad_st)
+                with self.assertRaises(server.ServerError):
+                    server.settle_record(self.data, bad_st, True)
+            self.assertFalse(spy.called)
+            self.assertTrue(sentinel.exists())
+        finally:
+            sentinel.unlink(missing_ok=True)
+
+        # 6. is_reserving_intent() uses reservation_identified(), rejecting bad endpoint_directory/domain.
+        bad_res = {
+            "phase": "reserving", "pid": None, "data_dir": str(self.data),
+            "generation": "g-bad", "store_id": "a" * 32,
+            "endpoint_directory": None, "ports": free_ports(),
+            "domain": {"platform": "linux", "boot": "foreign"},
+        }
+        self.assertFalse(server.is_reserving_intent(bad_res))
+        self.assertTrue(server.launch_remnants_unsettled(bad_res))
+        self.assertFalse(server.end_launch_group(bad_res))
+
+        # 7. Leading ./~ does not expand ~ or bypass HOME/absolute-XDG guards.
+        with patch.object(server.os, "environ", {"HOME": "", "XDG_STATE_HOME": "./~/x"}):
+            with self.assertRaises(server.ServerError):
+                server.state_home()
+        with patch.object(server.os, "environ", {"HOME": "/home/u", "XDG_STATE_HOME": "./~/x"}):
+            with self.assertRaises(server.ServerError):
+                server.state_home()
+        with patch.object(server.os, "environ", {"HOME": ""}):
+            self.assertEqual(server.canonical_data_dir("./~/x"), Path("./~/x").resolve())
+            self.assertEqual(server.resolve_explicit_archive("./~/a.tar.gz"), Path("./~/a.tar.gz"))
+
+        # 8. start() / start_locked() snapshot mutable ports dict across blocking I/O.
+        p_mut = free_ports()
+        orig_http = p_mut["http"]
+        captured_states = []
+        def mutate_on_env(*args, **kwargs):
+            p_mut["http"] = orig_http + 100
+            return {}
+        def stop_at_reserve(st, **kwargs):
+            captured_states.append(dict(st["ports"]))
+            raise server.ServerError("stop probe")
+        with patch.object(server, "install", return_value=Path("/bin/true")), \
+                patch.object(server, "local_environment", side_effect=mutate_on_env), \
+                patch.object(server, "reserve_endpoints", side_effect=stop_at_reserve):
+            with self.assertRaisesRegex(server.ServerError, "stop probe"):
+                server.start(self.data, p_mut)
+        self.assertEqual(captured_states[0]["http"], orig_http)
+
+        # 9 & 10. fsencode parity in token scanners (strict=True raises on non-fsencodeable) and owner check.
+        self.assertEqual(server.launch_token_carriers("\ud800", strict=False), [])
+        self.assertFalse(server.carries_launch(os.getpid(), "\ud800", strict=False))
+        with self.assertRaises(server.ServerError):
+            server.launch_token_carriers("\ud800", strict=True)
+        with self.assertRaises(server.ServerError):
+            server.carries_launch(os.getpid(), "\ud800", strict=True)
+        tok_sur = server._launch_token_bytes("gen-\udcff", strict=True)
+        self.assertEqual(tok_sur, os.fsencode(f"{server.LAUNCH_ENV}=gen-\udcff"))
+        owner_ok = {"data_dir": "/tmp/\udcff", "generation": "gen-\udcff", "store_id": "a" * 32}
+        self.assertTrue(server.valid_reservation_owner(owner_ok))
+        for bad_sur in ("\ud800", "\udc00", "\udc7f"):
+            self.assertFalse(server.valid_reservation_owner({**owner_ok, "data_dir": f"/tmp/{bad_sur}"}))
+            self.assertFalse(server.valid_reservation_owner({**owner_ok, "generation": f"g-{bad_sur}"}))
+
+        # 11. generation_key, recorded_generation, and complete_process_witness reject NUL/paired surrogates/bad domain.
+        self.assertIsNone(server.generation_key("b\x00c", "1"))
+        self.assertIsNone(server.generation_key("\ud800\udc00", "1"))
+        bad_gen_state = {
+            "pid": 4242, "data_dir": "/tmp/d",
+            "domain": {"platform": "linux", "boot": "b", "pid_ns": None, "net_ns": "n"},
+            "process": {"pgid": 4242, "boot": "b", "start_ticks": "1", "exe": "/bin/x", "cwd": "/tmp/d", "command": ["/bin/x"]},
+        }
+        self.assertIsNone(server.recorded_generation(bad_gen_state))
+        with patch.object(server.sys, "platform", "linux"):
+            self.assertFalse(server.complete_process_witness(bad_gen_state, bad_gen_state["process"]))
+        with patch.object(server.sys, "platform", "darwin"):
+            self.assertFalse(server.complete_process_witness(
+                {"pid": 4242}, {"pgid": 4242, "started": "Thu Jan  1 00:00:00 1970", "command": "/bin/\ud800\udc00"}
+            ))
+            self.assertFalse(server.complete_process_witness(
+                {"pid": 4242}, {"pgid": 4242, "started": "Thu Jan  1 00:00:00 1970", "command": "/bin/a\x00b"}
+            ))
 
 
 if __name__ == "__main__":

@@ -665,7 +665,7 @@ class Tests(unittest.TestCase):
             with self.subTest(status=status, data=data):
                 decision = cat_cafe.admit_observation(
                     {"operation": "jobs.get", "status": status, "data": data}, args, "read")
-                self.assertEqual(decision["contract"], "cat-cafe.observation/v17")
+                self.assertEqual(decision["contract"], "cat-cafe.observation/v18")
                 self.assertEqual(decision.get("status_inconsistent", False), not consistent)
         # Contract v7: only the job operations take the postcondition, and
         # only as a non-empty string; elsewhere no status is derived.
@@ -1278,7 +1278,7 @@ class Tests(unittest.TestCase):
                 {"operation": "jobs.get", "status": "acquired",
                  "capture": cat_cafe.Capture(body, True, 200).evidence()},
                 {"job_id": "j"}, "read")
-            self.assertEqual(dec["contract"], "cat-cafe.observation/v17")
+            self.assertEqual(dec["contract"], "cat-cafe.observation/v18")
             self.assertEqual(dec["measurement_projection"]["metrics"]["tone"]["status"], "invalid")
         ok_body = b'{"id":"j","status":"completed","scores":[{"metric_name":"tone","score_type":"categorical","label":"good"}]}'
         ok_proj = cat_cafe.measurement_projection("jobs.get", {"id": "j", "status": "completed"},
@@ -1537,7 +1537,7 @@ class Tests(unittest.TestCase):
              "paid_or_compute", "response data does not establish effect non-execution"),
         ):
             dec = cat_cafe.admit_observation(env, {}, eff)
-            self.assertEqual(dec["contract"], "cat-cafe.observation/v17")
+            self.assertEqual(dec["contract"], "cat-cafe.observation/v18")
             self.assertTrue(dec.get("status_inconsistent"), (env, eff, dec))
             self.assertRegex(dec.get("status_reason", ""), reason_pat)
             self.assertNotIn("collection_encoding", dec)
@@ -1551,7 +1551,7 @@ class Tests(unittest.TestCase):
             ({"operation": "jobs.submit", "status": "effect_unknown", "data": {"id": "j"}}, "paid_or_compute"),
         ):
             self.assertEqual(cat_cafe.admit_observation(env, {}, eff),
-                             {"contract": "cat-cafe.observation/v17"})
+                             {"contract": "cat-cafe.observation/v18"})
 
 
     def test_epoch7_regressions(self):
@@ -1642,7 +1642,7 @@ class Tests(unittest.TestCase):
              "read or local operation does not report rejected"),
         ):
             dec = cat_cafe.admit_measurement(env)
-            self.assertEqual(dec["contract"], "cat-cafe.observation/v17")
+            self.assertEqual(dec["contract"], "cat-cafe.observation/v18")
             self.assertTrue(dec.get("status_inconsistent"), (env, dec))
             self.assertRegex(dec.get("status_reason", ""), pat)
             dec["status_reason"].encode("utf-8")
@@ -2250,6 +2250,69 @@ class Tests(unittest.TestCase):
             rc_u16 = cat_cafe.emit('{"ok":true}', 0, 1, "test op")
         self.assertEqual(rc_u16, 1)
         self.assertEqual(raw_u16.getvalue(), b"")
+
+    def test_epoch12_regressions(self):
+        import cat_cafe, contextlib, copy, io
+
+        # 1. Exact bool flags on admit_measurement, verify_capture, and require_json_value.
+        cap = cat_cafe.Capture(b'{"id":"j1"}', True, 200).evidence()
+        for bad_flag in ("false", 1, 0, [True], None):
+            with self.assertRaises(cat_cafe.ContractError):
+                cat_cafe.admit_measurement({"operation": "unknown.op", "status": "failed"}, {},
+                                           already_interpreted=bad_flag)
+            with self.assertRaises(cat_cafe.ContractError):
+                cat_cafe.verify_capture(cap, expected_data=None, check_data=bad_flag)
+            with self.assertRaises(cat_cafe.ContractError):
+                cat_cafe.require_json_value({"a": 1}, allow_lexeme=bad_flag)
+
+        # 2. decode() rejects escaped unpaired and literal UTF-16 surrogates directly while
+        #    preserving valid escaped surrogate pairs and custom NumericLexeme hooks.
+        for bad_json in (
+            b'{"\\ud800":1}',
+            '{"\\ud800":1}',
+            '{"a":"\\ud800"}',
+            '{"a":"\ud800"}',
+            '{"a":"\ud800\udc00"}',
+        ):
+            with self.subTest(bad_json=repr(bad_json)):
+                with self.assertRaises(UnicodeEncodeError):
+                    cat_cafe.decode(bad_json)
+        self.assertEqual(cat_cafe.decode('{"a":"\\ud800\\udc00"}'), {"a": "\U00010000"})
+        lex = cat_cafe.decode('{"a":"\\ud800\\udc00","n":1.25}', parse_float=cat_cafe.NumericLexeme)
+        self.assertEqual(lex["a"], "\U00010000")
+        self.assertIsInstance(lex["n"], cat_cafe.NumericLexeme)
+
+        # 3. CLI rejects repeated --args and --args-file with exit 2 instead of silently discarding earlier values.
+        for dup_argv in (
+            ["calibrate.binary", "--args", "NOT JSON", "--args", '{"cases":[]}'],
+            ["calibrate.binary", "--args", "", "--args", '{"cases":[]}'],
+            ["calibrate.binary", "--args-file", "/nonexistent/a.json", "--args-file", "/dev/null"],
+        ):
+            with self.subTest(dup_argv=dup_argv), contextlib.redirect_stderr(io.StringIO()):
+                with self.assertRaises(SystemExit) as cm:
+                    cat_cafe.main(dup_argv)
+                self.assertEqual(cm.exception.code, 2)
+
+        # 4. select_measurements() and measurement_coverage() return unaliased copies without mutating caller dicts.
+        data = {
+            "id": "j1", "status": "completed",
+            "scores": [
+                {"metric_name": "m1", "score_type": "continuous", "score": 0.8},
+                {"metric_name": "m2", "score_type": "continuous", "score": 0.9},
+            ],
+        }
+        base = cat_cafe.measurement_projection("jobs.get", data, None)
+        snap = copy.deepcopy(base)
+        view_a = cat_cafe.select_measurements(base, {"m1": "r1"})
+        view_b = cat_cafe.select_measurements(base, {"m2": "r2"})
+        self.assertEqual(base, snap)
+        self.assertIsNot(view_a, base)
+        self.assertIsNot(view_b, base)
+        self.assertIsNot(view_a, view_b)
+        self.assertEqual(view_a["metrics"]["m1"]["status"], "withheld")
+        self.assertEqual(view_a["metrics"]["m2"]["status"], "numeric")
+        self.assertEqual(view_b["metrics"]["m1"]["status"], "numeric")
+        self.assertEqual(view_b["metrics"]["m2"]["status"], "withheld")
 
 
 if __name__ == "__main__":
