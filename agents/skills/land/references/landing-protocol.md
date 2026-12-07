@@ -688,14 +688,19 @@ local repository access):
    equals `$head_ref` (never a raw `branch.$head_ref.` prefix, which conflates
    `topic` and `topic.docs`). If any kept entry is valueless (`has_value = false`,
    e.g. bare `rebase`), verify **before** Step 6 that the installed Git safely
-   supports `--unset-all --fixed-value` on valueless keys (Git `2.46.0` fails on
-   valueless true entries; fixed in `2.46.1`) by testing a disposable temp config
-   containing `[test]\n\tflag\n\tflag = keep\n` with
-   `git config --file "$tmp" --unset-all --fixed-value -- test.flag ""` and
-   confirming exit `0` with `test.flag=keep` preserved. If that capability check
-   fails, **preserve** both `refs/heads/$head_ref` and `branch.$head_ref.*`
-   config (`obstructed`) rather than deleting the ref and stranding tracking
-   config behind an `already-absent` retry.
+   supports `--unset-all --fixed-value` on valueless keys (Git `< 2.46.1` fails
+   or crashes on valueless entries—e.g. Git `2.43.0` SIGSEGVs with exit `139`
+   leaving a `.lock` file behind, and Git `2.46.0` fails on valueless true
+   entries; fixed in `2.46.1`) by testing inside a dedicated disposable
+   `mktemp -d` directory (always cleaned with `rm -rf` so any crashed `.lock`
+   file is discarded) using a temp config containing
+   `[test]\n\tflag\n\tflag = keep\n`, running
+   `git config --file "$tmp_dir/cfg" --unset-all --fixed-value -- test.flag ""`,
+   and confirming exit `0`, only `test.flag=keep` remaining (bare `flag`
+   removed), and no `.lock` file created. If that capability check fails,
+   **preserve** both `refs/heads/$head_ref` and `branch.$head_ref.*` config
+   (`obstructed`) rather than deleting the ref and stranding tracking config or
+   leaving `.git/config.lock` behind an `already-absent` retry.
 6. Still under exclusive access from Step 2, delete the ref atomically without
    dereferencing symrefs:
 
@@ -710,16 +715,25 @@ If deletion exits non-zero, leave config untouched and re-run Step 2 to classify
    `refs/heads/$head_ref` is absent using the Step 2 check (`symbolic-ref -q
    --no-recurse` exits `1` and `show-ref --exists` exits `2`, or `< 2.43`
    `show-ref --verify --quiet` exits `1`; any other result -> hold config and
-   report). Deduplicate the Step 5 snapshotted `(varname, value)` pairs and unset
-   each via:
+   report). Preserve `has_value` when deduplicating the Step 5 snapshotted
+   `(varname, has_value, value)` tuples:
+   - For valued entries (`has_value = true`), unset via:
 
 ```bash
 git config --local --unset-all --fixed-value -- "branch.$head_ref.<varname>" "<value>"
 ```
 
+   - For valueless boolean entries (`has_value = false`), invoke the same
+     `--unset-all --fixed-value -- "branch.$head_ref.<varname>" ""` form
+     **only** after the Step 5 disposable-directory capability check passed
+     (on Git `>= 2.46.1`, `""` removes valueless and empty-string entries
+     without removing non-empty valued siblings; if both `(varname, false, "")`
+     and `(varname, true, "")` were snapshotted for the same `varname`, issue
+     the `""` call only once so a second call cannot fail with exit `5`;
+     otherwise Step 5 already held `obstructed` before Step 6).
+
    Using `--unset-all` avoids exit `5` when `.git/config` contains repeated
-   identical key/value entries (and `""` removes valueless keys without removing
-   non-empty values for the same variable). Check every exit status explicitly
+   identical key/value entries. Check every exit status explicitly
    (never `git config --remove-section ... 2>/dev/null || true`, which can wipe
    unrelated/recreated config and hide `.git/config.lock` contention); remove an
    empty `[branch "$head_ref"]` header only if a fresh exact-subsection re-read
