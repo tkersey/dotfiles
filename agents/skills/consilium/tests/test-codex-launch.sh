@@ -1,19 +1,17 @@
 #!/usr/bin/env bash
 set -e
 
-transport=$(dirname "$0")/../references/transports.md
+tests=$(cd "$(dirname "$0")" && pwd -P)
+transport="$tests/../references/transports.md"
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 scratch="$tmp/host"
 repo="$tmp/review worktree"
 mkdir -p "$scratch/tool bin" "$repo" "$tmp/entry/caller"
-awk -v dir="$scratch" '/^## Native executable$/ { file = "bind" }
-     /^## Codex CLI / { file = "launch" }
-     file && /^```bash$/ { block = 1; next }
-     block && /^```$/ { block = 0; file = ""; next }
-     block { print > (dir "/" file) }' "$transport"
-test -s "$scratch/bind"
-test -s "$scratch/launch"
+for block in 'Host toolchain' 'Native executable' 'Host Python' 'Codex CLI'; do
+  awk -v heading="$block" -f "$tests/transport-block.awk" "$transport" > "$scratch/$block"
+done
+launch="$scratch/Codex CLI"
 
 # This host-only recorder supports the discovery failure and final dispatch cases.
 cat > "$scratch/tool bin/codex" <<'NATIVE'
@@ -34,20 +32,29 @@ NATIVE
 chmod +x "$scratch/tool bin/codex"
 export scratch UV_OFFLINE=1 UV_PYTHON_DOWNLOADS=never
 codex() { return 99; }  # A bare lookup during the test must never contact a live service.
+real_uv=$(type -P uv)
+# Two valid host interpreters make the caller's choice observable.
+"$real_uv" venv --no-project --quiet --python "$("$real_uv" python find --system)" "$tmp/selected Python"
+python_bin="$tmp/selected Python/bin/python"
+installed_dirs=("${real_uv%/*}" /usr/bin /bin)
 cd "$tmp/entry/caller"
 caller=$(pwd -P)
 cli=codex
 # The same trusted installation is selectable from different host contexts.
-(cd "$scratch" && PATH="tool bin:$PATH" && source "$scratch/bind" &&
+(cd "$scratch" && host_dirs=("tool bin" "${installed_dirs[@]}") &&
+  source "$scratch/Host toolchain" && source "$scratch/Native executable" &&
   test "$seat_bin" -ef "$scratch/tool bin/codex")
-(cli="$scratch/tool bin/codex" && source "$scratch/bind" && test "$seat_bin" = "$cli")
-export PATH="../../host/tool bin:$PATH"
-source "$scratch/bind"
+(cli="$scratch/tool bin/codex" && source "$scratch/Native executable" && test "$seat_bin" = "$cli")
+(cli="../../host/tool bin/codex" && source "$scratch/Native executable" &&
+  test "$seat_bin" -ef "$scratch/tool bin/codex")
+host_dirs=("../../host/tool bin" "${installed_dirs[@]}")
+PATH=.
+source "$scratch/Host toolchain"
+source "$scratch/Native executable"
 test "$seat_bin" -ef "$scratch/tool bin/codex"
 [[ "$seat_bin" == /* ]]
 
 # Record just the host helper invocation, delegating to the installed uv.
-real_uv=$(type -P uv)
 export real_uv
 cat > "$scratch/tool bin/uv" <<'UV'
 #!/bin/sh
@@ -55,9 +62,10 @@ pwd -P >> "$scratch/uv-cwd"
 exec "$real_uv" "$@"
 UV
 chmod +x "$scratch/tool bin/uv"
+source "$scratch/Host Python"
 printf '%s\n' 3.250.0 > .python-version
 effort=xhigh
-launch_review() { source "$scratch/launch"; }
+launch_review() { source "$launch"; }
 set +e
 launch_review
 status=$?
@@ -66,12 +74,13 @@ test "$status" -eq 1
 test "$(cat "$scratch/discovery-cwd")" = "$(cd "$repo" && pwd -P)"
 test "$(pwd -P)" = "$caller"
 test "$(cat "$scratch/uv-cwd")" = "$caller"
+test "$("${host_python[@]}" -c 'import sys; print(sys.prefix)')" -ef "$tmp/selected Python"
 
 # Inspect the generated permissions for a caller-relative reference and peer directory.
 awk '/^mcp_json=/ { discovery = 1 }
      /^ro_fs=/ { discovery = 0 }
      /^codex_cfg_args=/ { print "cat <<< \"$ro_fs\""; print ")"; exit }
-     !discovery { print }' "$scratch/launch" > "$scratch/profile"
+     !discovery { print }' "$launch" > "$scratch/profile"
 (
   repo=/consilium-transport-fixture/repo
   git_dir="$repo/.git"; git_common="$git_dir"
@@ -84,7 +93,7 @@ awk '/^mcp_json=/ { discovery = 1 }
   source "$scratch/profile" > "$scratch/profile.txt"
   grep -Fq '"/consilium-transport-fixture/reference"="read"' "$scratch/profile.txt"
   for denied in "$caller/peer state" "$caller/temp root/tmp"; do
-    key=$(uv run --no-project --project "$scratch" python -I -c \
+    key=$("${host_python[@]}" -c \
       'import json, sys; print(json.dumps(sys.argv[1], ensure_ascii=False))' "$denied")
     grep -Fq "$key=\"none\"" "$scratch/profile.txt"
   done
@@ -95,7 +104,7 @@ awk '/^mcp_json=/ { discovery = 1 }
 awk '/^tmp_phys=/ { preflight = 1 }
      /^# Dispatch from the caller directory/ { preflight = 0; dispatch = 1 }
      !preflight { print }
-     END { if (!dispatch) exit 1 }' "$scratch/launch" > "$scratch/dispatch"
+     END { if (!dispatch) exit 1 }' "$launch" > "$scratch/dispatch"
 export caller repo
 model=gpt-6.2-astra
 codex_disable=(--disable plugins)

@@ -433,7 +433,7 @@ assert(challenger.failure_signals.includes('evaluation expectations changed mere
 console.log('actuating: contract, routing, proof ownership, challenger pairing, retired surfaces, and reference links passed');
 JS
 node "$skill_root/tests/test-instruction-routing.mjs"
-sh "$skill_root/../consilium/tests/test-agy-prompt.sh"
+bash "$skill_root/../consilium/tests/test-agy-prompt.sh"
 bash "$skill_root/../consilium/tests/test-codex-launch.sh"
 node "$skill_root/tests/test-construction-core.mjs"
 node --test "$skill_root/tests/test-dependency-construction.mjs"

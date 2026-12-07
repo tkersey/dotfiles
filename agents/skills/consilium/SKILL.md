@@ -53,7 +53,8 @@ orchestrator** dispatching every voting seat externally through its native CLI
 
 ## Freeze kickoff parameters
 
-[Bind each external seat's native executable](references/transports.md#native-executable)
+Establish the [host toolchain](references/transports.md#host-toolchain) before
+setup, then [bind each external seat's native executable](references/transports.md#native-executable)
 before model discovery. Use that absolute path wherever a CLI is named below,
 from inventory and preflight through dispatch.
 

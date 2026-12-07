@@ -16,6 +16,40 @@ through the [failure table](#failure-classification) before changing quorum.
   (300–480 s for focused PR diffs; 600–900 s for large multi-document corpus
   audits), not polling loops. A wait timeout is not a failure.
 
+## Host toolchain
+
+Run setup and the selected transport in the same dedicated Bash, started by
+the orchestrator with host-controlled startup files, shell functions and
+environment settings. Before any external command, supply `host_dirs` as a Bash array in lookup order from the
+host's installation configuration. For example, a host using Homebrew might
+select `host_dirs=(/opt/homebrew/bin /usr/bin /bin /usr/sbin /sbin)`.
+Include custom installations in their selected order. A caller-relative entry
+is valid when its resolved directory is the independently authorized host
+installation. The ambient `PATH` and the checkout cannot establish that
+authority. Use installations (including symlink targets, wrapper interpreters
+and their dependencies) whose selection stays under host control in the
+worktree. For a project-sensitive version shim, select its concrete host
+installation. Hold the affected seat if its toolchain cannot be established.
+
+```bash
+unset CDPATH
+host_path=
+for dir in ${host_dirs[@]+"${host_dirs[@]}"}; do
+  [[ -n $dir ]] || exit 1
+  [[ $dir == /* ]] || dir="$PWD/$dir"
+  [[ $dir != *:* ]] || exit 1
+  [[ -d $dir ]] || continue
+  host_path=${host_path:+$host_path:}$dir
+done
+[[ -n $host_path ]] || exit 1
+export PATH="$host_path"
+```
+
+Use this environment for setup, discovery, probes and dispatch, including
+helpers invoked by the native CLI after a directory change.
+
+## Worktree and scratch
+
 ```bash
 repo=$(cd "$worktree" && pwd -P)           # physical absolute paths; keep outside denied roots
 git_dir=$(git -C "$repo" rev-parse --absolute-git-dir)
@@ -30,25 +64,38 @@ ungranted_sibling=  # required for Codex probe: existing parent-readable dir out
 
 ## Native executable
 
-At kickoff, set `cli` to the selected host CLI name or its trusted absolute
-path. Resolve a name in the original host directory, before changing directories,
-so relative entries in `PATH` keep their meaning. When starting in the subject
-checkout, verify that the resolved path identifies the trusted host installation
-before invoking it.
+At kickoff, set `cli` to a name on the host search path or an independently
+authorized path to that installation, relative to the caller or absolute.
 
 ```bash
-seat_bin=$cli
-if [[ $cli != /* ]]; then
-  seat_bin=$(type -P -- "$cli")
-  if [[ -n $seat_bin && $seat_bin != /* ]]; then seat_bin="$PWD/$seat_bin"; fi
-fi
-[[ -f $seat_bin && -x $seat_bin ]]
+case $cli in
+  /*) seat_bin=$cli ;;
+  */*) seat_bin="$PWD/$cli" ;;
+  *) seat_bin=$(type -P -- "$cli") || exit 1 ;;
+esac
+[[ -f $seat_bin && -x $seat_bin ]] || exit 1
 ```
 
 Check lookup success and retain `seat_bin` with that seat. Use it for CLI
 version and model discovery, configuration checks, probes, and every launch.
 Apply the availability rules if the selected installation cannot be established.
 Bind a fallback separately when it becomes the selected seat.
+
+## Host Python for Codex and Antigravity
+
+Supply `python_bin` from the host's interpreter selection, including an
+authorized uv-managed or virtual-environment installation. Use its concrete
+absolute executable. Start uv with host-controlled settings, including any
+active virtual environment. Clear checkout-selected activation variables
+(such as `VIRTUAL_ENV` and `CONDA_PREFIX`) in the dedicated shell. Use private
+scratch as its project directory. Pass the same interpreter as both
+the environment request and the command.
+
+```bash
+[[ ${python_bin:-} == /* && -f $python_bin && -x $python_bin ]] || exit 1
+uv_bin=$(type -P -- uv) || exit 1
+host_python=("$uv_bin" run --no-project --project "$scratch" --python "$python_bin" "$python_bin" -I)
+```
 
 ## Claude Code (`claude`)
 
@@ -152,9 +199,8 @@ the edit-pass `denyWrite` and these three lines changed:
 ## Codex CLI (`codex`)
 
 ```bash
-# Host paths and tools belong to the caller. Select the interpreter from scratch.
+# Host path arguments retain their caller-relative meaning.
 (
-host_python() { uv run --no-project --project "$scratch" python -I "$@"; }
 # Native configuration discovery also uses these directories from the worktree.
 if [[ -n ${CODEX_HOME:-} && $CODEX_HOME != /* ]]; then
   export CODEX_HOME="$PWD/$CODEX_HOME"
@@ -163,14 +209,14 @@ if [[ -n ${TMPDIR:-} && $TMPDIR != /* ]]; then
   export TMPDIR="$PWD/$TMPDIR"
 fi
 tmp_phys=$(cd -P -- "${TMPDIR:-/tmp}" && pwd -P) || exit 1
-reasoning_override=$(host_python -c \
+reasoning_override=$("${host_python[@]}" -c \
   'import json,sys; print("model_reasoning_effort=" + json.dumps(sys.argv[1]))' "$effort") || exit 1
 codex_disable=(--disable plugins --disable remote_plugin --disable hooks
   --disable memories --disable multi_agent_v2 --disable apps)
 
 # Run from $repo so project-scoped MCP config matches the seat's effective inventory.
 mcp_json=$(cd "$repo" && "$seat_bin" mcp list --json "${codex_disable[@]}") || exit 1
-mcp_override=$(printf '%s' "$mcp_json" | host_python -c '
+mcp_override=$(printf '%s' "$mcp_json" | "${host_python[@]}" -c '
 import json, sys
 def toml_key(s):
     if any(ord(c) < 0x20 or ord(c) == 0x7f or 0xd800 <= ord(c) <= 0xdfff for c in s):
@@ -194,7 +240,7 @@ printf '%s' "$verified_json" | jq -e --argjson orig "$mcp_json" '
 # Build a :minimal allowlist profile (deduplicated realpaths; fails closed on grant/deny overlap).
 # Expand optional arrays safely under nounset on macOS Bash 3.2.
 # Edit pass: pass mode=rw (grants $repo="write", keeps $repo/.git, $git_dir, $git_common="read").
-ro_fs=$(host_python -c '
+ro_fs=$("${host_python[@]}" -c '
 import json, os, sys
 def k(s):
     if any(ord(c) < 0x20 or ord(c) == 0x7f or 0xd800 <= ord(c) <= 0xdfff for c in s):
@@ -231,7 +277,7 @@ codex_cfg_args=(-c "$reasoning_override" -c 'web_search="disabled"' -c 'notify=[
 
 # 1. Verify the exact dispatch flags resolve strictly to authorized entries (no :root, no extra grants).
 prompt_input=$(cd "$repo" && "$seat_bin" debug prompt-input "${codex_disable[@]}" "${codex_cfg_args[@]}") || exit 1
-printf '%s' "$prompt_input" | host_python -c '
+printf '%s' "$prompt_input" | "${host_python[@]}" -c '
 import json, os, re, sys
 import xml.etree.ElementTree as ET
 mode, repo, gd, gc, tmp_p, *rest = sys.argv[1:]
@@ -396,20 +442,20 @@ takes the prompt as its **argument**, so every other flag comes first. A bare
   case $out in /*) ;; *) out="$repo/$out" ;; esac
   case $diagnostics in /*) ;; *) diagnostics="$repo/$diagnostics" ;; esac
   exec </dev/null >"$out" 2>"$diagnostics" || exit 1
-  exec uv run --no-project --project "$scratch" python -I -c '
+  exec "${host_python[@]}" -c '
 import os, sys
 from pathlib import Path
-binary, worktree, prompt_file = sys.argv[1:4]
+binary, worktree, prompt_file, host_path = sys.argv[1:5]
+os.environ["PATH"] = host_path  # uv prepends its Python environment to PATH
 os.chdir(worktree)
 prompt = Path(prompt_file).read_bytes()
-os.execv(binary, ["agy", *sys.argv[4:], "-p", prompt])
-' "$seat_bin" "$repo" "$prompt" --model "$model" --effort "$effort" --sandbox \
+os.execv(binary, ["agy", *sys.argv[5:], "-p", prompt])
+' "$seat_bin" "$repo" "$prompt" "$host_path" --model "$model" --effort "$effort" --sandbox \
   --disable-slash-commands --settings "$settings" --output-format json
 )
 ```
 
-Launch host tools from the caller. The uv project directory selects the host
-interpreter from private scratch. The worktree is the base for
+Launch the bound host interpreter from the caller. The worktree is the base for
 relative prompt, settings, output and diagnostic paths, and the native CLI's
 working directory. Pass the frozen prompt bytes as one argument, including
 trailing newlines. An embedded NUL or an argument too large for the host fails
