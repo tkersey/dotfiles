@@ -30,17 +30,19 @@ ungranted_sibling=  # required for Codex probe: existing parent-readable dir out
 
 ## Native executable
 
-At kickoff, bind the executable for each selected external seat. Set `cli` to
-the selected host CLI name or its trusted absolute path. Run the lookup in
-private scratch with the host's PATH.
+At kickoff, set `cli` to the selected host CLI name or its trusted absolute
+path. Resolve a name in the original host directory, before changing directories,
+so relative entries in `PATH` keep their meaning. When starting in the subject
+checkout, verify that the resolved path identifies the trusted host installation
+before invoking it.
 
 ```bash
-seat_bin=$(
-  cd "$scratch" || exit 1
-  executable=$(type -P -- "$cli") || exit 1
-  if [[ "$executable" != /* ]]; then executable="$scratch/$executable"; fi
-  printf '%s\n' "$executable"
-)
+seat_bin=$cli
+if [[ $cli != /* ]]; then
+  seat_bin=$(type -P -- "$cli")
+  if [[ -n $seat_bin && $seat_bin != /* ]]; then seat_bin="$PWD/$seat_bin"; fi
+fi
+[[ -f $seat_bin && -x $seat_bin ]]
 ```
 
 Check lookup success and retain `seat_bin` with that seat. Use it for CLI
