@@ -7,7 +7,7 @@
   "custom_subagents": true,
   "registry_schema": "universal-construction-registry/v6",
   "plain_output_default": true,
-  "minimum_ledger_version": "1.0.3",
+  "minimum_ledger_version": "1.6.0",
   "minimum_seq_version": "1.0.0",
   "registry_cards": 56,
   "architectural_axes": 12,

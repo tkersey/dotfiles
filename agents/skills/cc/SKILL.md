@@ -135,14 +135,33 @@ transcripts, and attempt files (`$settings`, `$prompt`, `$events`, `$diagnostics
 per-attempt settings with a JSON encoder:
 
 ```bash
-jq -n --arg repo "$repo" --arg git_dir "$git_dir" --arg git_common "$git_common" '
+# Include private attempt dir ($scratch) and transcript/sibling-output roots in peer_state.
+# --restricted confines native Read/Grep/Glob only; sandboxed git diff (--no-index),
+# git blame (--contents), and git diff --output enforce denyRead / denyWrite.
+jq -n --arg repo "$repo" --arg git_dir "$git_dir" --arg git_common "$git_common" \
+  --arg scratch "$scratch" '
   {disableAllHooks: true, autoMemoryEnabled: false,
    sandbox: {enabled: true, failIfUnavailable: true,
      autoAllowBashIfSandboxed: false, allowUnsandboxedCommands: false,
      excludedCommands: [],
-     filesystem: {disabled: false, denyWrite: [$repo, $git_dir, $git_common]}}}
-' >"$settings"
+     filesystem: {disabled: false,
+       denyWrite: ([$repo, $git_dir, $git_common, $scratch] + $ARGS.positional),
+       denyRead: ([$scratch] + $ARGS.positional)}}}
+' --args "${peer_state[@]}" >"$settings"
 ```
+
+Pass Claude's transcript store (`<config>/projects`, only if the runtime writes
+elsewhere or keep it in `denyRead` alone if Claude writes its own session log
+there), peer transcript stores, and any sibling parallel reviewer output
+directories in `peer_state`—or place all sibling attempt directories under one
+shared denied `$scratch` root—so parallel review waves cannot read or overwrite
+sibling attempt files. If Claude's own `<config>/projects` must remain writable
+to the parent CLI process while blocked from sandboxed Bash, note `denyWrite`
+restricts sandboxed child commands only, so keeping sibling output roots in both
+`denyRead` and `denyWrite` prevents `git diff --output=...` from clobbering them. Verify before first
+dispatch (or after a CLI upgrade) that `git diff /dev/null` against a parent-readable
+sentinel in `$scratch` is denied while in-worktree `git rev-parse --short HEAD`
+succeeds; hold otherwise.
 
 `--restricted` excludes user/project settings while retaining project instructions.
 Managed policy still applies: inspect it before dispatch. Only managed settings

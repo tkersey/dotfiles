@@ -1,4 +1,4 @@
-#!/usr/bin/env -S uv run python
+#!/usr/bin/env -S uv run --no-project python
 """Validate, persist, synchronize, and diagnose Synesthesia memory-source notes.
 
 This adapter deliberately keeps the live memory extension instruction file as a
@@ -9,10 +9,12 @@ from __future__ import annotations
 
 import argparse
 import copy
+import errno
 import hashlib
 import json
 import os
 import re
+import secrets
 import shutil
 import stat
 import subprocess
@@ -140,18 +142,22 @@ def find_ledger_binary(explicit: str | Path | None = None) -> Path | None:
     return Path(discovered) if discovered else None
 
 
+def skills_root() -> Path:
+    return Path(__file__).resolve().parents[2]
+
+
 def synesthesia_definition_path() -> Path:
     return (
-        repo_root()
-        / "agents/skills/memory-source-notes/definitions/ledger"
+        skills_root()
+        / "memory-source-notes/definitions/ledger"
         / "synesthesia-memory-note-payload.json"
     )
 
 
 def synesthesia_source_definition_path() -> Path:
     return (
-        repo_root()
-        / "agents/skills/synesthesia/definitions/ledger"
+        skills_root()
+        / "synesthesia/definitions/ledger"
         / "synesthesia-protocol.json"
     )
 
@@ -481,9 +487,28 @@ def _existing_components(path: Path) -> list[Path]:
     return rows
 
 
+_DARWIN_SYSTEM_SYMLINKS = {
+    Path("/var"): "private/var",
+    Path("/tmp"): "private/tmp",
+    Path("/etc"): "private/etc",
+}
+
+
+def _is_darwin_system_symlink(component: Path) -> bool:
+    if sys.platform != "darwin":
+        return False
+    expected = _DARWIN_SYSTEM_SYMLINKS.get(component)
+    if expected is None:
+        return False
+    try:
+        return os.readlink(component) == expected
+    except OSError:
+        return False
+
+
 def ensure_no_symlink_components(path: Path) -> None:
     for component in _existing_components(path):
-        if component.is_symlink():
+        if component.is_symlink() and not _is_darwin_system_symlink(component):
             raise ValidationError(
                 f"live memory path contains symlink component: {component}"
             )
@@ -1241,6 +1266,10 @@ def inspect_digest(
     home: Path,
     projection: dict[str, Any],
     path: Path | None = None,
+    *,
+    include_inactive: bool = True,
+    limit: int = 0,
+    require_secure_parent: bool = True,
 ) -> dict[str, Any]:
     digest_path = path or default_digest_path(home)
     expected = f"sha256:{projection['source_fingerprint']}"
@@ -1287,7 +1316,7 @@ def inspect_digest(
         return {"path": str(digest_path), "status": "not-file", "expected_source_fingerprint": expected}
     file_mode = file_stat.st_mode & 0o777
     directory_mode = digest_path.parent.stat().st_mode & 0o777
-    if file_mode != 0o600 or directory_mode != 0o700:
+    if file_mode != 0o600 or (require_secure_parent and directory_mode != 0o700):
         return {
             "path": str(digest_path),
             "status": "insecure-permissions",
@@ -1305,10 +1334,15 @@ def inspect_digest(
             "expected_source_fingerprint": expected,
             "metadata": metadata,
         }
-    full_projection = metadata.get("render_mode") == "full" and metadata.get("entry_limit") == "0"
+    expected_mode = "full" if include_inactive else "active-only"
+    expected_limit = str(limit)
+    matches_render = (
+        metadata.get("render_mode") == expected_mode
+        and metadata.get("entry_limit") == expected_limit
+    )
     status = (
         "current"
-        if metadata.get("source_fingerprint") == expected and full_projection
+        if metadata.get("source_fingerprint") == expected and matches_render
         else "stale"
     )
     generated_at = metadata.get("generated_at")
@@ -1318,8 +1352,8 @@ def inspect_digest(
         != render_memory_digest(
             projection,
             generated_at,
-            include_inactive=True,
-            limit=0,
+            include_inactive=include_inactive,
+            limit=limit,
         )
     ):
         status = "invalid"
@@ -1350,35 +1384,425 @@ def inspect_digest(
     }
 
 
+_DIR_TRAVERSE_ACCESS = getattr(os, "O_SEARCH", getattr(os, "O_PATH", os.O_RDONLY))
+
+
+def _fchmod_pinned_dir(dfd: int, mode: int) -> None:
+    try:
+        os.fchmod(dfd, mode)
+    except OSError as exc:
+        if exc.errno != errno.EBADF or not hasattr(os, "O_PATH"):
+            raise
+        # Linux O_PATH descriptors disallow fchmod(2) directly; reopen pinned inode without path traversal.
+        try:
+            reopen = os.open(".", os.O_RDONLY | getattr(os, "O_DIRECTORY", 0), dir_fd=dfd)
+        except PermissionError:
+            os.chmod(f"/proc/self/fd/{dfd}", mode)
+            return
+        try:
+            os.fchmod(reopen, mode)
+        finally:
+            os.close(reopen)
+
+
+def _step_existing_dir_nofollow(
+    cur_fd: int,
+    part: str,
+    current_display: Path,
+    phys_depth: int,
+) -> tuple[int, int] | None:
+    flags = _DIR_TRAVERSE_ACCESS | getattr(os, "O_DIRECTORY", 0) | getattr(os, "O_NOFOLLOW", 0)
+    try:
+        return os.open(part, flags, dir_fd=cur_fd), 1
+    except FileNotFoundError:
+        return None
+    except OSError as exc:
+        if exc.errno not in (errno.ELOOP, errno.ENOTDIR, getattr(errno, "EMLINK", -1)):
+            raise
+        try:
+            st = os.lstat(part, dir_fd=cur_fd)
+        except FileNotFoundError:
+            return None
+        if stat.S_ISLNK(st.st_mode):
+            expected = _DARWIN_SYSTEM_SYMLINKS.get(current_display) if (sys.platform == "darwin" and phys_depth == 0) else None
+            if expected is not None:
+                try:
+                    link_target = os.readlink(part, dir_fd=cur_fd)
+                except OSError:
+                    link_target = None
+                if link_target == expected:
+                    steps = [seg for seg in expected.split("/") if seg]
+                    step_fd = cur_fd
+                    opened: list[int] = []
+                    try:
+                        for seg in steps:
+                            nxt = os.open(seg, flags, dir_fd=step_fd)
+                            opened.append(nxt)
+                            step_fd = nxt
+                    except OSError as sub_exc:
+                        for fd in opened:
+                            os.close(fd)
+                        raise ValidationError(
+                            f"live memory path contains invalid system symlink target: {current_display}"
+                        ) from sub_exc
+                    for fd in opened[:-1]:
+                        os.close(fd)
+                    return opened[-1], len(steps)
+            raise ValidationError(
+                f"live memory path contains symlink component: {current_display}"
+            ) from exc
+        raise ValidationError(
+            f"digest destination parent is not a directory: {current_display}"
+        ) from exc
+
+
+def _capture_owned_anchor(
+    resources_dir: Path,
+) -> tuple[int, tuple[int, int], tuple[str, ...]]:
+    parts = resources_dir.absolute().parts
+    if not parts:
+        raise ValidationError(f"invalid synesthesia resources path: {resources_dir}")
+    dir_flags = _DIR_TRAVERSE_ACCESS | getattr(os, "O_DIRECTORY", 0)
+    cur_fd = os.open(parts[0], dir_flags)
+    phys_depth = 0
+    current = Path(parts[0])
+    try:
+        for idx, part in enumerate(parts[1:]):
+            current = current / part
+            stepped = _step_existing_dir_nofollow(cur_fd, part, current, phys_depth)
+            if stepped is None:
+                st = os.fstat(cur_fd)
+                return phys_depth, (st.st_dev, st.st_ino), parts[1 + idx:]
+            next_fd, added = stepped
+            os.close(cur_fd)
+            cur_fd = next_fd
+            phys_depth += added
+        st = os.fstat(cur_fd)
+        return phys_depth, (st.st_dev, st.st_ino), ()
+    finally:
+        os.close(cur_fd)
+
+
+def _open_or_create_parent_dir_fd(
+    parent: Path,
+    *,
+    owned_anchor: tuple[int, tuple[int, int], tuple[str, ...]] | None,
+) -> int:
+    parts = parent.absolute().parts
+    if not parts:
+        raise ValidationError(f"invalid digest destination parent: {parent}")
+    dir_flags = _DIR_TRAVERSE_ACCESS | getattr(os, "O_DIRECTORY", 0)
+    cur_fd = os.open(parts[0], dir_flags)
+    phys_depth = 0
+    anchor_matched = False
+    in_owned = False
+    current = Path(parts[0])
+    try:
+        if owned_anchor is not None and owned_anchor[0] == 0:
+            st0 = os.fstat(cur_fd)
+            if (st0.st_dev, st0.st_ino) != owned_anchor[1]:
+                raise ValidationError(f"synesthesia memory root changed during digest write: {current}")
+            anchor_matched = True
+            if not owned_anchor[2]:
+                in_owned = True
+        for part in parts[1:]:
+            current = current / part
+            created = False
+            stepped = _step_existing_dir_nofollow(cur_fd, part, current, phys_depth)
+            if stepped is None:
+                if owned_anchor is not None:
+                    a_depth, _a_id, a_tail = owned_anchor
+                    if not anchor_matched:
+                        raise ValidationError(
+                            f"synesthesia memory directory disappeared during digest write: {current}"
+                        )
+                    if not in_owned:
+                        offset = phys_depth - a_depth
+                        if offset >= len(a_tail) or part != a_tail[offset]:
+                            raise ValidationError(
+                                f"synesthesia resources path drifted during digest write: {current}"
+                            )
+                try:
+                    os.mkdir(part, 0o700, dir_fd=cur_fd)
+                    created = True
+                except FileExistsError:
+                    pass
+                stepped = _step_existing_dir_nofollow(cur_fd, part, current, phys_depth)
+                if stepped is None:
+                    raise ValidationError(
+                        f"digest destination parent disappeared during write: {current}"
+                    )
+            next_fd, added = stepped
+            os.close(cur_fd)
+            cur_fd = next_fd
+            phys_depth += added
+            st = os.fstat(cur_fd)
+            if owned_anchor is not None:
+                a_depth, a_id, a_tail = owned_anchor
+                if not anchor_matched:
+                    if phys_depth == a_depth:
+                        if (st.st_dev, st.st_ino) != a_id:
+                            raise ValidationError(
+                                f"synesthesia memory directory changed during digest write: {current}"
+                            )
+                        anchor_matched = True
+                        if not a_tail:
+                            in_owned = True
+                    elif phys_depth > a_depth:
+                        raise ValidationError(
+                            f"synesthesia memory directory changed during digest write: {current}"
+                        )
+                elif not in_owned:
+                    offset = phys_depth - a_depth - 1
+                    if added != 1 or offset >= len(a_tail) or part != a_tail[offset]:
+                        raise ValidationError(
+                            f"synesthesia resources path drifted during digest write: {current}"
+                        )
+                    if offset + 1 == len(a_tail):
+                        in_owned = True
+            if in_owned or (created and (st.st_mode & 0o077) == 0):
+                _fchmod_pinned_dir(cur_fd, 0o700)
+        if owned_anchor is not None and not in_owned:
+            raise ValidationError(
+                f"digest destination left verified synesthesia resources tree: {parent}"
+            )
+        return cur_fd
+    except BaseException:
+        os.close(cur_fd)
+        raise
+
+
+def _verify_published_path_inode(path: Path, expected_id: tuple[int, int]) -> None:
+    parts = path.parent.absolute().parts
+    if not parts:
+        raise ValidationError(f"digest destination changed during write: {path}")
+    dir_flags = _DIR_TRAVERSE_ACCESS | getattr(os, "O_DIRECTORY", 0)
+    try:
+        cur_fd = os.open(parts[0], dir_flags)
+    except OSError as exc:
+        raise ValidationError(f"digest destination changed during write: {path}") from exc
+    phys_depth = 0
+    current = Path(parts[0])
+    try:
+        for part in parts[1:]:
+            current = current / part
+            try:
+                stepped = _step_existing_dir_nofollow(cur_fd, part, current, phys_depth)
+            except OSError as exc:
+                raise ValidationError(f"digest destination changed during write: {path}") from exc
+            if stepped is None:
+                raise ValidationError(f"digest destination changed during write: {path}")
+            next_fd, added = stepped
+            os.close(cur_fd)
+            cur_fd = next_fd
+            phys_depth += added
+        try:
+            lst = os.lstat(path.name, dir_fd=cur_fd)
+        except OSError as exc:
+            raise ValidationError(f"digest destination changed during write: {path}") from exc
+        if not stat.S_ISREG(lst.st_mode) or (lst.st_dev, lst.st_ino) != expected_id:
+            raise ValidationError(f"digest destination changed during write: {path}")
+    finally:
+        os.close(cur_fd)
+
+
 def _atomic_write_regular(
     path: Path,
     content: bytes,
     *,
-    secure_parent: bool,
+    owned_anchor: tuple[int, tuple[int, int], tuple[str, ...]] | None = None,
 ) -> None:
-    ensure_no_symlink_components(path)
-    if path.is_symlink():
-        raise ValidationError(f"digest destination is a symlink: {path}")
-    parent_existed = path.parent.exists()
-    path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
-    ensure_no_symlink_components(path.parent)
-    if secure_parent or not parent_existed:
-        os.chmod(path.parent, 0o700)
-    fd, temp_name = tempfile.mkstemp(prefix=".synesthesia-digest-", dir=str(path.parent))
+    leaf_name = path.name
+    if not leaf_name or leaf_name in (".", ".."):
+        raise ValidationError(f"invalid digest destination filename: {path}")
+    parent_fd = _open_or_create_parent_dir_fd(path.parent, owned_anchor=owned_anchor)
+    temp_name: str | None = None
+    replaced = False
     try:
-        os.fchmod(fd, 0o600)
+        try:
+            leaf_st = os.lstat(leaf_name, dir_fd=parent_fd)
+        except FileNotFoundError:
+            leaf_st = None
+        if leaf_st is not None:
+            if stat.S_ISLNK(leaf_st.st_mode):
+                raise ValidationError(f"digest destination is a symlink: {path}")
+            if stat.S_ISDIR(leaf_st.st_mode):
+                raise ValidationError(f"digest destination is a directory: {path}")
+        open_flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0)
+        fd: int | None = None
+        for _ in range(16):
+            candidate = f".synesthesia-digest-{secrets.token_hex(8)}.tmp"
+            try:
+                fd = os.open(candidate, open_flags, 0o600, dir_fd=parent_fd)
+                temp_name = candidate
+                break
+            except FileExistsError:
+                continue
+        if fd is None or temp_name is None:
+            raise ValidationError(f"unable to allocate temporary digest file in {path.parent}")
         with os.fdopen(fd, "wb") as handle:
+            os.fchmod(handle.fileno(), 0o600)
             handle.write(content)
             handle.flush()
             os.fsync(handle.fileno())
-        os.replace(temp_name, path)
+            written_st = os.fstat(handle.fileno())
+            written_id = (written_st.st_dev, written_st.st_ino)
+        os.replace(temp_name, leaf_name, src_dir_fd=parent_fd, dst_dir_fd=parent_fd)
+        replaced = True
+        _verify_published_path_inode(path, written_id)
     finally:
-        if os.path.exists(temp_name):
-            os.unlink(temp_name)
+        if temp_name is not None and not replaced:
+            try:
+                os.unlink(temp_name, dir_fd=parent_fd)
+            except FileNotFoundError:
+                pass
+        os.close(parent_fd)
 
 
 def now_utc() -> str:
     return datetime.now(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
+
+
+def _safe_samefile(left: Path, right: Path) -> bool:
+    try:
+        return os.path.samefile(left, right)
+    except OSError:
+        return False
+
+
+def _split_existing_ancestor(path: Path) -> tuple[Path, tuple[str, ...]]:
+    current = path
+    tail: list[str] = []
+    while not current.exists():
+        parent = current.parent
+        if parent == current:
+            break
+        tail.append(current.name)
+        current = parent
+    tail.reverse()
+    return current, tuple(tail)
+
+
+def _same_path_identity(left: Path, right: Path, *, casefold_missing: bool) -> bool:
+    if left.exists() and right.exists():
+        return _safe_samefile(left, right)
+    left_anc, left_tail = _split_existing_ancestor(left)
+    right_anc, right_tail = _split_existing_ancestor(right)
+    if len(left_tail) != len(right_tail) or not _safe_samefile(left_anc, right_anc):
+        return False
+    if casefold_missing:
+        return all(a.casefold() == b.casefold() for a, b in zip(left_tail, right_tail))
+    return left_tail == right_tail
+
+
+def _is_under_path(
+    candidate: Path,
+    root: Path,
+    *,
+    allow_equal: bool,
+    casefold_missing: bool,
+) -> bool:
+    if allow_equal and _same_path_identity(candidate, root, casefold_missing=casefold_missing):
+        return True
+    return any(
+        _same_path_identity(parent, root, casefold_missing=casefold_missing)
+        for parent in candidate.parents
+    )
+
+
+def _validate_raw_digest_path(path: Path) -> None:
+    absolute = path.absolute()
+    parts = absolute.parts
+    if not parts:
+        return
+    current = Path(parts[0])
+    depth = 0
+    darwin_floor = 0
+    for idx, part in enumerate(parts[1:], start=1):
+        current = current / part
+        if part == "..":
+            depth = max(0, depth - 1)
+            if depth < darwin_floor:
+                raise ValidationError(
+                    f"live memory path contains symlink component: {current}"
+                )
+            continue
+        depth += 1
+        is_last = idx == len(parts) - 1
+        if current.is_symlink():
+            if not _is_darwin_system_symlink(current):
+                raise ValidationError(
+                    f"live memory path contains symlink component: {current}"
+                )
+            darwin_floor = max(darwin_floor, depth)
+            continue
+        if current.exists():
+            if not is_last and not current.is_dir():
+                raise ValidationError(
+                    f"digest destination contains non-directory component: {current}"
+                )
+        else:
+            if ".." in parts[idx + 1:]:
+                raise ValidationError(
+                    f"digest destination traverses nonexistent parent component: {current}"
+                )
+            break
+
+
+def _validate_digest_destination(
+    home: Path,
+    destination: Path,
+    *,
+    include_inactive: bool,
+    limit: int,
+) -> tuple[bool, tuple[int, tuple[int, int], tuple[str, ...]] | None]:
+    ensure_no_symlink_components(destination)
+    if destination.is_symlink():
+        raise ValidationError(f"digest destination is a symlink: {destination}")
+    if destination.exists() and destination.is_dir():
+        raise ValidationError(f"digest destination is a directory: {destination}")
+    layout = layout_for(home)
+    default_path = default_digest_path(home)
+    for owned_path in (layout.codex_home, layout.memory_root, layout.resources_dir, default_path):
+        ensure_no_symlink_components(owned_path)
+    if layout.resources_dir.exists() and not layout.resources_dir.is_dir():
+        raise ValidationError(
+            f"synesthesia resources path is not a directory: {layout.resources_dir}"
+        )
+    dest_real = Path(os.path.realpath(destination))
+    default_real = Path(os.path.realpath(default_path))
+    targets_default_digest = _same_path_identity(dest_real, default_real, casefold_missing=True)
+    if targets_default_digest and (not include_inactive or limit != 0):
+        raise ValidationError(
+            "partial digest options require a distinct --output path; "
+            "the default latest digest must be complete"
+        )
+    if any(part.casefold() == ".ledger" for part in dest_real.parts):
+        raise ValidationError(
+            f"digest destination cannot target a canonical .ledger store: {destination}"
+        )
+    codex_real = Path(os.path.realpath(layout.codex_home))
+    resources_real = Path(os.path.realpath(layout.resources_dir))
+    memory_roots = {
+        Path(os.path.realpath(layout.memory_root)),
+        codex_real / "memories",
+        codex_real / "memories_v2",
+    }
+    in_owned_resources = _is_under_path(
+        dest_real.parent, resources_real, allow_equal=True, casefold_missing=False
+    )
+    for mroot in memory_roots:
+        if _is_under_path(dest_real, mroot, allow_equal=True, casefold_missing=True):
+            if not in_owned_resources:
+                raise ValidationError(
+                    "digest destination inside memory root must stay under "
+                    f"synesthesia resources ({layout.resources_dir}): {destination}"
+                )
+    # Keep file/inode default-digest identity separate from parent directory ownership:
+    # a hardlink to default_digest_path outside resources_dir must block partial overwrites
+    # without chmodding the unowned external directory on a full export.
+    owned_anchor = _capture_owned_anchor(layout.resources_dir) if in_owned_resources else None
+    return targets_default_digest, owned_anchor
 
 
 def generate_memory_digest(
@@ -1392,14 +1816,25 @@ def generate_memory_digest(
 ) -> dict[str, Any]:
     if limit < 0:
         raise ValidationError("limit: expected zero or a positive integer")
-    destination = output.expanduser().absolute() if output else default_digest_path(home)
-    if output is None and (not include_inactive or limit != 0):
-        raise ValidationError(
-            "partial digest options require --output; the default latest digest must be complete"
-        )
+    raw_dest = output.expanduser().absolute() if output else default_digest_path(home)
+    _validate_raw_digest_path(raw_dest)
+    destination = Path(os.path.normpath(str(raw_dest)))
+    _targets_default, owned_anchor = _validate_digest_destination(
+        home,
+        destination,
+        include_inactive=include_inactive,
+        limit=limit,
+    )
     ledger_bin = _require_synesthesia_validator()
     projection = build_digest_projection(home, ledger_bin=ledger_bin)
-    before = inspect_digest(home, projection, destination)
+    before = inspect_digest(
+        home,
+        projection,
+        destination,
+        include_inactive=include_inactive,
+        limit=limit,
+        require_secure_parent=(owned_anchor is not None),
+    )
     if before["status"] == "current" and not force:
         return {
             "status": "current",
@@ -1422,7 +1857,7 @@ def generate_memory_digest(
     _atomic_write_regular(
         destination,
         digest.encode("utf-8"),
-        secure_parent=output is None,
+        owned_anchor=owned_anchor,
     )
     return {
         "status": "written",
@@ -1457,16 +1892,19 @@ def doctor(home: Path, source_repo: Path | None = None) -> dict[str, Any]:
     source_ledger = _inspect_source_ledger((source_repo or Path.cwd()).resolve())
     source = source_instructions_path()
     live = live_instructions_path(home)
-    if live.is_symlink():
+    try:
+        ensure_no_symlink_components(live)
+    except ValidationError:
         adapter_status = "symlinked"
-    elif not live.exists():
-        adapter_status = "missing"
-    elif not live.is_file():
-        adapter_status = "not-file"
-    elif source.is_file() and sha256_file(source) == sha256_file(live):
-        adapter_status = "current"
     else:
-        adapter_status = "stale-or-local"
+        if not live.exists():
+            adapter_status = "missing"
+        elif not live.is_file():
+            adapter_status = "not-file"
+        elif source.is_file() and sha256_file(source) == sha256_file(live):
+            adapter_status = "current"
+        else:
+            adapter_status = "stale-or-local"
 
     projection = build_digest_projection(home)
     note_ids = [note.id for note in projection["notes"]]

@@ -44,9 +44,9 @@ jq -n --arg repo "$repo" --arg git_dir "$git_dir" --arg git_common "$git_common"
      autoAllowBashIfSandboxed: false, allowUnsandboxedCommands: false,
      excludedCommands: [],
      filesystem: {disabled: false,
-       denyWrite: [$repo, $git_dir, $git_common],
+       denyWrite: ([$repo, $git_dir, $git_common, $scratch] + $ARGS.positional),
        denyRead: ([$scratch] + $ARGS.positional)}}}
-' --args "${peer_state[@]}" >"$settings"   # edit pass: denyWrite: [$git_dir, $git_common, ($repo + "/.git")]
+' --args "${peer_state[@]}" >"$settings"   # edit pass: denyWrite: ([$git_dir, $git_common, ($repo + "/.git"), $scratch] + $ARGS.positional)
 
 sid=$(uuidgen | tr '[:upper:]' '[:lower:]')
 read_tools=(Read Grep Glob
@@ -137,24 +137,17 @@ reasoning_override=$(uv run --no-project python -c \
 codex_disable=(--disable plugins --disable remote_plugin --disable hooks
   --disable memories --disable multi_agent_v2 --disable apps)
 
+# Bind the bundled, tested sandbox helper from the loaded Consilium package.
+consilium_sandbox=$(realpath "${consilium_skill_root:?Bind consilium_skill_root to the loaded Consilium package}/scripts/codex_sandbox.py")
+
 # Run from $repo so project-scoped MCP config matches the seat's effective inventory.
 mcp_json=$(cd "$repo" && codex mcp list --json "${codex_disable[@]}") || exit 1
-mcp_override=$(printf '%s' "$mcp_json" | uv run --no-project python -c '
-import json, sys
-def toml_key(s):
-    if any(ord(c) < 0x20 or ord(c) == 0x7f or 0xd800 <= ord(c) <= 0xdfff for c in s):
-        raise SystemExit(f"unsupported character in MCP name: {s!r}")
-    return json.dumps(s, ensure_ascii=False)
-data = json.load(sys.stdin)
-if not isinstance(data, list):
-    raise SystemExit("expected JSON array from codex mcp list")
-names = [e["name"] for e in data]
-entries = ",".join(f"{toml_key(n)}={{enabled=false}}" for n in names)
-print(f"mcp_servers={{{entries}}}")') || exit 1
+mcp_override=$(printf '%s' "$mcp_json" | uv run --no-project python -I "$consilium_sandbox" mcp-override) || exit 1
 
 # Require valid JSON and every listed server disabled by exact name (hold seat otherwise).
+json_tool=$(command -v jaq 2>/dev/null || command -v jq 2>/dev/null) || exit 1
 verified_json=$(cd "$repo" && codex mcp list --json "${codex_disable[@]}" -c "$mcp_override") || exit 1
-printf '%s' "$verified_json" | jq -e --argjson orig "$mcp_json" '
+printf '%s' "$verified_json" | "$json_tool" -e --argjson orig "$mcp_json" '
   type == "array"
   and (map(.name) | sort) == ($orig | map(.name) | sort)
   and all(.[]; .enabled == false)
@@ -162,36 +155,8 @@ printf '%s' "$verified_json" | jq -e --argjson orig "$mcp_json" '
 
 # Build a :minimal allowlist profile (deduplicated realpaths; fails closed on grant/deny overlap).
 # Edit pass: pass mode=rw (grants $repo="write", keeps $repo/.git, $git_dir, $git_common="read").
-ro_fs=$(uv run --no-project python -c '
-import json, os, sys
-def k(s):
-    if any(ord(c) < 0x20 or ord(c) == 0x7f or 0xd800 <= ord(c) <= 0xdfff for c in s):
-        raise SystemExit(f"unsupported character in path: {s!r}")
-    return json.dumps(s, ensure_ascii=False)
-mode, repo, gd, gc, tmp_p, *rest = sys.argv[1:]
-sep = rest.index("--")
-refs, extra_denies = rest[:sep], rest[sep + 1:]
-m = {":minimal": "read"}
-for tc in ("/Library/Developer/CommandLineTools", "/opt/homebrew"):
-    if os.path.exists(tc):
-        m[os.path.realpath(tc)] = "read"
-grants = [os.path.realpath(p) for p in (repo, gd, gc, *refs)]
-for p in grants:
-    m[p] = "read"
-if mode == "rw":
-    m[os.path.realpath(repo)] = "write"
-    for p in (os.path.join(repo, ".git"), gd, gc):
-        m[os.path.realpath(p)] = "read"
-denies = [os.path.realpath(p) for p in ("/private/tmp", "/tmp", tmp_p, *extra_denies) if os.path.exists(p)]
-for g in grants:
-    for d in denies:
-        if os.path.commonpath([g, d]) == d:
-            raise SystemExit(f"granted path {g} sits inside denied root {d}")
-for d in denies:
-    m[d] = "none"
-prof = "consilium_ro" if mode == "ro" else "consilium_rw"
-print(f"permissions.{prof}.filesystem={{" + ",".join(f"{k(p)}={k(v)}" for p, v in m.items()) + "}")
-' ro "$repo" "$git_dir" "$git_common" "$tmp_phys" "${refs[@]}" -- "$scratch" "${peer_state[@]}") || exit 1
+ro_fs=$(uv run --no-project python -I "$consilium_sandbox" fs-override \
+  ro "$repo" "$git_dir" "$git_common" "$tmp_phys" "${refs[@]}" -- "$scratch" "${peer_state[@]}") || exit 1
 
 codex_cfg_args=(-c "$reasoning_override" -c 'web_search="disabled"' -c 'notify=[]'
   -c "$mcp_override" -c 'sandbox_mode="read-only"' -c 'default_permissions="consilium_ro"'
@@ -199,69 +164,8 @@ codex_cfg_args=(-c "$reasoning_override" -c 'web_search="disabled"' -c 'notify=[
 
 # 1. Verify the exact dispatch flags resolve strictly to authorized entries (no :root, no extra grants).
 prompt_input=$(cd "$repo" && codex debug prompt-input "${codex_disable[@]}" "${codex_cfg_args[@]}") || exit 1
-printf '%s' "$prompt_input" | uv run --no-project python -I -c '
-import json, os, re, sys
-import xml.etree.ElementTree as ET
-mode, repo, gd, gc, tmp_p, *rest = sys.argv[1:]
-sep = rest.index("--")
-refs, extra_denies = rest[:sep], rest[sep + 1:]
-allowed_reads = {os.path.realpath(p) for p in (repo, gd, gc, *refs)}
-for tc in ("/Library/Developer/CommandLineTools", "/opt/homebrew"):
-    if os.path.exists(tc):
-        allowed_reads.add(os.path.realpath(tc))
-allowed_writes = set()
-if mode == "rw":
-    allowed_reads.discard(os.path.realpath(repo))
-    allowed_writes.add(os.path.realpath(repo))
-    for p in (os.path.join(repo, ".git"), gd, gc):
-        allowed_reads.add(os.path.realpath(p))
-expected_denies = {os.path.realpath(p) for p in ("/private/tmp", "/tmp", tmp_p, *extra_denies) if os.path.exists(p)}
-codex_tmp = os.path.realpath(os.path.join(os.environ.get("CODEX_HOME", os.path.expanduser("~/.codex")), "tmp"))
-arg0_re = re.compile("^" + re.escape(codex_tmp) + r"/arg0-[^/]+/codex-arg0[^/]+$")
-def walk_text(obj):
-    if isinstance(obj, str): yield obj
-    elif isinstance(obj, dict):
-        for v in obj.values(): yield from walk_text(v)
-    elif isinstance(obj, list):
-        for v in obj: yield from walk_text(v)
-xml_hits = [m.group(0) for s in walk_text(json.load(sys.stdin))
-            for m in re.finditer(r"<permission_profile[^>]*>.*?</permission_profile>", s, re.S)]
-assert len(xml_hits) == 1, f"expected 1 permission_profile, got {len(xml_hits)}"
-root = ET.fromstring(xml_hits[0])
-fs = root.find("file_system")
-assert fs is not None and fs.attrib.get("type") == "restricted", xml_hits[0]
-seen_minimal, actual_reads, actual_writes, actual_denies, arg0_hits = False, set(), set(), set(), set()
-for entry in fs:
-    assert entry.tag == "entry" and len(entry) == 1, ET.tostring(entry, encoding="unicode")
-    acc, child = entry.attrib.get("access"), entry[0]
-    if child.tag == "special":
-        assert acc == "read" and child.text == ":minimal", ET.tostring(entry, encoding="unicode")
-        seen_minimal = True
-    elif child.tag == "path" and child.text:
-        p = child.text
-        if acc == "read":
-            if p in allowed_reads:
-                actual_reads.add(p)
-            elif arg0_re.match(p):
-                arg0_hits.add(p)
-            else:
-                raise SystemExit(f"unexpected read grant: {p}")
-        elif acc == "write":
-            assert p in allowed_writes, f"unexpected write grant: {p}"
-            actual_writes.add(p)
-        elif acc == "deny":
-            assert entry.attrib.get("escalatable") == "false", f"escalatable deny: {p}"
-            actual_denies.add(p)
-        else:
-            raise SystemExit(f"unexpected access mode: {acc}")
-    else:
-        raise SystemExit("unexpected entry child: " + ET.tostring(entry, encoding="unicode"))
-assert seen_minimal, "missing :minimal"
-assert len(arg0_hits) <= 1, f"multiple arg0 helpers: {sorted(arg0_hits)}"
-assert allowed_reads == actual_reads, f"read mismatch: {actual_reads} != {allowed_reads}"
-assert allowed_writes == actual_writes, f"write mismatch: {actual_writes} != {allowed_writes}"
-assert expected_denies <= actual_denies, f"missing denies: {expected_denies - actual_denies}"
-' ro "$repo" "$git_dir" "$git_common" "$tmp_phys" "${refs[@]}" -- "$scratch" "${peer_state[@]}" || exit 1
+printf '%s' "$prompt_input" | uv run --no-project python -I "$consilium_sandbox" verify-profile \
+  ro "$repo" "$git_dir" "$git_common" "$tmp_phys" "${refs[@]}" -- "$scratch" "${peer_state[@]}" || exit 1
 
 # 2. Fail-closed runtime probe: verify every target is parent-readable BEFORE testing denial.
 [ -n "$ungranted_sibling" ] || exit 1
@@ -397,8 +301,14 @@ Encode each permission rule as a string with its paths expanded.
   `command(regex:...)` matches per whitespace-separated token.
 - **Review.** Also deny `write_file(*)` and the literal command prefixes for
   `rm`, `mv`, `cp`, `tee`, `touch`, `mkdir`, `chmod`, and `sed -i`
-  (e.g., `command(sed -i)`). Read-only Git commands can write via `--output`.
-  Always check `HEAD` and worktree status after the pass.
+  (e.g., `command(sed -i)`). Because read-only Git commands can write via
+  `--output`, **verify OS-level filesystem write denial** on `$repo`, `$git_dir`,
+  `$git_common`, and `$scratch` before dispatch (e.g., probe `git diff --output`
+  to a throwaway path inside the worktree or scratch and confirm denial); hold
+  the `agy` seat when the transport cannot enforce write denial — a clean
+  post-hoc `HEAD` and `git status --porcelain` alone misses mid-run writes and
+  ignored files. Still recheck `HEAD` and `git status --porcelain --ignored=matching`
+  after every pass.
 - **Edit.** Allow `write_file("$repo")` and deny `write_file("$git_dir")`,
   `write_file("$git_common")`, `write_file("$repo/.git")`, and
   `write_file("$ref")` for every granted external reference path.

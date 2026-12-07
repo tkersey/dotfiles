@@ -13,7 +13,7 @@
           "title": {"type": "string"},
           "body": {"type": "string"},
           "confidence_score": {"type": "number", "minimum": 0, "maximum": 1},
-          "priority": {"type": "integer", "minimum": 0, "maximum": 3},
+          "priority": {"type": ["integer", "null"], "minimum": 0, "maximum": 3},
           "code_location": {
             "type": "object",
             "additionalProperties": false,

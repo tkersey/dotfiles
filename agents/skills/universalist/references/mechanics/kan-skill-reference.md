@@ -430,18 +430,18 @@ Use when universalist has selected Track G / Possibility Sheafification.
 
 ## References
 
-- `references/possibility-sheafification-mechanics.md`
-- `references/abstraction-replacement-elaboration.md`
-
-- `references/world-boundary-preamble.md references/composition-certificate-elaboration.md`
-- `references/boundary-kind-to-kan.md`
-- `references/foundations.md`
-- `references/kan-lifts.md`
-- `references/yoneda-coyoneda.md`
-- `references/defunctionalization.md`
-- `references/freyd-aft.md`
-- `references/architecture-transformation.md`
-- `references/law-tests.md`
-- `references/claim-map.md`
-- `references/sources.md`
-- `references/sources.yml`
+- [possibility-sheafification-mechanics.md](possibility-sheafification-mechanics.md)
+- [abstraction-replacement-elaboration.md](abstraction-replacement-elaboration.md)
+- [world-boundary-preamble.md](world-boundary-preamble.md)
+- [composition-certificate-elaboration.md](composition-certificate-elaboration.md)
+- [boundary-kind-to-kan.md](boundary-kind-to-kan.md)
+- [foundations.md](foundations.md)
+- [kan-lifts.md](kan-lifts.md)
+- [yoneda-coyoneda.md](yoneda-coyoneda.md)
+- [defunctionalization.md](defunctionalization.md)
+- [freyd-aft.md](freyd-aft.md)
+- [architecture-transformation.md](architecture-transformation.md)
+- [law-tests.md](law-tests.md)
+- [claim-map.md](claim-map.md)
+- [sources.md](sources.md)
+- [sources.yml](sources.yml)

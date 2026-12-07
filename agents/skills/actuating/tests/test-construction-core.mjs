@@ -234,8 +234,10 @@ function check(src) {
     'while no epoch has opened and fewer than five screens have returned, a successor, or any other change, needs a new screen, and a held screen blocks the epoch until recovered',
     'A closeout runs at most five screens; observation recovery belongs to the screen it recovers',
     'Screening continues until a screen passes or the fifth returns',
-    "After the fifth, the epoch opens without another screen whatever that screen's disposition, observation-only holds included",
-    "Review Fold adjudicates its unresolved findings together with the epoch's findings rather than letting them block the epoch",
+    'After the fifth returns, no sixth screen runs',
+    'If the fifth screen returned an **admitted current invalidating material finding**, the head is not `reviewable`; repair through construction to a `reviewable` successor head, which then opens Epoch 1 directly without another screen',
+    'If the fifth screen passed or ended in an **observation-only hold** (with no admitted invalidating finding), Epoch 1 opens on that head without another screen',
+    "Review Fold adjudicates any partial or unresolved findings together with the epoch's findings rather than letting the hold block the epoch",
     'Once a closeout has opened a review epoch, it runs no more screens: a successor goes straight to the next epoch',
     'with no epoch open, it triggers no initial evidence barrier',
     'Retain screen findings, holds, and their corrections in the existing [attempt history](recurrence.md#progress-before-another-iteration)',
@@ -258,6 +260,7 @@ function check(src) {
     assert.equal(screenPolicy[key],false,key);
   for(const key of ['complete_patch_observation_required','summary_only_patch_observation_holds_every_changeset_standard',
     'binds_exact_reviewable_head','held_screen_blocks_epoch_before_maximum',
+    'invalidated_final_screen_requires_successor_before_epoch',
     'final_screen_unresolved_findings_fold_with_epoch'])
     assert.equal(screenPolicy[key],true,key);
   assert.equal(policy.contract_id,'actuating-review-contract-v35');
@@ -477,10 +480,11 @@ const mutations=[
   ['screen cap raised',jsonMutation('references/review-contract.json',p=>p.pre_epoch_screen.maximum_screens_per_closeout=18)],
   ['screen after an epoch',jsonMutation('references/review-contract.json',p=>p.pre_epoch_screen.runs_after_any_review_epoch=true)],
   ['held fifth screen blocks epoch',jsonMutation('references/review-contract.json',p=>p.pre_epoch_screen.held_screen_blocks_epoch_at_maximum=true)],
+  ['invalidated fifth screen opens epoch without successor',jsonMutation('references/review-contract.json',p=>p.pre_epoch_screen.invalidated_final_screen_requires_successor_before_epoch=false)],
   ['fifth screen findings dropped',jsonMutation('references/review-contract.json',p=>p.pre_epoch_screen.final_screen_unresolved_findings_fold_with_epoch=false)],
   ['screen cap removed from prose',swap('review-closeout.md','A closeout runs at most five screens','A closeout runs as many screens as needed')],
   ['screen between epochs',swap('review-closeout.md','it runs no more screens: a successor goes straight to the next epoch','each successor needs a new screen')],
-  ['fifth screen blocks epoch',swap('review-closeout.md','the epoch opens without another screen whatever that screen\'s disposition','the epoch opens only after a passing screen')],
+  ['fifth screen observation hold blocks epoch',swap('review-closeout.md','Epoch 1 opens on that head without another screen','Epoch 1 opens only after a passing screen')],
   ['screen cap signal dropped',decisionMutation(c=>{c.failure_signals=c.failure_signals.filter(s=>!s.startsWith('a screen runs after a review epoch has opened'));})],
   ['simulation clause removed',jsonMutation('references/decision-contract.json',p=>{p.skill_decision_contract.clauses=p.skill_decision_contract.clauses.filter(c=>c.clause_id!=='ACT-SIMULATION-001');})],
   ['pinning only after a miss',decisionMutation(c=>{c.success_signals=c.success_signals.map(s=>s.replace('every re-injected defect pins','a missed defect pins'));})],

@@ -8,8 +8,12 @@ change effect authority or activate capture/admission.
 Load `$ledger` and complete its owner-specific bootstrap before the first native
 command. Canonical owner access requires Ledger 1.8.0 and `ledger-artifact-abi/v1`:
 
+Bind `ledger_skill_root` and `negative_ledger_skill_root` to the loaded package
+directories supplied by the executing harness (do not infer either from
+`CODEX_HOME` or a fixed `.codex` or `.agents` directory):
+
 ```bash
-ledger_skill_root="$(realpath "${CODEX_HOME:-$HOME/.codex}/skills/ledger")"
+ledger_skill_root="$(realpath "${ledger_skill_root:?Bind ledger_skill_root to the loaded Ledger package}")"
 "$ledger_skill_root/scripts/ensure-ledger" --min-version 1.8.0
 ```
 
@@ -19,7 +23,7 @@ Reuse unchanged readiness; recheck for changed executable/environment or selecte
 definition requirements.
 
 ```bash
-negative_ledger_definition="$(realpath "${CODEX_HOME:-$HOME/.codex}/skills/negative-ledger/definitions/ledger/negative-evidence-protocol.json")"
+negative_ledger_definition="$(realpath "${negative_ledger_skill_root:?Bind negative_ledger_skill_root to the loaded Negative Ledger package}/definitions/ledger/negative-evidence-protocol.json")"
 ```
 
 On upgrade or selection of a changed definition, verify the complete definition
@@ -36,7 +40,7 @@ reconciliation route when a gate or transition depends on an unresolved source.
 Retain the returned `store_root`,
 `store_id`, and stable `repository_id`; `workspace_root` is optional provenance.
 All canonical operations use that selector, including admission. Direct
-`--store-id` selection requires no Git workspace; `--repo` can resolve a cataloged
+`--store-id` selection requires no Git workspace; `--workspace` can resolve a cataloged
 workspace alias.
 
 Explicit file/custody restrictions prevent preparation or repair, not healthy

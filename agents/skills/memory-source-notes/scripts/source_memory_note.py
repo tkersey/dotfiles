@@ -1,4 +1,4 @@
-#!/usr/bin/env -S uv run python
+#!/usr/bin/env -S uv run --no-project python
 """Transport source-approved learning admissions and managed memory updates."""
 
 from __future__ import annotations
@@ -82,13 +82,22 @@ def check_prior(source: str, prior: dict[str, Any]) -> None:
 def learning_admission(raw: bytes) -> bytes:
     """Keep canonical relationship IDs as provenance, never note relationships."""
     envelope = negative._parse_json(raw, "learning projection")
+    if not isinstance(envelope, dict):
+        raise AdapterError("learning projection: expected JSON object")
     related = envelope.get("related_ids", [])
+    if not isinstance(related, list):
+        raise AdapterError("learning projection: related_ids must be a list")
     supersedes = envelope.get("supersedes_id")
+    if supersedes is not None and not isinstance(supersedes, str):
+        raise AdapterError("learning projection: supersedes_id must be a string or null")
     if not related and supersedes is None:
         return raw
+    source_refs = envelope.get("source_refs")
+    if not isinstance(source_refs, list):
+        raise AdapterError("learning projection: source_refs must be a list")
     for relationship, ids in (("related", related), ("supersedes", [supersedes] if supersedes else [])):
         for canonical_id in ids:
-            envelope["source_refs"].append({
+            source_refs.append({
                 "kind": "learning-canonical-relationship", "ref": canonical_id,
                 "summary": f"Canonical {relationship} relationship; not a memory-note identity.",
             })
@@ -167,6 +176,8 @@ def build_update(source: str, operation: str, raw: bytes, prior: dict[str, Any],
     normalized["summary"] = f"{'Withdraw' if operation == 'retract' else 'Replace'} memory guidance {prior_note_id}: {reason}"
     normalized["related_ids"] = [prior_note_id]
     normalized["supersedes_id"] = prior_note_id if operation == "supersede" else None
+    if not isinstance(normalized.get("source_refs"), list):
+        raise AdapterError("memory update: source_refs must be a list")
     normalized["source_refs"].extend({
         "kind": "memory-guidance-change", "ref": ref, "summary": reason,
     } for ref in evidence_refs)
@@ -247,7 +258,14 @@ def inspect_source(args: argparse.Namespace, ledger: str, repo: Path) -> tuple[b
         source_args.kind = "ledger-projection"
         raw, report = negative.inspect_projection(source_args, transport=False)
         return raw, report["storage_context"]
-    context = negative.resolve_custody(repo, args.store_id, catalog_root=args.catalog_root, ledger=ledger)
+    context = negative.resolve_custody(
+        repo,
+        args.store_id,
+        catalog_root=args.catalog_root,
+        ledger=ledger,
+        definition=LEARNINGS,
+        owner_manifest=LEARNINGS.parents[2] / "migration.json",
+    )
     doctor_raw = negative._require_success(negative._run([
         ledger, "doctor", "--definition", str(LEARNINGS), *context["native_args"], "--format", "json",
     ], cwd=repo), "ledger doctor")

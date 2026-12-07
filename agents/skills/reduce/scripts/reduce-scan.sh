@@ -52,7 +52,12 @@ if [ ! -d "$ROOT" ]; then
   exit 2
 fi
 
-cd "$ROOT"
+if ! [[ "$MAX_DEPTH" =~ ^[0-9]+$ ]]; then
+  echo "reduce-scan: --max-depth must be a non-negative integer: $MAX_DEPTH" >&2
+  exit 2
+fi
+
+cd -P "$ROOT"
 
 have() { command -v "$1" >/dev/null 2>&1; }
 contains_filter() {
@@ -69,16 +74,27 @@ search() {
   local pattern="$1"
   shift || true
   if have rg; then
-    rg -n --hidden \
+    local rc=0
+    rg -n --hidden --no-follow \
       --glob '!node_modules' --glob '!vendor' --glob '!dist' --glob '!build' --glob '!coverage' \
-      --glob '!.git' --glob '!.next' --glob '!target' \
-      "$pattern" "${@:-.}" || true
+      --glob '!.git' --glob '!.next' --glob '!target' --glob '!.venv' --glob '!venv' \
+      "$pattern" "${@:-.}" || rc=$?
+    [ "$rc" -le 1 ] || { echo "reduce-scan: rg exited with status $rc" >&2; return "$rc"; }
   else
-    grep -RInE \
+    local rc=0
+    grep -rInE \
       --exclude-dir=.git --exclude-dir=node_modules --exclude-dir=vendor --exclude-dir=dist \
       --exclude-dir=build --exclude-dir=coverage --exclude-dir=.next --exclude-dir=target \
-      "$pattern" "${@:-.}" 2>/dev/null || true
+      --exclude-dir=.venv --exclude-dir=venv \
+      "$pattern" "${@:-.}" 2>/dev/null || rc=$?
+    [ "$rc" -le 1 ] || { echo "reduce-scan: grep exited with status $rc" >&2; return "$rc"; }
   fi
+}
+
+find_pruned() {
+  find -P . -maxdepth "$MAX_DEPTH" \
+    \( -type d \( -name .git -o -name node_modules -o -name vendor -o -name dist -o -name build -o -name coverage -o -name .next -o -name target -o -name .venv -o -name venv \) -prune \) \
+    -o \( -type f ! -type l "$@" -print \) 2>/dev/null | sort
 }
 
 if [ "$OUTPUT" = "json" ]; then
@@ -88,28 +104,39 @@ if [ "$OUTPUT" = "json" ]; then
   fi
   FILTERS_CSV="$(IFS=,; echo "${FILTERS[*]}")" MAX_DEPTH="$MAX_DEPTH" python3 - <<'PY_REDUCE_SCAN_JSON'
 from __future__ import annotations
-import json, os, re
+import json, os, re, stat
 from pathlib import Path
 
 root = Path('.')
+root_real = os.path.realpath('.')
 max_depth = int(os.environ.get('MAX_DEPTH', '5'))
+max_file_bytes = 2 * 1024 * 1024
 filters = set(os.environ.get('FILTERS_CSV', '').split(','))
 ignored = {'.git','node_modules','vendor','dist','build','coverage','.next','target','.venv','venv'}
 
 def under_depth(path: Path) -> bool:
-    return len(path.parts) <= max_depth + 1
+    return len(path.parts) <= max_depth
 
 def walk_files():
-    for dirpath, dirnames, filenames in os.walk(root):
-        dirnames[:] = [d for d in dirnames if d not in ignored]
+    for dirpath, dirnames, filenames in os.walk(root, followlinks=False):
         base = Path(dirpath)
-        if not under_depth(base):
+        dirnames[:] = [
+            d for d in dirnames
+            if d not in ignored and not (base / d).is_symlink()
+        ]
+        if len(base.parts) >= max_depth:
             dirnames[:] = []
-            continue
         for name in filenames:
             p = base / name
-            if under_depth(p):
-                yield p
+            if not under_depth(p) or p.is_symlink():
+                continue
+            try:
+                st = os.lstat(p)
+            except OSError:
+                continue
+            if not stat.S_ISREG(st.st_mode):
+                continue
+            yield p
 
 def match_names(patterns):
     out = []
@@ -119,6 +146,8 @@ def match_names(patterns):
             out.append(s)
     return sorted(out)
 
+truncated_files = set()
+
 def grep(pattern):
     rx = re.compile(pattern, re.I)
     hits = []
@@ -126,7 +155,21 @@ def grep(pattern):
         if p.suffix.lower() not in {'.py','.ts','.tsx','.js','.jsx','.go','.rs','.java','.kt','.rb','.php','.cs','.json','.yaml','.yml','.toml','.sh','.md','.tf','.graphql','.proto'}:
             continue
         try:
-            lines = p.read_text(encoding='utf-8', errors='ignore').splitlines()
+            fd = os.open(p, os.O_RDONLY | getattr(os, 'O_NOFOLLOW', 0))
+            try:
+                st = os.fstat(fd)
+                if not stat.S_ISREG(st.st_mode):
+                    continue
+                with os.fdopen(fd, 'rb') as handle:
+                    fd = -1
+                    raw = handle.read(max_file_bytes + 1)
+            finally:
+                if fd >= 0:
+                    os.close(fd)
+            if len(raw) > max_file_bytes:
+                truncated_files.add(str(p))
+                raw = raw[:max_file_bytes]
+            lines = raw.decode('utf-8', errors='ignore').splitlines()
         except OSError:
             continue
         for idx, line in enumerate(lines, 1):
@@ -139,6 +182,7 @@ def grep(pattern):
 out = {
   'root': str(Path.cwd()),
   'max_depth': max_depth,
+  'max_file_bytes': max_file_bytes,
   'filters': sorted(filters),
   'note': 'Inventory only; not proof of safe deletion.',
   'manifests': match_names([r'package\.json$', r'pnpm-workspace\.yaml$', r'turbo\.json$', r'nx\.json$', r'Makefile$', r'justfile$', r'pyproject\.toml$', r'go\.mod$', r'Cargo\.toml$', r'pom\.xml$', r'build\.gradle', r'Dockerfile$', r'compose\.ya?ml$', r'\.tf$']),
@@ -154,6 +198,7 @@ if 'single-impl' in filters:
     out['single_impl_clues'] = grep(r'interface [A-Z][A-Za-z0-9_]*|abstract class|implements [A-Z][A-Za-z0-9_]*|protocol [A-Z][A-Za-z0-9_]*|trait [A-Z][A-Za-z0-9_]*|class .*Service|class .*Repository|type .* interface')
 if 'proof-commands' in filters:
     out['proof_command_clues'] = grep(r'"(test|check|lint|typecheck|build|verify)[^"]*"\s*:|pytest|go test|cargo test|mvn test|gradle test|tsc|vitest|jest|playwright|cypress')
+out['truncated_files'] = sorted(truncated_files)
 print(json.dumps(out, indent=2))
 PY_REDUCE_SCAN_JSON
   exit 0
@@ -178,14 +223,14 @@ else
 fi
 
 section "build/test/runtime manifests"
-find . -maxdepth "$MAX_DEPTH" -type f \( \
+find_pruned \( \
   -name package.json -o -name pnpm-workspace.yaml -o -name yarn.lock -o -name package-lock.json -o -name turbo.json -o -name nx.json -o \
   -name Makefile -o -name justfile -o -name Taskfile.yml -o -name Taskfile.yaml -o \
   -name pyproject.toml -o -name requirements.txt -o -name poetry.lock -o -name uv.lock -o -name Pipfile -o \
   -name go.mod -o -name Cargo.toml -o -name pom.xml -o -name build.gradle -o -name build.gradle.kts -o -name gradle.properties -o \
-  -name Dockerfile -o -name docker-compose.yml -o -name compose.yaml -o \
+  -name Dockerfile -o -name docker-compose.yml -o -name docker-compose.yaml -o -name compose.yml -o -name compose.yaml -o \
   -name '.gitlab-ci.yml' -o -name Jenkinsfile -o -name Chart.yaml -o -name kustomization.yaml -o -name '*.tf' \
-\) -print 2>/dev/null | sort
+\)
 
 section "package scripts and likely proof commands"
 if [ -f package.json ] && have python3; then
@@ -215,20 +260,20 @@ fi
 
 if contains_filter infra; then
   section "ci/deploy/infra files"
-  find . -maxdepth "$MAX_DEPTH" -type f \( \
+  find_pruned \( \
     -path './.github/workflows/*' -o -path './.gitlab-ci.yml' -o -name Jenkinsfile -o \
-    -name Dockerfile -o -name docker-compose.yml -o -name compose.yaml -o \
+    -name Dockerfile -o -name docker-compose.yml -o -name docker-compose.yaml -o -name compose.yml -o -name compose.yaml -o \
     -name Chart.yaml -o -name values.yaml -o -name kustomization.yaml -o -name '*.tf' \
-  \) -print 2>/dev/null | sort
+  \)
   section "infra abstraction clues"
   search 'helm|kustomize|terraform|pulumi|kubernetes|k8s|service mesh|istio|envoy|module "|resource "|chart|values\.yaml|overlay'
 fi
 
 if contains_filter codegen; then
   section "generated-file clues"
-  find . -maxdepth "$MAX_DEPTH" -type f \( \
+  find_pruned \( \
     -name '*generated*' -o -name '*.gen.*' -o -name '*.generated.*' -o -name 'openapi.*' -o -name 'schema.graphql' -o -name '*.graphql' -o -name '*.proto' \
-  \) -print 2>/dev/null | sort
+  \)
   section "codegen and schema clues"
   search 'codegen|generate|generated|openapi|swagger|graphql-codegen|protoc|prisma generate|sqlc|buf generate|apollo|relay|schema\.graphql'
 fi

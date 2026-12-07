@@ -1,5 +1,5 @@
 //! Boundary-witness example: scan -> validate -> project.
-//! Adapt to the target parser/protocol, then validate with Zig 0.16.x.
+//! Adapt to the target parser/protocol, then validate with Zig 0.17.1.
 
 const std = @import("std");
 

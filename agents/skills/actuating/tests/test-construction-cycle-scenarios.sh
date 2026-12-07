@@ -52,12 +52,19 @@ function observe(i) {
   const screenFolded = !screenNeedsFold || i.folded?.includes(screen.id) === true;
   const screenPassed = screenFolded && screen?.head === i.head && screen.screen_disposition === 'pass' &&
     screen.complete_patch_observed === true && semantic(screen) && !material(screen);
-  // After the final screen the epoch opens whatever its disposition; its unresolved
-  // findings fold with the epoch's. After any epoch, successors need no screen.
+  // After the final screen no sixth screen runs: observation-only holds (and unfolded
+  // findings) may open Epoch 1 to fold jointly, while an already-admitted current
+  // invalidating material finding keeps that head unreviewable until repaired to a
+  // successor head (which then opens Epoch 1 directly with no sixth screen).
   const finalScreen = screen?.ordinal === maxScreens;
+  const finalScreenInvalidated = finalScreen && screen.head === i.head && material(screen);
+  const finalScreenInvalidatedCurrentHead = finalScreenInvalidated && screenFolded;
   const screenGate = priorEpochs > 0 || screenPassed || finalScreen;
   const initialComplete = () => [...initialSlots.keys()].every(slot => semantic(slots.get(slot)?.at(-1) ?? {}));
   for (const r of i.receipts) {
+    // finalScreenInvalidatedCurrentHead gates may_dispatch below rather than here because
+    // a snapshot with initial receipts and a folded fifth screen can also represent joint
+    // folding after Epoch 1 opened on an unfolded fifth screen.
     assert(screenGate, 'initial inventory requires a current passed screen');
     assert(!seen.has(r.id), 'duplicate receipt'); seen.add(r.id);
     assert.equal(r.head, i.head, 'stale receipt');
@@ -83,7 +90,7 @@ function observe(i) {
       assert.equal(r.role, 'standard');
       assert.equal(r.focus ?? null, null, 'focused confirmation forbidden');
       assert(initialComplete(), 'confirmation before initial barrier');
-      assert(![...slots.values()].flat().some(material) && !(finalScreen && material(screen)),
+      assert(![...slots.values()].flat().some(material) && !finalScreenInvalidated,
         'confirmation after material finding');
       assert([...slots.values()].every(xs => xs.at(-1).slot === r.slot || credited(xs.at(-1))),
         'confirmation before review credit');
@@ -96,7 +103,7 @@ function observe(i) {
     history.push(r); slots.set(r.slot, history);
   }
   const last = [...slots.values()].map(xs => xs.at(-1));
-  const invalidated = i.receipts.some(material) || (finalScreen && material(screen));
+  const invalidated = i.receipts.some(material) || finalScreenInvalidated;
   const barrier = initialComplete() && last.every(semantic);
   const folded = last.every(r => i.folded.includes(r.id)) && (!finalScreen || screenFolded);
   const sourcesFolded = i.sources.every(s => s.status !== 'unfolded');
@@ -133,7 +140,8 @@ function observe(i) {
     mutable: mutating && !open && sourcesFolded && screenFolded,
     epoch_open: open,
     complete: ['review-closeout', 'bare'].includes(i.route) && converged && proofCurrent && completionSources,
-    may_dispatch: i.route !== 'implement' && proofCurrent && screenGate && i.receipts.length === 0 && sourcesFolded
+    may_dispatch: i.route !== 'implement' && proofCurrent && screenGate &&
+      !finalScreenInvalidatedCurrentHead && i.receipts.length === 0 && sourcesFolded
   };
 }
 const passedScreen = head => ({
@@ -228,8 +236,9 @@ assert.throws(() => observe({...cleanInput,
   /duplicate receipt/, 'screen identity cannot be reused as an inventory receipt');
 
 // Screen cap and first-epoch scope: screens one to four still gate the epoch; after the
-// fifth it opens whatever that screen's disposition, and once any epoch has opened a
-// successor goes straight to the next epoch without a screen.
+// fifth no sixth screen runs (observation-only holds open Epoch 1 directly; an admitted
+// current invalidating finding blocks that head until repaired to a successor head), and
+// once any epoch has opened a successor goes straight to the next epoch without a screen.
 assert.equal(policy.pre_epoch_screen.maximum_screens_per_closeout, 5);
 const nthScreen = (n, delta = {}) => ({...passedScreen('h1'), id:`screen-h1-${n}`, ordinal:n, ...delta});
 for (const n of [1, 2, 3, 4])
@@ -242,18 +251,44 @@ for (const delta of [{}, {screen_disposition:'hold'}, {screen_disposition:'hold'
 assert.throws(() => observe({...screenedDefaults, pre_epoch_screen:nthScreen(6)}), /screen cap exceeded/);
 for (const ordinal of [0, undefined])
   assert.throws(() => observe({...screenedDefaults, pre_epoch_screen:nthScreen(1, {ordinal})}), /unknown screen ordinal/);
-// A rejected fifth screen does not return to construction first: the epoch may open
-// on its head, mutation waits for the joint fold, and an admitted material finding
-// from that screen still invalidates the epoch.
+// An already-admitted material finding on screen 5 invalidates h1 before Epoch 1
+// (no 24-review wave on an invalidated head), allowing construction to produce successor
+// h2, which then opens Epoch 1 directly without a sixth screen.
 const fifthRejected = nthScreen(5, {verdict:'findings', screen_disposition:'hold',
   findings:fixture.receipt_catalog.r01.findings});
+assert.deepEqual(
+  observe({...screenedDefaults, pre_epoch_screen:fifthRejected, folded:[fifthRejected.id]}),
+  screenBlocked,
+  'admitted invalidating fifth screen opened Epoch 1 on the invalidated head'
+);
+assert.deepEqual(
+  observe({...screenedDefaults, head:'h2', proof:{head:'h2', status:'passed'},
+    pre_epoch_screen:fifthRejected, folded:[fifthRejected.id]}),
+  screenReady,
+  'successor head after invalidated fifth screen did not open Epoch 1 directly'
+);
+assert.equal(
+  observe({
+    ...cleanInput,
+    head:'h2',
+    proof:{head:'h2', status:'passed'},
+    pre_epoch_screen:fifthRejected,
+    receipts:cleanInput.receipts.map(r => ({...r, head:'h2'})),
+    folded:[...cleanInput.folded, fifthRejected.id],
+  }).complete,
+  true,
+  'clean confirmation on successor head after invalidated fifth screen was blocked'
+);
+// Unfolded findings from screen 5 fold jointly if Epoch 1 opened before admission and
+// still invalidate that epoch once folded.
 assert.deepEqual(observe({...screenedDefaults, pre_epoch_screen:fifthRejected}), {...screenReady, mutable:false});
 const fifthInitial = {...cleanInput, pre_epoch_screen:fifthRejected,
   receipts:cleanInput.receipts.filter(r => r.phase === 'initial')};
 assert.deepEqual(observe(fifthInitial), {mutable:false, epoch_open:true, complete:false, may_dispatch:false},
   'fifth screen findings skipped the joint fold');
 assert.deepEqual(observe({...fifthInitial, folded:[...fifthInitial.folded, fifthRejected.id]}),
-  {mutable:true, epoch_open:false, complete:false, may_dispatch:false}, 'fifth screen finding did not invalidate the epoch');
+  {mutable:true, epoch_open:false, complete:false, may_dispatch:false},
+  'fifth screen finding did not invalidate the epoch');
 assert.throws(() => observe({...cleanInput, pre_epoch_screen:fifthRejected,
   folded:[...cleanInput.folded, fifthRejected.id]}), /confirmation after material finding/);
 const fifthNonMaterial = nthScreen(5, {verdict:'findings', screen_disposition:'hold',

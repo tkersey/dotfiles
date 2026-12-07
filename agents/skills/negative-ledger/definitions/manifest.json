@@ -4,6 +4,10 @@
   "seq": [],
   "ledger": [
     {
+      "id": "negative-ledger/negative-evidence-record-shape",
+      "path": "ledger/negative-evidence-record-shape.json"
+    },
+    {
       "id": "negative-ledger/negative-evidence-record",
       "path": "ledger/negative-evidence-record.json"
     },

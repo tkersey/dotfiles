@@ -8,10 +8,13 @@ The Ledger skill owns physical location, the personal catalog, initialization,
 and legacy import. Do not derive a store from the current checkout or duplicate
 its lookup/migration policy here.
 
-Set the definition independently of the target workspace:
+Set the definition independently of the target workspace, binding
+`learnings_skill_root` to the loaded Learnings package directory supplied by
+the executing harness (do not infer it from `CODEX_HOME` or a fixed `.codex` or
+`.agents` directory):
 
 ```bash
-learnings_definition="$(realpath "${CODEX_HOME:-$HOME/.codex}/skills/learnings/definitions/ledger/learnings-protocol.json")"
+learnings_definition="$(realpath "${learnings_skill_root:?Bind learnings_skill_root to the loaded Learnings package}/definitions/ledger/learnings-protocol.json")"
 ```
 
 Follow `$ledger`'s [owner access](../ledger/references/canonical-custody.md#owner-access):
@@ -25,7 +28,7 @@ file/custody restrictions prevent maintenance, not healthy reads; preparation
 grants no new learning capture or memory admission authority.
 
 Select the intended store through `$ledger`: `--store-id` works without Git;
-`--repo` may resolve a cataloged workspace alias. Retain `store_root`, `store_id`,
+`--workspace` may resolve a cataloged workspace alias. Retain `store_root`, `store_id`,
 and `repository_id`; `workspace_root` is optional provenance. All canonical operations
 use `--store-root "<context.store_root>" --store-id "<context.store_id>"`.
 Never use legacy `--repo` as a fallback after context failure.

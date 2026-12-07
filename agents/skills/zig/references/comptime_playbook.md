@@ -3,7 +3,7 @@
 Use for generic APIs, type factories, reflection, generated types, parsers,
 serializer/schema derivation, diagnostics, layout checks and specialization.
 Consult only the sections that inform the live decision. Bundled examples target
-0.17.0; the repository's selected compiler and matching stdlib are authoritative.
+0.17.1; the repository's selected compiler and matching stdlib are authoritative.
 
 ## Construct the right representation
 
@@ -183,7 +183,7 @@ kernels and an independent formula in its tests. The optional driver builds
 exported kernels at several sizes:
 
 ```bash
-uv run python3 "$zig_skill_root/tests/measure_comptime.py" --zig zig --sizes 8 32 128
+uv run --no-project python3 "$zig_skill_root/tests/measure_comptime.py" --zig zig --sizes 8 32 128
 ```
 
 Compare compiler version, target/CPU/mode and cache state. The driver records cold
@@ -204,5 +204,5 @@ A successful file does not instantiate every possible generic body.
 Use the comptime locator for broad staging questions and the
 [0.17 locator](../scripts/zig_0_17_audit_rg.sh) for migration candidates. Neither
 proves completeness. Exclude dependencies/caches/outputs appropriately. Primary
-references: [0.17 language reference](https://ziglang.org/documentation/0.17.0/)
+references: [0.17 language reference](https://ziglang.org/documentation/0.17.1/)
 and [0.17 migration map](zig_0_17_migration.md).

@@ -17,10 +17,10 @@ is not proof of closure or a required gate.
 
 ```bash
 # Uncommitted working-tree state relative to HEAD, plus untracked files.
-uv run python3 "$zig_skill_root/scripts/zig_repo_closure_scan.py" --root .
+uv run --no-project python3 "$zig_skill_root/scripts/zig_repo_closure_scan.py" --root .
 
 # A committed PR/review range; checkout must be clean and match the reviewed head.
-uv run python3 "$zig_skill_root/scripts/zig_repo_closure_scan.py" \
+uv run --no-project python3 "$zig_skill_root/scripts/zig_repo_closure_scan.py" \
   --root . --base "$review_base" --head "$review_head"
 ```
 

@@ -211,3 +211,15 @@ operation, preservation evidence, and first safe change. Include material risks
 and uncertainty. A broad audit may expand the layer map, factorization, candidate
 comparison, migration, and rollback where they change a decision. Emit RC-v1 only
 when independently required. Do not repeat the findings in a second summary form.
+
+## References
+
+Load only when the active reduction question needs it:
+
+- [evidence-model.md](references/evidence-model.md) and [reduce-scan.sh](scripts/reduce-scan.sh) — evidence standards and read-only repo-surface scanner.
+- [rubric.md](references/rubric.md) — review rubric (shared with `$actuating`).
+- [essential-abstraction-check.md](references/essential-abstraction-check.md) & [abstraction-altitude.md](references/abstraction-altitude.md) — judging whether a layer earns its keep.
+- [replacement-ladder.md](references/replacement-ladder.md) & [protocol-evolution.md](references/protocol-evolution.md) — staged simplification and compatibility cutovers.
+- [agent-editability.md](references/agent-editability.md) — evaluating indirection cost for agents.
+- [abstraction-move-packet.md](references/abstraction-move-packet.md) & [output-templates.md](references/output-templates.md) — optional standalone output formats.
+- [eval-prompts.md](references/eval-prompts.md) — evaluation prompt fixtures.

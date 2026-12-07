@@ -1,0 +1,6 @@
+policy:
+  allow_implicit_invocation: true
+interface:
+  display_name: "cc"
+  short_description: "Read-only Claude Code reviews and readback"
+  default_prompt: "Use $cc to run a read-only Claude Code review session, read back its verified result, or send a follow-up question while preserving the caller's subject, instructions, permissions, and recovery budget."

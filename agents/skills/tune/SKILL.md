@@ -1,28 +1,32 @@
 ---
 name: tune
 description: >-
-  Create or edit agent skills, or improve measured software and agent quality,
-  latency, throughput, memory, cost, or reliability. Use for "create a skill",
-  "update or fix the skill", a skill that fails to trigger or triggers wrongly,
-  "optimize this code", profiling, bottlenecks, p95/p99 latency, allocations,
-  prompt caching,
-  tool latency, orchestration overhead, or task-success and cost regressions.
-  Establish a baseline for measured improvement; known package edits do not
-  require unrelated benchmarks. Owns skill creation here, using skill-creator
-  helpers when available. Not ordinary feature work.
+  Create or directly edit agent skill packages, or profile and optimize
+  measured software performance (latency, throughput, memory, allocations,
+  I/O, build/tool bottlenecks). Use for "create a skill", "update or fix the
+  skill", specified package/frontmatter edits, "optimize this code", profiling,
+  p95/p99 latency, or tool/harness code bottlenecks. Establish a baseline for
+  measured software gains; known package edits do not require unrelated
+  benchmarks. Owns skill creation here, using skill-creator helpers when
+  available. Not for eval failure attribution or iterative prompt/skill/agent
+  eval optimization (use cybernating), or ordinary feature work.
 ---
 
 # Tune
 
 ## Mission
 
-Improve the measured effectiveness and efficiency of software, agentic systems,
-and skill packages. Preserve protected contracts, identify the limiting mechanism,
-make an attributable intervention, and verify the result. For this personal skill
-collection, `$tune` owns creation, direct editing, and evidence-backed behavioral
-tuning. When available, Skill Creator supplies reusable scaffolding and validation
-helpers; using those helpers does not start a second authoring workflow. Explicit
-user selection of a skill still governs.
+Improve the measured performance of software systems and author or maintain
+skill packages cleanly. Preserve protected contracts, identify the limiting
+mechanism, make an attributable intervention, and verify the result. For this
+personal skill collection, `$tune` owns skill creation, specified direct edits,
+package structure/progressive disclosure, and software profiling/optimization.
+Eval failure attribution and iterative prompt, skill, or agent eval campaigns
+belong to `$cybernating` (which reuses [authoring.md](authoring.md) when a
+campaign mutates skill-package structure). When available, Skill Creator
+supplies reusable scaffolding and validation helpers; using those helpers does
+not start a second authoring workflow. Explicit user selection of a skill still
+governs.
 
 When Tune is the selected workflow, it owns diagnosis, selection, and authorized
 mutation. Keep those phases distinct; do not hand off merely because the target
@@ -33,15 +37,17 @@ references under its own authority without starting a second optimizer.
 
 | Target | Primary evidence | Required route |
 |---|---|---|
-| Software: application, library, service, runtime, build, or tool implementation | Representative workload, profile, correctness oracle, resource measurements | [performance.md](performance.md) and its software guide |
-| Agent system: prompts, tools, retrieval, orchestration, harness, or model configuration | Task evaluations, traces, quality, latency, cost, and failure denominators | [performance.md](performance.md) and its agent guide |
-| Skill package: creation, specified package change, or behavioral diagnosis | Current package and requested delta; decision episodes when attribution is needed | Skill-package guidance below |
+| Software (including deterministic tool/harness code): application, library, service, runtime, build, or CLI implementation | Representative workload, profile, correctness oracle, resource measurements | [performance.md](performance.md) and [software-performance.md](references/software-performance.md) |
+| Skill package: creation, specified package edit, structural/disclosure cleanup, or Seq decision-history inspection | Current package and requested delta; decision episodes when attribution is needed | Skill-package guidance below |
+| Eval attribution or iterative prompt, skill, or agent eval optimization | Eval/benchmark traces, paired task outcomes, accuracy and latency vs. baseline | Hand off to `$cybernating` ([evaluation.md](../cybernating/references/evaluation.md) and [source-investigation.md](../cybernating/references/source-investigation.md)); do not run a parallel optimizer here |
 
 A mixed target loads only the guides implicated by its objective and intervention.
-For example, an agent latency problem can require software profiling of a tool;
-a measured skill-overhead problem can require both package authoring and agent
-measurement. Reuse one objective and evidence set, not parallel dossiers. Do not
-assume that a prompt edit is the remedy before locating the limiting mechanism.
+For example, an agent latency problem caused by a slow deterministic tool routes
+the code bottleneck to Tune's software guide and the eval comparison to
+`$cybernating`; a structural package change triggered by an eval finding reuses
+[authoring.md](authoring.md). Reuse one objective and evidence set, not parallel
+dossiers. Do not assume that a prompt edit is the remedy before locating the
+limiting mechanism.
 
 Software work does not require skill discovery, activation history, a decision
 receipt, or `agents/openai.yaml`. Skill creation and known package edits do not
@@ -54,12 +60,14 @@ Choose one intent mode, independently of target and authority:
 
 ```text
 create  -> create a skill when no existing owner covers the intent
-edit    -> apply a requested concrete change or known defect repair
-tune    -> diagnose and improve from evidence, including performance optimization
+edit    -> apply a requested concrete skill change or known defect repair
+tune    -> profile and optimize measured software performance, or inspect skill decision history
 ```
 
-Infer `create` for an uncovered skill request, `edit` for a specified change, and
-`tune` for questions about behavior, effectiveness, bottlenecks, or regressions.
+Infer `create` for an uncovered skill request, `edit` for a specified package
+change, and `tune` for software performance optimization or bounded Seq
+decision-history inspection (route eval score regressions and iterative
+prompt/skill optimization to `$cybernating`).
 An explicit `$tune create`, `$tune edit`, or `$tune tune` overrides mode inference,
 not target selection, authority, or validation. `create` is not a general-purpose
 application generator. A specified code optimization in `edit` mode still follows
@@ -176,7 +184,8 @@ For a catalog/disclosure, observation-authority, or cross-workflow change, use t
 relevant cases in [workflow-probes.md](references/workflow-probes.md) as package
 validation, not a startup checklist. An explicitly requested review-economy or
 review-context evaluation uses [review-economy.md](references/review-economy.md)
-within the agent-performance route; it grants no production review credit.
+via `$cybernating` ([evaluation.md](../cybernating/references/evaluation.md))
+rather than a parallel optimizer in Tune; it grants no production review credit.
 
 <a id="progressive-disclosure"></a>
 Progressive disclosure: [authoring.md](authoring.md#progressive-disclosure).

@@ -55,10 +55,12 @@ their existing owners; a repair proposal grants neither mutation nor a retry.
 
 ## Canonical authority
 
-The structural boundary is the passive definition:
+The structural boundary is the passive definition inside the loaded Negative
+Ledger package (resolved via `realpath` from the harness-supplied package
+location, not from `CODEX_HOME`):
 
 ```text
-${CODEX_HOME:-$HOME/.codex}/skills/negative-ledger/definitions/ledger/negative-evidence-protocol.json
+<negative_ledger_skill_root>/definitions/ledger/negative-evidence-protocol.json
 ```
 
 Its `events` logical slot in the `$ledger`-resolved personal store is canonical.

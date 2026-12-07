@@ -64,10 +64,17 @@ the obstruction the epoch's own changeset standard would face, so report it.
 
 A closeout runs at most five screens; observation recovery belongs to the screen it
 recovers. Screening continues until a screen passes or the fifth returns. After the
-fifth, the epoch opens without another screen whatever that screen's disposition,
-observation-only holds included; Review Fold adjudicates its unresolved findings
-together with the epoch's findings rather than letting them block the epoch. Once a
-closeout has opened a review epoch, it runs no more screens: a successor goes
+fifth returns, no sixth screen runs:
+
+- If the fifth screen returned an **admitted current invalidating material finding**,
+  the head is not `reviewable`; repair through construction to a `reviewable`
+  successor head, which then opens Epoch 1 directly without another screen.
+- If the fifth screen passed or ended in an **observation-only hold** (with no
+  admitted invalidating finding), Epoch 1 opens on that head without another screen,
+  and Review Fold adjudicates any partial or unresolved findings together with the
+  epoch's findings rather than letting the hold block the epoch.
+
+Once a closeout has opened a review epoch, it runs no more screens: a successor goes
 straight to the next epoch.
 
 Retain screen findings, holds, and their corrections in the existing

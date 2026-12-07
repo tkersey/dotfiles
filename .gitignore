@@ -10,7 +10,6 @@ lazy-lock.json
 /home/codex/config.toml
 
 agents/skills/.system/
-agents/skills/deckset/references/refresh-metadata.json
 agents/skills/synced/
 
 **/node_modules

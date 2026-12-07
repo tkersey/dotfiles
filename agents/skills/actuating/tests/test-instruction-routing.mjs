@@ -100,10 +100,11 @@ function check(src) {
     assert.equal(hash(section(review, heading)), digest, heading);
   // Pin the authorized construction-return routing and screen-hold basis; the epoch,
   // supersession, and convergence sections stay hash-protected in test-composition-contract.sh.
-  // Re-pinned for the owner-decided screen cap (at most five screens, only before the first epoch)
-  // and Antigravity's subagents host default (contract v35).
-  assert.equal(blob(src['review-closeout.md']), '2d6ada4f772bedb30e08093b526ba7944875a8e3');
-  assert.equal(blob(src['references/review-contract.json']), '32fc1768d1659ac7149ce6d4a4e1918414729a28');
+  // Re-pinned for the authorized P1 fixes: B10 (add claude-native-runtime to
+  // owner_source_frontier) and B16 (split screen-5 cap between observation-only hold
+  // opening Epoch 1 vs admitted invalidating finding repairing to successor before Epoch 1).
+  assert.equal(blob(src['review-closeout.md']), '3d3ff8bce7f866dd402490f752049f7705f2e11c');
+  assert.equal(blob(src['references/review-contract.json']), 'c9a8edc895021741da18dd1901ad35fd61d38296');
   for (const route of ['(construction.md#construction-rules)',
     '(construction.md#simulation-first-correctness)',
     '(counterexamples.md#re-inject-confirmed-defects)',

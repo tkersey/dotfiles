@@ -1,4 +1,4 @@
-#!/usr/bin/env -S uv run python
+#!/usr/bin/env -S uv run --no-project python
 """Owner-controlled, source-preserving retired Learnings import (Ledger 1.3).
 
 No storage discovery and no direct event writes. The caller supplies custody.

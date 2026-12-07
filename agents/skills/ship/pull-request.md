@@ -49,8 +49,15 @@ Only replace content between:
 <!-- ship-proof:end -->
 ```
 
-Preserve human-authored content outside the markers byte-for-byte. Duplicated,
-nested, reversed, or unbalanced markers block mutation.
+Preserve human-authored content outside the markers byte-for-byte relative to
+the immediately preceding read. Duplicated, nested, reversed, or unbalanced
+markers block mutation. Where the provider API supports conditional body updates
+(optimistic concurrency / ETag / body version), bind the write to the observed
+revision and fail closed on conflict. Where it does not (e.g., `gh pr edit`),
+re-read immediately before writing and note that a concurrent edit arriving in
+that write window cannot be prevented atomically; hold the body edit if active
+concurrent editing is observed, or publish into a separately owned artifact when
+the caller prefers.
 
 Read [pr-body-proof.md](references/pr-body-proof.md).
 
@@ -65,8 +72,9 @@ Before any PR effect:
    creation, resolve the required assignee as above.
 4. Push the exact intended committed head when required.
 5. Create and assign, update, or update then promote.
-6. Read back repository, base/head refs and SHAs, URL, open/draft state, and the
-   managed proof block; for new PRs, also verify the required assignee.
+6. Read back repository, base/head refs and SHAs, URL, open/draft state, the
+   managed proof block, and the exact surrounding outside-marker body text; for
+   new PRs, also verify the required assignee.
 
 A zero exit status is not publication proof. If mutation succeeds but readback
 fails, report the partial public effect and block; re-read live state before

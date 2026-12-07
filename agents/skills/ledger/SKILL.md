@@ -4,7 +4,7 @@ description: >-
   Run the ledger CLI for artifact validation, storage, store recovery, or gist
   exchange. Publish a gist only on explicit request to share; callers decide
   what to record.
-  The runtime behind Ergon, Learnings, Negative Ledger, and Diadoche: install
+  The runtime behind Learnings, Negative Ledger, Review Fold, and Synesthesia: install
   or check it (ensure), validate or materialize artifacts against a passive
   JSON definition, run store transactions, projections, and doctor, author or
   debug definitions, migrate or recover a store, and create or read secret

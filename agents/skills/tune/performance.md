@@ -1,17 +1,19 @@
 # Measured performance optimization
 
-Use for software or agent-system optimization, including a specified optimization
-in `edit` mode. When Tune is selected, its authority and protected-contract rules apply.
-Before the first experiment, read only the relevant guide:
-[software-performance.md](references/software-performance.md) for code and
-[agent-performance.md](references/agent-performance.md) for agents. Mixed changes
-use both only where required. Skill-package edits additionally retain authoring
-rules, not a second optimizer or a second experiment dossier.
+Use for measured software performance optimization (including deterministic
+tool/harness code and specified optimizations in `edit` mode). When Tune is
+selected, its authority and protected-contract rules apply. Before the first
+experiment, read [software-performance.md](references/software-performance.md).
+Agent-system and prompt/skill eval comparisons are owned by `$cybernating`
+([evaluation.md](../cybernating/references/evaluation.md); see the thin pointer
+in [agent-performance.md](references/agent-performance.md)). Skill-package edits
+additionally retain authoring rules, not a second optimizer or a second
+experiment dossier.
 
-When Tune is selected, it owns software and agent-performance optimization end
-to end. An enclosing workflow may reuse these measurement and preservation
-methods while retaining its selection, effect, and completion authority.
-Specialized references and optional utilities do not introduce a second optimizer,
+When Tune is selected, it owns software performance optimization end to end. An
+enclosing workflow may reuse these measurement and preservation methods while
+retaining its selection, effect, and completion authority. Specialized
+references and optional utilities do not introduce a second optimizer,
 acceptance gate, or report contract.
 
 ## Frame and baseline
