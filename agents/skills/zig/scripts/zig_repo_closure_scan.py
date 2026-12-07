@@ -30,6 +30,7 @@ def _git_env() -> dict[str, str]:
     return {
         **os.environ,
         "GIT_NO_LAZY_FETCH": "1",
+        "GIT_NO_REPLACE_OBJECTS": "1",
         "GIT_OPTIONAL_LOCKS": "0",
         "LC_ALL": "C",
         "LANGUAGE": "C",

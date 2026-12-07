@@ -641,6 +641,15 @@ class ClosureTests(Fixture):
         self.assertEqual(rv_body["skipped"], [])
         cat_invocations = [line for line in cat_log.read_text().splitlines() if line.strip()]
         self.assertEqual(len(cat_invocations), 2, cat_invocations)
+        # Local git replace refs must not alter committed review scan reads or fingerprints.
+        target_sha = self.git("rev-parse", "HEAD:fixtures/case_0.json")
+        fake_sha = subprocess.check_output(
+            ["git", "hash-object", "-w", "--stdin"], cwd=self.root, env=self.env, input=b'{"id": 999}'
+        ).decode("ascii").strip()
+        self.git("replace", target_sha, fake_sha)
+        rep_res, rep_body = self.scan("--base", "HEAD~1", "--head", "HEAD", "--strict")
+        self.assertEqual(rep_res.returncode, 0, rep_body)
+        self.assertEqual(rep_body["contract_fingerprint"], rv_body["contract_fingerprint"])
 
     def test_strict_gap_and_registered_positive_control(self):
         self.repo()

@@ -509,6 +509,18 @@ class AdmissionTests(unittest.TestCase):
                 self.assertTrue((inner_res / A.DIGEST_FILENAME).is_file())
             finally:
                 gate.chmod(0o755)
+        # Moving the destination directory concurrently before replace returns raises ValidationError.
+        race_dir = Path(self.temp.name).resolve() / "race-dir"
+        moved_dir = Path(self.temp.name).resolve() / "race-dir-moved"
+        race_dir.mkdir()
+        real_replace = os.replace
+        def moving_replace(src, dst, **kwargs):
+            race_dir.rename(moved_dir)
+            return real_replace(src, dst, **kwargs)
+        with patch.object(A.os, "replace", side_effect=moving_replace):
+            with self.assertRaisesRegex(A.ValidationError, "changed during write"):
+                A._atomic_write_regular(race_dir / "digest.md", b"payload")
+        self.assertFalse((race_dir / "digest.md").exists())
 
     def test_digest_cache_checks_requested_render_mode_and_limit(self):
         self.layout.notes_dir.mkdir(parents=True, exist_ok=True)

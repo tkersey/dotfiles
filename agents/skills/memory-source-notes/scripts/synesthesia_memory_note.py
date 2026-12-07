@@ -1572,6 +1572,40 @@ def _open_or_create_parent_dir_fd(
         raise
 
 
+def _verify_published_path_inode(path: Path, expected_id: tuple[int, int]) -> None:
+    parts = path.parent.absolute().parts
+    if not parts:
+        raise ValidationError(f"digest destination changed during write: {path}")
+    dir_flags = _DIR_TRAVERSE_ACCESS | getattr(os, "O_DIRECTORY", 0)
+    try:
+        cur_fd = os.open(parts[0], dir_flags)
+    except OSError as exc:
+        raise ValidationError(f"digest destination changed during write: {path}") from exc
+    phys_depth = 0
+    current = Path(parts[0])
+    try:
+        for part in parts[1:]:
+            current = current / part
+            try:
+                stepped = _step_existing_dir_nofollow(cur_fd, part, current, phys_depth)
+            except OSError as exc:
+                raise ValidationError(f"digest destination changed during write: {path}") from exc
+            if stepped is None:
+                raise ValidationError(f"digest destination changed during write: {path}")
+            next_fd, added = stepped
+            os.close(cur_fd)
+            cur_fd = next_fd
+            phys_depth += added
+        try:
+            lst = os.lstat(path.name, dir_fd=cur_fd)
+        except OSError as exc:
+            raise ValidationError(f"digest destination changed during write: {path}") from exc
+        if not stat.S_ISREG(lst.st_mode) or (lst.st_dev, lst.st_ino) != expected_id:
+            raise ValidationError(f"digest destination changed during write: {path}")
+    finally:
+        os.close(cur_fd)
+
+
 def _atomic_write_regular(
     path: Path,
     content: bytes,
@@ -1611,8 +1645,11 @@ def _atomic_write_regular(
             handle.write(content)
             handle.flush()
             os.fsync(handle.fileno())
+            written_st = os.fstat(handle.fileno())
+            written_id = (written_st.st_dev, written_st.st_ino)
         os.replace(temp_name, leaf_name, src_dir_fd=parent_fd, dst_dir_fd=parent_fd)
         replaced = True
+        _verify_published_path_inode(path, written_id)
     finally:
         if temp_name is not None and not replaced:
             try:

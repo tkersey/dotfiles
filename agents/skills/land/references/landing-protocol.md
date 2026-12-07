@@ -680,13 +680,22 @@ local repository access):
    - Any unreadable or half-initialized worktree entry -> fail closed (`obstructed`).
 5. Snapshot existing local tracking entries via `git config --local --list --null`
    (fail-closed on non-zero exit). Split each NUL-delimited record at its first
-   newline into `(key, value)` (using empty string `""` when no newline is
-   present for a valueless boolean key). Split `key` at its **first** `.`
-   (`section`) and **last** `.` (`varname`; Git config variable names cannot
-   contain `.`), keeping **only** entries with at least two dots where
-   `section == "branch"` and the exact middle subsection equals `$head_ref`
-   (never a raw `branch.$head_ref.` prefix, which conflates `topic` and
-   `topic.docs`).
+   newline into `(key, has_value, value)` (using empty string `""` and
+   `has_value = false` when no newline is present for a valueless boolean key).
+   Split `key` at its **first** `.` (`section`) and **last** `.` (`varname`; Git
+   config variable names cannot contain `.`), keeping **only** entries with at
+   least two dots where `section == "branch"` and the exact middle subsection
+   equals `$head_ref` (never a raw `branch.$head_ref.` prefix, which conflates
+   `topic` and `topic.docs`). If any kept entry is valueless (`has_value = false`,
+   e.g. bare `rebase`), verify **before** Step 6 that the installed Git safely
+   supports `--unset-all --fixed-value` on valueless keys (Git `2.46.0` fails on
+   valueless true entries; fixed in `2.46.1`) by testing a disposable temp config
+   containing `[test]\n\tflag\n\tflag = keep\n` with
+   `git config --file "$tmp" --unset-all --fixed-value -- test.flag ""` and
+   confirming exit `0` with `test.flag=keep` preserved. If that capability check
+   fails, **preserve** both `refs/heads/$head_ref` and `branch.$head_ref.*`
+   config (`obstructed`) rather than deleting the ref and stranding tracking
+   config behind an `already-absent` retry.
 6. Still under exclusive access from Step 2, delete the ref atomically without
    dereferencing symrefs:
 

@@ -387,6 +387,168 @@ def index_anchors(path: Path) -> set[str]:
             anchors.add(base if n == 0 else f"{base}-{n}")
     return anchors
 
+_CM_ESCAPABLE = set("!\"#$%&'()*+,-./:;<=>?@[\\]^_`{|}~")
+
+def _unescape_cm(s: str) -> str:
+    out: list[str] = []
+    i, n = 0, len(s)
+    while i < n:
+        if s[i] == "\\" and i + 1 < n and s[i + 1] in _CM_ESCAPABLE:
+            out.append(s[i + 1])
+            i += 2
+        else:
+            out.append(s[i])
+            i += 1
+    return "".join(out)
+
+def _skip_code_span(line: str, i: int) -> int:
+    n = len(line)
+    j = i
+    while j < n and line[j] == "`":
+        j += 1
+    ticks = j - i
+    k = j
+    while k < n:
+        if line[k] == "`":
+            m = k
+            while m < n and line[m] == "`":
+                m += 1
+            if m - k == ticks:
+                return m
+            k = m
+        else:
+            k += 1
+    return j
+
+def _skip_optional_title(line: str, i: int) -> int | None:
+    n = len(line)
+    ws_start = i
+    while i < n and line[i] in " \t":
+        i += 1
+    if i < n and line[i] == ")":
+        return i
+    if i == ws_start or i >= n:
+        return None
+    opener = line[i]
+    if opener not in ('"', "'", "("):
+        return None
+    closer = ")" if opener == "(" else opener
+    i += 1
+    while i < n:
+        ch = line[i]
+        if ch == "\\" and i + 1 < n and line[i + 1] in _CM_ESCAPABLE:
+            i += 2
+            continue
+        if opener == "(" and ch == "(":
+            return None
+        if ch == closer:
+            i += 1
+            while i < n and line[i] in " \t":
+                i += 1
+            return i if i < n and line[i] == ")" else None
+        i += 1
+    return None
+
+def iter_inline_links(line: str):
+    """Yield (target, error_msg) for inline Markdown links (excluding images and code spans)."""
+    n = len(line)
+    i = 0
+    while i < n:
+        ch = line[i]
+        if ch == "`":
+            i = _skip_code_span(line, i)
+            continue
+        if ch == "\\" and i + 1 < n:
+            i += 2
+            continue
+        if ch == "!" and i + 1 < n and line[i + 1] == "[":
+            i += 2
+            continue
+        if ch != "[":
+            i += 1
+            continue
+        depth = 1
+        j = i + 1
+        while j < n and depth > 0:
+            cj = line[j]
+            if cj == "`":
+                j = _skip_code_span(line, j)
+            elif cj == "\\" and j + 1 < n:
+                j += 2
+            elif cj == "[":
+                depth += 1
+                j += 1
+            elif cj == "]":
+                depth -= 1
+                j += 1
+            else:
+                j += 1
+        if depth != 0 or j >= n or line[j] != "(":
+            i += 1
+            continue
+        k = j + 1
+        while k < n and line[k] in " \t":
+            k += 1
+        if k >= n:
+            i += 1
+            continue
+        if line[k] == "<":
+            dest_start = k + 1
+            k = dest_start
+            closed = False
+            while k < n:
+                ck = line[k]
+                if ck == "\\" and k + 1 < n and line[k + 1] in _CM_ESCAPABLE:
+                    k += 2
+                elif ck == "<":
+                    break
+                elif ck == ">":
+                    closed = True
+                    break
+                else:
+                    k += 1
+            if not closed:
+                yield "", f"unclosed angle-bracket target {line[dest_start - 1:].strip()}"
+                i = j + 1
+                continue
+            raw_dest = _unescape_cm(line[dest_start:k])
+            close_paren = _skip_optional_title(line, k + 1)
+            if close_paren is None:
+                i += 1
+                continue
+            yield raw_dest, None
+            i = close_paren + 1
+        else:
+            dest_start = k
+            pdepth = 0
+            while k < n:
+                ck = line[k]
+                if ck == "\\" and k + 1 < n and line[k + 1] in _CM_ESCAPABLE:
+                    k += 2
+                elif ck in " \t":
+                    break
+                elif ck == "(":
+                    pdepth += 1
+                    k += 1
+                elif ck == ")":
+                    if pdepth == 0:
+                        break
+                    pdepth -= 1
+                    k += 1
+                else:
+                    k += 1
+            if pdepth != 0:
+                i += 1
+                continue
+            raw_dest = _unescape_cm(line[dest_start:k])
+            close_paren = _skip_optional_title(line, k)
+            if close_paren is None:
+                i += 1
+                continue
+            if raw_dest:
+                yield raw_dest, None
+            i = close_paren + 1
+
 md_files = [p for p in files if p.suffix == ".md"]
 cache: dict[Path, set[str]] = {}
 for p in md_files:
@@ -401,14 +563,9 @@ for p in md_files:
                 fence = None; continue
         if fence is not None:
             continue
-        for lm in re.finditer(r"(?<!!)\[[^\]]*\]\(([^)]+)\)", re.sub(r"`[^`]*`", "", line)):
-            raw = lm.group(1).strip()
-            if raw.startswith("<"):
-                end = raw.find(">", 1)
-                check(end != -1, f"{p.relative_to(root)}:{idx}: unclosed angle-bracket target {raw}")
-                target = raw[1:end]
-            else:
-                target = raw.split()[0] if raw else ""
+        for target, err in iter_inline_links(line):
+            if err is not None:
+                check(False, f"{p.relative_to(root)}:{idx}: {err}")
             if not target or re.match(r"^(https?:|mailto:|file:|conversation:|data:)", target):
                 continue
             pp, _, frag = target.partition("#")
@@ -444,8 +601,12 @@ dispatch_suite() {
       ;;
     cybernating) node "$SKILLS/cybernating/tests/test-codec-handoff-fixture.mjs" ;;
     elenctic)
-      run_pytest elenctic --ignore-glob='*browser*' \
-        --ignore="$SKILLS/elenctic/tests/test_report_dom.py" "$SKILLS/elenctic/tests"
+      run_pytest elenctic \
+        --ignore="$SKILLS/elenctic/tests/test_construction_browser.py" \
+        --ignore="$SKILLS/elenctic/tests/test_report_browser.py" \
+        --ignore="$SKILLS/elenctic/tests/test_report_dom.py" \
+        --ignore="$SKILLS/elenctic/tests/test_resolution_browser.py" \
+        "$SKILLS/elenctic/tests"
       ;;
     extract-taste)
       probe_playwright_browser CHROME_PATH chrome || return $?
@@ -515,7 +676,6 @@ dispatch_suite() {
       probe_playwright_browser ELENCTIC_CHROMIUM "" || return $?
       uv run --no-project --with pytest --with playwright pytest -q \
         -o "cache_dir=$CACHE_ROOT/pytest-elenctic-browser" \
-        "$SKILLS/elenctic/tests/test_browser_cleanup.py" \
         "$SKILLS/elenctic/tests/test_construction_browser.py" \
         "$SKILLS/elenctic/tests/test_report_browser.py" \
         "$SKILLS/elenctic/tests/test_report_dom.py" \
