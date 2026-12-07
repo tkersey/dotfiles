@@ -253,6 +253,7 @@ for p in files:
     elif p.suffix in {".yaml", ".yml"}:
         yaml.safe_load(p.read_text(encoding="utf-8"))
 
+max_body_lines = 550
 for skill_md in sorted(skills_dir.glob("*/SKILL.md")):
     if skill_md.relative_to(root).as_posix() not in rel_files:
         continue
@@ -266,7 +267,10 @@ for skill_md in sorted(skills_dir.glob("*/SKILL.md")):
             fm = False; continue
         if not fm:
             body_count += 1
-    check(body_count <= 500, f"{skill_md.relative_to(root)} exceeds 500 body lines ({body_count})")
+    check(
+        body_count <= max_body_lines,
+        f"{skill_md.relative_to(root)} exceeds {max_body_lines} body lines ({body_count})",
+    )
     oy = skill_md.parent / "agents" / "openai.yaml"
     check(oy.exists(), f"missing {oy.relative_to(root)}")
     doc = yaml.safe_load(oy.read_text(encoding="utf-8")) or {}

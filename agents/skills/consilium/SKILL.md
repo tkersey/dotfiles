@@ -12,25 +12,40 @@ description: >-
 
 # Consilium
 
-Have independent model families review the same validated commit. The host coordinates the review
-and dispatches all seats through their native CLIs unless it qualifies for one seat itself.
+Orchestrate independent cross-family review of a branch, PR, or standalone
+Git-backed document so distinct model families audit the same validated commit
+SHA before publication or merge. The invoking host
+orchestrates and may either hold one voting seat or act as a **non-voting
+orchestrator** dispatching every voting seat externally through its native CLI
+(`claude`, `codex`, `agy`).
 
 ## Invocation and authority
 
-- **Explicit-only:** require an explicit `$consilium` / `/consilium` request or selection of
-  [Actuating closeout with Consilium](../actuating/review-closeout.md#consilium-review). Discussion alone never activates the skill.
-  Hosts enforce this through their invocation conventions and, where supported, `agents/openai.yaml`.
+- **Explicit-only:** activate only on an explicit `$consilium` / `/consilium`
+  request, including an explicitly selected [Actuating closeout with Consilium](../actuating/review-closeout.md#consilium-review).
+  Discussion of the mode alone does not activate it. Multi-model `xhigh` runs are expensive. Shared frontmatter carries
+  only `name` and `description`, so this relies on host explicit-only
+  conventions (plus `agents/openai.yaml` where supported).
 - **Edit authority:** edit passes need a request that grants edits ("converge",
   "fix findings"); anything else is a [review-only run](#review-only-run).
-- **Local mutations:** only the parent manages the isolated worktree, runs validation, and commits.
-  Seats must never commit, push, call `gh`, or write outside that worktree. Grant every seat the same authorized
-  read-only external inputs. Keep private logs and peer outputs outside all grants. Enforce each
-  [transport's read boundary](references/transports.md): Codex `:minimal`, agy `read_file` allowlist,
-  and Claude's `$cc` read-only Git Bash envelope with `--restricted` native tools and `denyRead`.
-- **Publication:** only [Ship](../ship/SKILL.md) (or its host-selected alias) may push, update or create PRs,
-  manage proof blocks and assignment, and verify publication. It requires an explicit publication request.
-  For local-only work or a non-PR repository such as a gist, report the validated SHA and worktree path.
-  Consilium never merges. Landing requires explicit merge intent through `$land`.
+- **Local mutations:** the parent orchestrator alone owns the isolated
+  worktree's lifecycle, validation runs, and local `git commit`s. Seat sessions
+  never commit, push, call `gh`, or write outside that worktree (authorize any
+  read-only external inputs uniformly across seats per
+  [transports](references/transports.md), keep private attempt logs and other
+  seats' outputs outside every granted directory, and enforce each transport's
+  documented read boundary — `:minimal` allowlist on Codex, `read_file`
+  allowlist on `agy`, and `--restricted` native tools plus `denyRead` deny-list
+  on Claude's `$cc`-style read-only Git Bash envelope).
+- **Publication:** [Ship](../ship/SKILL.md) (resolved through the host, or its
+  host-selected alias when `ship` is reserved) is the sole owner of pushes, PR
+  creation/updates, managed proof blocks, assignment, and live readback.
+  Reviewing a named PR grants no push or PR-update authority: commits stay
+  local unless publication was explicitly requested. For non-PR repositories
+  such as GitHub gists, Ship has no route and Consilium never pushes: keep
+  commits local and report the validated SHA and worktree path so the user can
+  publish separately. Never merge; landing needs explicit merge intent via
+  `$land`.
 - **Credit boundary:** convergence is cross-family evidence. Only an Actuating
   closeout explicitly bound to Consilium can use that campaign's convergence to
   discharge its review obligation. Standalone runs and standard Actuating
