@@ -441,8 +441,8 @@ the [assigned role](../SKILL.md#shared-loop-rules). The other JSON keys are `con
 
 Use preflight evidence or the exited process's terminal output, including
 `is_error`, `terminal_reason`, `api_error_status`, or a JSONL failure.
-An edit-only permission hold leaves the review binding active; use
-[writer assignments](../SKILL.md#writer-assignments) for that role.
+Classify a documented denial by the operation and role it blocked before
+interpreting a missing reply. A blank reply alone does not establish an edit denial.
 For a terminal voting-availability failure, resolve the seat's caller-named fallback
 before marking it `unavailable` or changing quorum. See [fallback resolution](../SKILL.md#availability-and-degraded-quorum).
 
@@ -451,7 +451,8 @@ before marking it `unavailable` or changing quorum. See [fallback resolution](..
 | Terminal HTTP 429, `rate_limit`, `usage limit`, `weekly limit`, `quota`, `credits exhausted` | Quota / cap reached | Resolve fallback immediately. |
 | Binary missing, `Not logged in`, auth/token error, `model not found`, or unverified model, effort, or boundary | Ineligible configuration | Resolve fallback. Only the caller may name a substitute. |
 | Disconnect, 5xx, crash, or enforced hard time limit, without a quota message | Transient failure | Retry once with fresh output paths. On exhaustion, resolve fallback. |
-| Exit 0 with a missing, blank, or unusable assignment result, or nonempty `denied_actions` | Permission blocker if `denied_actions` is nonempty, otherwise invalid output | Preserve other valid results. Retry once only if transient. Apply the bound role's outcome rule to its reply. If the required result is unavailable, stop as `HALTED (blocked)`. |
+| Writer's required edit alone was denied, including exit 0 with a blank report | Edit-only permission hold | Apply [writer assignments](../SKILL.md#writer-assignments), including the original-writer limit on a validation retry. |
+| Other exit 0 with a missing, blank, or unusable assignment result, or nonempty `denied_actions` | Permission blocker if `denied_actions` is nonempty, otherwise invalid output | Preserve other valid results. Retry once only if transient. Apply the bound role's outcome rule to its reply. If the required result is unavailable, stop as `HALTED (blocked)`. |
 | Sandbox denial or `permission_denials` blocking a required read | Permission blocker | Not quota. Fix only authorized flags or report the blocker. |
 | Wait or notification timeout while the process may be alive | Not a failure | Keep observing the same process. |
 | Non-fatal or recoverable JSONL `error` / warning item (e.g., unsupported service-tier notice) | Not a failure | Record it; the seat stays active. |

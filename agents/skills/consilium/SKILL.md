@@ -249,10 +249,16 @@ the author. Give one writer Actuating's construction assignment for its eligible
 liabilities. Count a decline only for a liability in that assignment which
 the writer leaves unresolved and the fold still admits. A new finding may be
 assigned to its reporter when the edit boundary permits it. Apply the oscillation
-check before assignment and commit. On a writer return, inspect and fold the report, discard or repair
-unassigned edits, then take the shared commit path for an in-scope repair.
-Re-enter the table after either a commit or a no-change return. On a successor,
-re-evaluate carried findings before opening review. A surviving admitted
+check before assignment and commit. Inspect each writer report, including a validation
+repair, against its assignment and the actual edits. Preserve its findings with their
+original evidence. Discard or repair unassigned edits and take the shared commit
+path for an in-scope change. For a failed pass, restore `C` and apply its failure classification.
+
+Before the next panel decision, cross-review applicable new and carried findings
+on the resulting clean, validated head: `C` for a no-change return or `C+1` for a
+committed edit. Review Fold then decides admission on that head. A finding confined
+to discarded edits stays with its original evidence.
+Re-enter the table after either a commit or a no-change return. A surviving admitted
 defect selects repair or its applicable stop, even when every vote is missing.
 
 Among complete current-key reviews, an outstanding objection awaits rebuttal unless one already remains
@@ -329,7 +335,7 @@ These assessments neither spend a rebuttal nor grant or withdraw whole-head appr
 - **Assignment result:** Bind the expected response to the assignment before
   dispatch. An Actuating writer, including a writer repairing failed validation,
   reports the work performed or declined, its evidence, and remaining or newly
-  discovered findings. Admit this report against the assignment and actual
+  discovered findings. Check the report against the assignment and actual
   worktree. No review verdict is required or credited. A rebuttal follows its
   bound reply rule. All roles retain the identity, permission, worktree, and
   [transport checks](references/transports.md#failure-classification).
@@ -389,6 +395,11 @@ it has not declined. A decline belongs to the binding that actually received
 edit access for that finding. For each remaining pair, verify that the edit
 transport can perform the assignment with its required inputs and permissions.
 A writer-only hold preserves voting eligibility, earlier votes and declines.
+If only a required edit was denied during a writer pass, preserve the evidence
+and restore clean `C` after exit. Hold the affected pairs until their edit
+capability changes. Record no decline, even if the writer returned no usable report.
+For an ordinary repair, recompute capacity using the table below. For a validation
+retry that cannot finish, the shared commit path stops as `HALTED (validation-failed)`.
 
 | Undeclined pairs | Pairs with verified edit access | Repair capacity |
 | --- | --- | --- |

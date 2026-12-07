@@ -204,6 +204,16 @@ function check(src) {
     'a partial collection can authorize a decision');
   assert(panel.includes('Re-enter the table after either a commit or a no-change return.'),
     'an intermediate successor bypasses the current-candidate decision');
+  const findingReview = panel.indexOf('Before the next panel decision, cross-review applicable new and carried findings');
+  const commit = panel.indexOf('take the shared commit path for an in-scope change');
+  const writerReturn = panel.indexOf('Inspect each writer report');
+  assert(writerReturn >= 0 && writerReturn < commit && commit < findingReview &&
+    !panel.slice(writerReturn, commit).toLowerCase().includes('inspect and fold the report') &&
+    findingReview < panel.indexOf('Re-enter the table after either'),
+    'finish the writer return before cross-review and decide only after cross-review');
+  assert(panel.includes('on the resulting clean, validated head: `C` for a no-change return or `C+1` for a committed edit.') &&
+    panel.includes('A finding confined to discarded edits stays with its original evidence.'),
+    'bind writer findings to the head that contains the reported behavior');
   const shared = normalized(section(src[panelPath], 'Shared loop rules'));
   assert(shared.includes('No review verdict is required or credited.') &&
     shared.includes('every voting pass (including standalone review/edit)'),
@@ -212,6 +222,20 @@ function check(src) {
   assert(normalized(section(transports, 'Antigravity CLI (`agy`)')).includes('usable for the [assigned role]') &&
     section(transports, 'Failure classification').includes('unusable assignment result'),
     'the transport must admit the assigned result type');
+  const failureRows = section(transports, 'Failure classification').split('\n').filter(line => line.startsWith('|'));
+  const editDenial = failureRows.find(row => row.startsWith("| Writer's required edit alone was denied"));
+  const otherMissing = failureRows.find(row => row.startsWith('| Other exit 0 with a missing, blank, or unusable assignment result'));
+  assert(editDenial?.includes('including exit 0 with a blank report') &&
+    editDenial.includes('[writer assignments](../SKILL.md#writer-assignments)') &&
+    !editDenial.includes('HALTED') && otherMissing?.includes('HALTED (blocked)'),
+    'a denied writer edit uses writer capacity; other unusable results keep their stop');
+  const writers = normalized(section(src[panelPath], 'Writer assignments'));
+  assert(writers.includes('restore clean `C` after exit') &&
+    writers.includes('Hold the affected pairs until their edit capability changes.') &&
+    writers.includes('Record no decline, even if the writer returned no usable report.') &&
+    writers.includes('For an ordinary repair, recompute capacity using the table below.') &&
+    writers.includes('For a validation retry that cannot finish, the shared commit path stops as `HALTED (validation-failed)`'),
+    'an edit denial must preserve the clean head, writer eligibility for other work, and validation retry limit');
   assert(shared.includes('consumes no review verdict'), 'writer report displaces independent review');
   assert(shared.includes('One review verdict per seat per verdict key.'), 'a stale vote can suppress a new assignment');
   assert(shared.includes('contact a seat again only for an action authorized by the bound [Actuating panel](#actuating-panel) or standalone mode'),
@@ -313,6 +337,12 @@ const mutations = [
   ['returning seat skips family eligibility', '../consilium/SKILL.md', 'same family-uniqueness check', 'old seat count'],
   ['fallback shares a voting family', '../consilium/SKILL.md', 'Verify its **model family uniqueness**', 'Skip its **model family uniqueness**'],
   ['decide before the round drains', '../consilium/SKILL.md', 'Complete the admitted round', 'Interrupt the admitted round'],
+  ['writer finding reviewed on the predecessor', '../consilium/SKILL.md', 'or `C+1` for a', 'or `C` for a'],
+  ['writer finding reviewed before commit', '../consilium/SKILL.md', 'Discard or repair unassigned edits', 'Inspect and fold the report, then discard or repair unassigned edits'],
+  ['discarded finding admitted on restored head', '../consilium/SKILL.md', 'to discarded edits stays with its original evidence', 'to discarded edits is admitted on the restored head'],
+  ['blank report swallows an edit-only denial', '../consilium/references/transports.md', '| Other exit 0 with a missing', '| Exit 0 with a missing'],
+  ['edit-only denial halts despite eligible peer', '../consilium/references/transports.md', '| Edit-only permission hold | Apply [writer assignments](../SKILL.md#writer-assignments)', '| Edit-only permission hold | HALTED (blocked)'],
+  ['validation retry may rotate', '../consilium/SKILL.md', 'the shared commit path stops as `HALTED (validation-failed)`', 'select another eligible writer'],
   ['every commit enters review', '../consilium/SKILL.md', 'Re-enter the table after either a commit or a no-change return.', 'Start review immediately after every commit.'],
   ['rebut a missing vote', '../consilium/SKILL.md', '| missing current-key review | Collect missing reviews |', '| missing current-key review | Rebut |'],
   ['same-model replacement inherits primary credit', '../consilium/SKILL.md', 'alternative, transport, family', 'family'],
