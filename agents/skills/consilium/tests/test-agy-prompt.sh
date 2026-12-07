@@ -2,10 +2,13 @@
 set -eu
 
 transport=$(dirname "$0")/../references/transports.md
-scratch=$(mktemp -d)
-trap 'rm -rf "$scratch"' EXIT
-repo="$scratch/review worktree"
-mkdir "$repo" "$scratch/bin"
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+scratch="$tmp/orchestrator"
+repo="$tmp/review worktree"
+mkdir -p "$repo" "$scratch/bin"
+export scratch UV_OFFLINE=1 UV_PYTHON_DOWNLOADS=never
+printf '%s\n' 3.250.0 > "$repo/.python-version"
 
 # Exercise the published launch command with an argv recorder in place of agy.
 awk '/^## Antigravity CLI / { section = 1 }
@@ -16,6 +19,7 @@ test -s "$scratch/launch"
 cat > "$scratch/bin/agy" <<'SH'
 #!/bin/sh
 set -eu
+test "$(pwd -P)" = "$(cd "$repo" && pwd -P)"
 while [ "$#" -gt 2 ]; do shift; done
 test "$1" = -p
 printf '%s' "$2"
@@ -25,6 +29,8 @@ export PATH="$scratch/bin:$PATH"
 export repo model=gemini-4-carbon-high effort=high settings="$scratch/settings"
 export prompt="$scratch/prompt bytes" out="$scratch/out" diagnostics="$scratch/err"
 
+# The caller can start inside a checkout with an unavailable interpreter pin.
+cd "$repo"
 for ending in '' '\n' '\n\n' '\r\n\n'; do
   printf '%s%b' 'Réview "$(echo literal)"' "$ending" > "$prompt"
   sh "$scratch/launch"

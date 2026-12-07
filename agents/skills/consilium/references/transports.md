@@ -131,6 +131,8 @@ the edit-pass `denyWrite` and these three lines changed:
 
 ```bash
 # Run inside a script or shell function (do not paste raw `exit 1` into an interactive shell).
+# Resolve host-side tooling outside the checkout. Subject-scoped Codex calls below select $repo.
+cd "$scratch" || exit 1
 tmp_phys=$(cd "${TMPDIR:-/tmp}" && pwd -P)
 reasoning_override=$(uv run --no-project python -c \
   'import json,sys; print("model_reasoning_effort=" + json.dumps(sys.argv[1]))' "$effort")
@@ -353,18 +355,21 @@ takes the prompt as its **argument**, so every other flag comes first. A bare
 `--model` as the prompt.
 
 ```bash
-(cd "$repo" && uv run --no-project python -I -c '
+(cd "$scratch" && agy_bin=$(command -v agy) && uv run --no-project python -I -c '
 import os, sys
 from pathlib import Path
-prompt = Path(sys.argv[1]).read_bytes()
-os.execvp("agy", ["agy", *sys.argv[2:], "-p", prompt])
-' "$prompt" --model "$model" --effort "$effort" --sandbox \
+binary = Path(sys.argv[1]).absolute()
+prompt = Path(sys.argv[3]).read_bytes()
+os.chdir(sys.argv[2])
+os.execv(binary, ["agy", *sys.argv[4:], "-p", prompt])
+' "$agy_bin" "$repo" "$prompt" --model "$model" --effort "$effort" --sandbox \
   --disable-slash-commands --settings "$settings" --output-format json \
   </dev/null >"$out" 2>"$diagnostics")
 ```
 
-Pass the frozen file bytes as one native argument, including all trailing
-newlines. An embedded NUL or an argument too large for the host fails at
+Resolve the adapter and selected CLI from the orchestrator's private scratch
+directory. Only the native seat runs in the review worktree. Pass the frozen
+file bytes as one native argument, including all trailing newlines. An embedded NUL or an argument too large for the host fails at
 launch. Report that delivery limitation and retain the original input.
 
 - Run `agy models` before dispatch: `agy` exposes **effort-suffixed model IDs**
@@ -414,8 +419,8 @@ Encode each permission rule as a string with its paths expanded.
 
 In 1.5.25 the first unmatched tool call aborts headless `agy -p` with exit 0,
 `"status": "SUCCESS"`, an empty `response`, and nonempty `denied_actions`.
-Require null or empty `.denied_actions` and a nonblank `.response` with a usable
-verdict. The other JSON keys are `conversation_id`, `duration_seconds`,
+Require null or empty `.denied_actions` and a nonblank `.response` usable for
+the [assigned role](../SKILL.md#shared-loop-rules). The other JSON keys are `conversation_id`, `duration_seconds`,
 `num_turns`, and `usage`. Read the resolved `model` from the session transcript.
 
 ## Failure classification
@@ -430,7 +435,7 @@ before marking it `unavailable` or changing quorum. See [fallback resolution](..
 | Terminal HTTP 429, `rate_limit`, `usage limit`, `weekly limit`, `quota`, `credits exhausted` | Quota / cap reached | Resolve fallback immediately. |
 | Binary missing, `Not logged in`, auth/token error, `model not found`, or unverified model, effort, or boundary | Ineligible configuration | Resolve fallback. Only the caller may name a substitute. |
 | Disconnect, 5xx, crash, or enforced hard time limit, without a quota message | Transient failure | Retry once with fresh output paths. On exhaustion, resolve fallback. |
-| Exit 0 with missing, blank, or unusable verdict, or nonempty `denied_actions` | Permission blocker if `denied_actions` is nonempty, otherwise invalid output | Preserve other valid verdicts. Retry once only if transient. Without a usable verdict, stop as `HALTED (blocked)`. |
+| Exit 0 with a missing, blank, or unusable assignment result, or nonempty `denied_actions` | Permission blocker if `denied_actions` is nonempty, otherwise invalid output | Preserve other valid results. Retry once only if transient. Apply the bound role's outcome rule to its reply. If the required result is unavailable, stop as `HALTED (blocked)`. |
 | Sandbox denial or `permission_denials` blocking a required read | Permission blocker | Not quota. Fix only authorized flags or report the blocker. |
 | Wait or notification timeout while the process may be alive | Not a failure | Keep observing the same process. |
 | Non-fatal or recoverable JSONL `error` / warning item (e.g., unsupported service-tier notice) | Not a failure | Record it; the seat stays active. |

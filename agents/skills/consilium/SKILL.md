@@ -161,13 +161,24 @@ remaining seats (a returning seat upgrades `2/3` to `3/3`).
 
 ## Actuating panel
 
-For an explicitly bound Actuating closeout, use the [parallel loop's admission
-and read-only collection](#mode-1-parallel-default) under either schedule.
-In serial, dispatch one pending seat at a time on the same frozen head.
-Collect the complete round before tally. Review assignments are read-only.
+At kickoff and after every return, head change, or change of verdict key,
+apply the shared availability and quorum rules. Keep original results on
+their subjects. Review Fold admits findings against the current candidate,
+including carried and partial findings from reviewers, writers, the parent
+and provider. Recheck their applicability after a commit. **Open liabilities**
+are the unresolved defects admitted on this head. Only these authorize repair.
 
-Before choosing an action, finish admission of the round and apply the shared
-availability and quorum rules. Hold a seat's vote while required evidence is
+Use the table between rounds. When it selects collection, first require
+Actuating's [review-entry proof and applicable re-injection](../actuating/review-closeout.md#consilium-review)
+and any required Ship observation on this head. Use the [parallel loop's
+admission and read-only collection](#mode-1-parallel-default) under either
+schedule. Review assignments are read-only. Complete the admitted round
+before tally or writer dispatch, including serial seats still to be called on
+its frozen premise. A replacement reviews on its own key. If the common
+premise changes, drain outstanding attempts, preserve their findings, and
+re-enter the table on the new binding. Credit only matching votes.
+
+For a returned current-key review, hold the vote while required evidence is
 missing. First inspect its original session. If the seat missed part of the
 patch, give that same seat a read-only follow-up on its original key. Deliver
 the frozen premise unchanged and identify the omitted material separately.
@@ -177,20 +188,18 @@ within the bound permissions and resources. If an active seat still lacks
 required evidence and recovery is exhausted, report `HALTED (blocked)`.
 Incomplete inspection alone never removes a seat from quorum.
 
-Fold all current evidence through Review Fold, including seat findings of either
-severity, parent and provider findings, writer reports, partial returns, recovery, and rebuttals. Keep the
-original verdicts. **Open liabilities** are the unresolved defects Review Fold
-admits on this head. No vote can discharge one and a refuted objection grants
-no edit authority.
-
-Use this table after collection and whenever new evidence or a returned
-assignment changes a decision on the same head. Each row specifies one action.
+Fold findings of either severity, including recovery and rebuttal evidence.
+Before each decision, derive vote status from the active seats' current keys.
+If any seat lacks a current-key review, select the missing-review status.
+An existing objection counts as a returned review. A held review follows
+the recovery rule above. No vote discharges an open liability.
 
 | Open liabilities | Repair capacity | Active seat votes | Action |
 | --- | --- | --- | --- |
 | yes | cap reached | any | STOPPED (round-cap) |
 | yes | eligible writer | any | Assign repair |
 | yes | writers exhausted | any | STOPPED (oscillation / policy-split) |
+| no | any | missing current-key review | Collect missing reviews |
 | no | any | all approved | CONVERGED |
 | no | any | objection awaiting rebuttal | Rebut |
 | no | any | unresolved after rebuttal | STOPPED (oscillation / policy-split) |
@@ -203,11 +212,11 @@ the writer leaves unresolved and the fold still admits. A new finding remains
 eligible for assignment to its reporter. Apply the oscillation check before assignment
 and commit. On a writer return, inspect and fold the report, discard or repair
 unassigned edits, then take the shared commit path for an in-scope repair.
-Collect fresh reviews on a validated successor. With no successor, decide again
-on the unchanged head.
+Re-enter the table after either a commit or a no-change return. On a successor,
+re-evaluate carried findings before opening review. A surviving admitted
+defect selects repair or its applicable stop, even when every vote is missing.
 
-When all active seats approved, verify each vote still binds the current key.
-Otherwise an outstanding objection awaits rebuttal unless one already remains
+Among complete current-key reviews, an outstanding objection awaits rebuttal unless one already remains
 unresolved after its allowed reply. Under either schedule, each objecting seat gets at most
 one rebuttal on this verdict key. Only an explicit approval changes its vote
 to approval. Fold its full reply before using the table again.
@@ -227,7 +236,7 @@ rationale and sibling verdicts out of initial review assignments. Use the
 availability rules if the seat cannot be isolated. Reuse on resume only an
 original dispatch and verdict with the same key that meets these requirements.
 
-Decode original responses only under the output convention bound at kickoff
+Decode voting responses only under the output convention bound at kickoff
 by [Actuating](../actuating/review-closeout.md#consilium-review). This includes
 an unambiguous verdict encoded by the caller's replacement format.
 For `adopt-existing`, every approving seat's dispatch and result must bind
@@ -242,7 +251,14 @@ on that head. Obtain a matching observation for a successor before its review.
   tree or validation repair, require `HEAD == C`. If it moved, restore `C` and
   stop as `HALTED (blocked)`. Inspect `git status --porcelain`, `git diff`,
   `git diff --cached`, and untracked files for scope before using the result.
-- **Seat verdict:** every pass targets `base_sha..C` with the commit log since
+- **Assignment result:** Bind the expected response to the assignment before
+  dispatch. An Actuating writer, including a writer repairing failed validation,
+  reports the work performed or declined, its evidence, and remaining or newly
+  discovered findings. Admit this report against the assignment and actual
+  worktree. No review verdict is required or credited. A rebuttal follows its
+  bound reply rule. All roles retain the identity, permission, worktree, and
+  [transport checks](references/transports.md#failure-classification).
+- **Seat verdict:** every voting pass (including standalone review/edit) targets `base_sha..C` with the commit log since
   `base_sha` (or, when `scope: whole-file` is set, every selected file in full
   at `C` plus that history, empty when `base_sha == C`) and returns `APPROVE`
   (zero `BLOCKING` findings) or `REQUEST_CHANGES`. Findings are **`BLOCKING`**
@@ -302,9 +318,10 @@ every seat approves — and never launches rebuttals or edits.
 
 ## Mode 1: `parallel` (default)
 
-Parallel read-only review, then a single rotating writer. After step 3 an
-[Actuating panel](#actuating-panel) uses its own decision for tally, rebuttal,
-writer assignment, and convergence. Steps 4–7 below govern standalone runs.
+Parallel read-only review, then a single rotating writer. An
+[Actuating panel](#actuating-panel) enters steps 1–3 only when its decision
+selects collection, then returns to that decision. Steps 4–7 govern standalone
+runs.
 
 1. **Admit `C`.** Run the admission check; required validation must pass on
    exact `C`, else stop as `HALTED (validation-failed)` before any dispatch.

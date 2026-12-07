@@ -46,7 +46,7 @@ and effort. A change to the common bytes invalidates every dependent vote.
 A seat substitution changes that seat's key. Late results and changes in
 availability leave the frozen input intact.
 
-Start from a locally proved, reviewable head. Require evidence that each
+Open each review round only on a locally proved, reviewable head. Require evidence that each
 reviewing seat inspected the complete patch. Review Fold owns admission on
 that head and the [panel decision](../consilium/SKILL.md#actuating-panel)
 consumes its open liabilities. Give the writer the resulting

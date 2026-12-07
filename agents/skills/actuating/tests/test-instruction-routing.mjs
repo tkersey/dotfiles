@@ -10,7 +10,7 @@ const paths = ['SKILL.md', 'construction.md', 'architecture.md', 'counterexample
   'review-closeout.md', 'references/review-contract.md',
   'references/review-contract.json', 'references/closure.md', 'recurrence.md',
   '../universalist/references/claim-appropriate-proof.md', '../consilium/SKILL.md',
-  '../ship/existing-publication.md', '../ship/references/ship-record.md', 'tests/construction-comparison.md'];
+  '../consilium/references/transports.md', '../ship/existing-publication.md', '../ship/references/ship-record.md', 'tests/construction-comparison.md'];
 const sources = Object.fromEntries(paths.map(path =>
   [path, readFileSync(resolve(root, path), 'utf8')]));
 const hash = source => createHash('sha256').update(source).digest('hex');
@@ -80,6 +80,7 @@ function checkPanelDecisions(source) {
     'writers exhausted': 'STOPPED (oscillation / policy-split)'
   };
   const votes = {
+    'missing current-key review': 'Collect missing reviews',
     'all approved': 'CONVERGED',
     'objection awaiting rebuttal': 'Rebut',
     'unresolved after rebuttal': 'STOPPED (oscillation / policy-split)'
@@ -122,7 +123,19 @@ function check(src) {
   assert(panel.includes('no-history seat context'), 'reviewer inherits prior deliberation');
   assert(panel.includes('only for a liability in that assignment'), 'a writer can decline an unassigned defect');
   assert(panel.includes('Fold its full reply before using the table again.'), 'rebuttal bypasses admission');
+  assert(panel.includes('Use the table between rounds.') &&
+    panel.includes('Complete the admitted round before tally or writer dispatch'),
+    'a partial collection can authorize a decision');
+  assert(panel.includes('Re-enter the table after either a commit or a no-change return.'),
+    'an intermediate successor bypasses the current-candidate decision');
   const shared = normalized(section(src[panelPath], 'Shared loop rules'));
+  assert(shared.includes('No review verdict is required or credited.') &&
+    shared.includes('every voting pass (including standalone review/edit)'),
+    'result admission must distinguish construction reports from votes');
+  const transports = src['../consilium/references/transports.md'];
+  assert(normalized(section(transports, 'Antigravity CLI (`agy`)')).includes('usable for the [assigned role]') &&
+    section(transports, 'Failure classification').includes('unusable assignment result'),
+    'the transport must admit the assigned result type');
   assert(shared.includes('consumes no review verdict'), 'writer report displaces independent review');
   assert(shared.includes('One review verdict per seat per verdict key.'), 'a stale vote can suppress a new assignment');
   assert(shared.includes('contact a seat again only for an action authorized by the bound [Actuating panel](#actuating-panel) or standalone mode'),
@@ -167,8 +180,8 @@ function check(src) {
     assert.equal(hash(section(review, heading)), digest, heading);
   // Pin the authorized construction-return routing and screen-hold basis; the epoch,
   // supersession, and convergence sections stay hash-protected in test-composition-contract.sh.
-  assert.equal(blob(src['review-closeout.md']), 'ac50491b55db4ff308406cb129a66c2cc3035178');
-  assert.equal(blob(src['references/review-contract.json']), '9a073d4a1bfde43903f296eca76b395111426f3d');
+  assert.equal(blob(src['review-closeout.md']), '2c5e53fc321197be8b382dd1e2d397cb0a139153');
+  assert.equal(blob(src['references/review-contract.json']), 'f3129dce3ee101b65a4ca888c914ee2b47fdbe53');
   for (const route of ['(construction.md#construction-rules)',
     '(construction.md#simulation-first-correctness)',
     '(counterexamples.md#re-inject-confirmed-defects)',
@@ -209,6 +222,11 @@ function check(src) {
 
 check(sources);
 const mutations = [
+  ['decide before the round drains', '../consilium/SKILL.md', 'Complete the admitted round', 'Interrupt the admitted round'],
+  ['every commit enters review', '../consilium/SKILL.md', 'Re-enter the table after either a commit or a no-change return.', 'Start review immediately after every commit.'],
+  ['rebut a missing vote', '../consilium/SKILL.md', '| missing current-key review | Collect missing reviews |', '| missing current-key review | Rebut |'],
+  ['writer report requires approval', '../consilium/SKILL.md', 'No review verdict is required or credited.', 'Require a review verdict from the writer.'],
+  ['transport implicitly requires a vote', '../consilium/references/transports.md', 'unusable assignment result', 'unusable verdict'],
   ['shared scheduling overrides a panel action', '../consilium/SKILL.md', 'action authorized by the bound', 'standalone action authorized by the bound'],
   ['parent substitutes for the independent reader', '../consilium/SKILL.md', 'give that same seat a read-only follow-up', 'give the parent a read-only follow-up'],
   ['serial panel loses rebuttal', '../consilium/SKILL.md', 'Under either schedule, each objecting seat', 'Only under parallel scheduling, each objecting seat'],
