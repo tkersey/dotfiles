@@ -31,7 +31,7 @@ RECEIPTS = {"resolve", "cat-observe", "abandon", "decline"}
 # Format 2: journal digests omit the view's observation contract. Format 1
 # came only from pre-release builds; it is refused, never reinterpreted.
 STORE_VERSION = 2
-INTERPRETATION_CONTRACT = "cat-cafe.observation/v18"
+INTERPRETATION_CONTRACT = "cat-cafe.observation/v19"
 # Statuses CAT Cafe derives from a response; its interpreter checks each.
 INTERPRETED = ("ok", "partial", "pending", "unverified_measurement", "inconclusive",
                "measurement_failed")
@@ -1736,13 +1736,11 @@ def load_cat_cafe(skill_dir):
 
 
 def _check_claim_scope(request, scope, cat_scopes, has_explicit_outstanding, *,
-                       mismatch_message="CAT Cafe request scope differs from claim",
-                       local_mismatch_suffix=""):
+                       mismatch_message="CAT Cafe request scope differs from claim"):
     """Single owner of the four remote scope-admission rules shared by claim and dispatch."""
     intended = request.get("scope")
     if "scope" in request:
-        require(scope is not None and intended == scope,
-                mismatch_message + (local_mismatch_suffix if scope is None else ""))
+        require(scope is not None and intended == scope, mismatch_message)
     if scope is not None:
         # Explicitly scoped work never establishes the default
         # through scheduling order. Before the first remote
@@ -1834,7 +1832,6 @@ def prepare_cat_cafe(module, run, oid, request, authorization, *,
         _check_claim_scope(
             request_view, scope, admitted_scopes, has_explicit_scope,
             mismatch_message="CAT Cafe request scope differs from client",
-            local_mismatch_suffix=decline + " (a local operation has no remote scope)",
         )
     elif has_request_scope:
         require(request_view["scope"] == scope, "CAT Cafe request scope differs from client")
@@ -1976,9 +1973,25 @@ def simulate(program, trace, run=None, cat_module=None):
         db.close()
 
 
+class _StrictParser(argparse.ArgumentParser):
+    """Disable short-option clustering and option prefix matching."""
+
+    def _get_option_tuples(self, option_string):
+        return []
+
+
+class _StoreOnce(argparse.Action):
+    """Reject repeated occurrences of single-valued options."""
+
+    def __call__(self, parser, namespace, values, option_string=None):
+        if getattr(namespace, self.dest, None) is not None:
+            parser.error(f"argument {option_string}: may not be repeated")
+        setattr(namespace, self.dest, values)
+
+
 def main(argv=None):
-    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
-    sub = parser.add_subparsers(dest="command", required=True)
+    parser = _StrictParser(description=__doc__, allow_abbrev=False)
+    sub = parser.add_subparsers(dest="command", required=True, parser_class=_StrictParser)
     def add_sub(cmd):
         return sub.add_parser(cmd, allow_abbrev=False)
     add_sub("validate").add_argument("program")
@@ -1988,7 +2001,7 @@ def main(argv=None):
         p.add_argument("trace")
         if cmd == "verify":
             p.add_argument("expected")
-        p.add_argument("--cat-cafe-dir",
+        p.add_argument("--cat-cafe-dir", action=_StoreOnce,
                        help="CAT Cafe skill directory interpreting observations (default: installed beside Gamelan)")
     p = add_sub("init")
     p.add_argument("run")
@@ -1997,26 +2010,27 @@ def main(argv=None):
     add_sub("receipts").add_argument("run")
     p = add_sub("assimilate")
     p.add_argument("run")
-    p.add_argument("--retain-reason", help="retain the named pending receipt without evaluating its successor")
-    p.add_argument("--receipt-id", type=int, help="observed first pending receipt id")
-    p.add_argument("--cat-cafe-dir", help="actual CAT Cafe skill directory for new interpretation")
+    p.add_argument("--retain-reason", action=_StoreOnce,
+                   help="retain the named pending receipt without evaluating its successor")
+    p.add_argument("--receipt-id", type=int, action=_StoreOnce, help="observed first pending receipt id")
+    p.add_argument("--cat-cafe-dir", action=_StoreOnce, help="actual CAT Cafe skill directory for new interpretation")
     p = add_sub("show")
     p.add_argument("run")
     which = p.add_mutually_exclusive_group(required=True)
-    which.add_argument("--id", help="occurrence whose full record to show")
-    which.add_argument("--receipt", type=int, help="retained receipt to show")
-    p.add_argument("--out", help="write to this new owner-only file instead of stdout")
+    which.add_argument("--id", action=_StoreOnce, help="occurrence whose full record to show")
+    which.add_argument("--receipt", type=int, action=_StoreOnce, help="retained receipt to show")
+    p.add_argument("--out", action=_StoreOnce, help="write to this new owner-only file instead of stdout")
     p = add_sub("apply")
     p.add_argument("run")
-    p.add_argument("--revision", type=int, required=True)
+    p.add_argument("--revision", type=int, required=True, action=_StoreOnce)
     p.add_argument("operation")
-    p.add_argument("--cat-cafe-dir", help="actual CAT Cafe skill directory for new interpretation")
+    p.add_argument("--cat-cafe-dir", action=_StoreOnce, help="actual CAT Cafe skill directory for new interpretation")
     p = add_sub("cat-cafe")
     p.add_argument("run")
-    p.add_argument("--revision", type=int, required=True)
-    p.add_argument("--id", required=True)
-    p.add_argument("--cat-cafe-dir", required=True)
-    p.add_argument("--authorization",
+    p.add_argument("--revision", type=int, required=True, action=_StoreOnce)
+    p.add_argument("--id", required=True, action=_StoreOnce)
+    p.add_argument("--cat-cafe-dir", required=True, action=_StoreOnce)
+    p.add_argument("--authorization", action=_StoreOnce,
                    help="path to an authorization JSON file for exactly this run, occurrence, scope and arguments")
     args = parser.parse_args(argv)
     try:

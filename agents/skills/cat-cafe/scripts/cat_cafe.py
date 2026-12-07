@@ -697,7 +697,7 @@ def decimal_score(text):
     return Fraction(text)
 
 
-INTERPRETATION_CONTRACT = "cat-cafe.observation/v18"
+INTERPRETATION_CONTRACT = "cat-cafe.observation/v19"
 MEASUREMENT_OPERATIONS = frozenset({"jobs.get", "jobs.submit", "jobs.replay", "evaluators.test"})
 # Statuses interpret() derives from a response: coverage, job progress and
 # measurement. Each is a claim about that response and is checked against it.
@@ -842,12 +842,13 @@ def measurement_projection(name, value, capture):
 
 
 def measurement_coverage(projection):
+    copied = copy.deepcopy(projection)
     counts = {k: 0 for k in ("numeric", "categorical", "missing", "invalid", "withheld")}
-    for record in projection["metrics"].values():
+    for record in copied["metrics"].values():
         counts[record["status"]] += 1
-    coverage = {**projection["coverage"],
-                "distinct_metrics": len(projection["metrics"]), "counts": counts}
-    return {**projection, "coverage": coverage}
+    copied["coverage"] = {**copied["coverage"],
+                          "distinct_metrics": len(copied["metrics"]), "counts": counts}
+    return copied
 
 
 def select_measurements(projection, withheld):
@@ -870,9 +871,7 @@ def select_measurements(projection, withheld):
             **{k: record[k] for k in ("score_type", "score_id") if k in record},
             "status": "withheld", "original_status": record["status"], "reason": reason,
         }
-    copied = copy.deepcopy(projection)
-    copied["metrics"].update(copy.deepcopy(updates))
-    return measurement_coverage(copied)
+    return measurement_coverage({**projection, "metrics": {**projection["metrics"], **updates}})
 
 
 def verify_capture(capture, *, expected_data=None, check_data=False):
@@ -1255,15 +1254,17 @@ def _build_remote_plan(name, args, origin, scope):
     if "expected_revision_id" in args and not args["expected_revision_id"].strip():
         raise ContractError("expected_revision_id must be a nonblank string")
     body = dict(args["body"]) if op.body else None
-    if name == "jobs.submit" and any(k.lower() == "expected_revision_id" for k in body):
+    if name == "jobs.submit" and any(k.casefold() == "expected_revision_id" for k in body):
         raise ContractError("expected_revision_id is a top-level wrapper postcondition, not a body field")
     if name in {"rules.preview", "rules.backfill"}:
-        if (type(body.get("from")) is not str or not body["from"].strip() or
+        if (any(k != canonical_key and k.casefold() == canonical_key
+                for k in body for canonical_key in ("from", "to", "limit")) or
+                type(body.get("from")) is not str or not body["from"].strip() or
                 type(body.get("to")) is not str or not body["to"].strip() or
                 type(body.get("limit")) is not int or not 1 <= body["limit"] <= 10000):
             raise ContractError("backfill requires explicit from, to and limit (integer 1..10000)")
         forced = name == "rules.preview"
-        if (any(k != "dry_run" and k.lower() == "dry_run" for k in body) or
+        if (any(k != "dry_run" and k.casefold() == "dry_run" for k in body) or
                 ("dry_run" in body and body["dry_run"] is not forced)):
             # Never silently reverse an explicit flag (true would become a
             # real, paid backfill), including case variants matched by Go JSON.
@@ -1579,6 +1580,13 @@ def execute(name, args, client=None, authorize=None):
     return send(authorized(plan(name, args, client), authorize), client)
 
 
+class _StrictParser(argparse.ArgumentParser):
+    """Disable short-option clustering and option prefix matching."""
+
+    def _get_option_tuples(self, option_string):
+        return []
+
+
 class _StoreOnce(argparse.Action):
     """Reject repeated occurrences of composite JSON argument options."""
 
@@ -1589,7 +1597,7 @@ class _StoreOnce(argparse.Action):
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
+    parser = _StrictParser(description=__doc__, allow_abbrev=False)
     parser.add_argument("operation", choices=["list", "describe", *OPERATIONS, *LOCAL])
     parser.add_argument("subject", nargs="?", help="operation for describe")
     group = parser.add_mutually_exclusive_group()

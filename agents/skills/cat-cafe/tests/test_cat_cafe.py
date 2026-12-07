@@ -665,7 +665,7 @@ class Tests(unittest.TestCase):
             with self.subTest(status=status, data=data):
                 decision = cat_cafe.admit_observation(
                     {"operation": "jobs.get", "status": status, "data": data}, args, "read")
-                self.assertEqual(decision["contract"], "cat-cafe.observation/v18")
+                self.assertEqual(decision["contract"], "cat-cafe.observation/v19")
                 self.assertEqual(decision.get("status_inconsistent", False), not consistent)
         # Contract v7: only the job operations take the postcondition, and
         # only as a non-empty string; elsewhere no status is derived.
@@ -1278,7 +1278,7 @@ class Tests(unittest.TestCase):
                 {"operation": "jobs.get", "status": "acquired",
                  "capture": cat_cafe.Capture(body, True, 200).evidence()},
                 {"job_id": "j"}, "read")
-            self.assertEqual(dec["contract"], "cat-cafe.observation/v18")
+            self.assertEqual(dec["contract"], "cat-cafe.observation/v19")
             self.assertEqual(dec["measurement_projection"]["metrics"]["tone"]["status"], "invalid")
         ok_body = b'{"id":"j","status":"completed","scores":[{"metric_name":"tone","score_type":"categorical","label":"good"}]}'
         ok_proj = cat_cafe.measurement_projection("jobs.get", {"id": "j", "status": "completed"},
@@ -1537,7 +1537,7 @@ class Tests(unittest.TestCase):
              "paid_or_compute", "response data does not establish effect non-execution"),
         ):
             dec = cat_cafe.admit_observation(env, {}, eff)
-            self.assertEqual(dec["contract"], "cat-cafe.observation/v18")
+            self.assertEqual(dec["contract"], "cat-cafe.observation/v19")
             self.assertTrue(dec.get("status_inconsistent"), (env, eff, dec))
             self.assertRegex(dec.get("status_reason", ""), reason_pat)
             self.assertNotIn("collection_encoding", dec)
@@ -1551,7 +1551,7 @@ class Tests(unittest.TestCase):
             ({"operation": "jobs.submit", "status": "effect_unknown", "data": {"id": "j"}}, "paid_or_compute"),
         ):
             self.assertEqual(cat_cafe.admit_observation(env, {}, eff),
-                             {"contract": "cat-cafe.observation/v18"})
+                             {"contract": "cat-cafe.observation/v19"})
 
 
     def test_epoch7_regressions(self):
@@ -1642,7 +1642,7 @@ class Tests(unittest.TestCase):
              "read or local operation does not report rejected"),
         ):
             dec = cat_cafe.admit_measurement(env)
-            self.assertEqual(dec["contract"], "cat-cafe.observation/v18")
+            self.assertEqual(dec["contract"], "cat-cafe.observation/v19")
             self.assertTrue(dec.get("status_inconsistent"), (env, dec))
             self.assertRegex(dec.get("status_reason", ""), pat)
             dec["status_reason"].encode("utf-8")
@@ -2313,6 +2313,53 @@ class Tests(unittest.TestCase):
         self.assertEqual(view_a["metrics"]["m2"]["status"], "numeric")
         self.assertEqual(view_b["metrics"]["m1"]["status"], "numeric")
         self.assertEqual(view_b["metrics"]["m2"]["status"], "withheld")
+
+    def test_epoch13_regressions(self):
+        import cat_cafe, contextlib, io
+
+        # 1. Direct measurement_coverage() returns an unaliased deep copy of nested containers.
+        base = cat_cafe.measurement_projection(
+            "jobs.get",
+            {"id": "j1", "status": "completed",
+             "scores": [{"metric_name": "m1", "score_type": "continuous", "score": 0.8},
+                        {"metric_name": "   ", "score_type": "continuous", "score": 0.1}]},
+            None,
+        )
+        cov = cat_cafe.measurement_coverage(base)
+        self.assertIsNot(cov, base)
+        self.assertIsNot(cov["metrics"], base["metrics"])
+        self.assertIsNot(cov["metrics"]["m1"], base["metrics"]["m1"])
+        self.assertIsNot(cov["metrics"]["m1"]["value"], base["metrics"]["m1"]["value"])
+        self.assertIsNot(cov["issues"], base["issues"])
+        cov["metrics"]["m1"]["status"] = "invalid"
+        cov["metrics"]["m1"]["value"]["text"] = "999"
+        cov["issues"].append("mutated")
+        self.assertEqual(base["metrics"]["m1"]["status"], "numeric")
+        self.assertEqual(base["metrics"]["m1"]["value"]["text"], "0.8")
+        self.assertEqual(len(base["issues"]), 1)
+
+        # 2. _build_remote_plan() rejects case-folded from/to/limit/dry_run and Unicode U+017F expected_revision_id.
+        client = cat_cafe.Client("http://127.0.0.1:8080", "ws", "proj")
+        good_bf = {"from": "2026-01-01T00:00:00Z", "to": "2026-01-02T00:00:00Z", "limit": 10}
+        for op in ("rules.preview", "rules.backfill"):
+            for bad_body in (
+                {**good_bf, "Limit": 999999},
+                {**good_bf, "From": "2020-01-01T00:00:00Z"},
+                {**good_bf, "TO": "2030-01-01T00:00:00Z"},
+                {**good_bf, "Dry_Run": op == "rules.preview"},
+            ):
+                with self.subTest(op=op, bad_body=bad_body):
+                    with self.assertRaises(cat_cafe.ContractError):
+                        cat_cafe.plan(op, {"rule_id": "r1", "body": bad_body}, client)
+        with self.assertRaises(cat_cafe.ContractError):
+            cat_cafe.plan("jobs.submit", {"body": {"expected_revi\u017fion_id": "rev1"}}, client)
+
+        # 3. _StrictParser rejects -h* short-option clustering typos with exit 2.
+        for bad_argv in (["list", "-help"], ["describe", "traces.get", "-hx"]):
+            with self.subTest(bad_argv=bad_argv), contextlib.redirect_stderr(io.StringIO()):
+                with self.assertRaises(SystemExit) as cm:
+                    cat_cafe.main(bad_argv)
+                self.assertEqual(cm.exception.code, 2)
 
 
 if __name__ == "__main__":

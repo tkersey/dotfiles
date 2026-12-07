@@ -1175,7 +1175,16 @@ class ServerTests(unittest.TestCase):
     def test_an_unobservable_domain_is_not_a_settled_group(self):
         with patch.object(server, "same_domain", return_value=False):
             self.assertFalse(server.end_launch_group({"pid": 4242, "generation": "g"}))
-        self.assertTrue(server.end_launch_group({"pid": None, "generation": "g"}))
+        # Only an admissible pre-launch reserving intent establishes non-launch without a PID.
+        dom = server.observation_domain()
+        reserving = {
+            "phase": "reserving", "pid": None, "data_dir": str(self.data),
+            "generation": "g", "store_id": "a" * 32, "domain": dom,
+            "endpoint_directory": str(server.endpoint_directory(dom)),
+            "ports": free_ports(),
+        }
+        self.assertTrue(server.end_launch_group(reserving))
+        self.assertFalse(server.end_launch_group({"pid": None, "generation": "g"}))
 
     def test_env_stdout_is_false_when_interrupted(self):
         out, err = io.StringIO(), io.StringIO()
@@ -3817,26 +3826,18 @@ class ServerTests(unittest.TestCase):
                 self.assertEqual(cm.exception.code, 0)
                 self.assertIn("usage:", out.getvalue())
 
-        # CPython point releases differ on short-option -h clustering (-hx / -h ):
-        # exit-0 help prints usage directly, whereas exit-2 syntax errors must emit false.
-        for cluster_raw in (
-            ["--data-dir", "env", "-hx"],
-            ["--data-dir", "env", "-h "],
-        ):
-            with self.subTest(cluster_raw=cluster_raw):
-                with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
-                    with self.assertRaises(SystemExit) as expected_cm:
-                        server.build_parser().parse_known_args(cluster_raw)
-                out = io.StringIO()
-                with contextlib.redirect_stdout(out), contextlib.redirect_stderr(io.StringIO()):
-                    if expected_cm.exception.code == 0:
-                        with self.assertRaises(SystemExit) as cm:
-                            server.main(cluster_raw)
-                        self.assertEqual(cm.exception.code, 0)
-                        self.assertIn("usage:", out.getvalue())
-                    else:
-                        self.assertEqual(server.main(cluster_raw), 2)
-                        self.assertEqual(out.getvalue(), "false\n")
+        # _StrictParser disables -h* short-option clustering across all Python versions:
+        # -hx is an unknown option (routes through env_boundary -> false), while '-h ' has a space (positional).
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(server.main(["--data-dir", "env", "-hx"]), 2)
+        self.assertEqual(out.getvalue(), "false\n")
+        out_sp = io.StringIO()
+        with contextlib.redirect_stdout(out_sp), contextlib.redirect_stderr(io.StringIO()):
+            with self.assertRaises(SystemExit) as cm_sp:
+                server.main(["--data-dir", "env", "-h "])
+        self.assertEqual(cm_sp.exception.code, 2)
+        self.assertEqual(out_sp.getvalue(), "")
 
         for env_err in (
             ["-data-dir", "/tmp/cat-cafe", "env"],
@@ -3965,19 +3966,20 @@ class ServerTests(unittest.TestCase):
         self.assertEqual(cm.exception.code, 2)
         self.assertEqual(out.getvalue(), "")
 
-        # Known 0-arg short-option clusters that do not prefix a value-taking long option
-        # do not swallow 'status' in front of 'env'.
-        for cluster_status in (["-hx", "status", "env"], ["-h ", "status", "env"]):
-            with self.subTest(cluster_status=cluster_status):
-                self.assertEqual(server.invoked_command(cluster_status), "status")
-                with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
-                    with self.assertRaises(SystemExit) as expected_cm:
-                        server.build_parser().parse_known_args(cluster_status)
-                out = io.StringIO()
-                with contextlib.redirect_stdout(out), contextlib.redirect_stderr(io.StringIO()):
-                    with self.assertRaises(SystemExit) as actual_cm:
-                        server.main(cluster_status)
-                self.assertEqual(actual_cm.exception.code, expected_cm.exception.code)
+        # With _StrictParser, unknown single-dash -hx branches 0/1 like any other unknown flag,
+        # while '-h ' (space-bearing token) is a positional non-command.
+        self.assertIsNone(server.invoked_command(["-hx", "status", "env"]))
+        out_hx = io.StringIO()
+        with contextlib.redirect_stdout(out_hx), contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(server.main(["-hx", "status", "env"]), 2)
+        self.assertEqual(out_hx.getvalue(), "false\n")
+        self.assertIsNone(server.invoked_command(["-h ", "status", "env"]))
+        out_hsp = io.StringIO()
+        with contextlib.redirect_stdout(out_hsp), contextlib.redirect_stderr(io.StringIO()):
+            with self.assertRaises(SystemExit) as cm_hsp:
+                server.main(["-h ", "status", "env"])
+        self.assertEqual(cm_hsp.exception.code, 2)
+        self.assertEqual(out_hsp.getvalue(), "")
 
         # Single-dash '-=...' tokens containing spaces track active interpreter argparse._parse_optional.
         parser = server.build_parser()
@@ -4413,6 +4415,116 @@ class ServerTests(unittest.TestCase):
             self.assertFalse(server.complete_process_witness(
                 {"pid": 4242}, {"pgid": 4242, "started": "Thu Jan  1 00:00:00 1970", "command": "/bin/a\x00b"}
             ))
+
+    def test_epoch13_regressions(self):
+        # 1. read_state() rejects NUL and non-surrogateescape lone surrogates naming server.json,
+        #    while preserving valid surrogateescape (U+DC80..U+DCFF) and valid UTF-8 tokens.
+        for bad_gen in ("gen\x00bad", " \x00 ", "gen\ud800", "gen\udc00", "gen\udc7f", "gen\udd00"):
+            d = (Path(self.tmp.name) / f"badgen-{abs(hash(bad_gen))}").resolve()
+            d.mkdir(parents=True, exist_ok=True, mode=0o700)
+            (d / "server.json").write_text(json.dumps({"data_dir": str(d), "generation": bad_gen}), encoding="utf-8")
+            with self.assertRaisesRegex(server.ServerError, "server\\.json"):
+                server.read_state(d)
+        self.assertTrue(server._valid_generation("gen-\udcff"))
+        self.assertTrue(server._valid_generation("gen-caf\u00e9"))
+        self.assertFalse(server._valid_generation("   "))
+        self.assertIsNone(server._launch_token_bytes("   ", strict=False))
+        with self.assertRaises(server.ServerError):
+            server._launch_token_bytes("   ", strict=True)
+
+        # 2. valid_reservation_owner() rejects syntactically non-canonical absolute data_dir spellings.
+        base_owner = {"data_dir": "/tmp/foo", "generation": "gen-1", "store_id": "a" * 32}
+        self.assertTrue(server.valid_reservation_owner(base_owner))
+        for non_canon in ("/tmp/foo/", "/tmp//foo", "/tmp/./foo", "/tmp/a/../foo", "//tmp/foo", "///tmp/foo", "/tmp/foo/.."):
+            with self.subTest(non_canon=non_canon):
+                self.assertFalse(server.valid_reservation_owner({**base_owner, "data_dir": non_canon}))
+
+        # 3. Unified settlement fails closed on non-reserving PID-less/malformed records;
+        #    start_locked() pre-spawn cleanup releases endpoints and deletes server.json cleanly.
+        dom = server.observation_domain()
+        ep_dir = str(server.endpoint_directory(dom))
+        for phase in ("starting", "running", "stopping", "bogus", None):
+            rec = {"data_dir": str(self.data), "generation": "gen-live", "store_id": "a" * 32,
+                   "domain": dom, "endpoint_directory": ep_dir, "ports": free_ports(), "pid": None}
+            if phase is not None:
+                rec["phase"] = phase
+            self.assertTrue(server.launch_remnants_unsettled(rec))
+            self.assertFalse(server.end_launch_group(rec))
+        for bad_pid in ("4242", 1, -5, True):
+            rec = {"phase": "running", "pid": bad_pid, "generation": "gen-live", "domain": dom}
+            self.assertTrue(server.launch_remnants_unsettled(rec))
+            self.assertFalse(server.end_launch_group(rec))
+        pre_dir = (Path(self.tmp.name) / "prespawn-fail").resolve()
+        pre_dir.mkdir(mode=0o700)
+        with patch.object(server, "install", return_value=Path("/bin/true")), \
+                patch.object(server, "port_free", return_value=True), \
+                patch.object(server.subprocess, "Popen", side_effect=OSError("exec failed")):
+            with self.assertRaisesRegex(OSError, "exec failed"):
+                server.start(pre_dir, free_ports())
+        self.assertIsNone(server.read_state(pre_dir))
+        self.assertEqual(server.reservations()["reservations"], [])
+
+        # 4. same_process() admits Linux generation_key() directly; complete_process_witness() requires canonical cwd.
+        ldom = {"platform": "linux", "boot": "b1", "pid_ns": "p1", "net_ns": "n1"}
+        with patch.object(server.sys, "platform", "linux"):
+            self.assertFalse(server.same_process({}, {}))
+            self.assertFalse(server.same_process({"boot": "b1", "start_ticks": "001"},
+                                                 {"boot": "b1", "start_ticks": "001"}))
+            self.assertFalse(server.same_process({"boot": "b\x00c", "start_ticks": "1"},
+                                                 {"boot": "b\x00c", "start_ticks": "1"}))
+            self.assertTrue(server.same_process({"boot": "b1", "start_ticks": "1", "exe": "/a"},
+                                                {"boot": "b1", "start_ticks": "1", "exe": "/b"}))
+            for bad_cwd in ("", "   ", "relative/dir", "/tmp/dir/"):
+                st = {"pid": 4242, "data_dir": bad_cwd, "domain": ldom}
+                wit = {"pgid": 4242, "boot": "b1", "start_ticks": "1", "exe": "/bin/c",
+                       "cwd": bad_cwd, "command": ["/bin/c"]}
+                self.assertFalse(server.complete_process_witness(st, wit))
+
+        # 5. _StrictParser rejects -h* typos with exit 2; _StoreOnce rejects repeated value flags;
+        #    per-branch _command_candidates() routes ambiguous env invocations to env_boundary().
+        for non_env_err in (
+            ["start", "-http-port", "9000"],
+            ["start", "-http-port=9000"],
+            ["start", "-health-port", "13134"],
+            ["start", "-help"],
+            ["stop", "-help"],
+            ["status", "--data-dir", "/tmp/a", "--data-dir", "/tmp/b"],
+            ["reconcile", "--expected-record", "0" * 64, "--expected-record", "1" * 64, "--reason", "r"],
+            ["reconcile", "--expected-reservation", "0" * 64, "--expected-reservation", "1" * 64, "--reason", "r"],
+            ["start", "--http-port", "8080", "--http-port", "8081"],
+            ["stop", "--timeout", "1", "--timeout", "2"],
+            ["status", "--admission-timeout", "1", "--admission-timeout", "2"],
+            ["bogus", "--timeout", "env", "extra"],
+            ["--timeout", "env", "--", "status"],
+        ):
+            with self.subTest(non_env_err=non_env_err):
+                out = io.StringIO()
+                with contextlib.redirect_stdout(out), contextlib.redirect_stderr(io.StringIO()):
+                    with self.assertRaises(SystemExit) as cm:
+                        server.main(non_env_err)
+                self.assertEqual(cm.exception.code, 2)
+                self.assertEqual(out.getvalue(), "")
+
+        for env_err in (
+            ["--help", "-data-dir", "status", "--timeout", "env"],
+            ["-data-dir", "status", "--timeout", "env"],
+            ["--help", "--data-di", "status", "--timeout", "env", "extra"],
+            ["--help", "--timeout", "env", "-data-dir", "status"],
+            ["--help", "-http-port", "status", "--timeout", "env"],
+            ["--data-dir", "env", "-http-port", "8000"],
+            ["--data-dir", "env", "-help"],
+            ["-http-prt", "9000", "env"],
+            ["-home", "/tmp/d", "env"],
+            ["-host", "127.0.0.1", "env"],
+            ["--data-dir", "env", "-http-prt", "8000"],
+            ["--data-dir", "env", "--data-dir", "other", "--help"],
+            ["--timeout", "env", "--", "bogus"],
+        ):
+            with self.subTest(env_err=env_err):
+                out = io.StringIO()
+                with contextlib.redirect_stdout(out), contextlib.redirect_stderr(io.StringIO()):
+                    self.assertEqual(server.main(env_err), 2)
+                self.assertEqual(out.getvalue(), "false\n")
 
 
 if __name__ == "__main__":

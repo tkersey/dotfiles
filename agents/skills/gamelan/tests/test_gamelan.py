@@ -1283,7 +1283,7 @@ class ContractTests(unittest.TestCase):
                 db.execute("UPDATE journal SET interpretation=? WHERE revision=3",(cli.encode(record),))
             self.assertEqual(cli.stored(path),view)
             with patch.object(cli,"INTERPRETATION_CONTRACT","cat-cafe.observation/v99"):
-                with self.assertRaisesRegex(ValueError,"interpreted under 'cat-cafe.observation/v18'; "
+                with self.assertRaisesRegex(ValueError,"interpreted under 'cat-cafe.observation/v19'; "
                                                        "this version replays only cat-cafe.observation/v99"):
                     cli.stored(path)
             self.assertEqual(cli.receipts(path)["receipts"][0]["id"],pending["receipt_id"])
@@ -4218,6 +4218,30 @@ class ContractTests(unittest.TestCase):
         for text in ('{"a":1,"a":2}', '{"a":1.0}', '{"a":9223372036854775808}'):
             with self.assertRaises(ValueError):
                 cli.decode(text)
+
+    def test_epoch13_regressions(self):
+        # 1. Repeated single-valued CLI options and -h* short-option clustering exit 2.
+        for bad_argv in (
+            ["show", "r.db", "--id", "1.0", "--id", "1.1"],
+            ["show", "r.db", "--receipt", "1", "--receipt", "2"],
+            ["show", "r.db", "--id", "1.0", "--out", "a.json", "--out", "b.json"],
+            ["apply", "r.db", "--revision", "1", "--revision", "2", "op.json"],
+            ["apply", "r.db", "--revision", "1", "op.json", "--cat-cafe-dir", "/a", "--cat-cafe-dir", "/b"],
+            ["assimilate", "r.db", "--receipt-id", "1", "--receipt-id", "2"],
+            ["assimilate", "r.db", "--retain-reason", "a", "--retain-reason", "b"],
+            ["cat-cafe", "r.db", "--revision", "1", "--revision", "2", "--id", "1.0", "--cat-cafe-dir", "/a"],
+            ["cat-cafe", "r.db", "--revision", "1", "--id", "1.0", "--id", "1.1", "--cat-cafe-dir", "/a"],
+            ["cat-cafe", "r.db", "--revision", "1", "--id", "1.0", "--cat-cafe-dir", "/a",
+             "--authorization", "/x.json", "--authorization", "/y.json"],
+            ["simulate", "p.json", "t.json", "--cat-cafe-dir", "/a", "--cat-cafe-dir", "/b"],
+            ["verify", "p.json", "t.json", "e.json", "--cat-cafe-dir", "/a", "--cat-cafe-dir", "/b"],
+            ["show", "r.db", "--id", "1.0", "-help"],
+            ["-help"],
+        ):
+            with self.subTest(bad_argv=bad_argv), contextlib.redirect_stderr(io.StringIO()):
+                with self.assertRaises(SystemExit) as cm:
+                    cli.main(bad_argv)
+                self.assertEqual(cm.exception.code, 2)
 
 
 if __name__ == "__main__":

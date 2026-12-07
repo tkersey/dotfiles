@@ -390,6 +390,22 @@ def _fsencodable(value):
     return True
 
 
+def _valid_generation(value):
+    return (type(value) is str and bool(value.strip()) and "\x00" not in value and
+            not _has_surrogate_pair(value) and
+            all(not (0xD800 <= ord(c) <= 0xDFFF) or 0xDC80 <= ord(c) <= 0xDCFF for c in value))
+
+
+def _is_canonical_abs_path(raw):
+    if (type(raw) is not str or not raw or "\x00" in raw or
+            _has_surrogate_pair(raw) or not _fsencodable(raw)):
+        return False
+    if raw == "/":
+        return True
+    return (raw.startswith("/") and not raw.startswith("//") and not raw.endswith("/") and
+            "//" not in raw and not any(part in ("", ".", "..") for part in raw.split("/")[1:]))
+
+
 def _valid_domain_record(domain):
     if not _exact_dict(domain):
         return False
@@ -506,10 +522,10 @@ def endpoint_directory(domain):
 
 def valid_reservation_owner(owner):
     return (_exact_dict(owner) and set(owner) == {"data_dir", "generation", "store_id"} and
-            all(type(v) is str and v.strip() and "\x00" not in v and
-                not _has_surrogate_pair(v) for v in owner.values()) and
-            _fsencodable(owner["data_dir"]) and _fsencodable(owner["generation"]) and
-            Path(owner["data_dir"]).is_absolute())
+            _is_canonical_abs_path(owner["data_dir"]) and
+            _valid_generation(owner["generation"]) and _fsencodable(owner["generation"]) and
+            type(owner["store_id"]) is str and bool(owner["store_id"].strip()) and
+            "\x00" not in owner["store_id"] and not _has_surrogate_pair(owner["store_id"]))
 
 
 def reservation_owner(state):
@@ -1219,6 +1235,9 @@ def same_process(current, witness):
         # The generation (boot, start ticks) with cwd and argv identifies the
         # process; the executable path is provenance only, since moving,
         # replacing or deleting the cached binary changes it in procfs.
+        if (generation_key(current.get("boot"), current.get("start_ticks")) is None or
+                generation_key(witness.get("boot"), witness.get("start_ticks")) is None):
+            return False
         current = {k: v for k, v in current.items() if k not in ("started", "exe")}
         witness = {k: v for k, v in witness.items() if k not in ("started", "exe")}
     else:
@@ -1280,7 +1299,7 @@ def complete_process_witness(state, witness):
         cwd = witness.get("cwd")
         return (recorded_generation(state, witness) is not None and
                 type(exe) is str and "\x00" not in exe and Path(exe).is_absolute() and
-                type(cwd) is str and "\x00" not in cwd and type(data_dir) is str and cwd == data_dir and
+                _is_canonical_abs_path(cwd) and type(data_dir) is str and cwd == data_dir and
                 type(command) is list and bool(command) and type(command[0]) is str and bool(command[0]) and
                 all(type(arg) is str and "\x00" not in arg for arg in command))
     cmd = witness.get("command")
@@ -1412,7 +1431,7 @@ def darwin_process_environ(pid, *, strict=False):
 
 
 def _launch_token_bytes(generation, *, strict=False):
-    if type(generation) is not str or "\x00" in generation or _has_surrogate_pair(generation):
+    if not _valid_generation(generation):
         if strict:
             raise ServerError("process inspection failed; retain record")
         return None
@@ -1485,7 +1504,7 @@ def interrupted_launch_witness(state):
     """
     generation, binary = (state.get("generation"), state.get("binary")) if _exact_dict(state) else (None, None)
     if (not _exact_dict(state) or unsettled_mark(state) or not same_domain(state) or record_phase(state) != "starting" or
-            type(generation) is not str or not generation.strip() or
+            not _valid_generation(generation) or
             type(binary) is not str or not binary.strip() or "\x00" in binary or
             not Path(binary).is_absolute() or "pid" not in state or
             complete_process_witness(state, state.get("process"))):
@@ -1629,8 +1648,7 @@ def read_state(data):
     if state is not None:
         if state.get("data_dir") != str(data):
             raise ServerError(f"lifecycle record {data / 'server.json'} does not identify this data directory")
-        if "generation" in state and (type(state["generation"]) is not str or
-                                      not state["generation"].strip()):
+        if "generation" in state and not _valid_generation(state["generation"]):
             raise ServerError(f"invalid lifecycle generation in {data / 'server.json'}")
     return state
 
@@ -1969,7 +1987,15 @@ def start_locked(data, ports, archive, timeout, providers, *, admission_timeout=
             raise ServerError("launch interrupted while spawning; a server may be running: launch "
                               f"record and reservation retained ({type(failure).__name__})") from failure
         try:
-            if process is not None:
+            if process is None:
+                # Rejected before forking, or fork/exec failed: no server ran.
+                if not refused:
+                    if admission_timeout != ADMISSION_TIMEOUT:
+                        release_endpoints(state, admission_timeout=admission_timeout, busy_as_error=True)
+                    else:
+                        release_endpoints(state)
+                unsettled = settle_record(data, state, True)
+            else:
                 state["pid"] = process.pid
                 register_launched(process, state["generation"])
                 try:
@@ -1988,10 +2014,10 @@ def start_locked(data, ports, archive, timeout, providers, *, admission_timeout=
                         forget_launched(process.pid, process)
                 if getattr(process, "returncode", None) is None:
                     raise ServerError("launched process exit not established (possibly being reaped concurrently)")
-            # Whatever survives the leader (it may have crashed after spawning
-            # a plugin), where the group is provably the launch's.
-            unsettled = retire_launch(data, state, release=not refused,
-                                      admission_timeout=admission_timeout, pre_signalled=True)
+                # Whatever survives the leader (it may have crashed after spawning
+                # a plugin), where the group is provably the launch's.
+                unsettled = retire_launch(data, state, release=not refused,
+                                          admission_timeout=admission_timeout, pre_signalled=True)
         except Exception as cleanup:
             raise ServerError(f"launch cleanup failed ({cleanup}); launch record retained; "
                               f"launch failed first: {failure}") from failure
@@ -2082,54 +2108,34 @@ def _state_superseded(state):
         return False
 
 
-def launch_remnants_unsettled(state):
-    """Non-signalling observation sharing end_launch_group()'s settlement rule."""
-    if not _exact_dict(state):
-        return True
-    if unsettled_mark(state):
-        return True
-    if is_reserving_intent(state):
-        return False
-    if record_phase(state) == "reserving":
-        return True
-    pgid, generation = state.get("pid"), state.get("generation")
-    has_gen = type(generation) is str and bool(generation.strip())
-    if not has_gen and "endpoint_directory" in state:
-        return True
-    if not valid_pid(pgid):
-        return False
-    try:
-        if not in_process_domain(state, strict=True):
-            return True
-        if not _state_superseded(state) and live_members(pgid, generation if has_gen else None):
-            return True
-        return bool(launch_token_carriers(generation, strict=True)) if has_gen else False
-    except (OSError, ServerError):
-        return True
+def _settlement_status(state, *, kill=False):
+    """Single settlement rule shared by launch_remnants_unsettled() and end_launch_group().
 
-
-def _end_launch_group_status(state):
-    """Return (settled, signalled) for end_launch_group()."""
+    Returns (settled, signalled). Only an admissible pre-launch reserving intent
+    establishes non-launch without a valid PID; any other PID-less or malformed
+    record remains unsettled until explicit reconciliation.
+    """
     if not _exact_dict(state):
+        return False, False
+    if not kill and unsettled_mark(state):
         return False, False
     if is_reserving_intent(state):
         return True, False
-    marked = unsettled_mark(state)
-    if record_phase(state) == "reserving" and not marked:
-        return False, False
     pgid, generation = state.get("pid"), state.get("generation")
-    has_gen = type(generation) is str and bool(generation.strip())
-    if not has_gen and ("endpoint_directory" in state or (marked and not valid_pid(pgid))):
+    has_gen = _valid_generation(generation)
+    if not valid_pid(pgid):
         return False, False
-    if not valid_pid(pgid) and not marked:
-        return True, False  # no launched group
+    if not has_gen and "endpoint_directory" in state:
+        return False, False
     signalled = False
     try:
         if not in_process_domain(state, strict=True):
             return False, False  # unobservable here: keep the generation
-        if valid_pid(pgid) and not _state_superseded(state):
+        if not _state_superseded(state):
             members = live_members(pgid, generation if has_gen else None)
             if members:
+                if not kill:
+                    return False, False
                 if not has_gen or not any(carries_launch(member, generation) for member in members):
                     # Without a generation (or a member carrying it), nothing proves
                     # ownership to SIGKILL. Members that exited while being read prove
@@ -2149,6 +2155,12 @@ def _end_launch_group_status(state):
         return False, signalled
 
 
+def launch_remnants_unsettled(state):
+    """Non-signalling observation sharing end_launch_group()'s settlement rule."""
+    settled, _ = _settlement_status(state, kill=False)
+    return not settled
+
+
 def end_launch_group(state):
     """Kill what remains of a launch's process group, where provably the
     launch's, and report whether the launch is settled.
@@ -2163,7 +2175,7 @@ def end_launch_group(state):
     generation token. Unsettled (False): members remain that no proof covers,
     a detached generation carrier still runs, inspection failed, or members
     outlived SIGKILL. Signals remain strictly scoped to the proven pgid."""
-    settled, _ = _end_launch_group_status(state)
+    settled, _ = _settlement_status(state, kill=True)
     return settled
 
 
@@ -2184,7 +2196,7 @@ def retire_launch(data, state, *, release=True, admission_timeout=ADMISSION_TIME
     if not _exact_dict(state):
         raise ServerError("invalid lifecycle record")
     if end_launch_group is _DEFAULT_END_LAUNCH_GROUP:
-        settled, did_signal = _end_launch_group_status(state)
+        settled, did_signal = _settlement_status(state, kill=True)
     else:
         settled = end_launch_group(state)
         did_signal = True
@@ -2450,7 +2462,7 @@ def reconcile(data, reason, *, expected_record=None, expected_reservation=None,
         if observed == "owned":
             raise ServerError("server is owned and running; stop it instead of reconciling")
         pid, gen = state.get("pid"), state.get("generation")
-        has_gen = type(gen) is str and bool(gen.strip())
+        has_gen = _valid_generation(gen)
         if same_here:
             if observed != "stopped" and recorded_process_running(state, strict=True):
                 raise ServerError("recorded process generation still observable; retirement not established")
@@ -2538,31 +2550,47 @@ COMMAND_OPTIONS = {
 }
 
 
+class _StrictParser(argparse.ArgumentParser):
+    """Disable short-option clustering and option prefix matching."""
+
+    def _get_option_tuples(self, option_string):
+        return []
+
+
+class _StoreOnce(argparse.Action):
+    """Reject repeated occurrences of single-valued options."""
+
+    def __call__(self, parser, namespace, values, option_string=None):
+        if getattr(namespace, self.dest, None) is not None:
+            parser.error(f"argument {option_string}: may not be repeated")
+        setattr(namespace, self.dest, values)
+
+
 def build_parser():
     """The single authoritative CLI grammar."""
-    parser = argparse.ArgumentParser(description=__doc__,
-                                     formatter_class=argparse.RawDescriptionHelpFormatter,
-                                     allow_abbrev=False)
+    parser = _StrictParser(description=__doc__,
+                           formatter_class=argparse.RawDescriptionHelpFormatter,
+                           allow_abbrev=False)
     parser.add_argument("command", choices=["start", "status", "env", "stop", "reservations", "reconcile"])
-    parser.add_argument("--data-dir",
+    parser.add_argument("--data-dir", action=_StoreOnce,
                         help=f"start/status/env/stop/reconcile: server state, logs and data (default: STATE_ROOT/{VERSION})")
-    parser.add_argument("--archive",
+    parser.add_argument("--archive", action=_StoreOnce,
                         help=f"start: a downloaded release archive for this platform ({VERSION})")
-    parser.add_argument("--timeout", type=float,
+    parser.add_argument("--timeout", type=float, action=_StoreOnce,
                         help="start: seconds to wait for health (default 60); "
                              "stop: seconds of SIGTERM grace before SIGKILL (default 15)")
-    parser.add_argument("--admission-timeout", type=float, default=None,
+    parser.add_argument("--admission-timeout", type=float, default=None, action=_StoreOnce,
                         help=f"start/status/env/stop/reconcile: seconds to wait for gate and lease (default {ADMISSION_TIMEOUT}, 0: nonblocking)")
     parser.add_argument("--enable-providers", action="store_true",
                         help="start: explicitly enable provider credentials (queued jobs may then realize "
                              "paid work; online rule evaluations stay disabled)")
-    parser.add_argument("--reason", help="reconcile: why the exact recorded launch no longer runs")
+    parser.add_argument("--reason", action=_StoreOnce, help="reconcile: why the exact recorded launch no longer runs")
     target = parser.add_mutually_exclusive_group()
-    target.add_argument("--expected-record", help="reconcile: record_sha256 from status")
-    target.add_argument("--expected-reservation", help="reconcile: reservation_sha256 from reservations")
+    target.add_argument("--expected-record", action=_StoreOnce, help="reconcile: record_sha256 from status")
+    target.add_argument("--expected-reservation", action=_StoreOnce, help="reconcile: reservation_sha256 from reservations")
     for label, port in PORTS.items():
         parser.add_argument("--" + label.replace("_", "-") + "-port", type=int,
-                            default=None, help=f"start: {label} loopback port (default {port})")
+                            default=None, action=_StoreOnce, help=f"start: {label} loopback port (default {port})")
     return parser
 
 
@@ -2588,32 +2616,25 @@ def _action_accepts_env(action):
 
 
 def _command_candidates(raw):
-    """Derive all reachable first-positional tokens from build_parser() without
+    """Derive all reachable parse-branch outcomes from build_parser() without
     calling parse_known_args() or raising SystemExit.
 
-    Option-vs-positional classification delegates directly to the active
-    interpreter's parser._parse_optional() with allow_abbrev=False (handling
-    exact long options, opt=value forms, short-option clusters, negative
-    numbers, and tokens containing spaces without duplicating CPython version
-    differences). Known short-option clusters consume no following token unless
-    `'-' + tok` prefixes a value-taking long option (such as `-http-port` or
-    `-health-port`); unknown single-token options without '=' (including
-    abbreviated long options) branch over 0-or-1 argument so typoed or
-    truncated pre-command flags cannot mask `env`.
+    Each branch tracks (first_positional, env_consumed_at_fp_none,
+    env_invalid_at_fp_none, saw_double_dash). Option classification delegates
+    to _StrictParser._parse_optional() (exact options only; no short-option
+    clustering or prefix abbreviation). Unknown options without '=' branch
+    over 0-or-1 following non-option token so typoed pre-command flags cannot
+    mask `env`.
     """
     parser = build_parser()
-    long_opts = {}
-    short_opts = {}
+    known_opts = {}
     commands = frozenset()
     for action in parser._actions:
         if action.dest == "command":
             commands = frozenset(action.choices)
         spec = (action.nargs != 0, _action_accepts_env(action))
         for opt in action.option_strings:
-            if opt.startswith("--"):
-                long_opts[opt] = spec
-            elif opt.startswith("-"):
-                short_opts[opt] = spec
+            known_opts[opt] = spec
 
     def is_option(tok):
         if not tok.startswith("-") or tok == "-":
@@ -2631,98 +2652,69 @@ def _command_candidates(raw):
 
     n = len(raw)
     states = [set() for _ in range(n + 1)]
-    states[0].add(None)
+    states[0].add((None, False, False, False))
     terminals = set()
-    saw_double_dash = False
-    consumed_env = False
-    consumed_env_invalid = False
 
     for i in range(n):
         cur = states[i]
         if not cur:
             continue
         tok = raw[i]
-        can_take = i + 1 < n and not is_option(raw[i + 1])
         if tok == "--":
-            saw_double_dash = True
             rest = tag(raw[i + 1]) if i + 1 < n else None
-            for fp in cur:
-                terminals.add(rest if fp is None else fp)
-            continue
-        if is_option(tok) and tok.startswith("--"):
-            opt, has_eq, _ = tok.partition("=")
-            if opt in long_opts:
-                takes, accepts_env = long_opts[opt]
-                if takes and not has_eq and can_take:
-                    if raw[i + 1] == "env":
-                        consumed_env = True
-                        if not accepts_env and None in cur:
-                            consumed_env_invalid = True
-                    states[i + 2].update(cur)
-                else:
-                    states[i + 1].update(cur)
-            elif has_eq:
-                states[i + 1].update(cur)
-            else:
-                states[i + 1].update(cur)
-                if can_take:
-                    if raw[i + 1] == "env":
-                        consumed_env = True
-                    states[i + 2].update(cur)
+            for fp, ec, ei, _ in cur:
+                terminals.add((rest if fp is None else fp, ec, ei, True))
             continue
         if is_option(tok):
-            if tok in short_opts:
-                takes, accepts_env = short_opts[tok]
-                if takes and can_take:
-                    if raw[i + 1] == "env":
-                        consumed_env = True
-                        if not accepts_env and None in cur:
-                            consumed_env_invalid = True
-                    states[i + 2].update(cur)
+            can_take = i + 1 < n and not is_option(raw[i + 1])
+            opt, has_eq, _ = tok.partition("=")
+            if opt in known_opts:
+                takes, accepts_env = known_opts[opt]
+                if takes and not has_eq and can_take:
+                    nxt_env = raw[i + 1] == "env"
+                    for fp, ec, ei, dd in cur:
+                        if nxt_env and fp is None:
+                            states[i + 2].add((None, True, ei or not accepts_env, dd))
+                        else:
+                            states[i + 2].add((fp, ec, ei, dd))
                 else:
                     states[i + 1].update(cur)
-            elif tok[:2] in short_opts:
-                states[i + 1].update(cur)
-                if ("=" not in tok and can_take and not short_opts[tok[:2]][0] and
-                        any(k.startswith("-" + tok) and long_opts[k][0] for k in long_opts)):
-                    if raw[i + 1] == "env":
-                        consumed_env = True
-                    states[i + 2].update(cur)
             else:
                 states[i + 1].update(cur)
-                if "=" not in tok and can_take:
-                    if raw[i + 1] == "env":
-                        consumed_env = True
-                    states[i + 2].update(cur)
+                if not has_eq and can_take:
+                    nxt_env = raw[i + 1] == "env"
+                    for fp, ec, ei, dd in cur:
+                        states[i + 2].add((fp, ec or (nxt_env and fp is None), ei, dd))
             continue
         t = tag(tok)
-        for fp in cur:
-            states[i + 1].add(t if fp is None else fp)
+        for fp, ec, ei, dd in cur:
+            states[i + 1].add((t if fp is None else fp, ec, ei, dd))
 
     terminals.update(states[n])
-    return terminals, commands, saw_double_dash, consumed_env, consumed_env_invalid
+    return terminals, commands
 
 
 def invoked_command(raw):
     """The unique known subcommand found by scanning raw against build_parser()'s
     exact-option grammar ("--", option values, -h/--help), or None when absent,
     unrecognized, or ambiguous across unknown/truncated options."""
-    terminals, commands, _, _, _ = _command_candidates(raw)
-    if len(terminals) == 1:
-        only = next(iter(terminals))
+    terminals, commands = _command_candidates(raw)
+    fps = {fp for fp, _, _, _ in terminals}
+    if len(fps) == 1:
+        only = next(iter(fps))
         return only if only in commands else None
     return None
 
 
 def main(argv=None):
     raw = sys.argv[1:] if argv is None else list(argv)
-    terminals, _, saw_double_dash, consumed_env, consumed_env_invalid = _command_candidates(raw)
-    env_consumed = (
-        terminals <= {None, ""}
-        and consumed_env
-        and (consumed_env_invalid or (None in terminals and not saw_double_dash and not _exits_zero_help(raw)))
-    )
-    if "env" in terminals or env_consumed:
+    terminals, _ = _command_candidates(raw)
+    if any(fp == "env" or (fp in (None, "") and ei) for fp, _, ei, _ in terminals):
+        return env_boundary(raw)
+    fps = {fp for fp, _, _, _ in terminals}
+    if (fps <= {None, ""} and
+            any(fp is None and ec and not dd for fp, ec, _, dd in terminals) and
+            not _exits_zero_help(raw)):
         return env_boundary(raw)
     return run(raw)
 
