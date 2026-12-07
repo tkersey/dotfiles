@@ -467,12 +467,25 @@ class NativeNegativePredecessorTests(unittest.TestCase):
             ):
                 rep_a = MODULE.reconcile(args_a)["sources"]["synesthesia"]["storage_context"]
                 rep_b = MODULE.reconcile(args_b)["sources"]["synesthesia"]["storage_context"]
-            self.assertEqual(rep_a["store_id"], MODULE.unmanaged_store_id(str(clone_a.resolve())))
-            self.assertEqual(rep_b["store_id"], MODULE.unmanaged_store_id(str(clone_b.resolve())))
+            self.assertEqual(rep_a["store_id"], MODULE.unmanaged_store_id(MODULE.canonical_physical_root(clone_a)))
+            self.assertEqual(rep_b["store_id"], MODULE.unmanaged_store_id(MODULE.canonical_physical_root(clone_b)))
             self.assertNotEqual(rep_a["store_id"], rep_b["store_id"])
-            self.assertNotEqual(rep_a["store_id"], MODULE.unmanaged_store_id(f"{clone_a.resolve()} "))
+            self.assertNotEqual(rep_a["store_id"], MODULE.unmanaged_store_id(f"{MODULE.canonical_physical_root(clone_a)} "))
             self.assertEqual(len(rep_a["store_id"]), len("unmanaged:sha256:") + 64)
-            self.assertEqual(rep_a["root"], str(clone_a.resolve()))
+            self.assertEqual(rep_a["root"], MODULE.canonical_physical_root(clone_a))
+            # On case-insensitive filesystems (e.g. APFS), case-variant spellings produce the same root & store_id.
+            mixed_dir = Path(tmp) / "CaseMixedRepo"
+            mixed_dir.mkdir()
+            lower_alias = Path(tmp) / "casemixedrepo"
+            if lower_alias.exists() and os.path.samefile(mixed_dir, lower_alias):
+                canon_mixed = MODULE.canonical_physical_root(mixed_dir)
+                canon_lower = MODULE.canonical_physical_root(lower_alias)
+                self.assertEqual(canon_mixed, canon_lower)
+                self.assertEqual(
+                    MODULE._canonical_case_walk(os.path.realpath(mixed_dir)),
+                    MODULE._canonical_case_walk(os.path.realpath(lower_alias)),
+                )
+                self.assertEqual(MODULE.unmanaged_store_id(canon_mixed), MODULE.unmanaged_store_id(canon_lower))
             deep_id = MODULE.unmanaged_store_id("/" + "/".join(["a" * 180] * 4))
             self.assertLessEqual(len(deep_id), 512)
             neg_export = json.dumps({"payload": {"neg_id": "NEG-1", "status": "active", "projection_fingerprint": "neg-fp-live"}}).encode()
@@ -602,7 +615,7 @@ class NativeNegativePredecessorTests(unittest.TestCase):
                         fp = f"syn-fp-{rid}" if prepare_calls == 1 else "syn-fp-mutated"
                         return {"canonical_id": rid, "logical_kind": "k", "physical_kind": "k", "writer_fingerprint": fp}
             syn_ok_elig = {"learnings": {}, "negative-ledger": {}, "synesthesia": {
-                "SYN-1": {"store_id": MODULE.unmanaged_store_id(str(clone_a.resolve())), "reviewed_fingerprint": "syn-fp-SYN-1", "disposition": "eligible", "reason": "ok"}
+                "SYN-1": {"store_id": MODULE.unmanaged_store_id(MODULE.canonical_physical_root(clone_a)), "reviewed_fingerprint": "syn-fp-SYN-1", "disposition": "eligible", "reason": "ok"}
             }}
             syn_args = copy.copy(args_a)
             syn_args.memory_note_bin = "/bin/true"
@@ -669,7 +682,7 @@ class NativeNegativePredecessorTests(unittest.TestCase):
             )
 
             syn_elig = {"learnings": {}, "negative-ledger": {}, "synesthesia": {
-                "SYN-1": {"store_id": MODULE.unmanaged_store_id(str(clone_a.resolve())), "reviewed_fingerprint": "syn-fp-stale", "disposition": "eligible", "reason": "ok"}
+                "SYN-1": {"store_id": MODULE.unmanaged_store_id(MODULE.canonical_physical_root(clone_a)), "reviewed_fingerprint": "syn-fp-stale", "disposition": "eligible", "reason": "ok"}
             }}
             with (
                 patch.object(MODULE, "resolve_binary", return_value="/bin/true"),

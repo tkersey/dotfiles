@@ -102,7 +102,7 @@ class Provider:
         self.thread.join(10)
 
 
-def git(repo: Path, *args: str, env: dict[str, str] | None = None) -> str:
+def git(repo: Path, *args: str, env: dict[str, str]) -> str:
     return subprocess.check_output(["git", "-C", str(repo), *args], text=True, env=env).strip()
 
 
@@ -337,10 +337,10 @@ requires_openai_auth = false
         self.assertIn(instructions, texts)
 
     def delete_fixture_file(self) -> dict:
-        git(self.repo, "rm", "example.txt")
-        git(self.repo, "commit", "-qm", "delete fixture")
-        self.head = git(self.repo, "rev-parse", "HEAD")
-        self.assertEqual(git(self.repo, "show", f"{self.base}:example.txt"), "before")
+        git(self.repo, "rm", "example.txt", env=self.env)
+        git(self.repo, "commit", "-qm", "delete fixture", env=self.env)
+        self.head = git(self.repo, "rev-parse", "HEAD", env=self.env)
+        self.assertEqual(git(self.repo, "show", f"{self.base}:example.txt", env=self.env), "before")
         self.assertFalse((self.repo / "example.txt").exists())
         report = self.clean()
         report["overall_correctness"] = "patch is incorrect"

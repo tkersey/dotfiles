@@ -4,6 +4,10 @@
 from __future__ import annotations
 
 import argparse
+try:
+    import fcntl
+except ImportError:
+    fcntl = None  # type: ignore[assignment]
 import hashlib
 import importlib.util
 import json
@@ -599,6 +603,63 @@ def native_export(
         return None, str(exc)
 
 
+def _canonical_case_walk(resolved: str) -> str:
+    parts = Path(resolved).parts
+    if not parts:
+        return resolved
+    current = parts[0]
+    for part in parts[1:]:
+        candidate = os.path.join(current, part)
+        chosen = part
+        try:
+            target_st = os.lstat(candidate)
+            target_id = (target_st.st_dev, target_st.st_ino)
+        except OSError:
+            current = candidate
+            continue
+        try:
+            with os.scandir(current) as it:
+                entries = list(it)
+        except OSError:
+            current = candidate
+            continue
+        if not any(entry.name == part for entry in entries):
+            matches: list[str] = []
+            for entry in entries:
+                try:
+                    est = entry.stat(follow_symlinks=False)
+                except OSError:
+                    continue
+                if (est.st_dev, est.st_ino) == target_id:
+                    matches.append(entry.name)
+            if len(matches) == 1:
+                chosen = matches[0]
+        current = os.path.join(current, chosen)
+    return current
+
+
+def canonical_physical_root(path: Path) -> str:
+    """Resolve symlinks and canonicalize on-disk directory spelling (e.g. case-insensitive APFS)."""
+    resolved = os.path.realpath(path)
+    if fcntl is not None and hasattr(fcntl, "F_GETPATH"):
+        try:
+            fd = os.open(resolved, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0))
+        except OSError:
+            fd = None
+        if fd is not None:
+            try:
+                raw = fcntl.fcntl(fd, fcntl.F_GETPATH, b"\0" * 1024).split(b"\0", 1)[0]
+                if raw:
+                    cand = os.fsdecode(raw)
+                    if os.path.samefile(cand, resolved):
+                        return cand
+            except (OSError, ValueError):
+                pass
+            finally:
+                os.close(fd)
+    return _canonical_case_walk(resolved)
+
+
 def unmanaged_store_id(physical_root: str) -> str:
     digest = hashlib.sha256(os.fsencode(physical_root)).hexdigest()
     return f"unmanaged:sha256:{digest}"
@@ -1178,7 +1239,7 @@ def reconcile(args: argparse.Namespace) -> dict[str, Any]:
         stage = "canonical-context"
         try:
             if source == "synesthesia":
-                physical_root = str(cwd.resolve())
+                physical_root = canonical_physical_root(cwd)
                 native_args = ["--repo", physical_root]
                 repository_identity = canonical_repository(cwd)
                 selected_store_id = unmanaged_store_id(physical_root)

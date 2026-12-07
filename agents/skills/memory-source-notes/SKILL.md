@@ -457,8 +457,8 @@ When source owners have reviewed historical rows, pass an explicit
 name one canonical ID bound to its `store_id` (and optional
 `reviewed_fingerprint`), `eligible|not-eligible`, and a non-empty source-owned
 reason. Managed sources use their catalog `store_id`; explicit-unmanaged
-Synesthesia uses the bounded identity `unmanaged:sha256:<sha256-of-physical-root-bytes>`,
-emitted in `storage_context.store_id` alongside `storage_context.root`. When `reviewed_fingerprint` is supplied, the
+Synesthesia uses the bounded identity `unmanaged:sha256:<sha256-of-canonical-physical-root-bytes>`,
+emitted in `storage_context.store_id` alongside the canonical on-disk `storage_context.root`. When `reviewed_fingerprint` is supplied, the
 reconciler verifies it fail-closed against the selected canonical source
 (`fingerprint` for Learnings, `projection_fingerprint` for Negative Ledger,
 adapter `writer_fingerprint` for Synesthesia), and uses that input only to

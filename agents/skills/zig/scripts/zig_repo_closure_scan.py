@@ -14,16 +14,24 @@ import sys
 CONTRACT_NAME_RE = re.compile(r"(manifest|registry|paths?|golden|expected|compile[-_ ]?fail|generated|fixture|snapshot|checksum)", re.I)
 RELEVANT_SUFFIXES = {".zig", ".zon", ".golden", ".expected", ".out", ".stderr", ".stdout", ".json", ".yaml", ".yml", ".toml", ".md"}
 EXCLUDED_DIRS = {".git", ".zig-cache", "zig-cache", "zig-out", "zig-pkg", "node_modules"}
+HEX_OID_RE = re.compile(r"^[0-9a-fA-F]{40,64}$")
+MIN_NO_LAZY_FETCH_GIT = (2, 45)
+PROMISOR_MISSING_RE = re.compile(
+    r"(lazy fetching disabled|could not fetch .*promisor|unable to read [0-9a-f]{40,64}|missing object|invalid object name)",
+    re.I,
+)
 
 
 class ScanError(RuntimeError):
     pass
 
 
+def _git_env() -> dict[str, str]:
+    return {**os.environ, "GIT_NO_LAZY_FETCH": "1", "GIT_OPTIONAL_LOCKS": "0"}
+
+
 def run(root: Path, *args: str, check: bool = True) -> subprocess.CompletedProcess[bytes]:
-    env = None
-    if args and args[0] == "git":
-        env = {**os.environ, "GIT_NO_LAZY_FETCH": "1", "GIT_OPTIONAL_LOCKS": "0"}
+    env = _git_env() if args and args[0] == "git" else None
     try:
         proc = subprocess.run(args, cwd=root, env=env, capture_output=True, timeout=60)
     except (OSError, subprocess.TimeoutExpired) as exc:
@@ -31,6 +39,52 @@ def run(root: Path, *args: str, check: bool = True) -> subprocess.CompletedProce
     if check and proc.returncode:
         raise ScanError(os.fsdecode(proc.stderr).strip() or "command failed")
     return proc
+
+
+def _git_version(root: Path) -> tuple[int, int] | None:
+    out = run(root, "git", "--version").stdout.decode("ascii", "replace")
+    match = re.search(r"git version (\d+)\.(\d+)", out)
+    if not match:
+        return None
+    return int(match.group(1)), int(match.group(2))
+
+
+def _is_promisor_repo(root: Path) -> bool:
+    cfg = run(
+        root,
+        "git",
+        "config",
+        "--get-regexp",
+        r"^remote\..*\.promisor$|^extensions\.partialclone$",
+        check=False,
+    )
+    if cfg.returncode == 0:
+        for line in cfg.stdout.decode("utf-8", "replace").splitlines():
+            key, _, val = line.partition(" ")
+            low_key = key.strip().lower()
+            val_s = val.strip().lower()
+            if low_key == "extensions.partialclone" and val_s:
+                return True
+            if low_key.endswith(".promisor") and val_s in ("true", "1", "yes", "on"):
+                return True
+    elif cfg.returncode != 1:
+        return True
+    pack_proc = run(root, "git", "rev-parse", "--git-path", "objects/pack", check=False)
+    if pack_proc.returncode == 0:
+        pack_path = Path(os.fsdecode(pack_proc.stdout).rstrip("\n"))
+        if not pack_path.is_absolute():
+            pack_path = root / pack_path
+        if pack_path.is_dir() and any(pack_path.glob("*.promisor")):
+            return True
+    return False
+
+
+def _promisor_lazy_fetch_blocked(root: Path) -> tuple[bool, bool]:
+    """Return (is_promisor, lacks_no_lazy_fetch_support)."""
+    if not _is_promisor_repo(root):
+        return False, False
+    version = _git_version(root)
+    return True, version is None or version < MIN_NO_LAZY_FETCH_GIT
 
 
 def discover_root(start: str) -> Path:
@@ -59,7 +113,30 @@ def resolve_commit(root: Path, ref: str) -> str:
     return run(root, "git", "rev-parse", "--verify", "--end-of-options", ref + "^{commit}").stdout.decode().strip()
 
 
-def changed_paths(root: Path, base: str | None, head: str | None) -> tuple[list[dict[str, str]], dict]:
+def _diff_name_status(
+    root: Path,
+    *diff_args: str,
+    is_promisor: bool,
+) -> tuple[list[dict[str, str]], list[dict[str, str]]]:
+    try:
+        data = run(root, "git", "diff", "--name-status", "-z", "--find-renames", *diff_args).stdout
+        return parse_name_status(data), []
+    except ScanError as exc:
+        if is_promisor and PROMISOR_MISSING_RE.search(str(exc)):
+            data = run(root, "git", "diff", "--name-status", "-z", "--no-renames", *diff_args).stdout
+            return parse_name_status(data), [
+                {"path": "<git-diff>", "reason": "rename detection skipped: missing promisor blob"}
+            ]
+        raise
+
+
+def changed_paths(
+    root: Path,
+    base: str | None,
+    head: str | None,
+    *,
+    is_promisor: bool = False,
+) -> tuple[list[dict[str, str]], dict, list[dict[str, str]]]:
     untracked = run(root, "git", "ls-files", "--others", "--exclude-standard", "-z").stdout
     current = run(root, "git", "rev-parse", "--verify", "HEAD", check=False)
     if base:
@@ -68,21 +145,22 @@ def changed_paths(root: Path, base: str | None, head: str | None) -> tuple[list[
             raise ScanError("review scope requires the checked-out HEAD to match --head")
         if run(root, "git", "status", "--porcelain", "-z").stdout:
             raise ScanError("review scope requires a clean worktree; use working-tree scope for uncommitted work")
-        data = run(root, "git", "diff", "--name-status", "-z", "--find-renames", f"{base_sha}...{head_sha}", "--").stdout
+        rows, diff_skipped = _diff_name_status(root, f"{base_sha}...{head_sha}", "--", is_promisor=is_promisor)
         scope = {"kind": "review", "base": base_sha, "head": head_sha}
-        return parse_name_status(data), scope
+        return rows, scope, diff_skipped
     if head:
         raise ScanError("--head requires --base")
-    cached = run(root, "git", "diff", "--cached", "--name-status", "-z", "--find-renames", "--").stdout
-    unstaged = run(root, "git", "diff", "--name-status", "-z", "--find-renames", "--").stdout
+    cached_rows, cached_skipped = _diff_name_status(root, "--cached", "--", is_promisor=is_promisor)
+    unstaged_rows, unstaged_skipped = _diff_name_status(root, "--", is_promisor=is_promisor)
     rows = []
     seen = set()
-    for row in parse_name_status(cached) + parse_name_status(unstaged):
+    for row in cached_rows + unstaged_rows:
         if row["path"] not in seen:
             rows.append(row)
             seen.add(row["path"])
     rows += [{"status": "??", "path": os.fsdecode(p)} for p in untracked.split(b"\0") if p]
-    return rows, {"kind": "working-tree", "head": current.stdout.decode().strip() or None}
+    diff_skipped = cached_skipped or unstaged_skipped
+    return rows, {"kind": "working-tree", "head": current.stdout.decode().strip() or None}, diff_skipped
 
 
 def relevant_change(path_text: str) -> bool:
@@ -109,22 +187,162 @@ def _fingerprint_contracts(texts: dict[str, str]) -> str:
     return "sha256:" + digest.hexdigest()
 
 
-def _read_tree_blob_bounded(root: Path, obj_sha: str, max_bytes: int) -> bytes:
-    size_bytes = run(root, "git", "cat-file", "-s", obj_sha).stdout.strip()
-    try:
-        size = int(size_bytes)
-    except ValueError as exc:
-        raise ValueError("invalid Git blob size") from exc
-    if size > max_bytes:
-        raise ValueError("exceeds --max-file-bytes")
-    raw = run(root, "git", "cat-file", "blob", obj_sha).stdout
-    if len(raw) > max_bytes:
-        raise ValueError("exceeds --max-file-bytes")
-    return raw
+def _read_exact(stream, count: int) -> bytes:
+    chunks: list[bytes] = []
+    remaining = count
+    while remaining > 0:
+        chunk = stream.read(remaining)
+        if not chunk:
+            break
+        chunks.append(chunk)
+        remaining -= len(chunk)
+    return b"".join(chunks)
+
+
+class _GitBlobBatchReader:
+    """Persistent `git cat-file --batch-check` / `--batch` reader with bounded payload reads."""
+
+    def __init__(self, root: Path) -> None:
+        self.root = root
+        self._check_proc: subprocess.Popen[bytes] | None = None
+        self._blob_proc: subprocess.Popen[bytes] | None = None
+
+    def __enter__(self) -> _GitBlobBatchReader:
+        return self
+
+    def __exit__(self, *_exc) -> None:
+        self.close()
+
+    @staticmethod
+    def _shutdown(proc: subprocess.Popen[bytes] | None) -> None:
+        if proc is None:
+            return
+        try:
+            if proc.stdin is not None:
+                proc.stdin.close()
+        except OSError:
+            pass
+        try:
+            proc.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            try:
+                proc.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                pass
+        try:
+            if proc.stdout is not None:
+                proc.stdout.close()
+        except OSError:
+            pass
+
+    def close(self) -> None:
+        self._shutdown(self._check_proc)
+        self._check_proc = None
+        self._shutdown(self._blob_proc)
+        self._blob_proc = None
+
+    def _spawn(self, mode_flag: str) -> subprocess.Popen[bytes]:
+        try:
+            return subprocess.Popen(
+                ["git", "cat-file", f"{mode_flag}=%(objecttype) %(objectsize) %(objectname)"],
+                cwd=self.root,
+                env=_git_env(),
+                stdin=subprocess.PIPE,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.DEVNULL,
+            )
+        except OSError as exc:
+            raise ScanError(str(exc)) from exc
+
+    def _ensure_check(self) -> subprocess.Popen[bytes]:
+        if self._check_proc is None or self._check_proc.poll() is not None:
+            self._shutdown(self._check_proc)
+            self._check_proc = self._spawn("--batch-check")
+        return self._check_proc
+
+    def _ensure_blob(self) -> subprocess.Popen[bytes]:
+        if self._blob_proc is None or self._blob_proc.poll() is not None:
+            self._shutdown(self._blob_proc)
+            self._blob_proc = self._spawn("--batch")
+        return self._blob_proc
+
+    def read_blob(self, obj_sha: str, max_bytes: int) -> bytes:
+        if not HEX_OID_RE.fullmatch(obj_sha):
+            raise ValueError("invalid Git object id")
+        query = f"{obj_sha}\n".encode("ascii")
+        expected_oid = obj_sha.lower()
+
+        cproc = self._ensure_check()
+        assert cproc.stdin is not None and cproc.stdout is not None
+        try:
+            cproc.stdin.write(query)
+            cproc.stdin.flush()
+            chdr = cproc.stdout.readline()
+        except OSError as exc:
+            self._shutdown(self._check_proc)
+            self._check_proc = None
+            raise ScanError(str(exc)) from exc
+        if not chdr:
+            self._shutdown(self._check_proc)
+            self._check_proc = None
+            raise ScanError("git cat-file --batch-check exited unexpectedly")
+        cparts = chdr.rstrip(b"\r\n").split()
+        if len(cparts) != 3 or cparts[2].decode("ascii", "replace").lower() != expected_oid:
+            raise ScanError(chdr.decode("utf-8", "replace").strip() or "missing Git object")
+        if cparts[0] != b"blob":
+            raise ValueError(f"non-blob tree entry ({cparts[0].decode('ascii', 'replace')})")
+        try:
+            size = int(cparts[1])
+        except ValueError as exc:
+            raise ValueError("invalid Git blob size") from exc
+        if size < 0:
+            raise ValueError("invalid Git blob size")
+        if size > max_bytes:
+            raise ValueError("exceeds --max-file-bytes")
+
+        bproc = self._ensure_blob()
+        assert bproc.stdin is not None and bproc.stdout is not None
+        try:
+            bproc.stdin.write(query)
+            bproc.stdin.flush()
+            bhdr = bproc.stdout.readline()
+        except OSError as exc:
+            self._shutdown(self._blob_proc)
+            self._blob_proc = None
+            raise ScanError(str(exc)) from exc
+        if not bhdr:
+            self._shutdown(self._blob_proc)
+            self._blob_proc = None
+            raise ScanError("git cat-file --batch exited unexpectedly")
+        bparts = bhdr.rstrip(b"\r\n").split()
+        if len(bparts) != 3 or bparts[2].decode("ascii", "replace").lower() != expected_oid:
+            raise ScanError(bhdr.decode("utf-8", "replace").strip() or "missing Git blob")
+        if bparts[0] != b"blob":
+            self._shutdown(self._blob_proc)
+            self._blob_proc = None
+            raise ValueError(f"non-blob tree entry ({bparts[0].decode('ascii', 'replace')})")
+        try:
+            bsize = int(bparts[1])
+        except ValueError as exc:
+            self._shutdown(self._blob_proc)
+            self._blob_proc = None
+            raise ValueError("invalid Git blob size") from exc
+        if bsize < 0 or bsize > max_bytes:
+            self._shutdown(self._blob_proc)
+            self._blob_proc = None
+            raise ValueError("exceeds --max-file-bytes")
+        raw = _read_exact(bproc.stdout, bsize)
+        trailer = _read_exact(bproc.stdout, 1)
+        if len(raw) != bsize or trailer != b"\n":
+            self._shutdown(self._blob_proc)
+            self._blob_proc = None
+            raise ScanError("truncated Git cat-file --batch stream")
+        return raw
 
 
 def _classify_noncandidate_tree_symlink(
-    root: Path,
+    reader: _GitBlobBatchReader,
     rel: str,
     symlink_blobs: dict[str, str],
     blob_paths: set[str],
@@ -139,7 +357,7 @@ def _classify_noncandidate_tree_symlink(
     for _ in range(max_hops):
         obj_sha = symlink_blobs[current]
         try:
-            raw = _read_tree_blob_bounded(root, obj_sha, max_target_bytes)
+            raw = reader.read_blob(obj_sha, max_target_bytes)
         except (ValueError, ScanError):
             return "symlink not followed"
         if not raw or b"\0" in raw:
@@ -184,8 +402,22 @@ def _classify_noncandidate_tree_symlink(
     return "symlink not followed"
 
 
-def read_contracts_from_tree(root: Path, tree_ref: str, max_bytes: int) -> tuple[dict[str, str], list[dict[str, str]], str]:
+def read_contracts_from_tree(
+    root: Path,
+    tree_ref: str,
+    max_bytes: int,
+    *,
+    check_promisor: bool = True,
+) -> tuple[dict[str, str], list[dict[str, str]], str]:
     texts, skipped = {}, []
+    if check_promisor:
+        _is_promisor, blocked = _promisor_lazy_fetch_blocked(root)
+        if blocked:
+            skipped.append({
+                "path": "<git-tree>",
+                "reason": "Git < 2.45 cannot disable partial-clone lazy fetch",
+            })
+            return texts, skipped, _fingerprint_contracts(texts)
     # Omit -l so partial/blobless clones do not query sizes of unrelated or excluded blobs.
     listing = run(root, "git", "ls-tree", "-r", "-z", "--full-tree", "--end-of-options", tree_ref).stdout
     if listing and not listing.endswith(b"\0"):
@@ -214,34 +446,41 @@ def read_contracts_from_tree(root: Path, tree_ref: str, max_bytes: int) -> tuple
         elif obj_type == "blob":
             blob_paths.add(rel)
 
-    for mode, obj_type, obj_sha, rel in parsed:
-        if any(part in EXCLUDED_DIRS for part in PurePosixPath(rel).parts[:-1]):
-            continue
-        if mode == "120000":
-            if is_contract_candidate_rel(rel) or obj_type != "blob":
-                skipped.append({"path": rel, "reason": "symlink not followed"})
-            else:
-                reason = _classify_noncandidate_tree_symlink(
-                    root, rel, symlink_blobs, blob_paths, dir_prefixes
-                )
-                if reason is not None:
-                    skipped.append({"path": rel, "reason": reason})
-            continue
-        if not is_contract_candidate_rel(rel):
-            continue
-        try:
-            if obj_type != "blob":
-                raise ValueError(f"non-blob tree entry ({obj_type})")
-            raw = _read_tree_blob_bounded(root, obj_sha, max_bytes)
-            texts[rel] = raw.decode("utf-8")
-        except (ValueError, ScanError) as exc:
-            skipped.append({"path": rel, "reason": str(exc)})
+    with _GitBlobBatchReader(root) as reader:
+        for mode, obj_type, obj_sha, rel in parsed:
+            if any(part in EXCLUDED_DIRS for part in PurePosixPath(rel).parts):
+                continue
+            if mode == "120000":
+                if is_contract_candidate_rel(rel) or obj_type != "blob":
+                    skipped.append({"path": rel, "reason": "symlink not followed"})
+                else:
+                    reason = _classify_noncandidate_tree_symlink(
+                        reader, rel, symlink_blobs, blob_paths, dir_prefixes
+                    )
+                    if reason is not None:
+                        skipped.append({"path": rel, "reason": reason})
+                continue
+            if not is_contract_candidate_rel(rel):
+                continue
+            try:
+                if obj_type != "blob":
+                    raise ValueError(f"non-blob tree entry ({obj_type})")
+                raw = reader.read_blob(obj_sha, max_bytes)
+                texts[rel] = raw.decode("utf-8")
+            except (ValueError, ScanError) as exc:
+                skipped.append({"path": rel, "reason": str(exc)})
     return texts, skipped, _fingerprint_contracts(texts)
 
 
-def read_contracts(root: Path, max_bytes: int, tree_ref: str | None = None) -> tuple[dict[str, str], list[dict[str, str]], str]:
+def read_contracts(
+    root: Path,
+    max_bytes: int,
+    tree_ref: str | None = None,
+    *,
+    check_promisor: bool = True,
+) -> tuple[dict[str, str], list[dict[str, str]], str]:
     if tree_ref is not None:
-        return read_contracts_from_tree(root, tree_ref, max_bytes)
+        return read_contracts_from_tree(root, tree_ref, max_bytes, check_promisor=check_promisor)
     texts, skipped = {}, []
     def walk_error(exc: OSError) -> None:
         skipped.append({"path": str(exc.filename), "reason": str(exc)})
@@ -300,10 +539,32 @@ def main(argv: list[str] | None = None) -> int:
         parser.error("--max-file-bytes must be positive")
     try:
         root = discover_root(args.root)
-        changes, scope = changed_paths(root, args.base, args.head)
-        changes = [c for c in changes if relevant_change(c["path"]) or relevant_change(c.get("old_path", ""))]
-        tree_ref = scope["head"] if scope["kind"] == "review" else None
-        texts, skipped, fingerprint = read_contracts(root, args.max_file_bytes, tree_ref=tree_ref)
+        is_promisor, lazy_fetch_blocked = _promisor_lazy_fetch_blocked(root)
+        if lazy_fetch_blocked:
+            scope = (
+                {"kind": "review", "base": args.base, "head": args.head or "HEAD"}
+                if args.base
+                else {"kind": "working-tree", "head": None}
+            )
+            changes = []
+            texts: dict[str, str] = {}
+            skipped = [
+                {
+                    "path": "<repository>",
+                    "reason": "Git < 2.45 cannot disable partial-clone lazy fetch",
+                }
+            ]
+            fingerprint = _fingerprint_contracts(texts)
+        else:
+            changes, scope, diff_skipped = changed_paths(
+                root, args.base, args.head, is_promisor=is_promisor
+            )
+            changes = [c for c in changes if relevant_change(c["path"]) or relevant_change(c.get("old_path", ""))]
+            tree_ref = scope["head"] if scope["kind"] == "review" else None
+            texts, tree_skipped, fingerprint = read_contracts(
+                root, args.max_file_bytes, tree_ref=tree_ref, check_promisor=False
+            )
+            skipped = diff_skipped + tree_skipped
         rows, gaps = [], []
         registry_exists = any(CONTRACT_NAME_RE.search(p) for p in texts)
         for change in changes:

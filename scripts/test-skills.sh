@@ -82,6 +82,25 @@ CACHE_ROOT="$(mktemp -d)"
 trap 'rm -rf "$CACHE_ROOT"' EXIT
 export PYTHONDONTWRITEBYTECODE=1
 
+# Isolate fixture Git commands from caller repository-selection vars (e.g. Git hooks).
+clear_git_repo_env() {
+  local v
+  for v in \
+    GIT_DIR GIT_WORK_TREE GIT_IMPLICIT_WORK_TREE GIT_INDEX_FILE \
+    GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES GIT_COMMON_DIR \
+    GIT_GRAFT_FILE GIT_SHALLOW_FILE GIT_NAMESPACE GIT_PREFIX GIT_SUPER_PREFIX \
+    GIT_NO_REPLACE_OBJECTS GIT_REPLACE_REF_BASE \
+    GIT_CONFIG GIT_CONFIG_PARAMETERS GIT_CONFIG_COUNT; do
+    unset "$v"
+  done
+  if command -v git >/dev/null 2>&1; then
+    while IFS= read -r v; do
+      [[ -n "$v" ]] && unset "$v"
+    done < <(git rev-parse --local-env-vars 2>/dev/null || true)
+  fi
+}
+clear_git_repo_env
+
 canon_exec() {
   local cand=$1
   if [[ -n "$cand" && -f "$cand" && -x "$cand" ]]; then
@@ -237,35 +256,84 @@ for skill_md in sorted(skills_dir.glob("*/SKILL.md")):
         f"missing boolean policy.allow_implicit_invocation in {oy.relative_to(root)}",
     )
 
-manifest_entries = set()
+manifest_entries: dict[tuple[str, str, Path], str] = {}
+seen_manifest_ids: dict[str, Path] = {}
+seen_manifest_targets: dict[Path, Path] = {}
 for mpath in sorted(skills_dir.glob("*/definitions/manifest.json")):
+    owner = mpath.parents[1].name
     mdoc = json.loads(mpath.read_text(encoding="utf-8"))
+    check(
+        mdoc.get("skill") == owner,
+        f"manifest skill mismatch in {mpath.relative_to(root)}: {mdoc.get('skill')!r} != {owner!r}",
+    )
     for kind in ("ledger", "seq"):
+        kind_root = (mpath.parent / kind).resolve()
         for item in mdoc.get(kind, []):
-            target = (mpath.parent / item["path"]).resolve()
-            check(target.exists(), f"missing manifest target: {mpath.relative_to(root)} -> {item['path']}")
-            manifest_entries.add(target)
+            item_id = item.get("id")
+            item_path = item.get("path")
+            check(
+                isinstance(item_id, str) and bool(item_id.strip()),
+                f"invalid manifest id in {mpath.relative_to(root)} ({kind})",
+            )
+            check(
+                isinstance(item_path, str) and bool(item_path.strip()),
+                f"invalid manifest path in {mpath.relative_to(root)} ({kind})",
+            )
+            target = (mpath.parent / item_path).resolve()
+            check(target.is_file(), f"missing manifest target: {mpath.relative_to(root)} -> {item_path}")
+            check(
+                target.parent == kind_root or kind_root in target.parents,
+                f"manifest target escapes owning {kind} directory: {mpath.relative_to(root)} -> {item_path}",
+            )
+            check(
+                item_id not in seen_manifest_ids,
+                f"duplicate manifest definition id {item_id!r} in {mpath.relative_to(root)}",
+            )
+            check(
+                target not in seen_manifest_targets,
+                f"duplicate manifest target {target.relative_to(root)} in {mpath.relative_to(root)}",
+            )
+            tdoc = json.loads(target.read_text(encoding="utf-8"))
+            check(
+                tdoc.get("id") == item_id,
+                f"manifest id mismatch in {mpath.relative_to(root)}: {item_id!r} != {tdoc.get('id')!r} ({item_path})",
+            )
+            seen_manifest_ids[item_id] = mpath
+            seen_manifest_targets[target] = mpath
+            manifest_entries[(owner, kind, target)] = item_id
 
 skipped_native = []
 ledger_defs = sorted(skills_dir.glob("*/definitions/ledger/*.json"))
 ledger_ok = bool(ledger_bin and os.access(ledger_bin, os.X_OK))
 for dpath in ledger_defs:
+    owner = dpath.parents[2].name
     resolved = dpath.resolve()
-    check(resolved in manifest_entries, f"unlisted ledger definition: {dpath.relative_to(root)}")
+    key = (owner, "ledger", resolved)
+    check(key in manifest_entries, f"unlisted ledger definition: {dpath.relative_to(root)}")
     if ledger_ok:
         res = json.loads(subprocess.check_output([ledger_bin, "definition", "check", "--definition", str(resolved), "--format", "json"]))
         check(res["valid"] is True, f"invalid ledger definition: {dpath.relative_to(root)}")
+        check(
+            res.get("definition", {}).get("id") == manifest_entries[key],
+            f"ledger definition id mismatch: {dpath.relative_to(root)}",
+        )
 if ledger_defs and not ledger_ok:
     skipped_native.append(f"ledger ({len(ledger_defs)} definitions)")
 
 seq_defs = sorted(skills_dir.glob("*/definitions/seq/*.json"))
 seq_ok = bool(seq_bin and os.access(seq_bin, os.X_OK))
 for dpath in seq_defs:
+    owner = dpath.parents[2].name
     resolved = dpath.resolve()
-    check(resolved in manifest_entries, f"unlisted seq definition: {dpath.relative_to(root)}")
+    key = (owner, "seq", resolved)
+    check(key in manifest_entries, f"unlisted seq definition: {dpath.relative_to(root)}")
     if seq_ok:
         res = json.loads(subprocess.check_output([seq_bin, "definition", "check", "--definition", str(resolved), "--format", "json"]))
         check(res["valid"] is True, f"invalid seq definition: {dpath.relative_to(root)}")
+        check(
+            res.get("definition", {}).get("id") == manifest_entries[key],
+            f"seq definition id mismatch: {dpath.relative_to(root)}",
+        )
 if seq_defs and not seq_ok:
     skipped_native.append(f"seq ({len(seq_defs)} definitions)")
 
@@ -383,9 +451,10 @@ dispatch_suite() {
       ;;
     seq)
       require_bin seq "$SEQ_BIN" || return 77
+      require_bin "jaq or jq" "$JAQ_BIN" || return 77
       node "$SKILLS/seq/tests/test-search.mjs" "$SEQ_BIN" &&
         node "$SKILLS/seq/tests/test-token-usage.mjs" "$SEQ_BIN" &&
-        bash "$SKILLS/seq/tests/test-tool-evidence.sh" "$SEQ_BIN"
+        JAQ_BIN="$JAQ_BIN" bash "$SKILLS/seq/tests/test-tool-evidence.sh" "$SEQ_BIN"
       ;;
     zig) run_pytest zig "$SKILLS/zig/tests" ;;
     actuating-fast)

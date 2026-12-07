@@ -26,8 +26,18 @@ class Fixture(unittest.TestCase):
         self.home.mkdir()
         self.global_cache = self.base / "shared-cache"
         self.global_cache.mkdir()
-        self.env = {**os.environ, "HOME": str(self.home), "LC_ALL": "C",
+        git_local_vars = {
+            "GIT_DIR", "GIT_WORK_TREE", "GIT_IMPLICIT_WORK_TREE", "GIT_INDEX_FILE",
+            "GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_COMMON_DIR",
+            "GIT_GRAFT_FILE", "GIT_SHALLOW_FILE", "GIT_NAMESPACE", "GIT_PREFIX",
+            "GIT_SUPER_PREFIX", "GIT_NO_REPLACE_OBJECTS", "GIT_REPLACE_REF_BASE",
+            "GIT_CONFIG", "GIT_CONFIG_PARAMETERS", "GIT_CONFIG_COUNT",
+        }
+        base_env = {k: v for k, v in os.environ.items() if k not in git_local_vars}
+        self.env = {**base_env, "HOME": str(self.home), "LC_ALL": "C",
                     "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1",
+                    "GIT_AUTHOR_NAME": "Fixture", "GIT_AUTHOR_EMAIL": "fixture@example.invalid",
+                    "GIT_COMMITTER_NAME": "Fixture", "GIT_COMMITTER_EMAIL": "fixture@example.invalid",
                     "PATH": str(self.bin) + os.pathsep + os.environ["PATH"],
                     "TEST_GLOBAL_CACHE": str(self.global_cache)}
         self.stub("zig", "import json, os\nprint(json.dumps({'global_cache_dir': os.environ['TEST_GLOBAL_CACHE']}))")
@@ -450,6 +460,104 @@ class ClosureTests(Fixture):
         self.assertNotEqual(
             subprocess.run(["git", "cat-file", "-e", candidate_sha], cwd=partial, env=no_lazy).returncode, 0
         )
+        # Edited delete+add rename in a blobless partial clone degrades to --no-renames (verdict: incomplete)
+        # instead of crashing with verdict: error.
+        self.file("docs/old.md", "line 1\nline 2\nline 3\n")
+        self.git("add", "docs/old.md")
+        self.git("commit", "-m", "add docs/old.md")
+        self.git("rm", "-q", "docs/old.md")
+        self.file("docs/new.md", "line 1\nline 2 modified\nline 3\n")
+        self.git("add", "docs/new.md")
+        self.git("commit", "-m", "edited move docs/old.md -> docs/new.md")
+        partial_ren = self.base / "partial-rename"
+        subprocess.check_call(
+            ["git", "clone", "--filter=blob:none", "--sparse", self.root.as_uri(), str(partial_ren)],
+            env=self.env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+        )
+        subprocess.check_call(
+            ["git", "sparse-checkout", "set", "src"],
+            cwd=partial_ren, env=self.env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+        )
+        ren_proc = subprocess.run(
+            [sys.executable, str(SCRIPTS / "zig_repo_closure_scan.py"),
+             "--root", str(partial_ren), "--base", "HEAD~1", "--head", "HEAD", "--format", "json", "--strict"],
+            env=self.env, text=True, capture_output=True,
+        )
+        ren_body = json.loads(ren_proc.stdout)["zig_repo_closure_scan"]
+        self.assertEqual(ren_proc.returncode, 1, ren_body)
+        self.assertEqual(ren_body["verdict"], "incomplete", ren_body)
+        self.assertTrue(any(s["path"] == "<git-diff>" for s in ren_body["skipped"]), ren_body["skipped"])
+        # Git < 2.45 in a promisor repo reports incomplete coverage without issuing cat-file or ls-tree.
+        import shutil
+        real_git = shutil.which("git", path=os.environ["PATH"])
+        assert real_git is not None
+        old_git_bin = self.base / "old-git-bin"
+        old_git_bin.mkdir()
+        git_log = self.base / "old-git.log"
+        wrapper = old_git_bin / "git"
+        wrapper.write_text(
+            f"#!{sys.executable}\n"
+            f"import os, subprocess, sys\n"
+            f"with open({str(git_log)!r}, 'a') as fh: fh.write(' '.join(sys.argv[1:]) + '\\n')\n"
+            f"if sys.argv[1:] == ['--version']:\n"
+            f"    print('git version 2.44.0')\n"
+            f"    raise SystemExit(0)\n"
+            f"raise SystemExit(subprocess.call([{real_git!r}, *sys.argv[1:]]))\n"
+        )
+        wrapper.chmod(0o755)
+        old_env = {**self.env, "PATH": str(old_git_bin) + os.pathsep + self.env["PATH"]}
+        old_proc = subprocess.run(
+            [sys.executable, str(SCRIPTS / "zig_repo_closure_scan.py"),
+             "--root", str(partial), "--base", "HEAD~1", "--head", "HEAD", "--format", "json", "--strict"],
+            env=old_env, text=True, capture_output=True,
+        )
+        old_body = json.loads(old_proc.stdout)["zig_repo_closure_scan"]
+        self.assertEqual(old_proc.returncode, 1, old_body)
+        self.assertEqual(old_body["verdict"], "incomplete", old_body)
+        self.assertIn("2.45", old_body["skipped"][0]["reason"])
+        logged = git_log.read_text()
+        self.assertNotIn("cat-file", logged)
+        self.assertNotIn("ls-tree", logged)
+
+    def test_tree_scan_excludes_tracked_output_dir_symlink_and_batches_cat_file(self):
+        self.repo()
+        self.file("real_out/artifact.bin", "bin")
+        for idx in range(5):
+            self.file(f"fixtures/case_{idx}.json", f'{{"id": {idx}}}')
+        self.git("add", ".")
+        self.git("commit", "-m", "add fixtures and real_out")
+        (self.root / "zig-out").symlink_to("real_out")
+        self.git("add", "zig-out")
+        self.git("commit", "-m", "add zig-out symlink")
+        wt_res, wt_body = self.scan("--strict")
+        self.assertEqual(wt_res.returncode, 0, wt_body)
+        import shutil
+        real_git = shutil.which("git", path=os.environ["PATH"])
+        assert real_git is not None
+        log_bin = self.base / "log-git-bin"
+        log_bin.mkdir()
+        cat_log = self.base / "cat-file.log"
+        wrapper = log_bin / "git"
+        wrapper.write_text(
+            f"#!{sys.executable}\n"
+            f"import subprocess, sys\n"
+            f"if len(sys.argv) > 1 and sys.argv[1] == 'cat-file':\n"
+            f"    with open({str(cat_log)!r}, 'a') as fh: fh.write(' '.join(sys.argv[1:]) + '\\n')\n"
+            f"raise SystemExit(subprocess.call([{real_git!r}, *sys.argv[1:]]))\n"
+        )
+        wrapper.chmod(0o755)
+        log_env = {**self.env, "PATH": str(log_bin) + os.pathsep + self.env["PATH"]}
+        rv_proc = subprocess.run(
+            [sys.executable, str(SCRIPTS / "zig_repo_closure_scan.py"),
+             "--root", str(self.root), "--base", "HEAD~1", "--head", "HEAD", "--format", "json", "--strict"],
+            env=log_env, text=True, capture_output=True,
+        )
+        rv_body = json.loads(rv_proc.stdout)["zig_repo_closure_scan"]
+        self.assertEqual(rv_proc.returncode, 0, rv_body)
+        self.assertEqual(rv_body["coverage"], "complete-within-locator-scope")
+        self.assertEqual(rv_body["skipped"], [])
+        cat_invocations = [line for line in cat_log.read_text().splitlines() if line.strip()]
+        self.assertEqual(len(cat_invocations), 2, cat_invocations)
 
     def test_strict_gap_and_registered_positive_control(self):
         self.repo()

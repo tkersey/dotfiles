@@ -3,7 +3,9 @@ set -euo pipefail
 
 skill_root=$(cd -- "$(dirname -- "$0")/.." && pwd)
 seq_bin=${SEQ_BIN:-${1:-seq}}
-if command -v jaq >/dev/null 2>&1; then
+if [ -n "${JAQ_BIN:-}" ]; then
+  json_bin=$JAQ_BIN
+elif command -v jaq >/dev/null 2>&1; then
   json_bin=jaq
 else
   json_bin=jq

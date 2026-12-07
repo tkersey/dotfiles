@@ -444,6 +444,28 @@ class AdmissionTests(unittest.TestCase):
             with self.assertRaisesRegex(A.ValidationError, "symlink"):
                 A.generate_memory_digest(alt_home, output=alt_notes / "MSN-forged.md")
             self.assertFalse((alt_notes / "MSN-forged.md").exists())
+        # Concurrent swap of verified owned resources dir is rejected before any fchmod or write.
+        swap_home = Path(self.temp.name).resolve() / "swap-codex"
+        swap_res = swap_home / "memories_v2" / "extensions" / "synesthesia" / "resources"
+        swap_res.mkdir(parents=True)
+        anchor = A._capture_owned_anchor(swap_res)
+        backup = swap_home / "resources-old"
+        swap_res.rename(backup)
+        replacement = swap_home / "unowned-replacement"
+        replacement.mkdir()
+        replacement.chmod(0o755)
+        replacement.rename(swap_res)
+        with self.assertRaisesRegex(A.ValidationError, "changed during digest write"):
+            A._atomic_write_regular(swap_res / "sub" / "digest.md", b"x", owned_anchor=anchor)
+        self.assertEqual(swap_res.stat().st_mode & 0o777, 0o755)
+        self.assertFalse((swap_res / "sub").exists())
+        # Swapping an intermediate parent to a symlink after anchor capture is caught via O_NOFOLLOW.
+        swap_res.rmdir()
+        swap_res.symlink_to(shared, target_is_directory=True)
+        with self.assertRaisesRegex(A.ValidationError, "symlink"):
+            A._atomic_write_regular(swap_res / "sub" / "digest.md", b"x", owned_anchor=anchor)
+        self.assertEqual(shared.stat().st_mode & 0o777, 0o755)
+        self.assertFalse((shared / "sub").exists())
 
     def test_digest_cache_checks_requested_render_mode_and_limit(self):
         self.layout.notes_dir.mkdir(parents=True, exist_ok=True)

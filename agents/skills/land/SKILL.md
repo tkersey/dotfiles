@@ -335,8 +335,9 @@ deletion, and tracking-config cleanup sequence — preserving both the branch an
 `git update-ref --no-deref -d "refs/heads/$head_ref" "$landed_oid"` only after
 fail-closed checks (never a negated pipeline) rule out live or dangling symbolic
 refs (`symbolic-ref -q --no-recurse`), confirm exact existence and direct OID,
-verify `HEAD` is on `refs/heads/$base_ref` (and ancestry against
-`refs/heads/$base_ref` for merge commits), and confirm no worktree attaches to
+verify `HEAD` is on `refs/heads/$base_ref` and that `refs/heads/$base_ref`
+contains the verified post-merge commit (`mergeCommit.oid`) under every merge
+strategy (plus `$landed_oid` for merge commits), and confirm no worktree attaches to
 or reserves `refs/heads/$head_ref` across `files` and `reftable`. After
 re-confirming absence, unset only exact-subsection pre-snapshotted deduplicated
 `(varname, value)` entries via `--unset-all --fixed-value`.

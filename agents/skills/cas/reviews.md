@@ -24,8 +24,10 @@ to disk configuration.
 - **Invoked from Claude Code, Antigravity, or another non-Codex agent:** a
   non-Codex host model does not transfer and no invoking `CODEX_THREAD_ID`
   exists for the caller's turn. Use any explicit caller selection first; for any
-  unspecified field, resolve Codex's configured `review_model` (for `exec review`)
-  or `model` and `model_reasoning_effort` from the active Codex configuration,
+  unspecified field, resolve Codex's configured `review_model` first (falling
+  back to `model` when `review_model` is unset) for both native review
+  transports (`exec review` and direct app-server `review/start`), along with
+  `model_reasoning_effort`, from the active Codex configuration,
   pin them explicitly via `-c` / `--model`, and report them as **configured
   default, not inherited**.
 

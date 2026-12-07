@@ -627,8 +627,10 @@ worktree attachment or branch recreation.
 Before calling `git update-ref --no-deref -d` (Steps 2–8 held under exclusive
 local repository access):
 
-1. Validate `git check-ref-format "refs/heads/$head_ref"` and verify `$landed_oid`
-   is a full hex OID matching the repository object format (40 SHA-1 / 64 SHA-256).
+1. Validate `git check-ref-format "refs/heads/$head_ref"` and verify both
+   `$landed_oid` (the PR head commit OID) and `$merge_commit_oid` (the verified
+   post-merge `mergeCommit.oid` from Section 10) are full hex OIDs matching the
+   repository object format (40 SHA-1 / 64 SHA-256).
 2. Under exclusive access, classify exact ref existence without treating a
    dangling symbolic ref as absent:
    - First run `git symbolic-ref -q --no-recurse "refs/heads/$head_ref"` (`0` =
@@ -648,11 +650,15 @@ local repository access):
      `obstructed`; `objectname != $landed_oid` -> `preserved`; non-empty
      `worktreepath` -> `preserved`).
 3. Still under exclusive access, confirm current `HEAD` attaches to
-   `refs/heads/$base_ref` (`git symbolic-ref -q HEAD`). For merge commits, check
-   ancestry against the **fully qualified** base branch
-   `git merge-base --is-ancestor "$landed_oid" "refs/heads/$base_ref"` (or the
-   verified base commit OID — never short `"$base_ref"`, which resolves a
-   same-named tag first; `0` = pass, `1` = preserve, `>1` = obstructed).
+   `refs/heads/$base_ref` (`git symbolic-ref -q HEAD`). For **every** merge
+   strategy (merge commit, squash, and rebase), verify the **fully qualified**
+   local base branch contains the verified post-merge commit:
+   `git merge-base --is-ancestor "$merge_commit_oid" "refs/heads/$base_ref"`
+   (`0` = pass, `1` = preserve because the local base lacks the landed change,
+   `>1` = obstructed/unfetched — never use short `"$base_ref"`, which resolves a
+   same-named tag first). For merge commits, **also** check
+   `git merge-base --is-ancestor "$landed_oid" "refs/heads/$base_ref"`
+   (`0` = pass, `1` = preserve, `>1` = obstructed).
 4. Still under exclusive access, inspect
    `git worktree list --porcelain -z` (fail-closed on non-zero exit) **and**
    every worktree admin directory (`$common_dir` and `$common_dir/worktrees/*`,
