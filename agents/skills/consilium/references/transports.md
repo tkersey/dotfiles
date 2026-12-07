@@ -1,7 +1,7 @@
 # Consilium CLI Transports
 
 Non-interactive invocation patterns, last verified on `claude 2.1.332`,
-`codex-cli 0.174.0`, and `agy 1.5.25`. Recheck `<cli> --help` after an upgrade;
+`codex-cli 0.174.0`, and `agy 1.5.25`. Recheck `"$seat_bin" --help` after an upgrade;
 an unsupported flag or setting holds that attempt. Resolve a held primary
 through the [failure table](#failure-classification) before changing quorum.
 
@@ -27,6 +27,26 @@ peer_state=()       # existing stores, e.g. ~/.claude/projects, $CODEX_HOME/sess
 refs=()             # optional authorized frozen external inputs (strictly outside $scratch)
 ungranted_sibling=  # required for Codex probe: existing parent-readable dir outside $repo, $git_common, $refs, $scratch, peer_state, and tmp roots
 ```
+
+## Native executable
+
+At kickoff, bind the executable for each selected external seat. Set `cli` to
+the selected host CLI name or its trusted absolute path. Run the lookup in
+private scratch with the host's PATH.
+
+```bash
+seat_bin=$(
+  cd "$scratch" || exit 1
+  executable=$(type -P -- "$cli") || exit 1
+  if [[ "$executable" != /* ]]; then executable="$scratch/$executable"; fi
+  printf '%s\n' "$executable"
+)
+```
+
+Check lookup success and retain `seat_bin` with that seat. Use it for CLI
+version and model discovery, configuration checks, probes, and every launch.
+Apply the availability rules if the selected installation cannot be established.
+Bind a fallback separately when it becomes the selected seat.
 
 ## Claude Code (`claude`)
 
@@ -58,7 +78,7 @@ read_tools=(Read Grep Glob
 # Read-only review
 (cd "$repo" && GIT_OPTIONAL_LOCKS=0 GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.fsmonitor \
   GIT_CONFIG_VALUE_0=false CLAUDE_CODE_EFFORT_LEVEL="$effort" \
-  CLAUDE_CODE_DISABLE_BACKGROUND_TASKS=1 claude -p --session-id "$sid" \
+  CLAUDE_CODE_DISABLE_BACKGROUND_TASKS=1 "$seat_bin" -p --session-id "$sid" \
   --model "$model" --effort "$effort" \
   --restricted --settings "$settings" --tools "Read,Grep,Glob,Bash" \
   --strict-mcp-config --mcp-config '{"mcpServers":{}}' \
@@ -133,6 +153,7 @@ the edit-pass `denyWrite` and these three lines changed:
 # Keep the scratch directory and preflight exits local to this launch.
 (
 # Resolve host-side tooling outside the checkout. Subject-scoped Codex calls below select $repo.
+caller_dir=$PWD
 cd "$scratch" || exit 1
 tmp_phys=$(cd "${TMPDIR:-/tmp}" && pwd -P)
 reasoning_override=$(uv run --no-project python -c \
@@ -141,7 +162,7 @@ codex_disable=(--disable plugins --disable remote_plugin --disable hooks
   --disable memories --disable multi_agent_v2 --disable apps)
 
 # Run from $repo so project-scoped MCP config matches the seat's effective inventory.
-mcp_json=$(cd "$repo" && codex mcp list --json "${codex_disable[@]}") || exit 1
+mcp_json=$(cd "$repo" && "$seat_bin" mcp list --json "${codex_disable[@]}") || exit 1
 mcp_override=$(printf '%s' "$mcp_json" | uv run --no-project python -c '
 import json, sys
 def toml_key(s):
@@ -156,7 +177,7 @@ entries = ",".join(f"{toml_key(n)}={{enabled=false}}" for n in names)
 print(f"mcp_servers={{{entries}}}")') || exit 1
 
 # Require valid JSON and every listed server disabled by exact name (hold seat otherwise).
-verified_json=$(cd "$repo" && codex mcp list --json "${codex_disable[@]}" -c "$mcp_override") || exit 1
+verified_json=$(cd "$repo" && "$seat_bin" mcp list --json "${codex_disable[@]}" -c "$mcp_override") || exit 1
 printf '%s' "$verified_json" | jq -e --argjson orig "$mcp_json" '
   type == "array"
   and (map(.name) | sort) == ($orig | map(.name) | sort)
@@ -202,7 +223,7 @@ codex_cfg_args=(-c "$reasoning_override" -c 'web_search="disabled"' -c 'notify=[
   -c "$ro_fs" -c 'permissions.consilium_ro.network.enabled=false')
 
 # 1. Verify the exact dispatch flags resolve strictly to authorized entries (no :root, no extra grants).
-prompt_input=$(cd "$repo" && codex debug prompt-input "${codex_disable[@]}" "${codex_cfg_args[@]}") || exit 1
+prompt_input=$(cd "$repo" && "$seat_bin" debug prompt-input "${codex_disable[@]}" "${codex_cfg_args[@]}") || exit 1
 printf '%s' "$prompt_input" | uv run --no-project python -I -c '
 import json, os, re, sys
 import xml.etree.ElementTree as ET
@@ -277,7 +298,7 @@ sentinel=$(mktemp "$scratch/.probe-sentinel.XXXXXX") || exit 1
 probe_rc=0
 { printf 'sentinel\n' >"$sentinel" && [ -s "$sentinel" ] && cat "$sentinel" >/dev/null 2>&1; } || probe_rc=1
 if [ "$probe_rc" -eq 0 ]; then
-  codex sandbox -P consilium_ro -C "$repo" -c "$ro_fs" \
+  "$seat_bin" sandbox -P consilium_ro -C "$repo" -c "$ro_fs" \
     -c 'permissions.consilium_ro.network.enabled=false' \
     -- /bin/sh -c '
       repo=$1; sent=$2; shift 2
@@ -290,8 +311,10 @@ rm -f "$sentinel"
 [ "$probe_rc" -eq 0 ] || exit 1
 
 # Omit `-s`: on codex-cli 0.174.0, CLI `-s` overrides `default_permissions` back to `:root=read`.
+# Dispatch from the caller directory to preserve relative redirections and native arguments.
+cd "$caller_dir" || exit 1
 GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null GIT_OPTIONAL_LOCKS=0 \
-  codex exec --cd "$repo" --model "$model" "${codex_disable[@]}" "${codex_cfg_args[@]}" \
+  "$seat_bin" exec --cd "$repo" --model "$model" "${codex_disable[@]}" "${codex_cfg_args[@]}" \
   --json --output-last-message "$report" \
   - <"$prompt" >"$events" 2>"$diagnostics"
 )
@@ -303,11 +326,11 @@ GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null GIT_OPTIONAL_LOCKS=0 \
   overrides `-c 'default_permissions=...'` and drops custom filesystem rules
   back to `":root"="read"`. Set `-c 'sandbox_mode="read-only"'` (or
   `"workspace-write"` on edit passes) alongside `-c 'default_permissions=...'`
-  and verify the resolved `<permission_profile>` with `codex debug prompt-input`
+  and verify the resolved `<permission_profile>` with `"$seat_bin" debug prompt-input`
   using the exact same `-c` and `--disable` flags.
 - The filesystem profile governs model-generated shell commands only. Inspect
   effective config for hooks, plugins, `web_search`, `notify`, `apps`, and MCP
-  servers before dispatch (e.g., `codex features list "${codex_disable[@]}"`
+  servers before dispatch (e.g., `"$seat_bin" features list "${codex_disable[@]}"`
   from `$repo`), and hold the seat if its boundary cannot be established.
   Passing `-c 'mcp_servers={}'` merges TOML tables and does **not** disable
   configured user MCP servers; enabled bundled plugins can also expose plugin
@@ -358,26 +381,30 @@ takes the prompt as its **argument**, so every other flag comes first. A bare
 `--model` as the prompt.
 
 ```bash
-(cd "$scratch" && agy_bin=$(command -v agy) && uv run --no-project python -I -c '
+(
+  cd "$repo" || exit 1
+  exec </dev/null >"$out" 2>"$diagnostics" || exit 1
+  cd "$scratch" || exit 1
+  exec uv run --no-project python -I -c '
 import os, sys
 from pathlib import Path
-binary = Path(sys.argv[1]).absolute()
-prompt = Path(sys.argv[3]).read_bytes()
-os.chdir(sys.argv[2])
+binary, worktree, prompt_file = sys.argv[1:4]
+os.chdir(worktree)
+prompt = Path(prompt_file).read_bytes()
 os.execv(binary, ["agy", *sys.argv[4:], "-p", prompt])
-' "$agy_bin" "$repo" "$prompt" --model "$model" --effort "$effort" --sandbox \
-  --disable-slash-commands --settings "$settings" --output-format json \
-  </dev/null >"$out" 2>"$diagnostics")
+' "$seat_bin" "$repo" "$prompt" --model "$model" --effort "$effort" --sandbox \
+  --disable-slash-commands --settings "$settings" --output-format json
+)
 ```
 
-Resolve the adapter and selected CLI from the orchestrator's private scratch
-directory. Only the native seat runs in the review worktree. Pass the frozen
-file bytes as one native argument, including all trailing newlines. An embedded NUL or an argument too large for the host fails at
-launch. Report that delivery limitation and retain the original input.
+Start the host Python adapter in private scratch. The worktree is the base for
+relative prompt, settings, output and diagnostic paths, and the native CLI's
+working directory. Pass the frozen prompt bytes as one argument, including
+trailing newlines. An embedded NUL or an argument too large for the host fails
+at launch. Report that limitation and retain the original input.
 
-- Run `agy models` before dispatch: `agy` exposes **effort-suffixed model IDs**
-  (and not every model offers `xhigh`). Pass the verified model ID and omit or
-  match `--effort`; never request an unsupported effort tier.
+- Run `"$seat_bin" models` before dispatch. Antigravity exposes effort-suffixed
+  model IDs. Pin the verified model ID and omit or match `--effort`.
 - Omit `--mode plan` for review. It prepends `/plan ` and injects planning-artifact
   instructions. With `--disable-slash-commands` it emits
   `warning: --mode plan has no effect while slash command expansion is disabled.`

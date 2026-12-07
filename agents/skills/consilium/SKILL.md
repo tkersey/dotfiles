@@ -53,6 +53,10 @@ orchestrator** dispatching every voting seat externally through its native CLI
 
 ## Freeze kickoff parameters
 
+[Bind each external seat's native executable](references/transports.md#native-executable)
+before model discovery. Use that absolute path wherever a CLI is named below,
+from inventory and preflight through dispatch.
+
 Establish these before Round 1:
 1. **Subject:** repository, remote, base ref and immutable `base_sha`, head
    branch and initial `head_sha`; verify

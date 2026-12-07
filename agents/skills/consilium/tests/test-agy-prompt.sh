@@ -4,9 +4,9 @@ set -eu
 transport=$(dirname "$0")/../references/transports.md
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
-scratch="$tmp/orchestrator"
+scratch="$tmp/artifacts/round one"
 repo="$tmp/review worktree"
-mkdir -p "$repo" "$scratch/bin"
+mkdir -p "$repo" "$scratch/bin" "$tmp/entry/caller"
 export scratch UV_OFFLINE=1 UV_PYTHON_DOWNLOADS=never
 printf '%s\n' 3.250.0 > "$repo/.python-version"
 
@@ -20,12 +20,16 @@ cat > "$scratch/bin/agy" <<'SH'
 #!/bin/sh
 set -eu
 test "$(pwd -P)" = "$(cd "$repo" && pwd -P)"
+while [ "$1" != --settings ]; do shift; done
+test "$(cat "$2")" = 'settings fixture'
+printf '%s\n' 'diagnostic fixture' >&2
 while [ "$#" -gt 2 ]; do shift; done
 test "$1" = -p
 printf '%s' "$2"
 SH
 chmod +x "$scratch/bin/agy"
-export PATH="$scratch/bin:$PATH"
+export seat_bin="$scratch/bin/agy" PATH="$scratch/bin:$PATH"
+printf '%s\n' 'settings fixture' > "$scratch/settings"
 export repo model=gemini-4-carbon-high effort=high settings="$scratch/settings"
 export prompt="$scratch/prompt bytes" out="$scratch/out" diagnostics="$scratch/err"
 
@@ -37,11 +41,20 @@ for ending in '' '\n' '\n\n' '\r\n\n'; do
   cmp "$prompt" "$out"
 done
 
+# Relative attempt paths are anchored in the worktree, even when invoked elsewhere.
+cd "$tmp/entry/caller"
+attempt='../artifacts/round one'
+prompt="$attempt/prompt bytes"; settings="$attempt/settings"
+out="$attempt/relative out"; diagnostics="$attempt/relative err"
+sh "$scratch/launch"
+cmp "$scratch/prompt bytes" "$scratch/relative out"
+test "$(cat "$scratch/relative err")" = 'diagnostic fixture'
+
 # An unrepresentable argument must fail before a different prompt reaches agy.
-printf 'before\000after' > "$prompt"
+printf 'before\000after' > "$scratch/prompt bytes"
 if sh "$scratch/launch"; then
   echo 'agy accepted a prompt containing NUL' >&2
   exit 1
 fi
-test ! -s "$out"
+test ! -s "$scratch/relative out"
 echo 'consilium: agy launch preserves prompt bytes and rejects embedded NUL'
