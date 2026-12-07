@@ -110,11 +110,23 @@ Establish these before Round 1:
 Every seat prompt states `base_sha`, the reviewed commit `C`, the review scope
 (`base_sha..C` or `whole-file`), selected file paths, the immutable identities
 (commit SHA, revision ID, or content digest) of any required external inputs,
-and the full premise. These and the seat's verified `(family, model, effort)` form its **verdict
-key**. Admit the same frozen inputs for every seat. Throughout the loop a
-seat holds a verdict only for its current key. A changed input makes affected
-seats pending even on the same commit. Retain previous verdicts as history.
-A poll, resume, or unchanged obligation never creates a new key.
+and the full premise. Combine those frozen inputs with the selected reviewer
+to form the **verdict key**. Identify the reviewer at kickoff or substitution:
+
+```text
+reviewer = (roster_slot, alternative, transport, family, model, effort)
+```
+
+`alternative` is the configured primary or caller-named fallback. For a CLI,
+`transport` is its [bound installation](references/transports.md#native-executable);
+for a host reviewer, use the selected host execution route. Verify the family,
+model and effort. Send every seat the same frozen inputs. Keep the reviewer
+binding outside the common prompt. A fresh session or retry of the same
+assignment preserves the key and its retry limits. A replacement can use only
+its own matching review, recovery evidence and rebuttal history. On eligible
+rejoin, restore evidence matching the returning reviewer's own key. Recover a
+missing binding from the original dispatch when it identifies the reviewer
+unambiguously. Otherwise keep its findings and leave the vote pending.
 
 ## Isolated workspace and logs
 
@@ -143,10 +155,10 @@ requires an isolated reviewer for that seat. Verify reported model metadata wher
 the CLI exposes it.
 
 Track for the current head `C`:
-- `active_seats` — configured seats not marked `unavailable`.
+- `active_seats` — the selected reviewer binding for each available roster slot.
 - `active_families` — distinct model families across `active_seats`.
 - `approved_on_head` — seats whose `APPROVE` is bound to exact `C`, including
-  an **author-implied** approval only where the bound policy permits it.
+  an **author-implied** approval only for the actual author binding where the bound policy permits it.
 - `pending_seats = active_seats - approved_on_head`.
 
 Resolve any declared fallback first. Recompute `active_seats`,
@@ -223,19 +235,20 @@ the recovery rule above. No vote discharges an open liability.
 | --- | --- | --- | --- |
 | yes | cap reached | any | STOPPED (round-cap) |
 | yes | eligible writer | any | Assign repair |
+| yes | edit access held | any | HALTED (blocked) |
 | yes | writers exhausted | any | STOPPED (oscillation / policy-split) |
 | no | any | missing current-key review | Collect missing reviews |
 | no | any | all approved | CONVERGED |
 | no | any | objection awaiting rebuttal | Rebut |
 | no | any | unresolved after rebuttal | STOPPED (oscillation / policy-split) |
 
-Below the cap, a writer is eligible if there is **an open liability that seat
-has not declined**. Rotate among eligible seats, preferring one other than the
-author. Give one writer Actuating's construction assignment for the liabilities
-it may repair. Count a decline only for a liability in that assignment which
-the writer leaves unresolved and the fold still admits. A new finding remains
-eligible for assignment to its reporter. Apply the oscillation check before assignment
-and commit. On a writer return, inspect and fold the report, discard or repair
+Derive repair capacity from the [writer assignments](#writer-assignments) for
+the open liabilities. Rotate among eligible writers, preferring one other than
+the author. Give one writer Actuating's construction assignment for its eligible
+liabilities. Count a decline only for a liability in that assignment which
+the writer leaves unresolved and the fold still admits. A new finding may be
+assigned to its reporter when the edit boundary permits it. Apply the oscillation
+check before assignment and commit. On a writer return, inspect and fold the report, discard or repair
 unassigned edits, then take the shared commit path for an in-scope repair.
 Re-enter the table after either a commit or a no-change return. On a successor,
 re-evaluate carried findings before opening review. A surviving admitted
@@ -328,10 +341,29 @@ on that head. Obtain a matching observation for a successor before its review.
      Otherwise start with no approvals and record the author's `REQUEST_CHANGES`
      on `C+1` for its open blockers.
 - **Standalone declined edit:** a seat has declined a blocker once it had edit access and
-  left it unresolved, whether the blocker was handed to it or its own. Never
-  fabricate a commit: offer open blockers to the next active seat that has not
-  declined them, and when none remains stop as
-  `STOPPED (oscillation / policy-split)` with the blockers open.
+  left it unresolved, whether the blocker was handed to it or its own.
+  Retain the blockers and use [writer assignments](#writer-assignments) for
+  the next dispatch or stop.
+
+## Writer assignments
+
+Below the edit cap, form pairs of an active reviewer binding and an open finding
+it has not declined. A decline belongs to the binding that actually received
+edit access for that finding. For each remaining pair, verify that the edit
+transport can perform the assignment with its required inputs and permissions.
+A writer-only hold preserves voting eligibility, earlier votes and declines.
+
+| Undeclined pairs | Pairs with verified edit access | Repair capacity |
+| --- | --- | --- |
+| some | some | eligible writer |
+| some | none | edit access held |
+| none | none | writers exhausted |
+
+Assign only verified pairs to the chosen writer. If edit access is held, report
+`HALTED (blocked)` with the outstanding finding and missing capability. Resume
+when that condition changes. If writers are exhausted, report
+`STOPPED (oscillation / policy-split)`. The edit cap and oscillation rules still
+apply. A permitted validation retry remains restricted to its original writer.
 
 ## Review-only run
 
@@ -366,9 +398,10 @@ runs.
    Recheck convergence after the rebuttals.
 6. **Write.** With verified blockers open, stop as `STOPPED (round-cap)` if the
    edit-round cap is reached. Otherwise apply the oscillation check and rotate
-   to the next active seat that has not declined them (preferring one other
-   than `C`'s author) as the **single writer**, giving it `C`, the consolidated
-   verified `BLOCKING` findings, and any contested items labelled as contested.
+   among the [eligible writer assignments](#writer-assignments), preferring a
+   reviewer other than `C`'s author. Give the **single writer** its assigned
+   blockers on `C` and label any contested items. Use the same rule to stop
+   when no assignment is executable.
 7. **Commit.** For a clean writer return, apply the declined-edit rule and go
    directly to step 6. For edits, take the commit path and loop to step 1 on `C+1`.
 
@@ -382,20 +415,20 @@ An [Actuating panel](#actuating-panel) serializes the read-only review step inst
    `REQUEST_CHANGES` on `C`. Below the cap, the declined-edit rule picks the
    writer for an open blocker. Otherwise stop if converged or pick the next
    active seat missing a current-key verdict, round-robin.
-3. **Dispatch `S`.** Below the edit-round cap, grant write access confined to
-   the worktree, with prior round summaries, open blockers, and flagged
-   tradeoffs; `S` edits **only for substantive issues** (no style churn) or
-   leaves the tree clean. At the cap, dispatch read-only so remaining seats
-   can still confirm `APPROVE` without leaving uncommittable edits.
+3. **Dispatch `S`.** Grant worktree-confined write access only below the edit
+   cap with a verified edit boundary. Include prior round summaries, open
+   blockers and flagged tradeoffs. The seat edits **only for substantive issues**
+   or leaves the tree clean. When collecting a missing review, use read-only
+   access if the edit role is held or the cap is reached.
 4. **Admit the pass** once `S`'s process has exited:
    - **Clean + `APPROVE`:** add `S` to `approved_on_head`; stop if converged.
    - **Modified files:** take the commit path and continue from step 1 on
      `C+1` (after a read-only pass this is a read-only breach instead).
    - **Clean + `REQUEST_CHANGES`:** do **not** add `S` to `approved_on_head`.
-     At the cap, stop as `STOPPED (round-cap)`. Otherwise `S` has declined:
-     route its blockers to the next active seat other than `S` — even one that
-     already approved `C`, since that approval predates the objection — under
-     the declined-edit rule.
+     At the cap, stop as `STOPPED (round-cap)`. A read-only objection
+     carries its blockers forward without recording a decline. If `S` had
+     edit access, apply the declined-edit rule. Select any next repair through
+     [writer assignments](#writer-assignments).
 
 ## Availability and degraded quorum
 
@@ -410,11 +443,15 @@ Classify each seat failure with the table in
   against every other active voting seat (a fallback sharing an already-represented
   family is ineligible for cross-family voting credit; retain any verified
   findings it surfaced), plus its model, effort, and required filesystem/hook/MCP
-  boundary before dispatch. Mark the seat `unavailable` and recompute quorum
-  (`active_seats` and `active_families`) only if no eligible fallback exists or
+  boundary for the voting role before dispatch. A hold confined to the edit
+  role follows [writer assignments](#writer-assignments). Mark the seat
+  `unavailable` and recompute quorum (`active_seats` and `active_families`) only if no eligible fallback exists or
   it also fails terminally. On activation, record the failed primary (reason,
   round, `last_reviewed_sha`) and substitution in the round table and use the
-  fallback's `(family, model, effort)` in the verdict key.
+  fallback's [reviewer binding](#freeze-kickoff-parameters) for every verdict lookup.
+  If it has no matching review, it is pending even when its model matches the
+  primary. Return to the bound decision with the substitute's own status.
+  Apply the unavailable-objector rule if fallback resolution leaves no replacement.
 - **Degraded quorum:** with `>= 2` active seats across `>= 2` distinct model
   families, record `(seat, reason, round, last_reviewed_sha)`, disclose the
   degradation immediately, and continue under the convergence rule. Single-seat

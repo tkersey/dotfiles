@@ -80,7 +80,7 @@ esac
 Check lookup success and retain `seat_bin` with that seat. Use it for CLI
 version and model discovery, configuration checks, probes, and every launch.
 Apply the availability rules if the selected installation cannot be established.
-Bind a fallback separately when it becomes the selected seat.
+Use the bound installation in the [reviewer identity](../SKILL.md#freeze-kickoff-parameters). Bind a fallback separately.
 
 ## Host JSON for Claude and Codex
 
@@ -205,8 +205,8 @@ the edit-pass `denyWrite` and these three lines changed:
   confinement under `acceptEdits`. Supply the **complete** frozen external input
   inline in the writer's prompt — or freeze the same excerpt and content digest
   in the verdict key for **every** seat before review. If neither is possible
-  without writable `--add-dir`, hold Claude as writer and rotate to another
-  eligible seat. Because `read_tools` excludes `git -C`, Claude
+  without writable `--add-dir`, hold Claude as writer and follow
+  [writer assignments](../SKILL.md#writer-assignments) for rotation or a blocked result. Because `read_tools` excludes `git -C`, Claude
   (like `agy`) cannot inspect non-checked-out commits in a separate repository's
   object store (objects in the subject's own common Git directory remain
   readable); export needed external commit diffs or `gh` outputs into the
@@ -441,7 +441,9 @@ the [assigned role](../SKILL.md#shared-loop-rules). The other JSON keys are `con
 
 Use preflight evidence or the exited process's terminal output, including
 `is_error`, `terminal_reason`, `api_error_status`, or a JSONL failure.
-For a terminal availability failure, resolve the seat's caller-named fallback
+An edit-only permission hold leaves the review binding active; use
+[writer assignments](../SKILL.md#writer-assignments) for that role.
+For a terminal voting-availability failure, resolve the seat's caller-named fallback
 before marking it `unavailable` or changing quorum. See [fallback resolution](../SKILL.md#availability-and-degraded-quorum).
 
 | Evidence | Classification | Action |

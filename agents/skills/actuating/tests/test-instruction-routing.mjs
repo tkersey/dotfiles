@@ -68,6 +68,50 @@ function checkPremiseIntegration(src) {
     assert(comparison.includes(control), 'lost integration comparison control: ' + control);
 }
 
+function checkReviewerBinding(source) {
+  const fields = section(source, 'Freeze kickoff parameters').match(/^reviewer = \(([^)]+)\)$/m);
+  assert(fields, 'verdict history needs a stable reviewer binding');
+  const components = fields[1].split(', ');
+  const key = binding => components.map(field => binding[field]);
+  const primary = {roster_slot: 1, alternative: 'primary', transport: '/host/cli',
+    family: 'Astra', model: 'same-model', effort: 'high', session: 'initial'};
+  const changedBindings = {roster_slot: 2, alternative: 'fallback', transport: '/other/cli',
+    family: 'other-family', model: 'other-model', effort: 'xhigh'};
+  for (const [field, other] of Object.entries(changedBindings)) {
+    assert.notDeepEqual(key(primary), key({...primary, [field]: other}), field);
+  }
+  const history = new Map([[JSON.stringify(key(primary)), 'objected, rebuttal spent']]);
+  const fallback = {...primary, alternative: 'fallback', transport: '/other/cli'};
+  assert.equal(history.get(JSON.stringify(key(fallback))), undefined, 'substitute inherited an objection');
+  assert.equal(history.get(JSON.stringify(key({...primary, session: 'rejoined'}))),
+    'objected, rebuttal spent', 'same reviewer lost its history');
+  assert(!components.includes('session'), 'a fresh attempt changed the reviewer');
+}
+
+function checkWriterAssignments(source) {
+  const rules = section(source, 'Writer assignments');
+  const rows = rules.split('\n').filter(line => line.startsWith('|')).slice(2)
+    .map(line => line.slice(1, -1).split('|').map(cell => cell.trim()));
+  for (const [assignments, expected] of [
+    [['declined', 'held'], 'edit access held'],
+    [['held', 'ready'], 'eligible writer'],
+    [['declined', 'declined'], 'writers exhausted'],
+    [['held', 'held'], 'edit access held'],
+    [['ready', 'declined'], 'eligible writer']
+  ]) {
+    const undeclined = assignments.some(state => state !== 'declined') ? 'some' : 'none';
+    const verified = assignments.includes('ready') ? 'some' : 'none';
+    assert.deepEqual(rows.filter(([u, v]) => u === undeclined && v === verified)
+      .map(([, , capacity]) => capacity), [expected], assignments.join(', '));
+  }
+  assert(normalized(rules).includes('A decline belongs to the binding that actually received edit access for that finding.'));
+  for (const heading of ['Actuating panel', 'Mode 1: `parallel` (default)', 'Mode 2: `serial` (opt-in)']) {
+    assert(section(source, heading).includes('(#writer-assignments)'), 'unbound repair route: ' + heading);
+  }
+  assert(normalized(section(source, 'Mode 2: `serial` (opt-in)')).includes(
+    'A read-only objection carries its blockers forward without recording a decline.'));
+}
+
 function checkPanelDecisions(source) {
   const rows = source.split('\n').filter(line => line.startsWith('|'))
     .map(line => line.slice(1, -1).split('|').map(cell => cell.trim()));
@@ -77,6 +121,7 @@ function checkPanelDecisions(source) {
   const repairs = {
     'cap reached': 'STOPPED (round-cap)',
     'eligible writer': 'Assign repair',
+    'edit access held': 'HALTED (blocked)',
     'writers exhausted': 'STOPPED (oscillation / policy-split)'
   };
   const votes = {
@@ -114,6 +159,8 @@ function check(src) {
   const panelPath = '../consilium/SKILL.md';
   assert.equal(consilium.panel_rules_ref, 'agents/skills/consilium/SKILL.md#actuating-panel');
   assert(section(src['review-closeout.md'], 'Consilium review').includes('(' + panelPath + '#actuating-panel)'));
+  checkReviewerBinding(src[panelPath]);
+  checkWriterAssignments(src[panelPath]);
   const panelSource = section(src[panelPath], 'Actuating panel');
   checkPanelDecisions(panelSource);
   const seatRules = normalized(section(src[panelPath], 'Seats, state, and convergence'));
@@ -247,6 +294,10 @@ const mutations = [
   ['decide before the round drains', '../consilium/SKILL.md', 'Complete the admitted round', 'Interrupt the admitted round'],
   ['every commit enters review', '../consilium/SKILL.md', 'Re-enter the table after either a commit or a no-change return.', 'Start review immediately after every commit.'],
   ['rebut a missing vote', '../consilium/SKILL.md', '| missing current-key review | Collect missing reviews |', '| missing current-key review | Rebut |'],
+  ['same-model replacement inherits primary credit', '../consilium/SKILL.md', 'alternative, transport, family', 'family'],
+  ['each session spends a new rebuttal', '../consilium/SKILL.md', 'transport, family, model, effort)', 'transport, family, model, effort, session)'],
+  ['a held assignment can be dispatched', '../consilium/SKILL.md', '| some | none | edit access held |', '| some | none | eligible writer |'],
+  ['a transport hold impersonates a decline', '../consilium/SKILL.md', '| edit access held | any | HALTED (blocked) |', '| edit access held | any | STOPPED (oscillation / policy-split) |'],
   ['writer report requires approval', '../consilium/SKILL.md', 'No review verdict is required or credited.', 'Require a review verdict from the writer.'],
   ['transport implicitly requires a vote', '../consilium/references/transports.md', 'unusable assignment result', 'unusable verdict'],
   ['shared scheduling overrides a panel action', '../consilium/SKILL.md', 'action authorized by the bound', 'standalone action authorized by the bound'],
