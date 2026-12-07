@@ -222,8 +222,14 @@ files = [root / r for r in rel_files if (root / r).exists()]
 for p in files:
     if p.suffix == ".toml":
         text = p.read_text(encoding="utf-8")
-        tomllib.loads(text)
-        check("sandbox_mode" in text, f"missing sandbox_mode in {p.relative_to(root)}")
+        tdoc = tomllib.loads(text)
+        rel_p = p.relative_to(root)
+        if len(rel_p.parts) >= 2 and rel_p.parts[0] == "codex" and rel_p.parts[1] == "agents":
+            sm = tdoc.get("sandbox_mode")
+            check(
+                isinstance(sm, str) and bool(sm.strip()),
+                f"missing top-level sandbox_mode in {rel_p}",
+            )
         for m in re.finditer(r"(?<![~/.])agents/skills/[^\s\"'`,)]+", text):
             raise SystemExit(f"integrity error: bare relative skill path in {p.relative_to(root)}: {m.group(0)}")
         for m in re.finditer(r"~/\.agents/skills/([A-Za-z0-9._/-]+)", text):
@@ -303,39 +309,41 @@ for mpath in sorted(skills_dir.glob("*/definitions/manifest.json")):
             manifest_entries[(owner, kind, target)] = item_id
 
 skipped_native = []
-ledger_defs = sorted(skills_dir.glob("*/definitions/ledger/*.json"))
-ledger_ok = bool(ledger_bin and os.access(ledger_bin, os.X_OK))
-for dpath in ledger_defs:
-    owner = dpath.parents[2].name
-    resolved = dpath.resolve()
-    key = (owner, "ledger", resolved)
-    check(key in manifest_entries, f"unlisted ledger definition: {dpath.relative_to(root)}")
-    if ledger_ok:
-        res = json.loads(subprocess.check_output([ledger_bin, "definition", "check", "--definition", str(resolved), "--format", "json"]))
-        check(res["valid"] is True, f"invalid ledger definition: {dpath.relative_to(root)}")
+for kind, tool_bin in (("ledger", ledger_bin), ("seq", seq_bin)):
+    fs_defs = sorted(
+        p
+        for kind_dir in skills_dir.glob(f"*/definitions/{kind}")
+        if kind_dir.is_dir()
+        for p in kind_dir.rglob("*.json")
+        if p.is_file()
+    )
+    for dpath in fs_defs:
+        owner = dpath.relative_to(skills_dir).parts[0]
+        resolved = dpath.resolve()
         check(
-            res.get("definition", {}).get("id") == manifest_entries[key],
-            f"ledger definition id mismatch: {dpath.relative_to(root)}",
+            (owner, kind, resolved) in manifest_entries,
+            f"unlisted {kind} definition: {dpath.relative_to(root)}",
         )
-if ledger_defs and not ledger_ok:
-    skipped_native.append(f"ledger ({len(ledger_defs)} definitions)")
-
-seq_defs = sorted(skills_dir.glob("*/definitions/seq/*.json"))
-seq_ok = bool(seq_bin and os.access(seq_bin, os.X_OK))
-for dpath in seq_defs:
-    owner = dpath.parents[2].name
-    resolved = dpath.resolve()
-    key = (owner, "seq", resolved)
-    check(key in manifest_entries, f"unlisted seq definition: {dpath.relative_to(root)}")
-    if seq_ok:
-        res = json.loads(subprocess.check_output([seq_bin, "definition", "check", "--definition", str(resolved), "--format", "json"]))
-        check(res["valid"] is True, f"invalid seq definition: {dpath.relative_to(root)}")
-        check(
-            res.get("definition", {}).get("id") == manifest_entries[key],
-            f"seq definition id mismatch: {dpath.relative_to(root)}",
-        )
-if seq_defs and not seq_ok:
-    skipped_native.append(f"seq ({len(seq_defs)} definitions)")
+    kind_manifest = sorted(
+        (target, item_id)
+        for (_owner, m_kind, target), item_id in manifest_entries.items()
+        if m_kind == kind
+    )
+    tool_ok = bool(tool_bin and os.access(tool_bin, os.X_OK))
+    if tool_ok:
+        for target, expected_id in kind_manifest:
+            res = json.loads(
+                subprocess.check_output(
+                    [tool_bin, "definition", "check", "--definition", str(target), "--format", "json"]
+                )
+            )
+            check(res["valid"] is True, f"invalid {kind} definition: {target.relative_to(root)}")
+            check(
+                res.get("definition", {}).get("id") == expected_id,
+                f"{kind} definition id mismatch: {target.relative_to(root)}",
+            )
+    elif kind_manifest:
+        skipped_native.append(f"{kind} ({len(kind_manifest)} definitions)")
 
 def gfm_slug(text: str) -> str:
     s = re.sub(r"`([^`]*)`", r"\1", text.strip().lower())

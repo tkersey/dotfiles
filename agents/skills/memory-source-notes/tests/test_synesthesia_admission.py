@@ -467,6 +467,21 @@ class AdmissionTests(unittest.TestCase):
         self.assertEqual(shared.stat().st_mode & 0o777, 0o755)
         self.assertFalse((shared / "sub").exists())
 
+        # Moving an existing owned anchor away rejects without recreating a stray directory.
+        swap_res.unlink()
+        with self.assertRaisesRegex(A.ValidationError, "disappeared during digest write"):
+            A._atomic_write_regular(swap_res / "sub" / "digest.md", b"x", owned_anchor=anchor)
+        self.assertFalse(swap_res.exists())
+        self.assertFalse(swap_res.is_symlink())
+        # Restoring an existing anchor fails closed when a missing suffix component drifts.
+        missing_home = Path(self.temp.name).resolve() / "missing-codex"
+        missing_syn = missing_home / "memories_v2" / "extensions" / "synesthesia"
+        missing_syn.mkdir(parents=True)
+        missing_anchor = A._capture_owned_anchor(missing_syn / "resources")
+        with self.assertRaisesRegex(A.ValidationError, "drifted during digest write"):
+            A._atomic_write_regular(missing_syn / "other" / "digest.md", b"x", owned_anchor=missing_anchor)
+        self.assertFalse((missing_syn / "other").exists())
+
     def test_digest_cache_checks_requested_render_mode_and_limit(self):
         self.layout.notes_dir.mkdir(parents=True, exist_ok=True)
         export = Path(self.temp.name) / "export.md"

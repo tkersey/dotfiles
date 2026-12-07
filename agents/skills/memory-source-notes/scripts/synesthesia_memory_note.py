@@ -1489,6 +1489,18 @@ def _open_or_create_parent_dir_fd(
             created = False
             stepped = _step_existing_dir_nofollow(cur_fd, part, current, phys_depth)
             if stepped is None:
+                if owned_anchor is not None:
+                    a_depth, _a_id, a_tail = owned_anchor
+                    if not anchor_matched:
+                        raise ValidationError(
+                            f"synesthesia memory directory disappeared during digest write: {current}"
+                        )
+                    if not in_owned:
+                        offset = phys_depth - a_depth
+                        if offset >= len(a_tail) or part != a_tail[offset]:
+                            raise ValidationError(
+                                f"synesthesia resources path drifted during digest write: {current}"
+                            )
                 try:
                     os.mkdir(part, 0o700, dir_fd=cur_fd)
                     created = True

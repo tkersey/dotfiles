@@ -418,6 +418,13 @@ class ClosureTests(Fixture):
         self.assertEqual(nu_proc.returncode, 0, nu_body)
         self.assertEqual(nu_body["coverage"], "complete-within-locator-scope")
         self.assertEqual(nu_body["skipped"], [])
+        # Partial-clone GIT_NO_LAZY_FETCH probes require host Git >= 2.45; legacy <2.45 guard runs separately.
+        import re as _re
+        ver_out = subprocess.check_output(["git", "--version"], env=self.env, text=True)
+        ver_match = _re.search(r"git version (\d+)\.(\d+)", ver_out)
+        host_git_ver = (int(ver_match.group(1)), int(ver_match.group(2))) if ver_match else (0, 0)
+        if host_git_ver < (2, 45):
+            self.skipTest(f"GIT_NO_LAZY_FETCH probes require Git >= 2.45 (got {ver_out.strip()})")
         # Blobless partial clone must not lazily fetch excluded/noncandidate blobs and must skip missing candidates.
         self.file("assets/big.bin", "unrelated-promisor-payload")
         self.file("docs/registry.json", "[]")
@@ -461,7 +468,7 @@ class ClosureTests(Fixture):
             subprocess.run(["git", "cat-file", "-e", candidate_sha], cwd=partial, env=no_lazy).returncode, 0
         )
         # Edited delete+add rename in a blobless partial clone degrades to --no-renames (verdict: incomplete)
-        # instead of crashing with verdict: error.
+        # even under a non-English caller locale.
         self.file("docs/old.md", "line 1\nline 2\nline 3\n")
         self.git("add", "docs/old.md")
         self.git("commit", "-m", "add docs/old.md")
@@ -478,46 +485,63 @@ class ClosureTests(Fixture):
             ["git", "sparse-checkout", "set", "src"],
             cwd=partial_ren, env=self.env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
         )
+        fr_env = {**self.env, "LC_ALL": "fr_FR.UTF-8", "LANG": "fr_FR.UTF-8", "LANGUAGE": "fr_FR"}
         ren_proc = subprocess.run(
             [sys.executable, str(SCRIPTS / "zig_repo_closure_scan.py"),
              "--root", str(partial_ren), "--base", "HEAD~1", "--head", "HEAD", "--format", "json", "--strict"],
-            env=self.env, text=True, capture_output=True,
+            env=fr_env, text=True, capture_output=True,
         )
         ren_body = json.loads(ren_proc.stdout)["zig_repo_closure_scan"]
         self.assertEqual(ren_proc.returncode, 1, ren_body)
         self.assertEqual(ren_body["verdict"], "incomplete", ren_body)
         self.assertTrue(any(s["path"] == "<git-diff>" for s in ren_body["skipped"]), ren_body["skipped"])
-        # Git < 2.45 in a promisor repo reports incomplete coverage without issuing cat-file or ls-tree.
+
+    def test_tree_scan_blocks_promisor_variants_on_old_git_without_lazy_fetch(self):
         import shutil
         real_git = shutil.which("git", path=os.environ["PATH"])
         assert real_git is not None
-        old_git_bin = self.base / "old-git-bin"
-        old_git_bin.mkdir()
-        git_log = self.base / "old-git.log"
-        wrapper = old_git_bin / "git"
-        wrapper.write_text(
-            f"#!{sys.executable}\n"
-            f"import os, subprocess, sys\n"
-            f"with open({str(git_log)!r}, 'a') as fh: fh.write(' '.join(sys.argv[1:]) + '\\n')\n"
-            f"if sys.argv[1:] == ['--version']:\n"
-            f"    print('git version 2.44.0')\n"
-            f"    raise SystemExit(0)\n"
-            f"raise SystemExit(subprocess.call([{real_git!r}, *sys.argv[1:]]))\n"
+        cases = (
+            ("valueless-promisor", '[remote "origin"]\n\tpromisor\n'),
+            ("partial-clone-filter", '[remote "origin"]\n\tpartialCloneFilter = blob:none\n'),
+            ("extensions-partialclone", '[extensions]\n\tpartialclone = origin\n'),
         )
-        wrapper.chmod(0o755)
-        old_env = {**self.env, "PATH": str(old_git_bin) + os.pathsep + self.env["PATH"]}
-        old_proc = subprocess.run(
-            [sys.executable, str(SCRIPTS / "zig_repo_closure_scan.py"),
-             "--root", str(partial), "--base", "HEAD~1", "--head", "HEAD", "--format", "json", "--strict"],
-            env=old_env, text=True, capture_output=True,
-        )
-        old_body = json.loads(old_proc.stdout)["zig_repo_closure_scan"]
-        self.assertEqual(old_proc.returncode, 1, old_body)
-        self.assertEqual(old_body["verdict"], "incomplete", old_body)
-        self.assertIn("2.45", old_body["skipped"][0]["reason"])
-        logged = git_log.read_text()
-        self.assertNotIn("cat-file", logged)
-        self.assertNotIn("ls-tree", logged)
+        for label, cfg_snippet in cases:
+            with self.subTest(case=label):
+                repo = self.base / f"old-{label}"
+                repo.mkdir()
+                self.git("init", "-q", root=repo)
+                self.file("build.zig", "// base\n", root=repo)
+                self.git("add", ".", root=repo)
+                self.git("commit", "-qm", "init", root=repo)
+                with (repo / ".git" / "config").open("a", encoding="utf-8") as fh:
+                    fh.write(cfg_snippet)
+                old_git_bin = self.base / f"bin-{label}"
+                old_git_bin.mkdir()
+                git_log = self.base / f"log-{label}.txt"
+                wrapper = old_git_bin / "git"
+                wrapper.write_text(
+                    f"#!{sys.executable}\n"
+                    f"import subprocess, sys\n"
+                    f"with open({str(git_log)!r}, 'a') as fh: fh.write(' '.join(sys.argv[1:]) + '\\n')\n"
+                    f"if sys.argv[1:] == ['--version']:\n"
+                    f"    print('git version 2.44.0')\n"
+                    f"    raise SystemExit(0)\n"
+                    f"raise SystemExit(subprocess.call([{real_git!r}, *sys.argv[1:]]))\n"
+                )
+                wrapper.chmod(0o755)
+                old_env = {**self.env, "PATH": str(old_git_bin) + os.pathsep + self.env["PATH"]}
+                proc = subprocess.run(
+                    [sys.executable, str(SCRIPTS / "zig_repo_closure_scan.py"),
+                     "--root", str(repo), "--base", "HEAD", "--head", "HEAD", "--format", "json", "--strict"],
+                    env=old_env, text=True, capture_output=True,
+                )
+                body = json.loads(proc.stdout)["zig_repo_closure_scan"]
+                self.assertEqual(proc.returncode, 1, body)
+                self.assertEqual(body["verdict"], "incomplete", body)
+                self.assertIn("2.45", body["skipped"][0]["reason"])
+                logged = git_log.read_text()
+                self.assertNotIn("cat-file", logged)
+                self.assertNotIn("ls-tree", logged)
 
     def test_tree_scan_excludes_tracked_output_dir_symlink_and_batches_cat_file(self):
         self.repo()

@@ -27,7 +27,13 @@ class ScanError(RuntimeError):
 
 
 def _git_env() -> dict[str, str]:
-    return {**os.environ, "GIT_NO_LAZY_FETCH": "1", "GIT_OPTIONAL_LOCKS": "0"}
+    return {
+        **os.environ,
+        "GIT_NO_LAZY_FETCH": "1",
+        "GIT_OPTIONAL_LOCKS": "0",
+        "LC_ALL": "C",
+        "LANGUAGE": "C",
+    }
 
 
 def run(root: Path, *args: str, check: bool = True) -> subprocess.CompletedProcess[bytes]:
@@ -49,31 +55,81 @@ def _git_version(root: Path) -> tuple[int, int] | None:
     return int(match.group(1)), int(match.group(2))
 
 
+def _parse_git_config_null(stdout: bytes) -> dict[bytes, tuple[bool, bytes]]:
+    """Return last (has_value, value) per key in Git config precedence order."""
+    last: dict[bytes, tuple[bool, bytes]] = {}
+    for rec in stdout.split(b"\0"):
+        if not rec:
+            continue
+        key, sep, val = rec.partition(b"\n")
+        last[key] = (bool(sep), val)
+    return last
+
+
 def _is_promisor_repo(root: Path) -> bool:
-    cfg = run(
+    bool_cfg = run(
         root,
         "git",
         "config",
+        "--null",
+        "--type=bool",
         "--get-regexp",
-        r"^remote\..*\.promisor$|^extensions\.partialclone$",
+        r"^remote\..*\.promisor$",
         check=False,
     )
-    if cfg.returncode == 0:
-        for line in cfg.stdout.decode("utf-8", "replace").splitlines():
-            key, _, val = line.partition(" ")
-            low_key = key.strip().lower()
-            val_s = val.strip().lower()
-            if low_key == "extensions.partialclone" and val_s:
-                return True
-            if low_key.endswith(".promisor") and val_s in ("true", "1", "yes", "on"):
-                return True
-    elif cfg.returncode != 1:
+    if bool_cfg.returncode == 0:
+        last_bool = _parse_git_config_null(bool_cfg.stdout)
+        if any(val.strip().lower() == b"true" for _has, val in last_bool.values()):
+            return True
+    elif bool_cfg.returncode != 1:
         return True
-    pack_proc = run(root, "git", "rev-parse", "--git-path", "objects/pack", check=False)
-    if pack_proc.returncode == 0:
-        pack_path = Path(os.fsdecode(pack_proc.stdout).rstrip("\n"))
-        if not pack_path.is_absolute():
-            pack_path = root / pack_path
+
+    filter_cfg = run(
+        root,
+        "git",
+        "config",
+        "--null",
+        "--get-regexp",
+        r"^remote\..*\.partialclonefilter$|^extensions\.partialclone$",
+        check=False,
+    )
+    if filter_cfg.returncode == 0:
+        last_filter = _parse_git_config_null(filter_cfg.stdout)
+        if any((not has_val) or bool(val.strip()) for has_val, val in last_filter.values()):
+            return True
+    elif filter_cfg.returncode != 1:
+        return True
+
+    obj_dirs: list[Path] = []
+    obj_proc = run(root, "git", "rev-parse", "--git-path", "objects", check=False)
+    if obj_proc.returncode == 0:
+        obj_path = Path(os.fsdecode(obj_proc.stdout).rstrip("\n"))
+        if not obj_path.is_absolute():
+            obj_path = root / obj_path
+        obj_dirs.append(obj_path)
+        alt_file = obj_path / "info" / "alternates"
+        if alt_file.is_file():
+            try:
+                for raw_line in alt_file.read_bytes().splitlines():
+                    line = os.fsdecode(raw_line).strip()
+                    if not line or line.startswith("#"):
+                        continue
+                    alt_path = Path(line)
+                    if not alt_path.is_absolute():
+                        alt_path = obj_path / alt_path
+                    obj_dirs.append(alt_path)
+            except OSError:
+                return True
+    env_alts = os.environ.get("GIT_ALTERNATE_OBJECT_DIRECTORIES", "")
+    if env_alts:
+        for entry in env_alts.split(os.pathsep):
+            if entry:
+                alt_path = Path(entry)
+                if not alt_path.is_absolute():
+                    alt_path = root / alt_path
+                obj_dirs.append(alt_path)
+    for odir in obj_dirs:
+        pack_path = odir / "pack"
         if pack_path.is_dir() and any(pack_path.glob("*.promisor")):
             return True
     return False
