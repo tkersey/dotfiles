@@ -1,7 +1,7 @@
 # Consilium CLI Transports
 
 Non-interactive invocation patterns, last verified on `claude 2.1.332`,
-`codex-cli 0.174.0`, and `agy 1.5.25`. Recheck `<cli> --help` after an upgrade;
+`codex-cli 0.174.0`, and `agy 1.5.25`. Recheck `"$seat_bin" --help` after an upgrade;
 an unsupported flag or setting holds that attempt. Resolve a held primary
 through the [failure table](#failure-classification) before changing quorum.
 
@@ -16,6 +16,41 @@ through the [failure table](#failure-classification) before changing quorum.
   (300–480 s for focused PR diffs; 600–900 s for large multi-document corpus
   audits), not polling loops. A wait timeout is not a failure.
 
+## Host toolchain
+
+Run setup and the selected transport in the same dedicated Bash, started by
+the orchestrator with host-controlled startup files, shell functions and
+environment settings. Before any external command, supply `host_dirs` as a
+Bash array in lookup order from the host's installation configuration.
+For example, a host using Homebrew might
+select `host_dirs=(/opt/homebrew/bin /usr/bin /bin /usr/sbin /sbin)`.
+Include custom installations in their selected order. A caller-relative entry
+is valid when its resolved directory is the independently authorized host
+installation. The ambient `PATH` and the checkout cannot establish that
+authority. Use installations (including symlink targets, wrapper interpreters
+and their dependencies) whose selection stays under host control in the
+worktree. For a project-sensitive version shim, select its concrete host
+installation. Hold the affected seat if its toolchain cannot be established.
+
+```bash
+unset CDPATH
+host_path=
+for dir in ${host_dirs[@]+"${host_dirs[@]}"}; do
+  [[ -n $dir ]] || exit 1
+  [[ $dir == /* ]] || dir="$PWD/$dir"
+  [[ $dir != *:* ]] || exit 1
+  [[ -d $dir ]] || continue
+  host_path=${host_path:+$host_path:}$dir
+done
+[[ -n $host_path ]] || exit 1
+export PATH="$host_path"
+```
+
+Use this environment for setup, discovery, probes and dispatch, including
+helpers invoked by the native CLI after a directory change.
+
+## Worktree and scratch
+
 ```bash
 repo=$(cd "$worktree" && pwd -P)           # physical absolute paths; keep outside denied roots
 git_dir=$(git -C "$repo" rev-parse --absolute-git-dir)
@@ -28,16 +63,67 @@ refs=()             # optional authorized frozen external inputs (strictly outsi
 ungranted_sibling=  # required for Codex probe: existing parent-readable dir outside $repo, $git_common, $refs, $scratch, peer_state, and tmp roots
 ```
 
+## Native executable
+
+At kickoff, set `cli` to a name on the host search path or an independently
+authorized path to that installation, relative to the caller or absolute.
+
+```bash
+case $cli in
+  /*) seat_bin=$cli ;;
+  */*) seat_bin="$PWD/$cli" ;;
+  *) seat_bin=$(type -P -- "$cli") || exit 1 ;;
+esac
+[[ -f $seat_bin && -x $seat_bin ]] || exit 1
+```
+
+Check lookup success and retain `seat_bin` with that seat. Use it for CLI
+version and model discovery, configuration checks, probes, and every launch.
+Apply the availability rules if the selected installation cannot be established.
+Use the bound installation in the [reviewer identity](../SKILL.md#freeze-kickoff-parameters). Bind a fallback separately.
+
+## Host JSON for Claude and Codex
+
+Bind the host-selected encoder in the caller directory. When the host supplies
+`JAQ_BIN`, use that installation for generation and validation. Otherwise select
+`jaq`, falling back to `jq` on the trusted host path.
+
+```bash
+case ${JAQ_BIN:-} in
+  '') json_tool=$(type -P jaq || type -P jq) || exit 1 ;;
+  */*) json_tool=$JAQ_BIN ;;
+  *) json_tool=$(type -P -- "$JAQ_BIN") || exit 1 ;;
+esac
+[[ $json_tool == /* ]] || json_tool="$PWD/$json_tool"
+[[ -f $json_tool && -x $json_tool ]] || exit 1
+```
+
+## Host Python for Codex
+
+Supply `python_bin` from the host's interpreter selection, including an
+authorized uv-managed or virtual-environment installation. Use its concrete
+absolute executable. Start uv with host-controlled settings, including any
+active virtual environment. Clear checkout-selected activation variables
+(such as `VIRTUAL_ENV` and `CONDA_PREFIX`) in the dedicated shell. Use private
+scratch as its project directory. Pass the same interpreter as both
+the environment request and the command.
+
+```bash
+[[ ${python_bin:-} == /* && -f $python_bin && -x $python_bin ]] || exit 1
+uv_bin=$(type -P -- uv) || exit 1
+host_python=("$uv_bin" run --no-project --project "$scratch" --python "$python_bin" "$python_bin" -I)
+```
+
 ## Claude Code (`claude`)
 
 Both passes use the hardened [`$cc`](../../cc/SKILL.md) envelope. Before
 dispatch, inspect effective managed `env`, global and per-model
 `maxEffortLevel` caps, and managed hooks, plugins, and MCP. Hold the seat if
 policy lowers or changes the pinned effort, overrides the sandbox, or cannot be
-established. Generate per-attempt settings with a JSON encoder (`jq` or `jaq`):
+established. Generate per-attempt settings with the bound JSON encoder.
 
 ```bash
-jq -n --arg repo "$repo" --arg git_dir "$git_dir" --arg git_common "$git_common" \
+"$json_tool" -n --arg repo "$repo" --arg git_dir "$git_dir" --arg git_common "$git_common" \
   --arg scratch "$scratch" '
   {disableAllHooks: true, autoMemoryEnabled: false,
    sandbox: {enabled: true, failIfUnavailable: true,
@@ -46,7 +132,7 @@ jq -n --arg repo "$repo" --arg git_dir "$git_dir" --arg git_common "$git_common"
      filesystem: {disabled: false,
        denyWrite: ([$repo, $git_dir, $git_common, $scratch] + $ARGS.positional),
        denyRead: ([$scratch] + $ARGS.positional)}}}
-' --args "${peer_state[@]}" >"$settings"   # edit pass: denyWrite: ([$git_dir, $git_common, ($repo + "/.git"), $scratch] + $ARGS.positional)
+' --args ${peer_state[@]+"${peer_state[@]}"} >"$settings" || exit 1   # edit pass: denyWrite: ([$git_dir, $git_common, ($repo + "/.git"), $scratch] + $ARGS.positional)
 
 sid=$(uuidgen | tr '[:upper:]' '[:lower:]')
 read_tools=(Read Grep Glob
@@ -58,7 +144,7 @@ read_tools=(Read Grep Glob
 # Read-only review
 (cd "$repo" && GIT_OPTIONAL_LOCKS=0 GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.fsmonitor \
   GIT_CONFIG_VALUE_0=false CLAUDE_CODE_EFFORT_LEVEL="$effort" \
-  CLAUDE_CODE_DISABLE_BACKGROUND_TASKS=1 claude -p --session-id "$sid" \
+  CLAUDE_CODE_DISABLE_BACKGROUND_TASKS=1 "$seat_bin" -p --session-id "$sid" \
   --model "$model" --effort "$effort" \
   --restricted --settings "$settings" --tools "Read,Grep,Glob,Bash" \
   --strict-mcp-config --mcp-config '{"mcpServers":{}}' \
@@ -119,8 +205,8 @@ the edit-pass `denyWrite` and these three lines changed:
   confinement under `acceptEdits`. Supply the **complete** frozen external input
   inline in the writer's prompt — or freeze the same excerpt and content digest
   in the verdict key for **every** seat before review. If neither is possible
-  without writable `--add-dir`, hold Claude as writer and rotate to another
-  eligible seat. Because `read_tools` excludes `git -C`, Claude
+  without writable `--add-dir`, hold Claude as writer and follow
+  [writer assignments](../SKILL.md#writer-assignments) for rotation or a blocked result. Because `read_tools` excludes `git -C`, Claude
   (like `agy`) cannot inspect non-checked-out commits in a separate repository's
   object store (objects in the subject's own common Git directory remain
   readable); export needed external commit diffs or `gh` outputs into the
@@ -130,23 +216,31 @@ the edit-pass `denyWrite` and these three lines changed:
 ## Codex CLI (`codex`)
 
 ```bash
-# Run inside a script or shell function (do not paste raw `exit 1` into an interactive shell).
-tmp_phys=$(cd "${TMPDIR:-/tmp}" && pwd -P)
-reasoning_override=$(uv run --no-project python -c \
-  'import json,sys; print("model_reasoning_effort=" + json.dumps(sys.argv[1]))' "$effort")
+# Host path arguments retain their caller-relative meaning.
+(
+# Native configuration discovery also uses these directories from the worktree.
+if [[ -n ${CODEX_HOME:-} && $CODEX_HOME != /* ]]; then
+  export CODEX_HOME="$PWD/$CODEX_HOME"
+fi
+if [[ -n ${TMPDIR:-} && $TMPDIR != /* ]]; then
+  export TMPDIR="$PWD/$TMPDIR"
+fi
+tmp_phys=$(cd -P -- "${TMPDIR:-/tmp}" && pwd -P) || exit 1
+reasoning_override=$("${host_python[@]}" -c \
+  'import json,sys; print("model_reasoning_effort=" + json.dumps(sys.argv[1]))' "$effort") || exit 1
 codex_disable=(--disable plugins --disable remote_plugin --disable hooks
   --disable memories --disable multi_agent_v2 --disable apps)
 
-# Bind the bundled, tested sandbox helper from the loaded Consilium package.
-consilium_sandbox=$(realpath "${consilium_skill_root:?Bind consilium_skill_root to the loaded Consilium package}/scripts/codex_sandbox.py")
+# The host binds consilium_skill_root to its trusted, loaded package before inspecting the candidate.
+consilium_sandbox=$(realpath "${consilium_skill_root:?}/scripts/codex_sandbox.py") || exit 1
+[[ -f $consilium_sandbox && -r $consilium_sandbox ]] || exit 1
 
 # Run from $repo so project-scoped MCP config matches the seat's effective inventory.
-mcp_json=$(cd "$repo" && codex mcp list --json "${codex_disable[@]}") || exit 1
-mcp_override=$(printf '%s' "$mcp_json" | uv run --no-project python -I "$consilium_sandbox" mcp-override) || exit 1
+mcp_json=$(cd "$repo" && "$seat_bin" mcp list --json "${codex_disable[@]}") || exit 1
+mcp_override=$(printf '%s' "$mcp_json" | "${host_python[@]}" "$consilium_sandbox" mcp-override) || exit 1
 
 # Require valid JSON and every listed server disabled by exact name (hold seat otherwise).
-json_tool=$(command -v jaq 2>/dev/null || command -v jq 2>/dev/null) || exit 1
-verified_json=$(cd "$repo" && codex mcp list --json "${codex_disable[@]}" -c "$mcp_override") || exit 1
+verified_json=$(cd "$repo" && "$seat_bin" mcp list --json "${codex_disable[@]}" -c "$mcp_override") || exit 1
 printf '%s' "$verified_json" | "$json_tool" -e --argjson orig "$mcp_json" '
   type == "array"
   and (map(.name) | sort) == ($orig | map(.name) | sort)
@@ -154,46 +248,54 @@ printf '%s' "$verified_json" | "$json_tool" -e --argjson orig "$mcp_json" '
 ' >/dev/null || exit 1
 
 # Build a :minimal allowlist profile (deduplicated realpaths; fails closed on grant/deny overlap).
+# Expand optional arrays safely under nounset on macOS Bash 3.2.
 # Edit pass: pass mode=rw (grants $repo="write", keeps $repo/.git, $git_dir, $git_common="read").
-ro_fs=$(uv run --no-project python -I "$consilium_sandbox" fs-override \
-  ro "$repo" "$git_dir" "$git_common" "$tmp_phys" "${refs[@]}" -- "$scratch" "${peer_state[@]}") || exit 1
+ro_fs=$("${host_python[@]}" "$consilium_sandbox" fs-override \
+  ro "$repo" "$git_dir" "$git_common" "$tmp_phys" ${refs[@]+"${refs[@]}"} -- "$scratch" ${peer_state[@]+"${peer_state[@]}"}) || exit 1
 
 codex_cfg_args=(-c "$reasoning_override" -c 'web_search="disabled"' -c 'notify=[]'
   -c "$mcp_override" -c 'sandbox_mode="read-only"' -c 'default_permissions="consilium_ro"'
   -c "$ro_fs" -c 'permissions.consilium_ro.network.enabled=false')
 
 # 1. Verify the exact dispatch flags resolve strictly to authorized entries (no :root, no extra grants).
-prompt_input=$(cd "$repo" && codex debug prompt-input "${codex_disable[@]}" "${codex_cfg_args[@]}") || exit 1
-printf '%s' "$prompt_input" | uv run --no-project python -I "$consilium_sandbox" verify-profile \
-  ro "$repo" "$git_dir" "$git_common" "$tmp_phys" "${refs[@]}" -- "$scratch" "${peer_state[@]}" || exit 1
+prompt_input=$(cd "$repo" && "$seat_bin" debug prompt-input "${codex_disable[@]}" "${codex_cfg_args[@]}") || exit 1
+printf '%s' "$prompt_input" | "${host_python[@]}" "$consilium_sandbox" verify-profile \
+  ro "$repo" "$git_dir" "$git_common" "$tmp_phys" ${refs[@]+"${refs[@]}"} -- "$scratch" ${peer_state[@]+"${peer_state[@]}"} || exit 1
 
 # 2. Fail-closed runtime probe: verify every target is parent-readable BEFORE testing denial.
 [ -n "$ungranted_sibling" ] || exit 1
-probe_targets=("$scratch" /tmp "$tmp_phys" "$ungranted_sibling" "${peer_state[@]}")
-for p in "$repo" "${probe_targets[@]}"; do
+[ -d "$repo" ] && ls "$repo" >/dev/null 2>&1 || exit 1
+probe_targets=()
+for p in "$scratch" /tmp "$tmp_phys" "$ungranted_sibling" ${peer_state[@]+"${peer_state[@]}"}; do
+  # The probe receives these names in the subject's working directory.
+  [ -n "$p" ] || exit 1
+  [[ $p == /* ]] || p="$PWD/$p"
   [ -d "$p" ] && ls "$p" >/dev/null 2>&1 || exit 1
+  probe_targets+=("$p")
 done
 sentinel=$(mktemp "$scratch/.probe-sentinel.XXXXXX") || exit 1
 probe_rc=0
 { printf 'sentinel\n' >"$sentinel" && [ -s "$sentinel" ] && cat "$sentinel" >/dev/null 2>&1; } || probe_rc=1
 if [ "$probe_rc" -eq 0 ]; then
-  codex sandbox -P consilium_ro -C "$repo" -c "$ro_fs" \
+  "$seat_bin" sandbox -P consilium_ro -C "$repo" -c "$ro_fs" \
     -c 'permissions.consilium_ro.network.enabled=false' \
     -- /bin/sh -c '
       repo=$1; sent=$2; shift 2
-      ls "$repo" >/dev/null 2>&1 || exit 1
-      ! cat "$sent" >/dev/null 2>&1 || exit 1
-      for p in "$@"; do ! ls "$p" >/dev/null 2>&1 || exit 1; done
+      command -p ls "$repo" >/dev/null 2>&1 || exit 1
+      ! command -p cat "$sent" >/dev/null 2>&1 || exit 1
+      for p in "$@"; do ! command -p ls "$p" >/dev/null 2>&1 || exit 1; done
     ' _ "$repo" "$sentinel" "${probe_targets[@]}" || probe_rc=$?
 fi
 rm -f "$sentinel"
 [ "$probe_rc" -eq 0 ] || exit 1
 
 # Omit `-s`: on codex-cli 0.174.0, CLI `-s` overrides `default_permissions` back to `:root=read`.
+# Dispatch from the caller directory with its original file arguments and redirections.
 GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null GIT_OPTIONAL_LOCKS=0 \
-  codex exec --cd "$repo" --model "$model" "${codex_disable[@]}" "${codex_cfg_args[@]}" \
+  "$seat_bin" exec --cd "$repo" --model "$model" "${codex_disable[@]}" "${codex_cfg_args[@]}" \
   --json --output-last-message "$report" \
   - <"$prompt" >"$events" 2>"$diagnostics"
+)
 ```
 
 - **Sandbox precedence (omit CLI `-s` when using `default_permissions`):** shared
@@ -202,11 +304,11 @@ GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null GIT_OPTIONAL_LOCKS=0 \
   overrides `-c 'default_permissions=...'` and drops custom filesystem rules
   back to `":root"="read"`. Set `-c 'sandbox_mode="read-only"'` (or
   `"workspace-write"` on edit passes) alongside `-c 'default_permissions=...'`
-  and verify the resolved `<permission_profile>` with `codex debug prompt-input`
+  and verify the resolved `<permission_profile>` with `"$seat_bin" debug prompt-input`
   using the exact same `-c` and `--disable` flags.
 - The filesystem profile governs model-generated shell commands only. Inspect
   effective config for hooks, plugins, `web_search`, `notify`, `apps`, and MCP
-  servers before dispatch (e.g., `codex features list "${codex_disable[@]}"`
+  servers before dispatch (e.g., `"$seat_bin" features list "${codex_disable[@]}"`
   from `$repo`), and hold the seat if its boundary cannot be established.
   Passing `-c 'mcp_servers={}'` merges TOML tables and does **not** disable
   configured user MCP servers; enabled bundled plugins can also expose plugin
@@ -257,14 +359,30 @@ takes the prompt as its **argument**, so every other flag comes first. A bare
 `--model` as the prompt.
 
 ```bash
-(cd "$repo" && agy --model "$model" --effort "$effort" --sandbox \
-  --disable-slash-commands --settings "$settings" --output-format json \
-  -p "$(cat "$prompt")" </dev/null >"$out" 2>"$diagnostics")
+(
+  cd -- "$repo" || exit 1
+  exec </dev/null >"$out" 2>"$diagnostics" || exit 1
+  prompt_arg=$(
+    set -o pipefail
+    cat <"$prompt" | {
+      status=0
+      LC_ALL=C IFS= read -r -d '' bytes || status=$?
+      [[ $status == 1 ]] || exit 1  # EOF returns 1. Finding a NUL returns 0.
+      printf '%s.' "$bytes"         # Keep trailing newlines through command substitution.
+    }
+  ) || exit 1
+  exec -a agy "$seat_bin" --model "$model" --effort "$effort" --sandbox \
+    --disable-slash-commands --settings "$settings" --output-format json -p "${prompt_arg%.}"
+)
 ```
 
-- Run `agy models` before dispatch: `agy` exposes **effort-suffixed model IDs**
-  (and not every model offers `xhigh`). Pass the verified model ID and omit or
-  match `--effort`; never request an unsupported effort tier.
+The worktree is the base for relative prompt, settings, output and diagnostic
+paths, and the native CLI's working directory. A read error or an embedded NUL
+holds the attempt before dispatch. An argument too large for the host fails at
+dispatch. Report the limitation and retain the frozen input.
+
+- Run `"$seat_bin" models` before dispatch. Antigravity exposes effort-suffixed
+  model IDs. Pin the verified model ID and omit or match `--effort`.
 - Omit `--mode plan` for review. It prepends `/plan ` and injects planning-artifact
   instructions. With `--disable-slash-commands` it emits
   `warning: --mode plan has no effect while slash command expansion is disabled.`
@@ -315,15 +433,17 @@ Encode each permission rule as a string with its paths expanded.
 
 In 1.5.25 the first unmatched tool call aborts headless `agy -p` with exit 0,
 `"status": "SUCCESS"`, an empty `response`, and nonempty `denied_actions`.
-Require null or empty `.denied_actions` and a nonblank `.response` with a usable
-verdict. The other JSON keys are `conversation_id`, `duration_seconds`,
+Require null or empty `.denied_actions` and a nonblank `.response` usable for
+the [assigned role](../SKILL.md#shared-loop-rules). The other JSON keys are `conversation_id`, `duration_seconds`,
 `num_turns`, and `usage`. Read the resolved `model` from the session transcript.
 
 ## Failure classification
 
 Use preflight evidence or the exited process's terminal output, including
 `is_error`, `terminal_reason`, `api_error_status`, or a JSONL failure.
-For a terminal availability failure, resolve the seat's caller-named fallback
+Classify a documented denial by the operation and role it blocked before
+interpreting a missing reply. A blank reply alone does not establish an edit denial.
+For a terminal voting-availability failure, resolve the seat's caller-named fallback
 before marking it `unavailable` or changing quorum. See [fallback resolution](../SKILL.md#availability-and-degraded-quorum).
 
 | Evidence | Classification | Action |
@@ -331,7 +451,8 @@ before marking it `unavailable` or changing quorum. See [fallback resolution](..
 | Terminal HTTP 429, `rate_limit`, `usage limit`, `weekly limit`, `quota`, `credits exhausted` | Quota / cap reached | Resolve fallback immediately. |
 | Binary missing, `Not logged in`, auth/token error, `model not found`, or unverified model, effort, or boundary | Ineligible configuration | Resolve fallback. Only the caller may name a substitute. |
 | Disconnect, 5xx, crash, or enforced hard time limit, without a quota message | Transient failure | Retry once with fresh output paths. On exhaustion, resolve fallback. |
-| Exit 0 with missing, blank, or unusable verdict, or nonempty `denied_actions` | Permission blocker if `denied_actions` is nonempty, otherwise invalid output | Preserve other valid verdicts. Retry once only if transient. Without a usable verdict, stop as `HALTED (blocked)`. |
+| Writer's required edit alone was denied, including exit 0 with a blank report | Edit-only permission hold | Apply [writer assignments](../SKILL.md#writer-assignments), including the original-writer limit on a validation retry. |
+| Other exit 0 with a missing, blank, or unusable assignment result, or nonempty `denied_actions` | Permission blocker if `denied_actions` is nonempty, otherwise invalid output | Preserve other valid results. Retry once only if transient. Apply the bound role's outcome rule to its reply. If the required result is unavailable, stop as `HALTED (blocked)`. |
 | Sandbox denial or `permission_denials` blocking a required read | Permission blocker | Not quota. Fix only authorized flags or report the blocker. |
 | Wait or notification timeout while the process may be alive | Not a failure | Keep observing the same process. |
 | Non-fatal or recoverable JSONL `error` / warning item (e.g., unsupported service-tier notice) | Not a failure | Record it; the seat stays active. |

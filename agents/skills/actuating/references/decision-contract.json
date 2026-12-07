@@ -4,7 +4,7 @@
     "skill": {
       "name": "actuating",
       "kind": "mixed",
-      "source_fingerprint": "actuating-construction-core-v60"
+      "source_fingerprint": "actuating-construction-core-v64"
     },
     "triggers": [
       {
@@ -23,7 +23,8 @@
         "cue_literals": [
           "$actuating implement",
           "$actuating analyze",
-          "$actuating review-closeout"
+          "$actuating review-closeout",
+          "$actuating review-closeout with consilium"
         ],
         "cue_regexes": [],
         "exclusions": []
@@ -73,6 +74,24 @@
         ],
         "cue_regexes": [],
         "exclusions": []
+      },
+      {
+        "trigger_id": "ACT-STANDARD-EPOCH",
+        "description": "The bound standard review policy opens or evaluates an Actuating review epoch.",
+        "cue_literals": [
+          "review",
+          "parallel-reviews",
+          "serial-reviews",
+          "review-closeout",
+          "subagents",
+          "standard review epoch",
+          "initial lens inventory",
+          "standard review policy"
+        ],
+        "cue_regexes": [],
+        "exclusions": [
+          "The bound closeout policy is Consilium."
+        ]
       }
     ],
     "routes": [
@@ -132,7 +151,7 @@
           "owner-issued proof, review, counterexample, and publication evidence as applicable"
         ],
         "success_signals": [
-          "Git owns realization; verifiers own executed proof; the selected Codex, Claude ($cc), or host subagent runtime owns review execution evidence; Review Fold owns CEX admission; Ledger owns automatic custody preparation; Ship owns public effects",
+          "Git owns realization; verifiers own executed proof; the selected standard executor (Codex, Claude, or host subagent) or each bound Consilium seat owns its original review execution evidence; Review Fold owns CEX admission; Ledger owns automatic custody preparation; Ship owns public effects",
           "analysis forbids new semantic captures while automatic corpus preparation precedes projection without separate approval, subject to explicit file/custody-maintenance constraints",
           "current applicability and closure are derived from owner evidence; useful conditional arguments remain with existing owners, not a separate Actuating store",
           "direct source binding preserves outcomes, non-goals, scope, compatibility, migration, and deciding observations",
@@ -213,7 +232,7 @@
       {
         "clause_id": "ACT-REVIEW-EPOCH-001",
         "trigger_refs": [
-          "ACT-REVIEW"
+          "ACT-STANDARD-EPOCH"
         ],
         "expected_routes": [
           "ACT-ANALYZE",
@@ -447,9 +466,10 @@
         "prohibited_routes": [],
         "required_artifacts": [
           "live owner-source frontier and unavailable-source limitations",
-          "exact selected-executor evidence and its bound standard review instructions",
-          "five checked-in auxiliary lenses",
-          "all six independent initial lenses for each of at most three selected files, alongside all six changeset lenses",
+          "instructions bound to the selected policy, original execution evidence for actual attempts, and limitations of unavailable results",
+          "standard policy: five checked-in auxiliary lenses",
+          "standard policy: all six independent initial lenses for each of at most three selected files, alongside all six changeset lenses",
+          "explicit Consilium policy: actual campaign status, original evidence from available seats, quorum and cause of any stop or hold; convergence on the exact validated head is required when claiming completed review",
           "projected and captured CEX identities",
           "applicable review cut or superseded batch with retained incomplete obligations"
         ],
@@ -458,10 +478,12 @@
           "admitted current material entailed self-findings invalidate the candidate and all credit under existing phase rules even when the selected executor returns clean",
           "self-review supplies evidence without an independent reviewer result, confirmation, or clean credit",
           "unavailable provider quota is not a clean verdict",
-          "six-lens inventory per scope and five distinct changeset-standard cleans under one selected execution mode are preserved",
-          "every credited file/lens request completes its own causal inquiry beyond the first supported finding; all available initial findings inform one cumulative basis even after supersession",
-          "file standard uses the selected mode with file focus and earns only its exact file/lens credit",
-          "new campaigns select their default executor by host; recorded execution mode survives resume; subagents requires explicit selection outside hosts whose default is subagents and changes execution and standard instructions without changing scheduling, scope, adjudication, recovery, or convergence"
+          "standard policy preserves the six-lens inventory per scope and five distinct changeset-standard cleans under one selected execution mode",
+          "explicit Consilium selection replaces the standard review sequence and gives each reviewer the pinned portable standard rubric unless the caller supplies different instructions",
+          "Consilium finding admission requires every configured seat's individual assessment, explicit majority support for the same claim, and Review Fold evidence; finding votes grant no whole-head approval",
+          "standard policy: every credited file/lens request completes its own causal inquiry beyond the first supported finding; all available initial findings inform one cumulative basis even after supersession",
+          "standard policy: file standard uses the selected mode with file focus and earns only its exact file/lens credit",
+          "standard policy: new campaigns select their default executor by host; recorded execution mode survives resume; subagents requires explicit selection outside hosts whose default is subagents and changes execution and standard instructions without changing scheduling, scope, adjudication, recovery, or convergence"
         ],
         "failure_signals": [
           "custom instructions replace changeset-native standard in codex or claude mode, or file-standard credit enters changeset convergence",
@@ -545,7 +567,7 @@
           "for pure libraries: property-based tests of their laws; for fail-fast one-shot tools also a fault-injection test at every effect seam",
           "for each fresh sweep: its seeds, generator version, and the event kinds it produced",
           "for each confirmed defect in stateful or concurrent software: the re-injection result, any generator or oracle extension after a miss, and a pinned seed and trace that fail on the defective version and pass with the fix",
-          "before the first review epoch of a closeout, up to 5 screens, each a changeset standard screen of the exact reviewable head over the complete patch, with a recorded screen_disposition"
+          "before the first review epoch of a standard closeout, up to 5 screens, each a changeset standard screen of the exact reviewable head over the complete patch, with a recorded screen_disposition"
         ],
         "success_signals": [
           "classification follows durable state a later run or another actor relies on, concurrency, retry or recovery, time, and external effects whose outcome later behavior depends on; daemons, runtimes, stores, schedulers, and protocols are stateful or concurrent; fail-fast one-shot tools are classified with pure libraries and inject a failure at every effect seam",

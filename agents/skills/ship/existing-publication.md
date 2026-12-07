@@ -27,12 +27,24 @@ observed time
 mutation_performed = false
 ```
 
-Actuating computes the receipt digest and includes it in the review context and
-every review request fingerprint before dispatch. Require the selected executor's
-binding to that dispatch and result: the native Codex invocation/thread/turn and
-original result, the pinned Claude (`$cc`) session/readback and original result,
-or native subagent assignment/result attribution. A digest alone does not
-establish that the exact observation preceded review.
+Verify the link from the pre-review observation to the original result using
+the bound policy. Actuating supplies the corresponding `review_context_digest`.
+
+- **Standard review.** Recompute the [standard context and request
+  fingerprint](../actuating/references/review-contract.md#binding-and-owner-authority)
+  with the observation reference in the pre-dispatch context. Verify its
+  association with the selected native invocation and original result through
+  Codex, the pinned Claude session, or native subagent dispatch. Native Codex
+  and Claude changeset standards retain their deliberate absence of custom
+  instructions. Their launch evidence establishes ordering.
+- **Consilium.** Recompute the [panel context digest](../actuating/review-closeout.md#consilium-review)
+  from the frozen common premise. Match its observation bytes and reference to
+  Ship's record. For each approving seat of the active quorum, verify delivery
+  of that premise and the [selected reviewer binding](../consilium/SKILL.md#freeze-kickoff-parameters) in each CLI session or
+  isolated host dispatch contributing to its vote. Match each original response
+  to its dispatch on the observed head, including any same-key recovery or
+  rebuttal that supplied the final approval. This also applies to a valid
+  degraded quorum.
 
 No Actuating event ordering or wall-clock comparison is needed.
 
@@ -47,7 +59,7 @@ Require a non-null `publication_observation_ref` resolving to the exact
 - immutable base and reviewed head;
 - Goal context digest and Review Contract digest;
 - current provider branch readback;
-- selected-executor review-context binding supplied by Actuating.
+- the context digest and original execution evidence for the bound review policy, as verified above.
 
 If the exact observation was not bound before the current review, do not adopt a
 historical campaign. Obtain a fresh observation and run a fresh review wave.

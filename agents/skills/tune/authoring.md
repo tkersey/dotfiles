@@ -23,7 +23,7 @@ Before completion, prove:
   hiding an always-required obligation in an optional reference;
 - a near-miss prompt does not activate.
 
-Treat the 500-line body and 1024-character description limits as ceilings, not
+Treat the 550-line body and 1024-character description limits as ceilings, not
 quality targets. Front-load the task that distinguishes the skill from its
 nearest neighbors. Descriptions are routing metadata, not miniature workflows:
 keep necessary activation and near-miss cues there; put authority inventories,

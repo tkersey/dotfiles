@@ -25,10 +25,20 @@ const json = p => JSON.parse(text(p));
 const c = json('references/review-contract.json');
 const d = json('references/decision-contract.json').skill_decision_contract;
 const names = ['standard','soundness-skeptic','footgun-finder','invariant-ace','complexity-mitigator','fresh-eyes'];
-assert.equal(c.schema, 'actuating-review-contract/v23');
-assert.equal(c.contract_id, 'actuating-review-contract-v35');
+assert.equal(c.schema, 'actuating-review-contract/v24');
+assert.equal(c.contract_id, 'actuating-review-contract-v42');
 assert.equal(d.contract_version, 'SKDC-v1');
-assert.equal(d.skill.source_fingerprint, 'actuating-construction-core-v60');
+assert.equal(d.skill.source_fingerprint, 'actuating-construction-core-v64');
+const closeout = c.closeout_review;
+assert.equal(closeout.default_policy, 'standard');
+assert.equal(closeout.consilium.explicit_selection, 'review-closeout with consilium');
+assert.equal(closeout.consilium.result_owner, 'consilium');
+assert.equal(closeout.consilium.required_result, 'CONVERGED');
+assert.equal(closeout.consilium.seats_from, 'agents/skills/consilium/SKILL.md#freeze-kickoff-parameters');
+assert(!Object.hasOwn(closeout.consilium, 'default_seats'), 'Consilium owns seat resolution');
+const promptPolicy = closeout.consilium.default_instructions_from.split('.')
+  .reduce((value, key) => value[key], c);
+assert.equal(promptPolicy, c.review_execution.modes.subagents.standard_review);
 // Owner-decided pre-epoch gate: it precedes only a closeout's first epoch, at most five
 // times, opens none, records its own disposition, and earns no credit. A held screen blocks
 // the epoch only before the fifth; the fifth's unresolved findings fold with the epoch's.
@@ -131,8 +141,11 @@ for (const law of ['claude-code-review/v1:','standard_level: null | low | medium
 const subagentProse = text('references/subagent-reviews.md').replace(/\s+/g,' ');
 assert(subagentProse.startsWith('# Subagent review execution Use this guide whenever the [bound execution mode](review-contract.md#binding-and-owner-authority) is `subagents`.'));
 const reviewEvidence = d.clauses.find(cl => cl.clause_id === 'ACT-REVIEW-EVIDENCE-001');
+assert(reviewEvidence.required_artifacts.some(item =>
+  item.includes('actual campaign status') && item.includes('when claiming completed review')),
+  'stopped panels must supply their actual outcome without claiming completed review');
 assert(reviewEvidence.success_signals.includes(
-  'new campaigns select their default executor by host; recorded execution mode survives resume; subagents requires explicit selection outside hosts whose default is subagents and changes execution and standard instructions without changing scheduling, scope, adjudication, recovery, or convergence'));
+  'standard policy: new campaigns select their default executor by host; recorded execution mode survives resume; subagents requires explicit selection outside hosts whose default is subagents and changes execution and standard instructions without changing scheduling, scope, adjudication, recovery, or convergence'));
 for (const key of ['host_issued_identity_required','terminal_output_required','fresh_context_per_request_required',
   'sibling_conclusions_forbidden','exact_dispatch_and_output_required','read_only_required',
   'raw_result_preserved','synthesized_cas_receipt_forbidden','lost_provenance_requires_fresh_initial_wave'])
@@ -422,6 +435,9 @@ assert(challenger.failure_signals.includes('evaluation expectations changed mere
 console.log('actuating: contract, routing, proof ownership, challenger pairing, retired surfaces, and reference links passed');
 JS
 node "$skill_root/tests/test-instruction-routing.mjs"
+bash "$skill_root/../consilium/tests/test-agy-prompt.sh"
+bash "$skill_root/../consilium/tests/test-codex-launch.sh"
+JAQ_BIN="$jaq_bin" bash "$skill_root/../consilium/tests/test-claude-settings.sh"
 node "$skill_root/tests/test-construction-core.mjs"
 node --test "$skill_root/tests/test-dependency-construction.mjs"
 node --test "$skill_root/tests/test-continuation-construction.mjs"
