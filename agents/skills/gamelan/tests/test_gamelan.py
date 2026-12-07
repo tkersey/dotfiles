@@ -235,7 +235,7 @@ class ContractTests(unittest.TestCase):
         item = result["completed"][0]
         self.assertEqual(item["outcome"], "observed")
         self.assertFalse(item["result"]["data_projected"])
-        self.assertEqual(item["result"]["envelope"], cli.evidence_ref(trace[2]["envelope_json"]))
+        self.assertEqual(item["result"]["envelope"], cli._evidence_ref(trace[2]["envelope_json"]))
         self.assertNotIn("envelope_json", item["result"])
         self.assertEqual(result["status"], "quiescent")
         self.assertEqual(result["state"]["successes"], 0)
@@ -643,7 +643,7 @@ class ContractTests(unittest.TestCase):
             self.assertEqual(shown["result"]["data_exact"]["value"], cli.decode(payload))
             self.assertNotIn("data", shown["result"])
             self.assertEqual(shown["result"]["data_exact"]["numbers"], [])
-            self.assertEqual(cli.evidence_ref(shown["result"]["envelope_json"]), summary["envelope"])
+            self.assertEqual(cli._evidence_ref(shown["result"]["envelope_json"]), summary["envelope"])
             out = Path(tmp) / "evidence.json"
             with contextlib.redirect_stdout(io.StringIO()) as printed:
                 self.assertEqual(cli.main(["show", str(path), "--id", "1.0", "--out", str(out)]), 0)
@@ -669,7 +669,7 @@ class ContractTests(unittest.TestCase):
                 receipt_id = cli.stage(db, observation, 2)
             pending = cli.stored(path)["unassimilated"][0]["operation"]
             self.assertNotIn("envelope_json", pending)
-            self.assertEqual(pending["envelope"], cli.evidence_ref(envelope_json))
+            self.assertEqual(pending["envelope"], cli._evidence_ref(envelope_json))
             self.assertEqual(cli.show(path, receipt_id=receipt_id)["operation"], observation)
 
     def test_late_evidence_blocks_new_work_until_explicit_affirmation(self):
@@ -748,7 +748,7 @@ class ContractTests(unittest.TestCase):
             operation = {**self.trace[3], "run": run}
             with contextlib.closing(cli.open_run(path)) as db:
                 receipt_id = cli.stage(db, operation, 3)
-            with patch.object(cli, "kernel", side_effect=AssertionError("no kernel")):
+            with patch.object(cli, "_kernel", side_effect=AssertionError("no kernel")):
                 self.assertEqual(cli.show(path, receipt_id=receipt_id)["operation"], operation)
                 self.assertEqual(cli.receipts(path)["receipts"], [
                     {"id": receipt_id, "digest": cli.digest(operation), "revision": None}])
@@ -1060,7 +1060,7 @@ class ContractTests(unittest.TestCase):
             self.assertFalse(result["capture_verified"])
             self.assertFalse(result["data_projected"])
             self.assertNotIn("measurement_projection", result)
-            self.assertEqual(result["envelope"], cli.evidence_ref(observation["envelope_json"]))
+            self.assertEqual(result["envelope"], cli._evidence_ref(observation["envelope_json"]))
 
     def test_late_unknown_evidence_after_abandonment_requires_review(self):
         p = self.cat_program("jobs.submit", {"body": {}})
@@ -1182,8 +1182,11 @@ class ContractTests(unittest.TestCase):
                b'{"metric_name":"u","score_type":"unknown","score":1},'
                b'{"metric_name":"bool","score_type":"categorical","label":true},'
                b'{"metric_name":"absent","score_type":"categorical"}]}')
-        honest = self.cat.measurement_projection("jobs.get",self.cat.decode(raw),
-                                                 self.cat.Capture(raw,True,200))
+        honest = self.cat.admit_observation(
+            {"operation": "jobs.get", "status": "acquired",
+             "capture": self.cat.Capture(raw, True, 200).evidence()},
+            {"job_id": "j"}, "read",
+        )["measurement_projection"]
         self.assertIn("measurement_projection",self.measured(honest,raw))
         self.assertIn("measurement_projection",self.measured(None,raw))
 
@@ -1224,26 +1227,34 @@ class ContractTests(unittest.TestCase):
         selected = self.measured(None,raw,withheld={"m":"not comparable"})
         self.assertIn("measurement_projection",selected)
         self.assertIn("projection_rejected",self.measured(None,raw,withheld={"ghost":"reason"}))
-        normalized = self.cat.measurement_projection("jobs.get",self.cat.decode(raw),None)
-        self.assertIn("measurement_projection",self.measured(normalized,data=self.cat.decode(raw)))
+        raw_data = cli.external_json(raw)
+        normalized = self.cat.admit_observation(
+            {"operation": "jobs.get", "status": "unverified_measurement", "data": raw_data},
+            {"job_id": "j"}, "read",
+        )["measurement_projection"]
+        self.assertIn("measurement_projection", self.measured(normalized, data=raw_data))
 
     def test_measurement_eligibility_and_rejection_are_explicit(self):
         raw = b'{"id":"j","status":"completed","scores":[{"metric_name":"m","score_type":"binary","score":1}]}'
-        normalized = self.cat.measurement_projection("jobs.get",self.cat.decode(raw),None)
-        result = self.measured(normalized,raw)
+        raw_data = cli.external_json(raw)
+        normalized = self.cat.admit_observation(
+            {"operation": "jobs.get", "status": "unverified_measurement", "data": raw_data},
+            {"job_id": "j"}, "read",
+        )["measurement_projection"]
+        result = self.measured(normalized, raw)
         self.assertEqual(result["projection_rejected"],
                          "supplied projection differs from canonical interpretation")
-        mismatch = self.measured(normalized,data=self.cat.decode(raw),status="measurement_mismatch")
+        mismatch = self.measured(normalized, data=raw_data, status="measurement_mismatch")
         # A claimed mismatch the response does not establish (no expected
         # revision was requested) is rejected by the same derivation.
         self.assertTrue(mismatch["projection_rejected"].startswith(
             "status measurement_mismatch is not established by the response"))
-        unrelated = self.measured(normalized,raw,operation="traces.get")
-        self.assertEqual(unrelated["status"],"failed")
-        self.assertNotIn("measurement_projection",unrelated)
-        pending = self.measured(normalized,data={**self.cat.decode(raw),"status":"pending"})
-        self.assertEqual(pending["status"],"failed")
-        self.assertNotIn("measurement_projection",pending)
+        unrelated = self.measured(normalized, raw, operation="traces.get")
+        self.assertEqual(unrelated["status"], "failed")
+        self.assertNotIn("measurement_projection", unrelated)
+        pending = self.measured(normalized, data={**raw_data, "status": "pending"})
+        self.assertEqual(pending["status"], "failed")
+        self.assertNotIn("measurement_projection", pending)
 
     def test_interpretation_is_retained_and_replay_needs_no_cat_cafe(self):
         raw = b'{"id":"j","status":"completed","scores":[{"metric_name":"m","score_type":"binary","score":1}]}'
@@ -1503,11 +1514,11 @@ class ContractTests(unittest.TestCase):
 
         def project_deeper(frames, document):
             if frames == 0:
-                return cli.exact_projection(envelope, document, False)
+                return cli._exact_projection(envelope, document, False)
             return project_deeper(frames - 1, document)
 
         self.assertIsNotNone(project_deeper(400, text(levels)))
-        self.assertIsNone(cli.exact_projection(envelope, text(levels + 1), False))
+        self.assertIsNone(cli._exact_projection(envelope, text(levels + 1), False))
         with self.assertRaisesRegex(ValueError, "nested deeper"):
             cli.external_json(text(levels + 1))
 
@@ -1569,7 +1580,7 @@ class ContractTests(unittest.TestCase):
                  "g = importlib.util.module_from_spec(spec); spec.loader.exec_module(g)\n"
                  "text = '{\"body\":\"' + 'QUJD' * (5 * 1024 * 1024) + '\"}'\n"
                  "before = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss\n"
-                 "g.check_nesting(text)\n"
+                 "g._check_nesting(text)\n"
                  "grown = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss - before\n"
                  "print(grown // (1024 * 1024 if sys.platform == 'darwin' else 1024))\n")
         done = subprocess.run([sys.executable, "-c", probe], capture_output=True, text=True, timeout=120)
@@ -1581,7 +1592,7 @@ class ContractTests(unittest.TestCase):
         envelope = {"operation":"evaluators.get", "status":"ok", "capture":{
             "encoding":"base64", "body":base64.b64encode(raw).decode(), "bytes":len(raw),
             "sha256":hashlib.sha256(raw).hexdigest(), "complete":True, "http_status":200}}
-        self.assertIsNotNone(cli.exact_projection(envelope, json.dumps(envelope), True))
+        self.assertIsNotNone(cli._exact_projection(envelope, json.dumps(envelope), True))
 
     def test_lost_result_keeps_the_operations_exit_status(self):
         # Nonzero exit means the operation was not established; a closed pipe
@@ -1761,9 +1772,9 @@ class ContractTests(unittest.TestCase):
                     mine = cli.stage(db, ours, None, correlated=True)
                     theirs = cli.stage(db, later, None, correlated=True)
                     if retain:
-                        view = cli.assimilate_db(db, "interpreter unavailable", mine, cat_module=Older())
+                        view = cli._assimilate_db(db, "interpreter unavailable", mine, cat_module=Older())
                     else:
-                        view = cli.assimilate_db(db, cat_module=Picky, through=mine)
+                        view = cli._assimilate_db(db, cat_module=Picky, through=mine)
                 self.assertEqual(view["completed"][0]["receipt"], "ours")
                 self.assertEqual(view["status"], "observation_pending")
                 self.assertEqual([r["id"] for r in view["unassimilated"]], [theirs])
@@ -1771,7 +1782,7 @@ class ContractTests(unittest.TestCase):
                     # Ours already journaled by another caller's pass: what
                     # remains (and fails) is not ours either.
                     with contextlib.closing(cli.open_run(path)) as db:
-                        view = cli.assimilate_db(db, cat_module=Picky, through=mine)
+                        view = cli._assimilate_db(db, cat_module=Picky, through=mine)
                     self.assertEqual([r["id"] for r in view["unassimilated"]], [theirs])
 
     def test_claim_effect_class_is_the_operations(self):
@@ -1782,8 +1793,11 @@ class ContractTests(unittest.TestCase):
                 "op": "claim", "id": "1.0", "binding": {"effect": "read", "scope": SCOPE,
                                                         "authorization": None}}])
         # Gamelan's table is CAT Cafe's catalog under this contract.
-        self.assertEqual(cli.CAT_EFFECTS, {name: self.cat.describe(name)["effect"]
-                                           for name in (*self.cat.OPERATIONS, *self.cat.LOCAL)})
+        listed = io.StringIO()
+        with contextlib.redirect_stdout(listed):
+            self.assertEqual(self.cat.main(["list"]), 0)
+        self.assertEqual(cli.CAT_EFFECTS, {entry["operation"]: self.cat.describe(entry["operation"])["effect"]
+                                           for entry in json.loads(listed.getvalue())})
 
     def test_a_read_cannot_be_rejected(self):
         # rejected establishes that an effect was never sent; a read's
@@ -1833,7 +1847,7 @@ class ContractTests(unittest.TestCase):
                                                    "status": "failed", "error": "HTTP 503"})}
             with contextlib.closing(cli.open_run(path)) as db:
                 mine = cli.stage(db, failed, None, correlated=True)
-                view = cli.assimilate_db(Contended(db), through=mine)
+                view = cli._assimilate_db(Contended(db), through=mine)
             self.assertEqual(view["completed"][0]["receipt"], "ours")
             late = {"op": "cat-observe", "run": run, "id": "1.0", "receipt": "stuck",
                     "envelope_json": cli.encode(stuck)}
@@ -1841,7 +1855,7 @@ class ContractTests(unittest.TestCase):
                 blocking = cli.stage(db, late, None, correlated=True)
                 ours = cli.stage(db, {**failed, "receipt": "ours again"}, None, correlated=True)
                 with self.assertRaisesRegex(ValueError, f"receipt {blocking} remains pending"):
-                    cli.assimilate_db(db, cat_module=Older(), through=ours)
+                    cli._assimilate_db(db, cat_module=Older(), through=ours)
 
     def test_retained_receipt_keeps_its_reason_in_a_faulted_run(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -2029,14 +2043,14 @@ class ContractTests(unittest.TestCase):
             with self.subTest(path="stage", case=label):
                 db = sqlite3.connect(":memory:")
                 try:
-                    run = cli.initialize_db(db, cli.Machine(prog, "run1"))["run"]
-                    cli.execute_db(db, {"op": "event", "tag": "Start", "data": {}}, 0)
-                    cli.execute_db(db, {"op": "claim", "id": "1.0"}, 1)
+                    run = cli._initialize_db(db, cli.Machine(prog, "run1"))["run"]
+                    cli._execute_db(db, {"op": "event", "tag": "Start", "data": {}}, 0)
+                    cli._execute_db(db, {"op": "claim", "id": "1.0"}, 1)
                     op = {"op": "resolve", "run": run, "id": "1.0",
                           "outcome": "succeeded", "result": bad_result, "receipt": "r1"}
                     with self.assertRaises(ValueError):
-                        cli.execute_db(db, op, 2)
-                    view = cli.execute_db(db)
+                        cli._execute_db(db, op, 2)
+                    view = cli._execute_db(db)
                     self.assertEqual(view["revision"], 2)
                     self.assertEqual(view["unassimilated"], [])
                 finally:
@@ -2045,12 +2059,12 @@ class ContractTests(unittest.TestCase):
         with self.subTest(path="execute_db"):
             db = sqlite3.connect(":memory:")
             try:
-                cli.initialize_db(db, cli.Machine(prog, "run1"))
+                cli._initialize_db(db, cli.Machine(prog, "run1"))
                 with self.assertRaises(ValueError):
-                    cli.execute_db(db, {"op": "admit-scope",
+                    cli._execute_db(db, {"op": "admit-scope",
                                         "scope": {"origin": "https://x", "workspace": "\ud800",
                                                   "project": "p"}}, 0)
-                self.assertEqual(cli.execute_db(db)["revision"], 0)
+                self.assertEqual(cli._execute_db(db)["revision"], 0)
             finally:
                 db.close()
 
@@ -2060,7 +2074,7 @@ class ContractTests(unittest.TestCase):
                 machine = cli.Machine(prog, "run1")
                 machine.program = {**prog, "extra": 0.5}
                 with self.assertRaises(ValueError):
-                    cli.initialize_db(db, machine)
+                    cli._initialize_db(db, machine)
                 tables = db.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall()
                 self.assertEqual(tables, [])
             finally:
@@ -2070,19 +2084,19 @@ class ContractTests(unittest.TestCase):
             db = sqlite3.connect(":memory:")
             try:
                 p_cat = self.cat_program("calibrate.binary", {"cases": []})
-                run = cli.initialize_db(db, cli.Machine(p_cat, "run1"))["run"]
-                cli.execute_db(db, START, 0)
-                cli.execute_db(db, {"op": "claim", "id": "1.0",
+                run = cli._initialize_db(db, cli.Machine(p_cat, "run1"))["run"]
+                cli._execute_db(db, START, 0)
+                cli._execute_db(db, {"op": "claim", "id": "1.0",
                                     "binding": {"effect": "local", "scope": None, "authorization": None}}, 1)
                 env_json = cli.encode({"operation": "calibrate.binary", "status": "ok", "data": {"counts": {}}})
                 rid = cli.stage(db, {"op": "cat-observe", "run": run, "id": "1.0",
                                      "receipt": "r1", "envelope_json": env_json}, 2)
                 bad_interp = {"contract": cli.INTERPRETATION_CONTRACT,
-                              "envelope_sha256": cli.evidence_ref(env_json)["sha256"],
+                              "envelope_sha256": cli._evidence_ref(env_json)["sha256"],
                               "bad": 0.5}
-                with patch.object(cli, "derive_interpretation", return_value=bad_interp):
+                with patch.object(cli, "_derive_interpretation", return_value=bad_interp):
                     with self.assertRaisesRegex(ValueError, f"receipt {rid} remains pending"):
-                        cli.assimilate_db(db, through=rid)
+                        cli._assimilate_db(db, through=rid)
                 self.assertEqual([e["id"] for e in cli.pending_receipts(db)], [rid])
             finally:
                 db.close()
@@ -2095,7 +2109,7 @@ class ContractTests(unittest.TestCase):
                            ("tuple", (1, 2)), ("surrogate_pair", "\ud800\udc00"),
                            ("surrogate_pair_key", {"\ud800\udc00": 1})):
             with self.subTest(case=label), self.assertRaises(ValueError):
-                cli.encode_admitted(bad)
+                cli._encode_admitted(bad)
 
         # prepare_cat_cafe rejects non-string dict keys in authorization['arguments'].
         req = {"type": "Research", "key": "Research:1", "operation": "jobs.submit",
@@ -2118,7 +2132,7 @@ class ContractTests(unittest.TestCase):
             {"origin": "https://example.invalid", "workspace": "w", "project": "a/b"},
         ):
             with self.subTest(scope=bad_scope), self.assertRaises(ValueError):
-                cli.validate_scope(bad_scope)
+                cli._validate_scope(bad_scope)
 
         # 3. derive_interpretation enforces 640-digit / 128-level capture bounds independently of int_max_str_digits.
         if hasattr(sys, "set_int_max_str_digits"):
@@ -2151,7 +2165,7 @@ class ContractTests(unittest.TestCase):
         item = {"request": {"operation": "jobs.get", "arguments": {"job_id": "j"}},
                 "binding": {"effect": "read", "scope": SCOPE, "authorization": None}}
         op_obs = {"op": "cat-observe", "envelope_json": bad_env}
-        interp = cli.derive_interpretation(op_obs, item, cat_module=self.cat, retain_reason="unsafe")
+        interp = cli._derive_interpretation(op_obs, item, cat_module=self.cat, retain_reason="unsafe")
         res, _ = cli.cat_observation(item, bad_env, interp)
         self.assertEqual(res["error"], "CAT Cafe capture integrity mismatch")
         self.assertEqual(res.get("projection_rejected"), "capture integrity mismatch")
@@ -2164,7 +2178,7 @@ class ContractTests(unittest.TestCase):
                         "status": "failed",
                         "capture": {"bytes": True, "sha256": 10**25, "complete": "no", "http_status": 2**63}}),
             {"contract": cli.INTERPRETATION_CONTRACT,
-             "envelope_sha256": cli.evidence_ref(cli.encode({
+             "envelope_sha256": cli._evidence_ref(cli.encode({
                  "operation": "traces.get", "scope": {"workspace": "w", "project": "p"},
                  "status": "failed",
                  "capture": {"bytes": True, "sha256": 10**25, "complete": "no", "http_status": 2**63}}))["sha256"]})
@@ -2185,24 +2199,24 @@ class ContractTests(unittest.TestCase):
                     raise OSError("disk full")
             with patch.object(cli.os, "fdopen", side_effect=lambda fd, mode: FailingWriter(fd)):
                 with self.assertRaises(OSError):
-                    cli.write_private(out_path, {"a": 1})
+                    cli._write_private(out_path, {"a": 1})
             self.assertFalse(out_path.exists())
 
         # 7. stage() validates dict/str op as ValueError; execute_db enforces expected_run on receipts and inspect.
         db = sqlite3.connect(":memory:")
         try:
-            cli.initialize_db(db, cli.Machine(prog, "run_actual"))
+            cli._initialize_db(db, cli.Machine(prog, "run_actual"))
             for bad_op in ({}, None, [], {"op": []}):
                 with self.assertRaises(ValueError):
                     cli.stage(db, bad_op, 0)
             with self.assertRaises(ValueError):
-                cli.execute_db(db, {"op": []}, 0)
+                cli._execute_db(db, {"op": []}, 0)
             with self.assertRaisesRegex(ValueError, "run identity changed"):
-                cli.execute_db(db, expected_run="run_other")
-            cli.execute_db(db, START, 0)
-            cli.execute_db(db, {"op": "claim", "id": "1.0"}, 1)
+                cli._execute_db(db, expected_run="run_other")
+            cli._execute_db(db, START, 0)
+            cli._execute_db(db, {"op": "claim", "id": "1.0"}, 1)
             with self.assertRaisesRegex(ValueError, "run identity changed"):
-                cli.execute_db(db, {"op": "resolve", "run": "run_actual", "id": "1.0",
+                cli._execute_db(db, {"op": "resolve", "run": "run_actual", "id": "1.0",
                                     "outcome": "succeeded", "result": {}, "receipt": "r1"},
                                2, expected_run="run_other")
         finally:
@@ -2267,19 +2281,19 @@ class ContractTests(unittest.TestCase):
         # retain_reason with lone surrogate raises ValueError (not UnicodeEncodeError).
         db = sqlite3.connect(":memory:")
         try:
-            cli.initialize_db(db, cli.Machine(prog, "fixed"))
-            cli.execute_db(db, START, 0)
-            cli.execute_db(db, {"op": "claim", "id": "1.0"}, 1)
+            cli._initialize_db(db, cli.Machine(prog, "fixed"))
+            cli._execute_db(db, START, 0)
+            cli._execute_db(db, {"op": "claim", "id": "1.0"}, 1)
             rid = cli.stage(db, {"op": "resolve", "run": "fixed", "id": "1.0",
                                  "outcome": "succeeded", "result": "{}", "receipt": "r1"}, 2)
             with self.assertRaises(ValueError):
-                cli.assimilate_db(db, retain_reason="bad\udcffreason", receipt_id=rid)
+                cli._assimilate_db(db, retain_reason="bad\udcffreason", receipt_id=rid)
             # show_db, revision, and through require exact int (no bool/float/str coercion).
             for bad_id in (True, 1.0, "1", 0):
                 with self.assertRaises(ValueError):
-                    cli.show_db(db, receipt_id=bad_id)
+                    cli._show_db(db, receipt_id=bad_id)
                 with self.assertRaises(ValueError):
-                    cli.assimilate_db(db, through=bad_id)
+                    cli._assimilate_db(db, through=bad_id)
             for bad_rev in (2.0, True, "2"):
                 with self.assertRaises(ValueError):
                     cli.stage(db, {"op": "resolve", "run": "fixed", "id": "1.0",
@@ -2301,7 +2315,7 @@ class ContractTests(unittest.TestCase):
             p_trace = self.cat_program("traces.get", {"trace_id": "t"})
             raw_big = b'{"trace_id":"t","extra":' + b"9" * 700 + b"}"
             cap = self.cat.Capture(raw_big, True, 200).evidence()
-            for status in (*cli.INTERPRETED, "measurement_mismatch"):
+            for status in (*cli._INTERPRETED, "measurement_mismatch"):
                 env_json = cli.encode({"operation": "traces.get", "scope": {"workspace": "w", "project": "p"},
                                        "status": status, "capture": cap})
                 tr = [START,
@@ -2342,8 +2356,8 @@ class ContractTests(unittest.TestCase):
                         {"contract": cli.INTERPRETATION_CONTRACT, "tags": (1, 2)},
                         {"contract": cli.INTERPRETATION_CONTRACT, "nums": {10: "a", 2: "b"}}):
             with self.assertRaises((ValueError, TypeError)):
-                cli.derive_interpretation(op_obs, item, CustomCat(bad_dec))
-        forged = cli.derive_interpretation(
+                cli._derive_interpretation(op_obs, item, CustomCat(bad_dec))
+        forged = cli._derive_interpretation(
             op_obs, item,
             CustomCat({"contract": cli.INTERPRETATION_CONTRACT, "expected_interpreter_sha256": "f" * 64}, mutate_args=True))
         self.assertNotIn("expected_interpreter_sha256", forged)
@@ -2359,20 +2373,20 @@ class ContractTests(unittest.TestCase):
         acq_env = cli.encode({"operation": "traces.get", "scope": {"workspace": "w", "project": "p"},
                               "status": "acquired", "data": {"trace_id": "t"}, "error": "stale error"})
         acq_op = {**op_obs, "envelope_json": acq_env}
-        interp_acq = cli.derive_interpretation(acq_op, item, self.cat)
+        interp_acq = cli._derive_interpretation(acq_op, item, self.cat)
         res_acq, sum_acq = cli.cat_observation(item, acq_env, interp_acq)
         self.assertNotIn("error", res_acq)
         self.assertNotIn("error", sum_acq)
         pos_env = cli.encode({"operation": "traces.get", "scope": {"workspace": "w", "project": "p"},
                               "status": "ok", "data": {"trace_id": "t"}, "error": "extraneous error"})
         pos_op = {**op_obs, "envelope_json": pos_env}
-        interp_pos = cli.derive_interpretation(pos_op, item, self.cat)
+        interp_pos = cli._derive_interpretation(pos_op, item, self.cat)
         res_pos, sum_pos = cli.cat_observation(item, pos_env, interp_pos)
         self.assertNotIn("error", res_pos)
         self.assertNotIn("error", sum_pos)
         fail_env = cli.encode({"operation": "traces.get", "scope": {"workspace": "w", "project": "p"},
                                "status": "failed", "error": "real failure"})
-        interp_fail = cli.derive_interpretation({**op_obs, "envelope_json": fail_env}, item, self.cat)
+        interp_fail = cli._derive_interpretation({**op_obs, "envelope_json": fail_env}, item, self.cat)
         _, sum_fail = cli.cat_observation(item, fail_env, interp_fail)
         self.assertEqual(sum_fail["error"], "real failure")
 
@@ -2390,7 +2404,7 @@ class ContractTests(unittest.TestCase):
             __gamelan_source_sha256__ = "b" * 64
             def admit_observation(self, env, args, effect):
                 return {"contract": cli.INTERPRETATION_CONTRACT, "observed_status": "ok", "retained": False}
-        interp = cli.derive_interpretation(op_obs, item, ForgedRetained())
+        interp = cli._derive_interpretation(op_obs, item, ForgedRetained())
         self.assertNotIn("retained", interp)
         res, _ = cli.cat_observation(item, env_ok, interp)
         self.assertEqual(res["status"], "ok")
@@ -2404,14 +2418,14 @@ class ContractTests(unittest.TestCase):
         cap_big = self.cat.Capture(raw_big, True, 200).evidence()
         env_att = cli.encode({"operation": "traces.get", "scope": {"workspace": "w", "project": "p"},
                               "status": "ok", "capture": cap_big})
-        d_att = cli.derive_interpretation({**op_obs, "envelope_json": env_att}, item, self.cat)
+        d_att = cli._derive_interpretation({**op_obs, "envelope_json": env_att}, item, self.cat)
         self.assertTrue(d_att["status_inconsistent"])
         self.assertNotIn("projection_rejected", d_att)
         self.assertIn("not established by the response", d_att["status_reason"])
         self.assertIn("interpreter_sha256", d_att)
         env_acq_big = cli.encode({"operation": "traces.get", "scope": {"workspace": "w", "project": "p"},
                                   "status": "acquired", "capture": cap_big})
-        d_acq = cli.derive_interpretation({**op_obs, "envelope_json": env_acq_big}, item, self.cat)
+        d_acq = cli._derive_interpretation({**op_obs, "envelope_json": env_acq_big}, item, self.cat)
         self.assertEqual(d_acq["observed_status"], "failed")
         self.assertNotIn("interpreter_sha256", d_acq)
 
@@ -2473,7 +2487,7 @@ class ContractTests(unittest.TestCase):
             cli.initialize(xp, p)
             with contextlib.closing(cli.open_run(xp)) as db:
                 with self.assertRaisesRegex(ValueError, "unsupported numeric value"):
-                    cli.execute_db(db, {"op": "event", "tag": stim_tag, "data": {"f": 1.5}}, 0)
+                    cli._execute_db(db, {"op": "event", "tag": stim_tag, "data": {"f": 1.5}}, 0)
 
         # 5. Kernel-produced state and emitted request arguments exceeding MAX_NESTING are rejected before commit.
         fold_prog = {
@@ -2548,10 +2562,10 @@ class ContractTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     cli.initialize(blank, p)
                 with self.assertRaises(ValueError):
-                    cli.write_private(blank, {"ok": True})
+                    cli._write_private(blank, {"ok": True})
             out_file = Path(tmp) / "ev.json"
             with patch.object(Path, "absolute", return_value=Path("/tmp/bad-\udce2/ev.json")):
-                written = cli.write_private(out_file, {"ok": True})
+                written = cli._write_private(out_file, {"ok": True})
             cli.decode(cli.encode(written))
 
         # 7. prepare_cat_cafe isolates scope and requires matches_grant callback invocation.
@@ -2660,11 +2674,11 @@ class ContractTests(unittest.TestCase):
         args_128 = {"body": {"trace_id": "t", "x": nested_list(cli.MAX_NESTING - 2)}}  # depth 128
         auth_128 = {"run": "r1", "occurrence": "1.0", "operation": "jobs.submit",
                     "scope": dict(SCOPE), "arguments": args_128}
-        cli.admit_authorization(auth_128)
+        cli._admit_authorization(auth_128)
         args_129 = {"body": {"trace_id": "t", "x": nested_list(cli.MAX_NESTING - 1)}}  # depth 129
         auth_129 = {**auth_128, "arguments": args_129}
         with self.assertRaisesRegex(ValueError, "nested deeper"):
-            cli.admit_authorization(auth_129)
+            cli._admit_authorization(auth_129)
         raw_job = b'{"id":"j1","status":"pending"}'
         with self.remote(return_value=self.cat.Capture(raw_job, True, 200)) as (path, _):
             # Emit arguments via arguments_json so the program itself stays shallow.
@@ -2719,7 +2733,7 @@ class ContractTests(unittest.TestCase):
                               "summary": SpyVal("obs-summary", log_pub)}],
             "late_observations": [{"receipt": "l1", "result": SpyVal("late-kept", log_pub)}],
         }
-        pub = cli.public(rec_obj)
+        pub = cli._public(rec_obj)
         self.assertEqual(pub["result"], "summary")
         self.assertEqual(log_pub, ["summary", "obs-summary", "late-kept"])
         log_full = []
@@ -2730,7 +2744,7 @@ class ContractTests(unittest.TestCase):
             "observations": [{"receipt": "o1", "result": SpyVal("obs-result", log_full)}],
             "late_observations": [{"receipt": "l1", "result": SpyVal("late-result", log_full)}],
         }
-        cli.full(rec_full)
+        cli._full(rec_full)
         self.assertEqual(log_full, ["top-result", "obs-result", "late-result"])
 
         # 4. prepare_cat_cafe validates describe() shape & CAT_EFFECTS match and escapes ContractError surrogates.
@@ -2827,11 +2841,11 @@ class ContractTests(unittest.TestCase):
         op_obs = {"op": "cat-observe", "run": "r1", "id": "1.0", "receipt": "rc1", "envelope_json": env_ok}
         for bad_rr in ("", "   ", "bad \ud800", 123, StrSub("ok")):
             with self.assertRaisesRegex(ValueError, "invalid retention reason"):
-                cli.derive_interpretation(op_obs, item, None, retain_reason=bad_rr)
+                cli._derive_interpretation(op_obs, item, None, retain_reason=bad_rr)
 
         # 10. cat_observation validates projection_rejected, observed_error, and status_reason are str.
         base_interp = {"contract": cli.INTERPRETATION_CONTRACT,
-                       "envelope_sha256": cli.evidence_ref(env_ok)["sha256"],
+                       "envelope_sha256": cli._evidence_ref(env_ok)["sha256"],
                        "observed_status": "ok"}
         for field in ("projection_rejected", "observed_error", "status_reason"):
             for bad_val in (123, None, [], {}, False):
@@ -2857,11 +2871,11 @@ class ContractTests(unittest.TestCase):
         bad_op = {"op": "cat-observe", "run": "r1", "id": "1.0", "receipt": "rc", "envelope_json": bad_env}
         for bad_rr in ("", "   ", "bad \ud800", 123, StrSub("ok")):
             with self.assertRaisesRegex(ValueError, "invalid retention reason"):
-                cli.derive_interpretation(bad_op, item_unpinned, None, retain_reason=bad_rr)
+                cli._derive_interpretation(bad_op, item_unpinned, None, retain_reason=bad_rr)
             with self.assertRaisesRegex(ValueError, "invalid retention reason"):
-                cli.derive_interpretation({"op": "resolve"}, None, None, retain_reason=bad_rr)
+                cli._derive_interpretation({"op": "resolve"}, None, None, retain_reason=bad_rr)
         # Valid retain_reason preserves capture-integrity precedence over retained.
-        dec_corrupt = cli.derive_interpretation(bad_op, item_unpinned, None, retain_reason="later")
+        dec_corrupt = cli._derive_interpretation(bad_op, item_unpinned, None, retain_reason="later")
         self.assertNotIn("retained", dec_corrupt)
 
         # 2. cat_observation validates interpreter_sha256 and expected_interpreter_sha256 with hex_digest + binding.
@@ -2869,7 +2883,7 @@ class ContractTests(unittest.TestCase):
         env_acq = cli.encode({"operation": "traces.get", "scope": {"workspace": "w", "project": "p"},
                               "status": "acquired", "capture": good_cap})
         base_acq = {"contract": cli.INTERPRETATION_CONTRACT,
-                    "envelope_sha256": cli.evidence_ref(env_acq)["sha256"],
+                    "envelope_sha256": cli._evidence_ref(env_acq)["sha256"],
                     "observed_status": "ok"}
         for bad_sha in (123, None, "not-hex", "A" * 64, ["x"], {"k": 1}, StrSub(pinned_sha)):
             with self.assertRaisesRegex(ValueError, "invalid recorded interpreter digest"):
@@ -2891,7 +2905,7 @@ class ContractTests(unittest.TestCase):
         env_att = cli.encode({"operation": "traces.get", "scope": {"workspace": "w", "project": "p"},
                               "status": "ok", "data": {"trace_id": "t"}})
         base_att = {"contract": cli.INTERPRETATION_CONTRACT,
-                    "envelope_sha256": cli.evidence_ref(env_att)["sha256"]}
+                    "envelope_sha256": cli._evidence_ref(env_att)["sha256"]}
         for bad_flag in (1, 0, "true", None, [], {}):
             with self.assertRaisesRegex(ValueError, "invalid data_from_capture marker"):
                 cli.cat_observation(item_unpinned, env_acq, {**base_acq, "data_from_capture": bad_flag})
@@ -2917,7 +2931,7 @@ class ContractTests(unittest.TestCase):
         env_norm = cli.encode({"operation": "traces.get", "scope": {"workspace": "w", "project": "p"},
                                "status": "unverified_measurement", "data": {"trace_id": "t"}})
         base_norm = {"contract": cli.INTERPRETATION_CONTRACT,
-                     "envelope_sha256": cli.evidence_ref(env_norm)["sha256"],
+                     "envelope_sha256": cli._evidence_ref(env_norm)["sha256"],
                      "interpreter_sha256": "b" * 64}
         for target_env, target_base, good_proj, good_src in (
             (env_acq, base_meas, {"source": "capture", "capture_sha256": good_cap["sha256"]}, "capture"),
@@ -2926,7 +2940,7 @@ class ContractTests(unittest.TestCase):
             _, summ = cli.cat_observation(item_unpinned, target_env,
                                           {**target_base, "measurement_projection": good_proj})
             self.assertEqual(summ["measurement_projection"]["source"], good_src)
-        direct_sum = cli.cat_summary(
+        direct_sum = cli._cat_summary(
             {"status": "ok", "envelope_json": env_acq, "data_projected": False,
              "scope": SCOPE, "interpretation": {"contract": cli.INTERPRETATION_CONTRACT, "sha256": "0" * 64},
              "measurement_projection": {"source": {"nested": [1, 2]}}},
@@ -2994,16 +3008,16 @@ class ContractTests(unittest.TestCase):
         p_ws = cli.read(ROOT / "assets" / "two-researchers.json")
         db_ws = sqlite3.connect(":memory:")
         try:
-            cli.initialize_db(db_ws, cli.Machine(p_ws, "r-ws"))
-            cli.execute_db(db_ws, {"op": "event", "tag": "Start", "data": {"topic": "t"}}, 0)
-            cli.execute_db(db_ws, {"op": "claim", "id": "1.0"}, 1)
+            cli._initialize_db(db_ws, cli.Machine(p_ws, "r-ws"))
+            cli._execute_db(db_ws, {"op": "event", "tag": "Start", "data": {"topic": "t"}}, 0)
+            cli._execute_db(db_ws, {"op": "claim", "id": "1.0"}, 1)
             real_apply = cli.Machine.apply
             def ws_boom(machine, op, rejection=None, interpretation=None):
                 if op.get("op") == "resolve" and rejection is None:
                     raise RuntimeError("   \t\n  ")
                 return real_apply(machine, op, rejection, interpretation)
             with patch.object(cli.Machine, "apply", ws_boom):
-                out = cli.execute_db(db_ws, {"op": "resolve", "run": "r-ws", "id": "1.0",
+                out = cli._execute_db(db_ws, {"op": "resolve", "run": "r-ws", "id": "1.0",
                                              "receipt": "rc-ws", "outcome": "succeeded",
                                              "result": {"summary": "s", "sources": []}}, 2)
             self.assertEqual(out["status"], "faulted")
@@ -3027,8 +3041,8 @@ class ContractTests(unittest.TestCase):
             conn = sqlite3.connect(null_db_path)
             try:
                 p_null = self.cat_program("traces.get", {"trace_id": "t"})
-                cli.initialize_db(conn, cli.Machine(p_null, None))
-                cli.execute_db(conn, START, 0)
+                cli._initialize_db(conn, cli.Machine(p_null, None))
+                cli._execute_db(conn, START, 0)
             finally:
                 conn.close()
             with self.assertRaisesRegex(ValueError, "nonblank run identity"):
@@ -3052,7 +3066,7 @@ class ContractTests(unittest.TestCase):
         env_acq = cli.encode({"operation": "traces.get", "scope": {"workspace": "w", "project": "p"},
                               "status": "acquired", "capture": good_cap})
         base_acq = {"contract": cli.INTERPRETATION_CONTRACT,
-                    "envelope_sha256": cli.evidence_ref(env_acq)["sha256"],
+                    "envelope_sha256": cli._evidence_ref(env_acq)["sha256"],
                     "observed_status": "ok", "data_from_capture": True,
                     "interpreter_sha256": "b" * 64}
         with self.assertRaisesRegex(ValueError, "omits pinned expected interpreter digest"):
@@ -3082,7 +3096,7 @@ class ContractTests(unittest.TestCase):
         env_null = cli.encode({"operation": "evaluators.list", "scope": {"workspace": "w", "project": "p"},
                                "status": "acquired", "capture": null_cap})
         base_null = {"contract": cli.INTERPRETATION_CONTRACT,
-                     "envelope_sha256": cli.evidence_ref(env_null)["sha256"],
+                     "envelope_sha256": cli._evidence_ref(env_null)["sha256"],
                      "interpreter_sha256": "b" * 64}
         with self.assertRaisesRegex(ValueError, "invalid collection_encoding marker"):
             cli.cat_observation(eval_item, env_null,
@@ -3096,7 +3110,7 @@ class ContractTests(unittest.TestCase):
             cli.cat_observation(eval_item, env_null,
                                 {**base_null, "observed_status": "failed", "observed_error": "boom",
                                  "data_from_capture": True, "collection_encoding": "null"})
-        with patch.object(cli, "exact_projection", return_value=None):
+        with patch.object(cli, "_exact_projection", return_value=None):
             with self.assertRaisesRegex(ValueError, "collection interpretation differs from retained data"):
                 cli.cat_observation(eval_item, env_null,
                                     {**base_null, "observed_status": "ok",
@@ -3124,10 +3138,10 @@ class ContractTests(unittest.TestCase):
             db_ce = sqlite3.connect(":memory:")
             try:
                 pe = self.cat_program("evaluators.list", {})
-                cli.initialize_db(db_ce, cli.Machine(pe, "r-ce"))
-                cli.execute_db(db_ce, START, 0)
-                cli.execute_db(db_ce, {"op": "claim", "id": "1.0", "binding": eval_item["binding"]}, 1)
-                out_ce = cli.execute_db(db_ce, {"op": "cat-observe", "run": "r-ce", "id": "1.0",
+                cli._initialize_db(db_ce, cli.Machine(pe, "r-ce"))
+                cli._execute_db(db_ce, START, 0)
+                cli._execute_db(db_ce, {"op": "claim", "id": "1.0", "binding": eval_item["binding"]}, 1)
+                out_ce = cli._execute_db(db_ce, {"op": "cat-observe", "run": "r-ce", "id": "1.0",
                                                 "receipt": "rc-ce", "envelope_json": env_null},
                                         2, cat_module=BadEncCat(bad_payload))
                 self.assertEqual(out_ce["status"], "observation_retained")
@@ -3250,11 +3264,11 @@ class ContractTests(unittest.TestCase):
                 path = Path(tmp) / "run.db"
                 cli.initialize(path, prog_eval)
                 with contextlib.closing(cli.open_run(path)) as db:
-                    run_id = cli.reconstruct(db).run
-                    cli.execute_db(db, START, 0)
-                    cli.execute_db(db, {"op": "claim", "id": "1.0",
+                    run_id = cli._reconstruct(db).run
+                    cli._execute_db(db, START, 0)
+                    cli._execute_db(db, {"op": "claim", "id": "1.0",
                                         "binding": {"effect": "read", "scope": SCOPE, "authorization": None}}, 1)
-                    out = cli.execute_db(db, {"op": "cat-observe", "run": run_id, "id": "1.0",
+                    out = cli._execute_db(db, {"op": "cat-observe", "run": run_id, "id": "1.0",
                                               "receipt": "rc1", "envelope_json": env_200_null},
                                          2, cat_module=CustomCat(payload))
                     self.assertEqual(out["status"], "observation_retained")
@@ -3271,7 +3285,7 @@ class ContractTests(unittest.TestCase):
             env_bad = cli.encode({"operation": "evaluators.list", "scope": {"workspace": "w", "project": "p"},
                                   "status": "acquired", "capture": cap_bad})
             interp = {"contract": cli.INTERPRETATION_CONTRACT,
-                      "envelope_sha256": cli.evidence_ref(env_bad)["sha256"],
+                      "envelope_sha256": cli._evidence_ref(env_bad)["sha256"],
                       "interpreter_sha256": "b" * 64,
                       "observed_status": "ok", "data_from_capture": True, "collection_encoding": "null"}
             with self.assertRaisesRegex(ValueError, "recorded data lacks a verified capture"):
@@ -3279,14 +3293,14 @@ class ContractTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "positive status lacks a verified complete 2xx capture"):
                 cli.cat_observation(eval_item, env_bad,
                                     {"contract": cli.INTERPRETATION_CONTRACT,
-                                     "envelope_sha256": cli.evidence_ref(env_bad)["sha256"],
+                                     "envelope_sha256": cli._evidence_ref(env_bad)["sha256"],
                                      "interpreter_sha256": "b" * 64, "observed_status": "ok"})
         env_att_eval = cli.encode({"operation": "evaluators.list", "scope": {"workspace": "w", "project": "p"},
                                    "status": "ok", "data": []})
         with self.assertRaisesRegex(ValueError, "data_from_capture requires an acquired observation"):
             cli.cat_observation(eval_item, env_att_eval,
                                 {"contract": cli.INTERPRETATION_CONTRACT,
-                                 "envelope_sha256": cli.evidence_ref(env_att_eval)["sha256"],
+                                 "envelope_sha256": cli._evidence_ref(env_att_eval)["sha256"],
                                  "interpreter_sha256": "b" * 64, "data_from_capture": True})
         eff_item = {"id": "1.0",
                     "request": {"type": "cat", "key": "cat:j", "operation": "jobs.submit",
@@ -3297,7 +3311,7 @@ class ContractTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "rejected observation cannot carry response evidence"):
             cli.cat_observation(eff_item, env_rej_data,
                                 {"contract": cli.INTERPRETATION_CONTRACT,
-                                 "envelope_sha256": cli.evidence_ref(env_rej_data)["sha256"],
+                                 "envelope_sha256": cli._evidence_ref(env_rej_data)["sha256"],
                                  "interpreter_sha256": "b" * 64})
 
         # 3. measurement_projection enforces capture custody/sha256, status+data eligibility, and mutual exclusion.
@@ -3309,7 +3323,7 @@ class ContractTests(unittest.TestCase):
         env_job_acq = cli.encode({"operation": "jobs.get", "scope": {"workspace": "w", "project": "p"},
                                   "status": "acquired", "capture": cap_job})
         base_job = {"contract": cli.INTERPRETATION_CONTRACT,
-                    "envelope_sha256": cli.evidence_ref(env_job_acq)["sha256"],
+                    "envelope_sha256": cli._evidence_ref(env_job_acq)["sha256"],
                     "interpreter_sha256": "b" * 64}
         for bad_interp, pat in (
             ({**base_job, "observed_status": "inconclusive", "data_from_capture": True,
@@ -3343,7 +3357,7 @@ class ContractTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "requires matching verified complete 2xx capture"):
             cli.cat_observation(job_item, env_job_att,
                                 {"contract": cli.INTERPRETATION_CONTRACT,
-                                 "envelope_sha256": cli.evidence_ref(env_job_att)["sha256"],
+                                 "envelope_sha256": cli._evidence_ref(env_job_att)["sha256"],
                                  "interpreter_sha256": "b" * 64,
                                  "measurement_projection": {"source": "capture", "capture_sha256": "0" * 64}})
 
@@ -3351,18 +3365,18 @@ class ContractTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "omits interpreter digest"):
             cli.cat_observation(eval_item, env_200_null,
                                 {"contract": cli.INTERPRETATION_CONTRACT,
-                                 "envelope_sha256": cli.evidence_ref(env_200_null)["sha256"],
+                                 "envelope_sha256": cli._evidence_ref(env_200_null)["sha256"],
                                  "observed_status": "ok", "data_from_capture": True})
         env_rej_clean = cli.encode({"operation": "jobs.submit", "scope": {"workspace": "w", "project": "p"},
                                     "status": "rejected"})
         with self.assertRaisesRegex(ValueError, "omits interpreter digest"):
             cli.cat_observation(eff_item, env_rej_clean,
                                 {"contract": cli.INTERPRETATION_CONTRACT,
-                                 "envelope_sha256": cli.evidence_ref(env_rej_clean)["sha256"]})
+                                 "envelope_sha256": cli._evidence_ref(env_rej_clean)["sha256"]})
         # Local structural-bound rejection (status=failed) still allowed without interpreter_sha256.
         res_fail, _ = cli.cat_observation(eval_item, env_200_null,
                                           {"contract": cli.INTERPRETATION_CONTRACT,
-                                           "envelope_sha256": cli.evidence_ref(env_200_null)["sha256"],
+                                           "envelope_sha256": cli._evidence_ref(env_200_null)["sha256"],
                                            "observed_status": "failed", "observed_error": "structural bound"})
         self.assertEqual(res_fail["status"], "failed")
 
@@ -3373,7 +3387,7 @@ class ContractTests(unittest.TestCase):
                      "binding": {"effect": "read", "scope": SCOPE, "authorization": None}})
         op_ret = {"op": "cat-observe", "run": "r-ret", "id": "1.0",
                   "receipt": "rc-ret", "envelope_json": env_att_eval}
-        interp_ret = cli.derive_interpretation(op_ret, m_ret.show("1.0"), retain_reason="unavailable")
+        interp_ret = cli._derive_interpretation(op_ret, m_ret.show("1.0"), retain_reason="unavailable")
         with self.assertRaisesRegex(ValueError, "retained interpretation requires a rejection reason"):
             m_ret.apply(op_ret, interpretation=interp_ret)
         vw_ret = m_ret.apply(op_ret, rejection="unavailable", interpretation=interp_ret)
@@ -3386,13 +3400,13 @@ class ContractTests(unittest.TestCase):
         m_step.apply(START)
         with contextlib.closing(sqlite3.connect(":memory:")) as mem_db:
             with self.assertRaisesRegex(ValueError, "unstepped initial machine"):
-                cli.initialize_db(mem_db, m_step)
+                cli._initialize_db(mem_db, m_step)
         m_fold = cli.Machine(prog_eval, "r-fold")
         m_fold.fold("Start", {})
         self.assertEqual(m_fold.revision, 0)
         with contextlib.closing(sqlite3.connect(":memory:")) as mem_db:
             with self.assertRaisesRegex(ValueError, "unstepped initial machine"):
-                cli.initialize_db(mem_db, m_fold)
+                cli._initialize_db(mem_db, m_fold)
 
     def test_epoch8_regressions(self):
         import types
@@ -3425,7 +3439,7 @@ class ContractTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "positive status requires decoded response data"):
                 cli.cat_observation(item, env, {
                     "contract": cli.INTERPRETATION_CONTRACT,
-                    "envelope_sha256": cli.evidence_ref(env)["sha256"],
+                    "envelope_sha256": cli._evidence_ref(env)["sha256"],
                     "interpreter_sha256": sha_interp,
                     **extra,
                 })
@@ -3437,7 +3451,7 @@ class ContractTests(unittest.TestCase):
                      "binding": {"effect": "read", "scope": SCOPE, "authorization": None}}
         res_null, _ = cli.cat_observation(item_list, env_null, {
             "contract": cli.INTERPRETATION_CONTRACT,
-            "envelope_sha256": cli.evidence_ref(env_null)["sha256"],
+            "envelope_sha256": cli._evidence_ref(env_null)["sha256"],
             "interpreter_sha256": sha_interp,
             "collection_encoding": "null",
         })
@@ -3457,7 +3471,7 @@ class ContractTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "captured observation requires capture measurement_projection"):
             cli.cat_observation(job_item, env_job_cap, {
                 "contract": cli.INTERPRETATION_CONTRACT,
-                "envelope_sha256": cli.evidence_ref(env_job_cap)["sha256"],
+                "envelope_sha256": cli._evidence_ref(env_job_cap)["sha256"],
                 "interpreter_sha256": sha_interp,
                 "observed_status": "unverified_measurement",
                 "data_from_capture": True,
@@ -3469,7 +3483,7 @@ class ContractTests(unittest.TestCase):
         env_att_ok = cli.encode({"operation": "traces.get", "scope": {"workspace": "w", "project": "p"},
                                  "status": "ok", "data": {"trace_id": "t"}})
         base_att = {"contract": cli.INTERPRETATION_CONTRACT,
-                    "envelope_sha256": cli.evidence_ref(env_att_ok)["sha256"],
+                    "envelope_sha256": cli._evidence_ref(env_att_ok)["sha256"],
                     "interpreter_sha256": sha_interp}
         for bad_att, pat in (
             ({**base_att, "observed_status": "failed"}, "require an acquired observation"),
@@ -3490,7 +3504,7 @@ class ContractTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "interpreted positive status cannot carry observed_error"):
             cli.cat_observation(item, env_acq_ok, {
                 "contract": cli.INTERPRETATION_CONTRACT,
-                "envelope_sha256": cli.evidence_ref(env_acq_ok)["sha256"],
+                "envelope_sha256": cli._evidence_ref(env_acq_ok)["sha256"],
                 "interpreter_sha256": sha_interp,
                 "observed_status": "ok",
                 "data_from_capture": True,
@@ -3498,7 +3512,7 @@ class ContractTests(unittest.TestCase):
             })
         res_mm, _ = cli.cat_observation(item, env_acq_ok, {
             "contract": cli.INTERPRETATION_CONTRACT,
-            "envelope_sha256": cli.evidence_ref(env_acq_ok)["sha256"],
+            "envelope_sha256": cli._evidence_ref(env_acq_ok)["sha256"],
             "interpreter_sha256": sha_interp,
             "observed_status": "measurement_mismatch",
             "data_from_capture": True,
@@ -3550,7 +3564,7 @@ class ContractTests(unittest.TestCase):
         good_cap = self.cat.Capture(raw_ok, True, 200).evidence()
         env_ok = cli.encode({"operation": "traces.get", "scope": {"workspace": "w", "project": "p"},
                              "status": "ok", "data": {"trace_id": "t"}})
-        env_sha = cli.evidence_ref(env_ok)["sha256"]
+        env_sha = cli._evidence_ref(env_ok)["sha256"]
 
         # 1. cat_observation and capture_integrity require exact built-in dict/str types.
         with self.assertRaisesRegex(ValueError, "does not identify the receipt"):
@@ -3565,14 +3579,14 @@ class ContractTests(unittest.TestCase):
                 "envelope_sha256": env_sha,
                 "interpreter_sha256": sha_interp,
             }))
-        self.assertFalse(cli.capture_integrity({"capture": {
+        self.assertFalse(cli._capture_integrity({"capture": {
             "encoding": ANY, "body": good_cap["body"], "bytes": good_cap["bytes"],
             "sha256": ANY, "complete": True,
         }}))
-        self.assertFalse(cli.capture_integrity(DictSub({"capture": good_cap})))
-        self.assertFalse(cli.capture_integrity({"capture": DictSub(good_cap)}))
+        self.assertFalse(cli._capture_integrity(DictSub({"capture": good_cap})))
+        self.assertFalse(cli._capture_integrity({"capture": DictSub(good_cap)}))
         with self.assertRaises(ValueError):
-            cli.validate_binding({"effect": "write", "scope": SCOPE,
+            cli._validate_binding({"effect": "write", "scope": SCOPE,
                                   "authorization": EvilEqStr("0" * 64)})
 
         # 2. prepare_cat_cafe validates INTERPRETATION_CONTRACT and matches_grant exact types.
@@ -3609,7 +3623,7 @@ class ContractTests(unittest.TestCase):
                                  "arguments": {"job_id": "j"}},
                      "binding": {"effect": "read", "scope": SCOPE, "authorization": None}}
         base_meas = {"contract": cli.INTERPRETATION_CONTRACT,
-                     "envelope_sha256": cli.evidence_ref(env_meas)["sha256"],
+                     "envelope_sha256": cli._evidence_ref(env_meas)["sha256"],
                      "interpreter_sha256": sha_interp}
         with self.assertRaisesRegex(ValueError, "measurement_projection or projection_rejected"):
             cli.cat_observation(item_meas, env_meas, base_meas)
@@ -3628,7 +3642,7 @@ class ContractTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, pat):
                 cli.cat_observation(item, env_bad, {
                     "contract": cli.INTERPRETATION_CONTRACT,
-                    "envelope_sha256": cli.evidence_ref(env_bad)["sha256"],
+                    "envelope_sha256": cli._evidence_ref(env_bad)["sha256"],
                     "interpreter_sha256": sha_interp,
                     "expected_interpreter_sha256": sha_interp,
                 })
@@ -3701,7 +3715,7 @@ class ContractTests(unittest.TestCase):
                      "binding": {"effect": "read", "scope": dict(SCOPE), "authorization": None,
                                  "interpreter_sha256": sha_interp}}
         base_meas = {"contract": cli.INTERPRETATION_CONTRACT,
-                     "envelope_sha256": cli.evidence_ref(env_meas)["sha256"],
+                     "envelope_sha256": cli._evidence_ref(env_meas)["sha256"],
                      "interpreter_sha256": sha_interp,
                      "expected_interpreter_sha256": sha_interp,
                      "observed_status": "unverified_measurement",
@@ -3724,15 +3738,15 @@ class ContractTests(unittest.TestCase):
         cap_list = self.cat.Capture(b"[1,2]", True, 200).evidence()
         cap_obj = self.cat.Capture(b'{"1":2}', True, 200).evidence()
         cap_astral = self.cat.Capture('"\U0001f600"'.encode("utf-8"), True, 200).evidence()
-        self.assertFalse(cli.capture_integrity({"capture": cap_list, "data": (1, 2)}))
-        self.assertFalse(cli.capture_integrity({"capture": cap_obj, "data": {1: 2}}))
-        self.assertFalse(cli.capture_integrity({"capture": cap_astral, "data": "\ud83d\ude00"}))
-        self.assertFalse(cli.capture_integrity({"capture": cap_obj, "data": DictSub({"1": 2})}))
-        self.assertFalse(cli.capture_integrity({"capture": cap_list, "\ud800": 1}))
+        self.assertFalse(cli._capture_integrity({"capture": cap_list, "data": (1, 2)}))
+        self.assertFalse(cli._capture_integrity({"capture": cap_obj, "data": {1: 2}}))
+        self.assertFalse(cli._capture_integrity({"capture": cap_astral, "data": "\ud83d\ude00"}))
+        self.assertFalse(cli._capture_integrity({"capture": cap_obj, "data": DictSub({"1": 2})}))
+        self.assertFalse(cli._capture_integrity({"capture": cap_list, "\ud800": 1}))
         deep = 1
         for _ in range(1300):
             deep = [deep]
-        self.assertFalse(cli.capture_integrity({"capture": self.cat.Capture(b"1", True, 200).evidence(), "data": deep}))
+        self.assertFalse(cli._capture_integrity({"capture": self.cat.Capture(b"1", True, 200).evidence(), "data": deep}))
 
         # 3. Direct cat_observation runs require_admitted on interpretation and unaliases projection & scope.
         cap_sha = self.cat.Capture(b'{"id":"j","status":"completed","scores":[]}', True, 200).evidence()["sha256"]
@@ -3871,7 +3885,7 @@ class ContractTests(unittest.TestCase):
             (env_att, {"retained": "later", "observed_status": "ok"}),
         ):
             payload = {"contract": cli.INTERPRETATION_CONTRACT,
-                       "envelope_sha256": cli.evidence_ref(env_str)["sha256"],
+                       "envelope_sha256": cli._evidence_ref(env_str)["sha256"],
                        **bad_interp}
             with self.subTest(bad_interp=bad_interp), self.assertRaises(ValueError):
                 cli.cat_observation(item_r, env_str, payload)
@@ -3899,7 +3913,7 @@ class ContractTests(unittest.TestCase):
         ):
             with self.subTest(bad_req=type(bad_req.get("arguments_json", bad_req.get("arguments"))).__name__):
                 with self.assertRaises(ValueError):
-                    cli.cat_arguments(bad_req)
+                    cli._cat_arguments(bad_req)
                 with self.assertRaises(ValueError):
                     cli.prepare_cat_cafe(self.cat, "r1", "1.0", bad_req, None)
         with self.assertRaisesRegex(ValueError, "has_explicit_scope"):
@@ -3949,35 +3963,35 @@ class ContractTests(unittest.TestCase):
                         "binding": {"effect": "read", "scope": SCOPE, "authorization": None}}
         for bad_item in (None, {}, {"request": {}, "binding": {}}, bad_item_effect, bad_item_sub):
             with self.assertRaises(ValueError):
-                cli.cat_attribution(bad_item, env_att)
+                cli._cat_attribution(bad_item, env_att)
             with self.assertRaises(ValueError):
-                cli.derive_interpretation({"op": "cat-observe", "envelope_json": env_att}, bad_item, self.cat)
+                cli._derive_interpretation({"op": "cat-observe", "envelope_json": env_att}, bad_item, self.cat)
             with self.assertRaises(ValueError):
                 cli.cat_observation(bad_item, env_att, {
                     "contract": cli.INTERPRETATION_CONTRACT,
-                    "envelope_sha256": cli.evidence_ref(env_att)["sha256"],
+                    "envelope_sha256": cli._evidence_ref(env_att)["sha256"],
                     "interpreter_sha256": sha_a,
                 })
         with self.assertRaises(ValueError):
             cli.invoke_cat_cafe(self.cat, req_eff, None, None,
                                 {"effect": "read", "scope": SCOPE, "authorization": None})
         with self.assertRaises(ValueError):
-            cli.derive_interpretation({"op": StrSub("cat-observe"), "envelope_json": env_att}, item_r, self.cat)
+            cli._derive_interpretation({"op": StrSub("cat-observe"), "envelope_json": env_att}, item_r, self.cat)
         wrong_op_env = cli.encode({"operation": "jobs.get", "scope": {"workspace": "w", "project": "p"},
                                    "status": "failed"})
         with self.assertRaisesRegex(ValueError, "operation mismatch"):
-            cli.derive_interpretation({"op": "cat-observe", "envelope_json": wrong_op_env}, item_r, self.cat)
+            cli._derive_interpretation({"op": "cat-observe", "envelope_json": wrong_op_env}, item_r, self.cat)
 
         # 5. cat_summary() unaliases scope/interpretation and checks exact UTF-8 str/dict on error & capture.
         interp_att = {"contract": cli.INTERPRETATION_CONTRACT,
-                      "envelope_sha256": cli.evidence_ref(env_att)["sha256"],
+                      "envelope_sha256": cli._evidence_ref(env_att)["sha256"],
                       "interpreter_sha256": sha_a}
         res_att, sum_att = cli.cat_observation(item_r, env_att, interp_att)
         sum_att["scope"]["workspace"] = "mutated"
         sum_att["interpretation"]["contract"] = "mutated"
         self.assertEqual(res_att["scope"]["workspace"], "w")
         self.assertEqual(res_att["interpretation"]["contract"], cli.INTERPRETATION_CONTRACT)
-        clean_sum = cli.cat_summary(
+        clean_sum = cli._cat_summary(
             {"status": "failed", "envelope_json": env_att, "data_projected": False,
              "scope": copy.deepcopy(SCOPE), "interpretation": {"contract": cli.INTERPRETATION_CONTRACT, "sha256": sha_a},
              "error": StrSub("sub-err")},
@@ -3985,7 +3999,7 @@ class ContractTests(unittest.TestCase):
         )
         self.assertNotIn("error", clean_sum)
         self.assertNotIn("capture", clean_sum)
-        sur_sum = cli.cat_summary(
+        sur_sum = cli._cat_summary(
             {"status": "failed", "envelope_json": env_att, "data_projected": False,
              "scope": copy.deepcopy(SCOPE), "interpretation": {"contract": cli.INTERPRETATION_CONTRACT, "sha256": sha_a},
              "error": "bad\ud800"},
@@ -4017,11 +4031,11 @@ class ContractTests(unittest.TestCase):
         body = '{"ok":true}'
         dig = hashlib.sha256(body.encode("utf-8")).hexdigest()
         with self.assertRaises(ValueError):
-            cli.checked_receipt(StrSub(body), dig)
+            cli._checked_receipt(StrSub(body), dig)
         with self.assertRaises(ValueError):
-            cli.checked_receipt(body, StrSub(dig))
+            cli._checked_receipt(body, StrSub(dig))
         with self.assertRaises(ValueError):
-            cli.checked_receipt('{"x":"\ud800"}', dig)
+            cli._checked_receipt('{"x":"\ud800"}', dig)
         with tempfile.TemporaryDirectory() as td:
             fp_init = FlipPath(str(Path(td) / "one.db"), str(Path(td) / "two.db"))
             view = cli.initialize(fp_init, self.program)
@@ -4031,11 +4045,11 @@ class ContractTests(unittest.TestCase):
             db = cli.open_run(Path(td) / "one.db")
             try:
                 with self.assertRaises(ValueError):
-                    cli.execute_db(db, START, 0, correlated="false")
+                    cli._execute_db(db, START, 0, correlated="false")
                 with self.assertRaises(ValueError):
-                    cli.execute_db(db, START, 0, expected_run=StrSub(view["run"]))
+                    cli._execute_db(db, START, 0, expected_run=StrSub(view["run"]))
                 with self.assertRaises(ValueError):
-                    cli.execute_db(db, DictSub(START), 0)
+                    cli._execute_db(db, DictSub(START), 0)
                 with self.assertRaises(ValueError):
                     cli.stage(db, {"op": StrSub("resolve")}, 0)
                 with self.assertRaises(ValueError):
@@ -4086,7 +4100,7 @@ class ContractTests(unittest.TestCase):
             for st in ("unverified_measurement", "inconclusive"):
                 interp = {
                     "contract": cli.INTERPRETATION_CONTRACT,
-                    "envelope_sha256": cli.evidence_ref(ej)["sha256"],
+                    "envelope_sha256": cli._evidence_ref(ej)["sha256"],
                     "observed_status": st,
                     "data_from_capture": True,
                     "interpreter_sha256": "a" * 64,
@@ -4096,14 +4110,14 @@ class ContractTests(unittest.TestCase):
         # End-to-end execute_db leaves the receipt pending instead of committing malformed interpretation.
         db = sqlite3.connect(":memory:")
         try:
-            cli.initialize_db(db, cli.Machine(self.cat_program("jobs.get", {"job_id": "j1"}), "run-e12"))
-            v1 = cli.execute_db(db, START, 0)
+            cli._initialize_db(db, cli.Machine(self.cat_program("jobs.get", {"job_id": "j1"}), "run-e12"))
+            v1 = cli._execute_db(db, START, 0)
             oid = v1["ready"][0]["id"]
-            cli.execute_db(db, {"op": "claim", "id": oid, "binding": binding_read}, v1["revision"])
+            cli._execute_db(db, {"op": "claim", "id": oid, "binding": binding_read}, v1["revision"])
             cap = self.cat.Capture(b"not-json", True, 200).evidence()
             ej = cli.encode({"operation": "jobs.get", "status": "acquired", "scope": env_scope_a, "capture": cap})
             obs = {"op": "cat-observe", "run": "run-e12", "id": oid, "envelope_json": ej, "receipt": "rc-1"}
-            res = cli.execute_db(db, obs, correlated=True, cat_module=MissingProjCat)
+            res = cli._execute_db(db, obs, correlated=True, cat_module=MissingProjCat)
             self.assertEqual(res["status"], "observation_retained")
             self.assertIn("measurement_projection or projection_rejected", res["message"])
             self.assertEqual(len(cli.pending_receipts(db)), 1)
@@ -4123,7 +4137,7 @@ class ContractTests(unittest.TestCase):
              "binding": {"effect": "local", "scope": None, "authorization": None}},
         ):
             with self.assertRaises(ValueError):
-                cli.cat_attribution(bad_item, ej_b)
+                cli._cat_attribution(bad_item, ej_b)
 
         # 3. Machine.receipt() returns unaliased item copy and requires exact bool attribution_only.
         m = cli.Machine(self.program, "run-alias")
@@ -4140,7 +4154,7 @@ class ContractTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             m.receipt(op_res, attribution_only="false")
         with self.assertRaises(ValueError):
-            cli.require_admitted({"a": 1}, allow_float="false")
+            cli._require_admitted({"a": 1}, allow_float="false")
         m.apply(op_res)
         op_late = {"op": "resolve", "run": "run-alias", "id": oid, "receipt": "r2", "outcome": "failed", "result": {}}
         item_done, *_ = m.receipt(op_late)
@@ -4184,18 +4198,18 @@ class ContractTests(unittest.TestCase):
             # 5. assimilate_db() and simulate() snapshot PathLike cat_module once and validate through with retain_reason.
             db2 = sqlite3.connect(":memory:")
             try:
-                cli.initialize_db(db2, cli.Machine(self.program, "run-ret"))
-                v1 = cli.execute_db(db2, START, 0)
+                cli._initialize_db(db2, cli.Machine(self.program, "run-ret"))
+                v1 = cli._execute_db(db2, START, 0)
                 oid = v1["ready"][0]["id"]
-                cli.execute_db(db2, {"op": "claim", "id": oid}, v1["revision"])
+                cli._execute_db(db2, {"op": "claim", "id": oid}, v1["revision"])
                 r1 = cli.stage(db2, {"op": "resolve", "run": "run-ret", "id": oid, "receipt": "a", "outcome": "succeeded", "result": {}}, 2)
                 r2 = cli.stage(db2, {"op": "resolve", "run": "run-ret", "id": oid, "receipt": "b", "outcome": "failed", "result": {}}, 2)
                 for bad_through in ("bogus", True, -1, 0, r2):
                     with self.assertRaises(ValueError):
-                        cli.assimilate_db(db2, retain_reason="unsafe", receipt_id=r1, through=bad_through)
+                        cli._assimilate_db(db2, retain_reason="unsafe", receipt_id=r1, through=bad_through)
                 for bad_mod in ("", "   ", StrSub(str(CAT_DIR)), FlipPath("")):
                     with self.assertRaises(ValueError):
-                        cli.assimilate_db(db2, cat_module=bad_mod)
+                        cli._assimilate_db(db2, cat_module=bad_mod)
                     with self.assertRaises(ValueError):
                         cli.simulate(self.program, [], cat_module=bad_mod)
                 fp_mod = FlipPath(str(CAT_DIR), "/nonexistent/other")
@@ -4209,7 +4223,7 @@ class ContractTests(unittest.TestCase):
         bom_out = io.TextIOWrapper(raw_out, encoding="utf-8-sig")
         utf_err = io.TextIOWrapper(raw_err, encoding="utf-8")
         with contextlib.redirect_stdout(bom_out), contextlib.redirect_stderr(utf_err):
-            rc = cli.emit('{"ok":true}', 0, keep=True)
+            rc = cli._emit('{"ok":true}', 0, keep=True)
         self.assertEqual(rc, 0)
         self.assertEqual(raw_out.getvalue(), b"")
         self.assertIn('{"ok":true}', raw_err.getvalue().decode("utf-8"))
@@ -4242,6 +4256,46 @@ class ContractTests(unittest.TestCase):
                 with self.assertRaises(SystemExit) as cm:
                     cli.main(bad_argv)
                 self.assertEqual(cm.exception.code, 2)
+
+    def test_public_api_surface_and_closed_interpretation_keys(self):
+        expected = {
+            "VERSION", "STORE_VERSION", "INTERPRETATION_CONTRACT",
+            "CAT_EFFECTS", "RECEIPTS", "MAX_NESTING",
+            "Lexeme", "Machine",
+            "encode", "decode", "digest", "read", "external_json", "lexical_json",
+            "open_run", "initialize", "stage", "stored", "assimilate",
+            "show", "receipts", "pending_receipts",
+            "load_cat_cafe", "prepare_cat_cafe", "invoke_cat_cafe",
+            "dispatch_cat_cafe", "cat_observation",
+            "simulate", "main",
+        }
+        self.assertEqual(set(cli.__all__), expected)
+        for name in expected:
+            self.assertTrue(hasattr(cli, name), name)
+        leaked = [
+            name for name, val in vars(cli).items()
+            if not name.startswith("_")
+            and name not in expected
+            and getattr(val, "__module__", None) == cli.__name__
+        ]
+        self.assertEqual(leaked, [])
+
+        # Phase 1 closed key universe rejects unrecognized fields before any projection/early return.
+        cap = self.cat.Capture(b'{"trace_id":"t"}', True, 200).evidence()
+        env = cli.encode({"operation": "traces.get", "scope": {"workspace": "w", "project": "p"},
+                          "status": "acquired", "capture": cap})
+        item = {"request": {"type": "c", "key": "c:1", "operation": "traces.get",
+                            "arguments": {"trace_id": "t"}},
+                "binding": {"effect": "read", "scope": SCOPE, "authorization": None}}
+        with self.assertRaisesRegex(ValueError, "unrecognized fields"):
+            cli.cat_observation(item, env, {
+                "contract": cli.INTERPRETATION_CONTRACT,
+                "envelope_sha256": cli._evidence_ref(env)["sha256"],
+                "interpreter_sha256": "a" * 64,
+                "observed_status": "ok",
+                "data_from_capture": True,
+                "extra_unrecognized": True,
+            })
 
 
 if __name__ == "__main__":
