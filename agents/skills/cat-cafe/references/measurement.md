@@ -67,7 +67,7 @@ from evaluator responses. Only a record with status numeric supplies a
 a Boolean, invalid binary score, duplicate metric or missing value cannot
 supply that record. Both integer and fractional JSON scores have the same
 typed form. The source is capture (with its digest) or normalized; the latter
-cannot recover original digits. The canonical cat-cafe.observation/v16
+cannot recover original digits. The canonical cat-cafe.observation/v17
 interpreter determines the complete record and coverage for eligible evaluator
 responses. A supplied projection must equal that interpretation, including all
 identities, variants and coverage. Explicit measurement_withhold maps observed

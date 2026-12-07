@@ -665,7 +665,7 @@ class Tests(unittest.TestCase):
             with self.subTest(status=status, data=data):
                 decision = cat_cafe.admit_observation(
                     {"operation": "jobs.get", "status": status, "data": data}, args, "read")
-                self.assertEqual(decision["contract"], "cat-cafe.observation/v16")
+                self.assertEqual(decision["contract"], "cat-cafe.observation/v17")
                 self.assertEqual(decision.get("status_inconsistent", False), not consistent)
         # Contract v7: only the job operations take the postcondition, and
         # only as a non-empty string; elsewhere no status is derived.
@@ -1278,7 +1278,7 @@ class Tests(unittest.TestCase):
                 {"operation": "jobs.get", "status": "acquired",
                  "capture": cat_cafe.Capture(body, True, 200).evidence()},
                 {"job_id": "j"}, "read")
-            self.assertEqual(dec["contract"], "cat-cafe.observation/v16")
+            self.assertEqual(dec["contract"], "cat-cafe.observation/v17")
             self.assertEqual(dec["measurement_projection"]["metrics"]["tone"]["status"], "invalid")
         ok_body = b'{"id":"j","status":"completed","scores":[{"metric_name":"tone","score_type":"categorical","label":"good"}]}'
         ok_proj = cat_cafe.measurement_projection("jobs.get", {"id": "j", "status": "completed"},
@@ -1537,7 +1537,7 @@ class Tests(unittest.TestCase):
              "paid_or_compute", "response data does not establish effect non-execution"),
         ):
             dec = cat_cafe.admit_observation(env, {}, eff)
-            self.assertEqual(dec["contract"], "cat-cafe.observation/v16")
+            self.assertEqual(dec["contract"], "cat-cafe.observation/v17")
             self.assertTrue(dec.get("status_inconsistent"), (env, eff, dec))
             self.assertRegex(dec.get("status_reason", ""), reason_pat)
             self.assertNotIn("collection_encoding", dec)
@@ -1551,7 +1551,7 @@ class Tests(unittest.TestCase):
             ({"operation": "jobs.submit", "status": "effect_unknown", "data": {"id": "j"}}, "paid_or_compute"),
         ):
             self.assertEqual(cat_cafe.admit_observation(env, {}, eff),
-                             {"contract": "cat-cafe.observation/v16"})
+                             {"contract": "cat-cafe.observation/v17"})
 
 
     def test_epoch7_regressions(self):
@@ -1642,7 +1642,7 @@ class Tests(unittest.TestCase):
              "read or local operation does not report rejected"),
         ):
             dec = cat_cafe.admit_measurement(env)
-            self.assertEqual(dec["contract"], "cat-cafe.observation/v16")
+            self.assertEqual(dec["contract"], "cat-cafe.observation/v17")
             self.assertTrue(dec.get("status_inconsistent"), (env, dec))
             self.assertRegex(dec.get("status_reason", ""), pat)
             dec["status_reason"].encode("utf-8")
@@ -2133,6 +2133,123 @@ class Tests(unittest.TestCase):
         for key in ("expected_revision_id", "Expected_Revision_Id"):
             with self.assertRaisesRegex(ContractError, "top-level wrapper postcondition"):
                 plan("jobs.submit", {"body": {"trace_id": "t1", key: "rev-1"}}, client)
+
+    def test_epoch11_regressions(self):
+        import cat_cafe
+        import contextlib
+        import io
+        class StrSub(str):
+            def __float__(self):
+                raise RuntimeError("boom")
+
+        class BadLex(cat_cafe.NumericLexeme):
+            pass
+
+        # 1. NumericLexeme carrier invariant enforced in __post_init__, __bool__, and require_json_value.
+        for good in ("0", "-0", "1", "-42", "1" + "0" * 700, "0." + "0" * 700, "1e-325", "1.5E+10"):
+            lex = cat_cafe.NumericLexeme(good)
+            cat_cafe.require_json_value(lex, allow_lexeme=True)
+        self.assertTrue(bool(cat_cafe.NumericLexeme("1" + "0" * 700)))
+        self.assertFalse(bool(cat_cafe.NumericLexeme("0." + "0" * 700)))
+        self.assertFalse(bool(cat_cafe.NumericLexeme("1e-325")))
+        self.assertFalse(bool(cat_cafe.NumericLexeme("-0")))
+        for bad in (
+            123, None, b"0", StrSub("0"), "", " 0 ", "0\n", "+1", "00", "01", "-01",
+            ".5", "1.", "1e", "1e+", "1_0", "nan", "NaN", "inf", "Infinity", "-Infinity",
+            "1e400", "-1e309", "1" + "0" * 400 + ".0", "\ud800", "\u0661",
+        ):
+            with self.subTest(bad=repr(bad)):
+                with self.assertRaises(ValueError):
+                    cat_cafe.NumericLexeme(bad)
+                forged = object.__new__(cat_cafe.NumericLexeme)
+                object.__setattr__(forged, "text", bad)
+                with self.assertRaises(ValueError):
+                    cat_cafe.require_json_value(forged, allow_lexeme=True)
+                with self.assertRaises(ValueError):
+                    bool(forged)
+                with self.assertRaises(RemoteError):
+                    cat_cafe.interpret("evaluators.test", {"error": forged, "scores": []})
+                with self.assertRaises(RemoteError):
+                    cat_cafe.derive_status(
+                        "jobs.get",
+                        {"id": "j1", "status": "completed", "revision_id": forged},
+                        {"job_id": "j1", "expected_revision_id": "rev-1"},
+                    )
+        with self.assertRaises(TypeError):
+            cat_cafe.require_json_value(BadLex("0"), allow_lexeme=True)
+
+        # 2. Direct interpret() and derive_status() cap child fields at MAX_NESTING - 1 (total depth <= 256).
+        depth_255 = []
+        cur = depth_255
+        for _ in range(cat_cafe.MAX_NESTING - 2):
+            nxt = []
+            cur.append(nxt)
+            cur = nxt
+        depth_256 = [depth_255]
+        self.assertEqual(
+            cat_cafe.interpret("evaluators.test", {"error": depth_255, "scores": []}),
+            "measurement_failed",
+        )
+        with self.assertRaises(RemoteError):
+            cat_cafe.interpret("evaluators.test", {"error": depth_256, "scores": []})
+        self.assertEqual(
+            cat_cafe.derive_status(
+                "jobs.get",
+                {"id": "j1", "status": "completed", "revision_id": depth_255},
+                {"job_id": "j1", "expected_revision_id": "rev-1"},
+            ),
+            "measurement_mismatch",
+        )
+        with self.assertRaises(RemoteError):
+            cat_cafe.derive_status(
+                "jobs.get",
+                {"id": "j1", "status": "completed", "revision_id": depth_256},
+                {"job_id": "j1", "expected_revision_id": "rev-1"},
+            )
+
+        # 3. _admit_effect does not invoke __str__ on non-str effect objects.
+        class BoomStr:
+            def __str__(self):
+                raise RuntimeError("should not stringify")
+
+        with self.assertRaisesRegex(ContractError, "BoomStr"):
+            cat_cafe.admit_observation({}, {}, BoomStr())
+
+        # 4. main() disables argparse option prefix abbreviation (--all/--allow/--al must exit 2).
+        for flag in ("--al", "--allow", "--all"):
+            with contextlib.redirect_stderr(io.StringIO()):
+                with self.assertRaises(SystemExit) as cm:
+                    cat_cafe.main(["jobs.submit", flag])
+                self.assertEqual(cm.exception.code, 2)
+
+        # 5. emit() rejects non-UTF-8 single-byte stdout (latin-1) and escapes non-UTF-8 stderr fallback.
+        payload = '{"s":"café"}'
+        raw_out = io.BytesIO()
+        raw_err = io.BytesIO()
+        latin_out = io.TextIOWrapper(raw_out, encoding="latin-1")
+        latin_err = io.TextIOWrapper(raw_err, encoding="latin-1")
+        with contextlib.redirect_stdout(latin_out), contextlib.redirect_stderr(latin_err):
+            rc = cat_cafe.emit(payload, 0, 1, "test op")
+        self.assertEqual(rc, 1)
+        self.assertEqual(raw_out.getvalue(), b"")
+        err_bytes = raw_err.getvalue()
+        self.assertEqual(err_bytes.decode("ascii").splitlines()[-1], '{"s":"caf\\u00e9"}')
+        # Pure ASCII output on latin-1 stdout is UTF-8 byte-identical and succeeds.
+        raw_ascii = io.BytesIO()
+        ascii_out = io.TextIOWrapper(raw_ascii, encoding="latin-1")
+        with contextlib.redirect_stdout(ascii_out):
+            rc_ascii = cat_cafe.emit('{"ok":true}', 0, 1, "test op")
+        self.assertEqual(rc_ascii, 0)
+        self.assertEqual(raw_ascii.getvalue(), b'{"ok":true}\n')
+        # UTF-16 stdout diverges from UTF-8 bytes even for ASCII and fails closed.
+        raw_u16 = io.BytesIO()
+        raw_u16_err = io.BytesIO()
+        u16_out = io.TextIOWrapper(raw_u16, encoding="utf-16")
+        u16_err = io.TextIOWrapper(raw_u16_err, encoding="utf-8")
+        with contextlib.redirect_stdout(u16_out), contextlib.redirect_stderr(u16_err):
+            rc_u16 = cat_cafe.emit('{"ok":true}', 0, 1, "test op")
+        self.assertEqual(rc_u16, 1)
+        self.assertEqual(raw_u16.getvalue(), b"")
 
 
 if __name__ == "__main__":

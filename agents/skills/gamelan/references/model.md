@@ -74,7 +74,7 @@ The raw custody commands (`receipts` and `show --receipt`) require only Python
 3.11+ and SQLite, not the Gamelan package, an available program, or successful
 replay. The list is index metadata; the selected receipt's body is checked
 against its digest before return. CAT Cafe interpretation
-(`cat-cafe.observation/v16`) is derived after receipt custody, then retained
+(`cat-cafe.observation/v17`) is derived after receipt custody, then retained
 with its contract identity and the envelope digest in the semantic journal. It
 checks every status CAT Cafe derives from a response (coverage, job progress
 and measurement) against that response, and canonicalizes measurements.

@@ -77,7 +77,11 @@ def require_json_value(value, *, max_depth=MAX_NESTING, allow_lexeme=False):
             active.remove(node)
             continue
         kind = type(node)
-        if node is None or kind is bool or kind is int or (allow_lexeme and kind is NumericLexeme):
+        if node is None or kind is bool or kind is int:
+            continue
+        if allow_lexeme and kind is NumericLexeme:
+            if not _valid_numeric_lexeme_text(node.text):
+                raise ValueError("invalid JSON numeric lexeme")
             continue
         if kind is float:
             if not math.isfinite(node):
@@ -673,7 +677,7 @@ def decimal_score(text):
     return Fraction(text)
 
 
-INTERPRETATION_CONTRACT = "cat-cafe.observation/v16"
+INTERPRETATION_CONTRACT = "cat-cafe.observation/v17"
 MEASUREMENT_OPERATIONS = frozenset({"jobs.get", "jobs.submit", "jobs.replay", "evaluators.test"})
 # Statuses interpret() derives from a response: coverage, job progress and
 # measurement. Each is a claim about that response and is checked against it.
@@ -681,14 +685,31 @@ INTERPRETED = frozenset({"ok", "partial", "pending", "unverified_measurement",
                          "inconclusive", "measurement_failed"})
 
 
+_JSON_NUMBER_RE = re.compile(r"\A-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?\Z", re.ASCII)
+
+
+def _valid_numeric_lexeme_text(text):
+    if type(text) is not str or _JSON_NUMBER_RE.fullmatch(text) is None:
+        return False
+    if "." in text or "e" in text or "E" in text:
+        return math.isfinite(float(text))
+    return True
+
+
 @dataclass(frozen=True)
 class NumericLexeme:
     text: str
+
+    def __post_init__(self):
+        if not _valid_numeric_lexeme_text(self.text):
+            raise ValueError("invalid JSON numeric lexeme")
 
     def __bool__(self):
         # Match decode()'s int/binary64 truthiness (0, -0, 0.0, -0.0, 0e0, and
         # binary64-underflowing decimals like 1e-325 are falsy; all other JSON
         # numbers are truthy, without hitting sys.int_max_str_digits).
+        if not _valid_numeric_lexeme_text(self.text):
+            raise ValueError("invalid JSON numeric lexeme")
         return float(self.text) != 0.0
 
 
@@ -781,7 +802,7 @@ def measurement_projection(name, value, capture):
             record["reason"] = "unknown score type"
         elif score is None:
             record["status"] = "missing"
-        elif not isinstance(score, NumericLexeme):
+        elif type(score) is not NumericLexeme:
             record["reason"] = "score is not a JSON number"
         else:
             try:
@@ -1132,7 +1153,7 @@ def interpret(name, value, arguments=None):
             raise RemoteError("unrecognized evaluator response")
         err_val = value.get("error")
         try:
-            require_json_value(err_val, allow_lexeme=True)
+            require_json_value(err_val, max_depth=MAX_NESTING - 1, allow_lexeme=True)
         except (ContractError, ValueError, TypeError, UnicodeError) as exc:
             raise RemoteError("unrecognized evaluator error") from exc
         if err_val:
@@ -1387,7 +1408,8 @@ ATTESTED_STATUSES = frozenset((*INTERPRETED, "measurement_mismatch", "failed", "
 
 def _admit_effect(effect, operation=None):
     if type(effect) is not str or effect not in VALID_EFFECTS:
-        raise ContractError(f"unrecognized effect class: {safe_error_text(effect)!r}")
+        label = safe_error_text(effect) if type(effect) is str else type(effect).__name__
+        raise ContractError(f"unrecognized effect class: {label!r}")
     op_name = _operation_name(operation)
     if op_name is not None:
         expected = (OPERATIONS[op_name].effect if op_name in OPERATIONS
@@ -1471,7 +1493,7 @@ def derive_status(name, value, arguments):
         raise TypeError("expected_revision_id must be valid Unicode text")
     actual = value.get("revision_id")
     try:
-        require_json_value(actual, allow_lexeme=True)
+        require_json_value(actual, max_depth=MAX_NESTING - 1, allow_lexeme=True)
     except (ContractError, ValueError, TypeError, UnicodeError) as exc:
         raise RemoteError("invalid revision_id encoding") from exc
     return "measurement_mismatch" if type(actual) is not str or actual != expected else status
@@ -1530,7 +1552,7 @@ def execute(name, args, client=None, authorize=None):
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     parser.add_argument("operation", choices=["list", "describe", *OPERATIONS, *LOCAL])
     parser.add_argument("subject", nargs="?", help="operation for describe")
     group = parser.add_mutually_exclusive_group()
@@ -1615,6 +1637,14 @@ def emit(text, code, lost, context):
     settle_streams keeps interpreter exit from replacing the status.
     """
     try:
+        encoding = getattr(sys.stdout, "encoding", None)
+        if encoding:
+            line = text + "\n"
+            try:
+                if line.encode(encoding, "strict") != line.encode("utf-8"):
+                    raise ValueError(f"stdout encoding {encoding!r} is not UTF-8")
+            except LookupError as exc:
+                raise ValueError(f"stdout encoding {encoding!r} is not UTF-8") from exc
         print(text)
         sys.stdout.flush()
     except (OSError, ValueError, AttributeError) as exc:  # closed, or no stdout at all
@@ -1627,9 +1657,10 @@ def emit(text, code, lost, context):
             encoding = getattr(sys.stderr, "encoding", None)
             if encoding:
                 try:
-                    header.encode(encoding, "strict")
-                    payload.encode(encoding, "strict")
-                except (UnicodeEncodeError, LookupError):
+                    if (header.encode(encoding, "strict") != header.encode("utf-8") or
+                            payload.encode(encoding, "strict") != payload.encode("utf-8")):
+                        raise ValueError("stderr encoding is not UTF-8")
+                except (UnicodeEncodeError, LookupError, ValueError):
                     header = header.encode("ascii", "backslashreplace").decode("ascii")
                     payload = ascii_json(text)
             try:

@@ -1169,7 +1169,8 @@ class ServerTests(unittest.TestCase):
         # A process may name itself anything, a ")" or undecodable bytes included.
         line = b"4242 (we) \xff) S 1 4242 4242 0 -1 0 0 0 0 0 0 0 0 0 20 0 1 0 12345 0 0\n"
         with patch.object(server.Path, "read_bytes", return_value=line):
-            self.assertEqual(server.linux_stat(4242), {"state": "S", "pgid": 4242, "start_ticks": "12345"})
+            self.assertEqual(server.linux_stat(4242),
+                             {"state": "S", "pgid": 4242, "num_threads": 1, "start_ticks": "12345"})
 
     def test_an_unobservable_domain_is_not_a_settled_group(self):
         with patch.object(server, "same_domain", return_value=False):
@@ -2013,8 +2014,8 @@ class ServerTests(unittest.TestCase):
         server.atomic_json(self.data / "server.json", record)
         with patch.object(server, "alive", return_value=True), \
                 patch.object(server, "linux_stat",
-                             side_effect=lambda p: {"state": "Z", "pgid": pid, "start_ticks": "33"}
-                             if p == pid else {"state": "S", "pgid": p, "start_ticks": "1"}), \
+                             side_effect=lambda p: {"state": "Z", "pgid": pid, "num_threads": 1, "start_ticks": "33"}
+                             if p == pid else {"state": "S", "pgid": p, "num_threads": 1, "start_ticks": "1"}), \
                 patch.object(server.subprocess, "run",
                              return_value=subprocess.CompletedProcess([], 0, "Z", "")), \
                 patch.object(server, "signal_owned") as signal_:
@@ -4071,6 +4072,134 @@ class ServerTests(unittest.TestCase):
         ts = "Thu Jan  1 00:00:00 1970"
         self.assertFalse(server.same_process({"pgid": 1, "started": ts, "command": "/bin/c"},
                                              {"pgid": True, "started": ts, "command": "/bin/c"}))
+
+    def test_epoch11_regressions(self):
+        class StrSub(str):
+            def strip(self, *args):
+                return "nonblank"
+
+        class DictSub(dict):
+            pass
+
+        class KeySub(str):
+            pass
+
+        class FlipPath:
+            def __init__(self, values):
+                self._values = list(values)
+                self.calls = 0
+
+            def __fspath__(self):
+                self.calls += 1
+                return self._values[min(self.calls - 1, len(self._values) - 1)]
+
+        class BadPath:
+            def __fspath__(self):
+                return 123
+
+        # 1. reconcile() verifies Linux observation_domain() when domain has platform=='linux' and non-str member.
+        self.data.mkdir(mode=0o700)
+        for bad_domain in (
+            {"platform": "linux", "boot": None, "pid_ns": "p", "net_ns": "n"},
+            {"platform": "linux", "boot": 123, "pid_ns": "p", "net_ns": "n"},
+            {"platform": "linux", "boot": "b", "pid_ns": None, "net_ns": "n"},
+            {"platform": "linux", "boot": "b", "pid_ns": "p", "net_ns": "n", "extra": True},
+            {"platform": "linux", "boot": "", "pid_ns": "p", "net_ns": "n"},
+        ):
+            rec = {"pid": None, "phase": "starting", "data_dir": str(self.data),
+                   "generation": "gen-e11", "domain": bad_domain}
+            server.atomic_json(self.data / "server.json", rec)
+            with (
+                patch.object(server.sys, "platform", "linux"),
+                patch.object(server, "observation_domain",
+                             side_effect=server.ServerError("foreign procfs")) as od,
+                patch.object(server, "launch_token_carriers",
+                             side_effect=AssertionError("must not scan foreign procfs")),
+            ):
+                with self.assertRaisesRegex(server.ServerError, "observation domain unavailable"):
+                    server.reconcile(self.data, "verified dead",
+                                     expected_record=server.record_digest(rec))
+                od.assert_called_once()
+        (self.data / "server.json").unlink(missing_ok=True)
+
+        # 2. Linux process_liveness() treats multi-threaded zombie leader (num_threads > 1) as running.
+        mt_stat = b"4242 (catcafe) Z 1 4242 4242 0 -1 0 0 0 0 0 0 0 0 0 20 0 2 0 12345 0 0\n"
+        st_stat = b"4242 (catcafe) Z 1 4242 4242 0 -1 0 0 0 0 0 0 0 0 0 20 0 1 0 12345 0 0\n"
+        neg_stat = b"4242 (catcafe) Z 1 4242 4242 0 -1 0 0 0 0 0 0 0 0 0 20 0 -1 0 12345 0 0\n"
+        with patch.object(server.Path, "read_bytes", return_value=mt_stat):
+            self.assertEqual(server.linux_stat(4242)["num_threads"], 2)
+        with patch.object(server.Path, "read_bytes", return_value=neg_stat):
+            with self.assertRaises(ValueError):
+                server.linux_stat(4242)
+        with patch.object(server.sys, "platform", "linux"), patch.object(server, "alive", return_value=True):
+            with patch.object(server.Path, "read_bytes", return_value=mt_stat):
+                self.assertEqual(server.process_liveness(4242), "running")
+            with patch.object(server.Path, "read_bytes", return_value=st_stat):
+                self.assertEqual(server.process_liveness(4242), "stopped")
+            with patch.object(server, "linux_stat",
+                              return_value={"state": "Z", "pgid": 4242, "start_ticks": "12345"}):
+                self.assertEqual(server.process_liveness(4242), "unknown")
+
+        # 3. reservation_directory() rejects untyped/non-str/blank domains and darwin+pid_ns aliasing.
+        darwin_live = {"platform": "darwin"}
+        self.assertNotEqual(
+            server.network_domain_key(darwin_live),
+            server.network_domain_key({"platform": "darwin", "pid_ns": None}),
+        )
+        self.assertEqual(
+            server.network_domain_key({"platform": "linux", "boot": "b", "net_ns": "n", "pid_ns": "p1"}),
+            server.network_domain_key({"platform": "linux", "boot": "b", "net_ns": "n", "pid_ns": "p2"}),
+        )
+        for bad_dom in ({}, {"platform": 1}, {"platform": "   "}, {"platform": "darwin", "pid_ns": "p"},
+                        {"platform": "darwin", "pid_ns": None}, {"platform": "linux", "pid_ns": None}):
+            key = server.network_domain_key(bad_dom)
+            ep = str(self.data / "endpoint-reservations" / key)
+            st = {"domain": bad_dom, "endpoint_directory": ep}
+            self.assertFalse(server.reservation_identified(st))
+            with self.assertRaisesRegex(server.ServerError, "invalid reservation domain"):
+                server.reservation_directory(st)
+
+        # 4. _exact_dict(), valid_reservation_owner(), and _valid_domain_record() reject paired UTF-16 surrogates
+        #    while preserving lone POSIX surrogateescape low surrogates.
+        self.assertFalse(server._exact_dict({"\ud800\udc00": 1}))
+        self.assertTrue(server._exact_dict({"ok": 1}))
+        base_owner = {"data_dir": str(self.data), "generation": "gen-1", "store_id": "a" * 32}
+        self.assertTrue(server.valid_reservation_owner(base_owner))
+        self.assertFalse(server.valid_reservation_owner({**base_owner, "generation": "\ud800\udc00"}))
+        self.assertFalse(server.valid_reservation_owner({**base_owner, "data_dir": "/tmp/\ud800\udc00"}))
+        self.assertTrue(server.valid_reservation_owner({**base_owner, "data_dir": "/tmp/\udcff"}))
+        self.assertFalse(server._valid_domain_record({"platform": "linux", "boot": "\ud800\udc00"}))
+
+        # 5. nonblank_path() calls os.fspath() once, requires exact str, wraps TypeError, and returns snapshot.
+        fp = FlipPath(["/tmp/first", "   ", "/tmp/evil\x00"])
+        self.assertEqual(server.nonblank_path(fp, "--data-dir"), "/tmp/first")
+        self.assertEqual(fp.calls, 1)
+        fp_dir = FlipPath([str(self.data), "/tmp/other"])
+        self.assertEqual(server.canonical_data_dir(fp_dir), self.data.resolve())
+        self.assertEqual(fp_dir.calls, 1)
+        fp_arch = FlipPath(["/tmp/arch.tar.gz", "/tmp/other.tar.gz"])
+        self.assertEqual(server.resolve_explicit_archive(fp_arch), Path("/tmp/arch.tar.gz"))
+        self.assertEqual(fp_arch.calls, 1)
+        for bad_path in (StrSub("   "), StrSub("/tmp/ok"), BadPath(), 123, b"/tmp/bytes"):
+            with self.assertRaises(server.ServerError):
+                server.nonblank_path(bad_path, "--archive")
+
+        # 6. Direct-Python state helpers fail closed on non-dict, dict-subclass, and key-subclass inputs.
+        marked_sub = DictSub({"pid": None, "unsettled": {"reason": "x", "at": "t"}})
+        marked_key = {KeySub("unsettled"): {"reason": "x", "at": "t"}, "pid": None}
+        for bad_state in (None, "nope", [], marked_sub, marked_key):
+            self.assertTrue(server.launch_remnants_unsettled(bad_state))
+            self.assertFalse(server.end_launch_group(bad_state))
+            self.assertFalse(server.ours(bad_state))
+            self.assertFalse(server.superseded(bad_state))
+            self.assertFalse(server.same_darwin_start(bad_state))
+            self.assertEqual(server.persist_witness(self.data, bad_state), "unknown")
+            with self.assertRaises(server.ServerError):
+                server.reservation_owner(bad_state)
+            with self.assertRaises(server.ServerError):
+                server.record_ref(bad_state)
+            with self.assertRaises(server.ServerError):
+                server.settle_record(self.data, bad_state, False)
 
 
 if __name__ == "__main__":

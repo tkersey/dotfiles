@@ -134,18 +134,21 @@ def default_data_dir():
 
 
 def nonblank_path(value, label):
-    if not (isinstance(value, (str, os.PathLike)) and isinstance(os.fspath(value), str) and
-            os.fspath(value).strip()):
+    try:
+        raw = os.fspath(value)
+    except TypeError as exc:
+        raise ServerError(f"{label} is empty") from exc
+    if type(raw) is not str or not raw.strip():
         raise ServerError(f"{label} is empty")
-    if "\x00" in os.fspath(value):
+    if "\x00" in raw:
         raise ServerError(f"{label} contains NUL byte")
-    return value
+    return raw
 
 
 def canonical_data_dir(data):
     """The one identity of a data directory: every command and the record's
     data_dir name it this way."""
-    raw = os.fspath(nonblank_path(data, "--data-dir"))
+    raw = nonblank_path(data, "--data-dir")
     if (raw == "~" or raw.startswith("~/")) and os.environ.get("HOME") == "":
         raise ServerError("invalid --data-dir: HOME must be an absolute path")
     try:
@@ -327,7 +330,7 @@ def read_json_record(path):
             raise ServerError(f"invalid record {safe_error_text(path)}: {safe_error_text(exc)}") from exc
     finally:
         os.close(fd)
-    if not isinstance(value, dict):
+    if type(value) is not dict:
         raise ServerError("invalid object record: " + str(path))
     return value
 
@@ -348,8 +351,15 @@ def record_digest(record):
 
 
 def record_ref(state):
+    if not _exact_dict(state):
+        raise ServerError("invalid lifecycle record")
     return {"record_sha256": record_digest(state),
             **({"generation": state["generation"]} if "generation" in state else {})}
+
+
+def _has_surrogate_pair(value):
+    return any(0xD800 <= ord(value[i]) <= 0xDBFF and 0xDC00 <= ord(value[i + 1]) <= 0xDFFF
+               for i in range(len(value) - 1))
 
 
 def _is_utf8_str(value):
@@ -363,7 +373,19 @@ def _is_utf8_str(value):
 
 
 def _exact_dict(value):
-    return type(value) is dict and all(type(k) is str for k in value)
+    return type(value) is dict and all(type(k) is str and not _has_surrogate_pair(k) for k in value)
+
+
+def _valid_domain_record(domain):
+    return (_exact_dict(domain) and type(domain.get("platform")) is str and
+            bool(domain["platform"].strip()) and
+            all(type(v) is str and bool(v.strip()) and "\x00" not in v and
+                not _has_surrogate_pair(v) for v in domain.values()) and
+            (domain["platform"] != "darwin" or "pid_ns" not in domain))
+
+
+def _same_platform_domain(domain, platform):
+    return _valid_domain_record(domain) and domain["platform"] == platform
 
 
 def _exact_witness_value(value):
@@ -375,7 +397,11 @@ def _exact_witness_value(value):
             active.remove(node)
             continue
         kind = type(node)
-        if node is None or kind in (int, str):
+        if node is None or kind is int:
+            continue
+        if kind is str:
+            if _has_surrogate_pair(node):
+                return False
             continue
         if kind is list:
             if depth >= MAX_RECORD_NESTING or id(node) in active:
@@ -393,7 +419,7 @@ def _exact_witness_value(value):
             active.add(nid)
             stack.append((nid, depth, True))
             for k, v in node.items():
-                if type(k) is not str:
+                if type(k) is not str or _has_surrogate_pair(k):
                     return False
                 stack.append((v, depth + 1, False))
             continue
@@ -423,10 +449,7 @@ def observation_domain():
 
 def same_process_domain(state, *, strict=False):
     recorded = state.get("domain") if _exact_dict(state) else None
-    if (not _exact_dict(recorded) or
-            type(recorded.get("platform")) is not str or
-            recorded["platform"] != sys.platform or
-            not all(type(v) is str for v in recorded.values())):
+    if not _same_platform_domain(recorded, sys.platform):
         return False
     try:
         current = observation_domain()
@@ -454,9 +477,10 @@ def in_process_domain(state, *, strict=False):
 
 
 def network_domain_key(domain):
-    # Competing PID namespaces can share a network namespace. Do not include
-    # pid_ns in this key: the resource is a TCP endpoint, not a PID.
-    network = {k: v for k, v in domain.items() if k != "pid_ns"}
+    # Competing Linux PID namespaces can share a network namespace. Do not
+    # include pid_ns in this key there: the resource is a TCP endpoint, not a PID.
+    strip_pid_ns = _same_platform_domain(domain, "linux")
+    network = {k: v for k, v in domain.items() if not (strip_pid_ns and k == "pid_ns")}
     return hashlib.sha256(json.dumps(network, sort_keys=True, allow_nan=False).encode()).hexdigest()
 
 
@@ -466,11 +490,14 @@ def endpoint_directory(domain):
 
 def valid_reservation_owner(owner):
     return (_exact_dict(owner) and set(owner) == {"data_dir", "generation", "store_id"} and
-            all(type(v) is str and v.strip() and "\x00" not in v for v in owner.values()) and
+            all(type(v) is str and v.strip() and "\x00" not in v and
+                not _has_surrogate_pair(v) for v in owner.values()) and
             Path(owner["data_dir"]).is_absolute())
 
 
 def reservation_owner(state):
+    if not _exact_dict(state):
+        raise ServerError("invalid reservation owner")
     owner = {k: state.get(k) for k in ("data_dir", "generation", "store_id")}
     if not valid_reservation_owner(owner):
         raise ServerError("invalid reservation owner")
@@ -479,7 +506,7 @@ def reservation_owner(state):
 
 def reservation_identified(state):
     """The record names an admissible reservation root for its own domain."""
-    if not _exact_dict(state) or not _exact_dict(state.get("domain")):
+    if not _exact_dict(state) or not _valid_domain_record(state.get("domain")):
         return False
     try:
         reservation_directory(state)
@@ -494,7 +521,7 @@ def reservation_directory(state):
     if not _exact_dict(state):
         raise ServerError("invalid reservation domain")
     domain = state.get("domain")
-    if not _exact_dict(domain) or not _exact_witness_value(domain):
+    if not _valid_domain_record(domain):
         raise ServerError("invalid reservation domain")
     raw = state.get("endpoint_directory")
     if type(raw) is not str or not raw or "\x00" in raw:
@@ -624,6 +651,8 @@ def endpoints_reserved(state):
 
 
 def _endpoint_record_identity(state):
+    if not _exact_dict(state):
+        raise ServerError("invalid record server.json: expected object")
     data_dir = state.get("data_dir")
     record = (Path(data_dir) / "server.json"
               if type(data_dir) is str and data_dir.strip() and "\x00" not in data_dir
@@ -684,8 +713,7 @@ def verify_install(home, expected):
 
 
 def resolve_explicit_archive(archive):
-    nonblank_path(archive, "--archive")
-    raw = os.fspath(archive)
+    raw = nonblank_path(archive, "--archive")
     if (raw == "~" or raw.startswith("~/")) and os.environ.get("HOME") == "":
         raise ServerError("HOME must be an absolute path to expand --archive")
     try:
@@ -852,7 +880,7 @@ def healthy(state):
             if response.status != 200:
                 return False
             info = json.loads(response.read(65536))
-            return isinstance(info, dict) and info.get("version") == version
+            return type(info) is dict and info.get("version") == version
     except HTTPError as exc:
         # Not ready yet (e.g. 503 while starting); release the response.
         exc.close()
@@ -1024,7 +1052,11 @@ def linux_stat(pid):
     fields = suffix.decode("ascii").split()
     if not sep or int(prefix.split(b" ", 1)[0]) != pid or len(fields) < 20:
         raise ValueError("invalid procfs process observation")
-    return {"state": fields[0], "pgid": int(fields[2]), "start_ticks": fields[19]}
+    num_threads = int(fields[17])
+    if num_threads < 0:
+        raise ValueError("invalid procfs process observation")
+    return {"state": fields[0], "pgid": int(fields[2]), "num_threads": num_threads,
+            "start_ticks": fields[19]}
 
 
 def generation_key(boot, ticks):
@@ -1084,15 +1116,24 @@ def process_liveness(pid, generation=_UNSET):
     try:
         if not alive(pid, generation):
             return "stopped"
+        threads = None
         if sys.platform == "linux":
             try:
-                state = linux_stat(pid)["state"]
-            except (OSError, ValueError, IndexError):
+                info = linux_stat(pid)
+                state = info["state"]
+                threads = info.get("num_threads")
+            except (OSError, ValueError, IndexError, KeyError, TypeError):
                 state = ""
         else:
             done = ps(pid, "stat")
             state = done.stdout.strip() if done.returncode == 0 else ""
         if state.startswith(("Z", "X", "x")):
+            if sys.platform == "linux":
+                if type(threads) is int and 0 <= threads <= 1:
+                    return "stopped"
+                if type(threads) is int and threads > 1:
+                    return "running"
+                return "unknown" if alive(pid, generation) else "stopped"
             return "stopped"
         if state and state[0] in "RSDTtIUWLPK":
             return "running"
@@ -1229,6 +1270,8 @@ def complete_process_witness(state, witness):
 
 
 def ours(state):
+    if not _exact_dict(state):
+        return False
     witness = state.get("process")
     if (unsettled_mark(state) or not same_domain(state) or
             record_phase(state) not in ("starting", "running", "stopping") or
@@ -1461,6 +1504,8 @@ def interrupted_launch_witness(state):
 
 def superseded(state):
     """A different admitted generation in the same domain establishes exit."""
+    if not _exact_dict(state):
+        return False
     if sys.platform == "darwin":
         # A process's start time never changes: another lstart for the
         # recorded PID (read with LC_ALL=C TZ=UTC0) means the original exited.
@@ -1540,6 +1585,8 @@ def ownership(state):
 
 
 def persist_witness(data, state):
+    if not _exact_dict(state):
+        return "unknown"
     before = (state.get("pid"), state.get("process"))
     observed = ownership(state)
     if observed == "owned" and (state.get("pid"), state.get("process")) != before:
@@ -1722,6 +1769,7 @@ def start(data, ports, archive=None, timeout=60, providers=False, *, admission_t
         raise ServerError("choose four distinct nonzero TCP ports")
     if type(providers) is not bool:
         raise ServerError("providers must be a boolean")
+    archive_path = None
     if archive is not None:
         archive_path = resolve_explicit_archive(archive)
         system, machine = target()
@@ -1735,7 +1783,7 @@ def start(data, ports, archive=None, timeout=60, providers=False, *, admission_t
     if not existing_directory(data) or not has_lifecycle_files(data):
         if providers:
             provider_credentials()
-        _validate_launch_environment(archive)
+        _validate_launch_environment(archive_path)
     data.mkdir(parents=True, exist_ok=True, mode=0o700)
     # Never change the permissions of a directory the caller already had
     # (it may be shared); require it to be private instead.
@@ -1743,7 +1791,7 @@ def start(data, ports, archive=None, timeout=60, providers=False, *, admission_t
         raise ServerError(f"data directory {data} is accessible to other users; "
                           "choose a private dedicated directory (chmod 700)")
     with lifecycle_lock(data, timeout=admission_timeout):
-        return start_locked(data, ports, archive, timeout, providers,
+        return start_locked(data, ports, archive_path, timeout, providers,
                             admission_timeout=admission_timeout)
 
 
@@ -2004,6 +2052,8 @@ def _state_superseded(state):
 
 def launch_remnants_unsettled(state):
     """Non-signalling observation sharing end_launch_group()'s settlement rule."""
+    if not _exact_dict(state):
+        return True
     if unsettled_mark(state):
         return True
     if is_reserving_intent(state):
@@ -2026,6 +2076,8 @@ def launch_remnants_unsettled(state):
 
 def _end_launch_group_status(state):
     """Return (settled, signalled) for end_launch_group()."""
+    if not _exact_dict(state):
+        return False, False
     if is_reserving_intent(state):
         return True, False
     marked = unsettled_mark(state)
@@ -2127,6 +2179,8 @@ def settle_record(data, state, settled):
     if settled:
         record.unlink(missing_ok=True)
         return {}
+    if not _exact_dict(state):
+        raise ServerError("invalid lifecycle record")
     if unsettled_mark(state):
         return {"launch_group": "unsettled", **record_ref(state)}  # already marked
     marked = {**state, "unsettled": {
@@ -2207,6 +2261,8 @@ def same_darwin_start(state, *, strict=False):
     """On macOS, the recorded process still runs (exiting) when its PID shows
     the recorded start time, even while its command is unreadable mid-exit.
     Enough for continued observation, never authority to signal."""
+    if not _exact_dict(state):
+        return False
     witness = state.get("process")
     if (sys.platform != "darwin" or not in_process_domain(state, strict=strict) or
             not _exact_dict(witness) or
@@ -2364,9 +2420,7 @@ def reconcile(data, reason, *, expected_record=None, expected_reservation=None,
                 raise ServerError("recorded process generation still observable; retirement not established")
         if has_gen:
             recorded_domain = state.get("domain")
-            if (sys.platform == "linux" and
-                    not (_exact_dict(recorded_domain) and type(recorded_domain.get("platform")) is str and
-                         recorded_domain["platform"] == "linux")):
+            if sys.platform == "linux" and not _same_platform_domain(recorded_domain, "linux"):
                 try:
                     observation_domain()
                 except (OSError, ValueError, KeyError, TypeError, ServerError) as exc:
@@ -2654,7 +2708,7 @@ def env_boundary(raw):
             code = run(raw)
         exported = code == 0
     except SystemExit as exc:
-        code, exported = (exc.code if isinstance(exc.code, int) else 0 if exc.code is None else 2), False
+        code, exported = (exc.code if type(exc.code) is int else 0 if exc.code is None else 2), False
     except BaseException as exc:  # interrupted (KeyboardInterrupt) or unexpected: eval must fail
         captured.write(f"\n{type(exc).__name__}: {exc}")
         code, exported = 130 if isinstance(exc, KeyboardInterrupt) else 1, False
