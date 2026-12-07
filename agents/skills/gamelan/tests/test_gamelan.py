@@ -1446,7 +1446,7 @@ class ContractTests(unittest.TestCase):
                 @contextlib.contextmanager
                 def managed_access(*args):
                     yield
-            with patch.object(self.cat, "local_manager", return_value=Manager):
+            with patch.object(self.cat, "_local_manager", return_value=Manager):
                 a = replace(original, managed_data="/local/a", store_id="a"*32)
                 b = replace(original, managed_data="/local/b", store_id="b"*32)
                 with patch.object(self.cat.Client, "from_env", return_value=a):
@@ -1968,7 +1968,7 @@ class ContractTests(unittest.TestCase):
             with self.subTest(failure=type(failure).__name__), tempfile.TemporaryDirectory() as tmp, \
                     patch.dict(os.environ, env, clear=True), \
                     patch.object(cli, "load_cat_cafe", return_value=self.cat), \
-                    patch.object(self.cat, "local_manager", return_value=Manager), \
+                    patch.object(self.cat, "_local_manager", return_value=Manager), \
                     patch.object(self.cat.Client, "_request") as network:
                 path = Path(tmp) / "run.sqlite"
                 run = cli.initialize(path, self.cat_program("evaluators.publish", args))["run"]

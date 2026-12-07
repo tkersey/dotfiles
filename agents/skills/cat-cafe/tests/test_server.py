@@ -302,7 +302,7 @@ class ServerTests(unittest.TestCase):
 
         # Use the actual manager/lock and block only at the HTTP boundary.
         # A lock held exclusively by either request fails the barrier.
-        with patch.object(cat_cafe, "local_manager", return_value=server), \
+        with patch.object(cat_cafe, "_local_manager", return_value=server), \
                 patch.object(cat_cafe.Client, "_request", side_effect=hold), \
                 ThreadPoolExecutor(max_workers=3) as pool:
             requests = [pool.submit(client.request, "POST", "/test", {}, {}) for _ in range(2)]
@@ -358,7 +358,7 @@ class ServerTests(unittest.TestCase):
                 fcntl.flock(gate.fileno(), fcntl.LOCK_UN)
                 return False
 
-        with patch.object(cat_cafe, "local_manager", return_value=server), \
+        with patch.object(cat_cafe, "_local_manager", return_value=server), \
                 patch.object(cat_cafe.Client, "_request", side_effect=hold), \
                 patch.object(server, "_locked", side_effect=observe_gate), \
                 ThreadPoolExecutor(max_workers=3) as pool:
@@ -1462,7 +1462,7 @@ class ServerTests(unittest.TestCase):
 
     def test_results_survive_an_absent_stdout(self):
         # stdout is None when fd 1 was closed at interpreter start.
-        for emit, args in ((server._emit, ("{}", 0)), (cat_cafe.emit, ("{}", 0, 1, "ran"))):
+        for emit, args in ((server._emit, ("{}", 0)), (cat_cafe._emit, ("{}", 0, 1, "ran"))):
             err = io.StringIO()
             with patch.object(sys, "stdout", None), patch.object(sys, "stderr", err):
                 code = emit(*args)
@@ -1941,7 +1941,7 @@ class ServerTests(unittest.TestCase):
             with self.assertRaisesRegex(server.ServerError, re.escape(str(identity))):
                 server.status(self.data)
             identity.write_text("[]")
-            with patch.object(cat_cafe, "local_manager", return_value=server):
+            with patch.object(cat_cafe, "_local_manager", return_value=server):
                 with self.assertRaises(cat_cafe.ContractError):
                     cat_cafe.Client(started["url"], "default", "default",
                                     managed_data=str(self.data), store_id=started["store_id"])
