@@ -1,5 +1,6 @@
 """Offline tests of the local server script, using a fake release archive."""
 import contextlib
+from collections import UserDict
 import errno
 import fcntl
 from concurrent.futures import ThreadPoolExecutor
@@ -21,6 +22,7 @@ import tempfile
 import time
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
@@ -397,9 +399,9 @@ class ServerTests(unittest.TestCase):
                 patch.object(server, "_process_liveness", return_value="running"), \
                 patch.object(server, "_process_identity", return_value=stepped_linux):
             self.assertEqual(server._ownership(record)[0], "owned")
-        darwin_rec = server.LaunchRecord.from_dict(self.data, {**raw_record, "domain": {"platform": "darwin"}})
+        darwin_rec = server.LaunchRecord.from_dict(self.data, {**raw_record, "domain": {"platform": "darwin", "boot": "boot-1"}})
         with patch.object(server.sys, "platform", "darwin"), \
-                patch.object(server, "_observation_domain", return_value=server.DarwinDomain()), \
+                patch.object(server, "_observation_domain", return_value=server.DarwinDomain("boot-1")), \
                 patch.object(server, "_process_liveness", return_value="running"), \
                 patch.object(server, "_process_identity", return_value=stepped_linux):
             self.assertEqual(server._ownership(darwin_rec)[0], "unknown")
@@ -1217,25 +1219,25 @@ class ServerTests(unittest.TestCase):
                     patch.object(server, "_group_members", side_effect=AssertionError("inspected members")):
                 self.assertTrue(server._settlement_status(state, kill=True)[0])
             with patch.object(server, "_superseded", return_value=False), \
-                    patch.object(server, "_signal_group") as killed:
+                    patch.object(server, "_signal_group", side_effect=AssertionError("group is unpinned")), \
+                    patch.object(server, "_signal_launch_member", return_value=False) as kill_member:
                 with patch.object(server, "_live_members", return_value=[]):
                     self.assertTrue(server._settlement_status(state, kill=True)[0])
-                with patch.object(server, "_live_members", return_value=[1, 2]), \
-                        patch.object(server, "_carries_launch", return_value=False):
+                kill_member.assert_not_called()
+                with patch.object(server, "_live_members", return_value=[1, 2]):
                     self.assertFalse(server._settlement_status(state, kill=True)[0])
                 with patch.object(server, "_live_members", side_effect=server.ServerError("failed")):
                     self.assertFalse(server._settlement_status(state, kill=True)[0])
-                with patch.object(server, "_live_members", side_effect=[[1, 2], []]), \
-                        patch.object(server, "_carries_launch", return_value=False):
-                    self.assertTrue(server._settlement_status(state, kill=True)[0])
-                killed.assert_not_called()
-                with patch.object(server, "_live_members", side_effect=[[1, 2], []]), \
-                        patch.object(server, "_carries_launch", return_value=True):
-                    self.assertTrue(server._settlement_status(state, kill=True)[0])
-                killed.assert_called_once_with(4242, signal.SIGKILL)
-                with patch.object(server, "_live_members", return_value=[1]), \
-                        patch.object(server, "_carries_launch", return_value=True):
-                    self.assertFalse(server._settlement_status(state, kill=True)[0])
+                with patch.object(server, "_live_members", side_effect=[[1, 2], []]):
+                    self.assertEqual(server._settlement_status(state, kill=True), (True, False))
+                kill_member.reset_mock()
+                kill_member.return_value = True
+                with patch.object(server, "_live_members", side_effect=[[1, 2], []]):
+                    self.assertEqual(server._settlement_status(state, kill=True), (True, True))
+                self.assertEqual([call.args for call in kill_member.call_args_list],
+                                 [(state, 1, signal.SIGKILL), (state, 2, signal.SIGKILL)])
+                with patch.object(server, "_live_members", return_value=[1]):
+                    self.assertEqual(server._settlement_status(state, kill=True), (False, True))
         failed = subprocess.CompletedProcess(["ps"], 1, stdout="", stderr="denied")
         with patch.object(server.sys, "platform", "darwin"), \
                 patch.object(server, "_darwin_process_environ", return_value=None):
@@ -1250,7 +1252,7 @@ class ServerTests(unittest.TestCase):
         with patch.object(server.sys, "platform", "linux"), \
                 patch.object(server.Path, "iterdir", return_value=[Path("/proc/4242"), Path("/proc/4243")]):
             for error, skipped in ((FileNotFoundError(errno.ENOENT, "gone"), True),
-                                   (PermissionError(errno.EACCES, "hidepid"), True),
+                                   (PermissionError(errno.EACCES, "hidepid"), False),
                                    (OSError(errno.EIO, "io"), False)):
                 with self.subTest(error=error), patch.object(server, "_linux_stat", side_effect=error):
                     if skipped:
@@ -1428,6 +1430,183 @@ class ServerTests(unittest.TestCase):
         with patch.object(server.os, "fsync", side_effect=fsync):
             server._atomic_json(self.data / "record.json", {"a": 1})
         self.assertEqual(synced, [False, True])
+        record = server.LaunchRecord.from_dict(self.data, {"data_dir": str(self.data)})
+        path = self.data / "server.json"
+        server._atomic_json(path, record.to_raw_dict())
+        with patch.object(server, "_sync_directory", side_effect=lambda _: self.assertFalse(path.exists())) as sync:
+            server._settle_record(self.data, record, True)
+            sync.assert_called_once_with(self.data)
+
+    def test_record_projections_preserve_the_named_snapshot(self):
+        raw = {"data_dir": str(self.data), "extension": [{"notes": ["first"]}],
+               "unsettled": {"details": [{"step": "first"}]}}
+        digest = server._record_digest(raw)
+        record = server.LaunchRecord.from_dict(self.data, raw)
+        raw["extension"][0]["notes"].clear()
+        record.raw["extension"][0]["notes"].append("second")
+        record.to_raw_dict()["extension"].clear()
+        record.unsettled["details"][0]["step"] = "second"
+        self.assertEqual(record.raw["extension"], [{"notes": ["first"]}])
+        self.assertEqual(record.unsettled["details"], [{"step": "first"}])
+        self.assertEqual(record.record_sha256, digest)
+        self.assertEqual(server._record_digest(record.to_raw_dict()), digest)
+
+    def test_witness_exact_json_and_independent_extensions(self):
+        legacy_start = "Thu Jan  1 00:00:00 2026"
+        for domain, raw in (
+            (server.LinuxDomain("boot", "pid", "net"),
+             {"boot": "boot", "start_ticks": "1", "exe": "/bin/c", "cwd": str(self.data),
+              "pgid": 4242, "command": ["/bin/c"], "started": legacy_start}),
+            (server.DarwinDomain("boot"), {"pgid": 4242, "command": "/bin/c", "started": legacy_start}),
+        ):
+            with self.subTest(domain=domain.platform):
+                raw["notes"] = {"steps": [1]}
+                witness = server.ProcessWitness.parse(raw, domain=domain, pid=4242, expected_cwd=str(self.data))
+                self.assertEqual(witness.to_dict(), raw)
+                raw["notes"]["steps"].append(2)
+                witness.to_dict()["notes"].clear()
+                self.assertEqual(witness.to_dict()["notes"], {"steps": [1]})
+        with self.assertRaises(ValueError):
+            server.DarwinWitness(4242, server.DarwinStartKey.parse(legacy_start), "/bin/c",
+                                 extra_fields=(("command", "/bin/c"),))
+        self.assertIsNone(server.ProcessWitness.parse(raw, domain=None, pid=4242))
+
+    def test_legacy_darwin_retirement_keeps_exact_record_and_boot_uncertainty(self):
+        original = {"data_dir": str(self.data), "domain": {"platform": "darwin"}, "pid": 4242,
+                    "process": {"started": "Thu Jan  1 00:00:00 2026"}, "reconciled": None}
+        self.data.mkdir(mode=0o700)
+        server._atomic_json(self.data / "server.json", original)
+        old_record = server.read_state(self.data)
+        self.assertIsInstance(old_record, server.LegacyIncompleteRecord)
+        self.assertIsNone(old_record.domain)
+        boot_a, boot_b = server.DarwinDomain("boot-a"), server.DarwinDomain("boot-b")
+        self.assertNotEqual(boot_a, boot_b)
+        self.assertIsNone(server.ObservationDomain.parse(original["domain"]))
+        current = server.LaunchRecord.from_dict(self.data, {**original, "domain": boot_a.to_dict()})
+        with patch.object(server.sys, "platform", "darwin"), \
+                patch.object(server, "_observation_domain", return_value=boot_a):
+            self.assertTrue(server._same_process_domain(current))
+            self.assertFalse(server._same_process_domain(old_record))
+        with patch.object(server.sys, "platform", "darwin"), \
+                patch.object(server, "_observation_domain", return_value=boot_b):
+            self.assertFalse(server._same_process_domain(current))
+        legacy_name = hashlib.sha256(json.dumps(original["domain"]).encode()).hexdigest()
+        self.assertEqual(boot_a.network_key(), legacy_name)
+        self.assertEqual(boot_b.network_key(), legacy_name)
+        with patch.object(server.sys, "platform", "darwin"), \
+                patch.object(server, "_darwin_pid_has_start", return_value=True):
+            with self.assertRaisesRegex(server.ServerError, "still observable"):
+                server.reconcile(self.data, "check historical record", expected_record=old_record.record_sha256)
+        syncs = []
+        real_sync = server._sync_directory
+        def observe_sync(path):
+            syncs.append((path, (self.data / "server.json").exists()))
+            real_sync(path)
+        first_archive = self.data / "server.json.reconciled-20260101T000000Z-existing"
+        first_archive.write_bytes(b"earlier attestation")
+        with patch.object(server, "_darwin_pid_has_start", return_value=False), \
+                patch.object(server.time, "strftime", return_value="20260101T000000Z"), \
+                patch.object(server.secrets, "token_hex", side_effect=["existing", "new"]), \
+                patch.object(server, "_sync_directory", side_effect=observe_sync):
+            result = server.reconcile(self.data, "retired historical record", expected_record=old_record.record_sha256)
+        self.assertEqual(first_archive.read_bytes(), b"earlier attestation")
+        archived = json.loads(Path(result["record"]).read_text())
+        attestation = archived.pop("reconciled")
+        archived["reconciled"] = attestation["previous_reconciled"]
+        self.assertEqual(archived, original)
+        self.assertEqual(server._record_digest(archived), attestation["record_sha256"])
+        self.assertEqual(syncs[-2:], [(self.data, True), (self.data, False)])
+
+    def test_legacy_settlement_uses_passive_observation(self):
+        record = server.LaunchRecord.from_dict(self.data, {"data_dir": str(self.data),
+            "pid": 4242, "phase": "historical", "domain": server.DarwinDomain("boot").to_dict(),
+            "generation": "gen", "unsettled": {}})
+        self.assertIsInstance(record, server.LegacyIncompleteRecord)
+        with patch.object(server, "_settlement_status", return_value=(False, False)) as settle, \
+                patch.object(server, "_in_process_domain", return_value=False):
+            self.assertEqual(server._retire_launch(self.data, record, release=False)["launch_group"], "unsettled")
+            settle.assert_called_once_with(record, kill=False)
+        with patch.object(server, "_in_process_domain", return_value=True), \
+                patch.object(server, "_live_members", return_value=[]), \
+                patch.object(server, "_launch_token_carriers", return_value=[]):
+            self.assertEqual(server._settlement_status(record), (True, False))
+
+    def test_public_port_snapshot_uses_concrete_values(self):
+        class PortMap(UserDict):
+            reads = 0
+            def __getitem__(self, key):
+                self.reads += 1
+                return super().__getitem__(key)
+        class PortSubtype(server.Ports):
+            def to_dict(self):
+                raise AssertionError("subclass projection was consulted")
+        values = free_ports()
+        mapping = PortMap(values)
+        started = server.start(self.data, mapping, self.archive)
+        self.assertEqual(mapping.reads, 4)
+        mapping.clear()
+        subtype = PortSubtype(**values)
+        self.assertIs(type(server.Ports.require(subtype)), server.Ports)
+        again = server.start(self.data, subtype, self.archive)
+        self.assertEqual((again["already_running"], again["pid"]), (True, started["pid"]))
+        self.assertEqual(server.read_state(self.data).ports.to_dict(), values)
+
+    def test_env_keeps_the_hosts_output_stream(self):
+        out = io.StringIO()
+        def observe(*args, **kwargs):
+            self.assertIs(sys.stdout, out)
+            return {"status": "running", "env": {"CAT_CAFE_URL": "http://127.0.0.1:8000"}}
+        with contextlib.redirect_stdout(out), patch.object(server, "status", side_effect=observe):
+            self.assertEqual(server.main(["env", "--data-dir", str(self.data)]), 0)
+        self.assertEqual(out.getvalue(), "export CAT_CAFE_URL=http://127.0.0.1:8000\n")
+
+    def test_access_requires_an_intended_storage_identity(self):
+        with patch.object(server, "_canonical_data_dir") as lookup:
+            with self.assertRaisesRegex(server.ServerError, "storage identity is required"):
+                with server.managed_access(self.data, "http://127.0.0.1:8000", None):
+                    self.fail("scope entered")
+            lookup.assert_not_called()
+
+    def test_interrupted_start_publishes_known_pid_before_cleanup(self):
+        child = SimpleNamespace(pid=4242, returncode=None)
+        bind = server.StartingNoPidRecord.with_spawned_pid
+        attempts = []
+        def interrupted_once(record, pid):
+            attempts.append(pid)
+            if len(attempts) == 1:
+                raise KeyboardInterrupt
+            return bind(record, pid)
+        def cleanup_failed(*args):
+            self.assertEqual(server.read_state(self.data).pid, child.pid)
+            raise OSError("cleanup unavailable")
+        try:
+            with patch.object(server, "install", return_value=Path("/bin/true")), \
+                    patch.object(server, "_port_free", return_value=True), \
+                    patch.object(server.subprocess, "Popen", return_value=child), \
+                    patch.object(server.StartingNoPidRecord, "with_spawned_pid", interrupted_once), \
+                    patch.object(server, "_register_launched"), \
+                    patch.object(server, "_signal_unreaped_group", side_effect=cleanup_failed):
+                with self.assertRaisesRegex(server.ServerError, "cleanup unavailable"):
+                    server.start(self.data, server.PORTS)
+            self.assertEqual(attempts, [child.pid, child.pid])
+            self.assertEqual(server.read_state(self.data).pid, child.pid)
+        finally:
+            # Synthetic process handle. Finish this fixture without OS observation.
+            (self.data / "server.json").unlink(missing_ok=True)
+
+    def test_fork_starts_with_its_own_child_handle_registry(self):
+        handle = object()
+        parent_lock = server._child_lock()
+        with patch.dict(server._LAUNCHED, {4242: handle}), patch.dict(server._REAPING, {id(handle): 1}):
+            child = os.fork()
+            if child == 0:
+                fresh = server._child_lock() is not parent_lock and not server._LAUNCHED and not server._REAPING
+                os._exit(0 if fresh else 1)
+            _, status = os.waitpid(child, 0)
+            self.assertEqual(os.waitstatus_to_exitcode(status), 0)
+            self.assertIs(server._LAUNCHED[4242], handle)
+            self.assertEqual(server._REAPING[id(handle)], 1)
+            self.assertIs(server._child_lock(), parent_lock)
 
     def test_exited_launch_is_never_alive_again(self):
         # Reaped earlier by its own handle, the child is gone: a process that
@@ -2047,12 +2226,15 @@ class ServerTests(unittest.TestCase):
         record = {"pid": pid, "data_dir": str(self.data), "domain": domain.to_dict(), "process": witness}
         rec = _rec(self.data, record)
         server._atomic_json(self.data / "server.json", record)
+        def observe_ps(argv, **kwargs):
+            output = f"{pid} {pid}\n" if "-A" in argv else "Z"
+            return subprocess.CompletedProcess(argv, 0, output, "")
+
         with patch.object(server, "_alive", return_value=True), \
                 patch.object(server, "_linux_stat",
                              side_effect=lambda p: {"state": "Z", "pgid": pid, "num_threads": 1, "start_ticks": "33"}
                              if p == pid else {"state": "S", "pgid": p, "num_threads": 1, "start_ticks": "1"}), \
-                patch.object(server.subprocess, "run",
-                             return_value=subprocess.CompletedProcess([], 0, "Z", "")), \
+                patch.object(server.subprocess, "run", side_effect=observe_ps), \
                 patch.object(server, "_signal_owned") as signal_:
             self.assertEqual(server.status(self.data)["status"], "stopped")
             self.assertEqual(server.stop(self.data)["status"], "stopped")
@@ -2149,11 +2331,11 @@ class ServerTests(unittest.TestCase):
                    "domain": {"platform": "linux", "boot": "b1", "pid_ns": "p1", "net_ns": "n1"},
                    "process": {"pgid": 4242, "started": "Thu Jan 1 00:00:00 2026", "command": "/bin/catcafe"}}
         blank = {"pid": 4242, "data_dir": str(self.data),
-                 "domain": {"platform": "darwin"},
+                 "domain": {"platform": "darwin", "boot": "boot-1"},
                  "process": {"pgid": 4242, "started": "   ", "command": "/bin/catcafe"}}
         empty = {**blank, "process": {"pgid": 4242, "started": "", "command": "/bin/catcafe"}}
         with patch.object(server.sys, "platform", "darwin"), \
-                patch.object(server, "_observation_domain", return_value=server.DarwinDomain()), \
+                patch.object(server, "_observation_domain", return_value=server.DarwinDomain("boot-1")), \
                 patch.object(server, "_ps", side_effect=AssertionError("must not invoke ps")), \
                 patch.object(server, "_process_identity", side_effect=AssertionError("must not inspect pid")):
             self.assertFalse(server._same_darwin_start(_rec(self.data, foreign)))
@@ -2713,12 +2895,12 @@ class ServerTests(unittest.TestCase):
                 self.assertIsNone(server._interrupted_launch_witness(_rec(self.data, bad)), bad)
 
         # 6. macOS superseded() requires admitted lstart and uses in_process_domain().
-        darwin_raw = {"pid": 4242, "data_dir": str(self.data), "domain": {"platform": "darwin"},
+        darwin_raw = {"pid": 4242, "data_dir": str(self.data), "domain": {"platform": "darwin", "boot": "boot-1"},
                       "endpoint_directory": 7, "generation": "g1",
                       "process": {"pgid": 4242, "started": "Sun Dec  6 11:47:37 2026", "command": "/bin/c"}}
         darwin_state = _rec(self.data, darwin_raw)
         with patch.object(server.sys, "platform", "darwin"), \
-                patch.object(server, "_observation_domain", return_value=server.DarwinDomain()):
+                patch.object(server, "_observation_domain", return_value=server.DarwinDomain("boot-1")):
             same_wit = server.DarwinWitness(4242, server.DarwinStartKey.parse("Sun Dec 6 11:47:37 2026"), "/bin/c")
             diff_wit = server.DarwinWitness(4242, server.DarwinStartKey.parse("Mon Dec 7 00:00:00 2026"), "/bin/c")
             with patch.object(server, "_process_identity", return_value=same_wit):
@@ -2919,11 +3101,11 @@ class ServerTests(unittest.TestCase):
             self.assertEqual(server.status(st_dir).get("launch_group"), "unsettled")
 
         # 2. shutdown_observation() uses strict=True and returns "unwitnessed" on transient ps/procfs failures.
-        d_state = _rec(self.data, {"pid": 4242, "data_dir": str(self.data), "domain": {"platform": "darwin"},
+        d_state = _rec(self.data, {"pid": 4242, "data_dir": str(self.data), "domain": {"platform": "darwin", "boot": "boot-1"},
                                    "generation": "g",
                                    "process": {"pgid": 4242, "started": "Thu Jan  1 00:00:00 2026", "command": "/bin/c"}})
         with patch.object(server.sys, "platform", "darwin"), \
-                patch.object(server, "_observation_domain", return_value=server.DarwinDomain()), \
+                patch.object(server, "_observation_domain", return_value=server.DarwinDomain("boot-1")), \
                 patch.object(server, "_ownership", side_effect=_own("unknown")), \
                 patch.object(server, "_run_ps", side_effect=OSError(errno.EAGAIN, "fork")):
             self.assertEqual(server._shutdown_observation(d_state), "unwitnessed")
@@ -2943,7 +3125,7 @@ class ServerTests(unittest.TestCase):
             self.assertIsNone(server.DarwinStartKey.parse(bad_ts), repr(bad_ts))
             self.assertIsNone(server.ProcessWitness.parse(
                 {"pgid": 4242, "started": bad_ts, "command": "/bin/c"},
-                domain=server.DarwinDomain(), pid=4242,
+                domain=server.DarwinDomain("boot-1"), pid=4242,
             ))
         with patch.object(server.sys, "platform", "darwin"), \
                 patch.object(server, "_alive", return_value=True), \
@@ -3487,7 +3669,7 @@ class ServerTests(unittest.TestCase):
 
         legacy = _rec(self.data, {"pid": 4242, "data_dir": str(self.data),
                                   "domain": domain.to_dict(), "phase": "running"})
-        with server._LAUNCHED_LOCK:
+        with server._child_lock():
             prev = server._LAUNCHED.get(4242)
             server._LAUNCHED[4242] = TaggedHandle()
         try:
@@ -3508,10 +3690,10 @@ class ServerTests(unittest.TestCase):
                     self.assertFalse(server._settlement_status(legacy, kill=False)[0])
                     self.assertFalse(server._settlement_status(legacy, kill=True)[0])
             self.assertEqual(polled, [])
-            with server._LAUNCHED_LOCK:
+            with server._child_lock():
                 self.assertIn(4242, server._LAUNCHED)
         finally:
-            with server._LAUNCHED_LOCK:
+            with server._child_lock():
                 if prev is None:
                     server._LAUNCHED.pop(4242, None)
                 else:
@@ -4163,7 +4345,7 @@ class ServerTests(unittest.TestCase):
         ts = "Thu Jan  1 00:00:00 1970"
         self.assertIsNone(server.ProcessWitness.parse(
             {"pgid": True, "started": ts, "command": "/bin/c"},
-            domain=server.DarwinDomain(), pid=1,
+            domain=server.DarwinDomain("boot-1"), pid=1,
         ))
 
     def test_epoch11_regressions(self):
@@ -4242,7 +4424,7 @@ class ServerTests(unittest.TestCase):
         for bad_dom in ({}, {"platform": 1}, {"platform": "   "}, {"platform": "darwin", "pid_ns": "p"},
                         {"platform": "darwin", "pid_ns": None}, {"platform": "linux", "pid_ns": None}):
             self.assertIsNone(server.ObservationDomain.parse(bad_dom), repr(bad_dom))
-            ep = str(self.data / "endpoint-reservations" / server.DarwinDomain().network_key())
+            ep = str(self.data / "endpoint-reservations" / server.DarwinDomain("boot-1").network_key())
             rec_bad = _rec(self.data, {"data_dir": str(self.data), "domain": bad_dom, "endpoint_directory": ep,
                                        "generation": "g", "store_id": "a" * 32})
             self.assertIsNone(rec_bad.domain)
@@ -4289,7 +4471,8 @@ class ServerTests(unittest.TestCase):
         live_linux = {"platform": "linux", "boot": "boot-1", "pid_ns": "pid:[1]", "net_ns": "net:[2]"}
         live_linux_dom = server.ObservationDomain.parse(live_linux)
         self.assertEqual(live_linux_dom, server.LinuxDomain("boot-1", "pid:[1]", "net:[2]"))
-        self.assertEqual(server.ObservationDomain.parse({"platform": "darwin"}), server.DarwinDomain())
+        self.assertEqual(server.ObservationDomain.parse({"platform": "darwin", "boot": "boot-1"}),
+                         server.DarwinDomain("boot-1"))
         for bad_dom in (
             {"platform": "linux", "boot": "boot-1", "net_ns": "net:[2]"},
             {"platform": "linux", "boot": "boot-1", "pid_ns": " pid:[1] ", "net_ns": "net:[2]"},
@@ -4485,11 +4668,11 @@ class ServerTests(unittest.TestCase):
         self.assertIsNone(bad_gen_rec.observable_generation)
         self.assertIsNone(server.ProcessWitness.parse(
             {"pgid": 4242, "started": "Thu Jan  1 00:00:00 1970", "command": "/bin/\ud800\udc00"},
-            domain=server.DarwinDomain(), pid=4242,
+            domain=server.DarwinDomain("boot-1"), pid=4242,
         ))
         self.assertIsNone(server.ProcessWitness.parse(
             {"pgid": 4242, "started": "Thu Jan  1 00:00:00 1970", "command": "/bin/a\x00b"},
-            domain=server.DarwinDomain(), pid=4242,
+            domain=server.DarwinDomain("boot-1"), pid=4242,
         ))
 
     def test_epoch13_regressions(self):

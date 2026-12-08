@@ -11,6 +11,7 @@ from dataclasses import dataclass
 import hashlib
 import importlib.metadata
 import importlib.util
+import io
 import ipaddress
 import json
 import math
@@ -69,7 +70,7 @@ RECEIPTS = {"resolve", "cat-observe", "abandon", "decline"}
 # Format 2: journal digests omit the view's observation contract. Format 1
 # came only from pre-release builds; it is refused, never reinterpreted.
 STORE_VERSION = 2
-INTERPRETATION_CONTRACT = "cat-cafe.observation/v19"
+INTERPRETATION_CONTRACT = "cat-cafe.observation/v20"
 # Statuses CAT Cafe derives from a response; its interpreter checks each.
 _INTERPRETED = ("ok", "partial", "pending", "unverified_measurement", "inconclusive",
                 "measurement_failed")
@@ -106,7 +107,7 @@ CAT_EFFECTS = {
 # integer literals of at most _MAX_INTEGER_DIGITS digits, which int() accepts
 # under every int_max_str_digits setting Python permits.
 MAX_NESTING = 128
-# Machine.finish() wraps already-admitted documents inside internal event dicts
+# A result fold wraps already-admitted documents inside internal event dicts
 # (+3 for cat-observe data_exact.value; +6 for abandon over retained effect_unknown).
 _INTERNAL_RESULT_WRAPPER_DEPTH = 6
 _AUTH_FIELDS = frozenset({"run", "occurrence", "operation", "scope", "arguments"})
@@ -121,8 +122,8 @@ _SURROGATES = re.compile('\\\\u[dD][89a-fA-F]|[\ud800-\udfff]')
 _CAT_REQUEST_KEYS = frozenset({"type", "key", "operation", "scope", "arguments", "arguments_json"})
 _HEX_CHARS = frozenset("0123456789abcdef")
 
-# Closed top-level key universe for cat-cafe.observation/v19 interpretations.
-_UNIVERSAL_INTERP_KEYS = frozenset({"contract", "envelope_sha256", "expected_interpreter_sha256"})
+_UNIVERSAL_INTERP_KEYS = frozenset({"contract", "envelope_sha256", "arguments_sha256",
+                                    "expected_interpreter_sha256", "capture_mismatch"})
 _EVAL_INTERP_KEYS = frozenset({
     "data_from_capture", "status_inconsistent", "status_reason",
     "observed_status", "observed_error", "interpreter_sha256",
@@ -140,9 +141,55 @@ def _require(condition, message):
         raise ValueError(message)
 
 
+_JSON_ENCODER = json.JSONEncoder(sort_keys=True, separators=(",", ":"), ensure_ascii=True,
+                                 allow_nan=False)
+
+
+def _encoded_members(container):
+    """Yield each member's punctuation and its unencoded child."""
+    prefix = ""
+    if isinstance(container, dict):
+        for key, child in sorted(container.items()):
+            if not isinstance(key, str):
+                if key is not None and not isinstance(key, (int, float)):
+                    raise TypeError(f"keys must be str, int, float, bool or None, not {type(key).__name__}")
+                key = _JSON_ENCODER.encode(key)
+            yield prefix + _JSON_ENCODER.encode(key) + ":", child
+            prefix = ","
+    else:
+        for child in container:
+            yield prefix, child
+            prefix = ","
+
+
 def encode(value):
-    return json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=True,
-                      allow_nan=False)
+    """Format-2 canonical JSON. Container depth consumes no Python call frames."""
+    out = io.StringIO()
+    active = set()
+    stack = []
+    while True:
+        if isinstance(value, (dict, list, tuple)):
+            identity = id(value)
+            if identity in active:
+                raise ValueError("Circular reference detected")
+            active.add(identity)
+            opener, closer = ("{", "}") if isinstance(value, dict) else ("[", "]")
+            out.write(opener)
+            stack.append((identity, closer, _encoded_members(value)))
+        else:
+            out.write(_JSON_ENCODER.encode(value))
+        while stack:
+            identity, closer, members = stack[-1]
+            member = next(members, None)
+            if member is not None:
+                prefix, value = member
+                out.write(prefix)
+                break
+            out.write(closer)
+            active.remove(identity)
+            stack.pop()
+        else:
+            return out.getvalue()
 
 
 def digest(value):
@@ -210,6 +257,66 @@ def _check_nesting(text, max_depth=MAX_NESTING):
             depth -= 1
 
 
+def _parse_json(source, parse_int, parse_float):
+    """Let the stdlib read scalars at their original offsets. Stack only containers."""
+    scalar = json.JSONDecoder(parse_int=parse_int, parse_float=parse_float,
+                              parse_constant=_unsupported).raw_decode
+    whitespace = json.decoder.WHITESPACE.match
+    if source.startswith("\ufeff"):
+        raise json.JSONDecodeError("Unexpected UTF-8 BOM (decode using utf-8-sig)", source, 0)
+    pos = whitespace(source, 0).end()
+    frames = []
+    state = "value"
+    while True:
+        if state == "key":
+            if source[pos:pos + 1] != '"':
+                raise json.JSONDecodeError("Expecting property name enclosed in double quotes", source, pos)
+            key, pos = scalar(source, pos)
+            frames[-1][1].append(key)
+            pos = whitespace(source, pos).end()
+            if source[pos:pos + 1] != ":":
+                raise json.JSONDecodeError("Expecting ':' delimiter", source, pos)
+            pos = whitespace(source, pos + 1).end()
+            state = "value"
+        if state == "value":
+            token = source[pos:pos + 1]
+            if token in ("{", "["):
+                obj = token == "{"
+                pos = whitespace(source, pos + 1).end()
+                if source[pos:pos + 1] != ("}" if obj else "]"):
+                    frames.append(([], [] if obj else None))
+                    state = "key" if obj else "value"
+                    continue
+                value = {} if obj else []
+                pos += 1
+            else:
+                value, pos = scalar(source, pos)
+
+        pos = whitespace(source, pos).end()
+        if not frames:
+            if pos != len(source):
+                raise json.JSONDecodeError("Extra data", source, pos)
+            return value
+        items, keys = frames[-1]
+        items.append(value)
+        closer = "]" if keys is None else "}"
+        delimiter = source[pos:pos + 1]
+        if delimiter == closer:
+            frames.pop()
+            value = items if keys is None else _unique(zip(keys, items))
+            pos += 1
+            state = "complete"
+        elif delimiter == ",":
+            comma = pos
+            pos = whitespace(source, pos + 1).end()
+            if sys.version_info >= (3, 13) and source[pos:pos + 1] == closer:
+                kind = "array" if keys is None else "object"
+                raise json.JSONDecodeError(f"Illegal trailing comma before end of {kind}", source, comma)
+            state = "value" if keys is None else "key"
+        else:
+            raise json.JSONDecodeError("Expecting ',' delimiter", source, pos)
+
+
 def _admit_json(source, *, parse_int, parse_float, max_depth=MAX_NESTING):
     if type(source) is bytes:
         source = source.decode("utf-8")  # strict; never sniff UTF-16/32
@@ -218,8 +325,7 @@ def _admit_json(source, *, parse_int, parse_float, max_depth=MAX_NESTING):
     elif type(source) is not str:
         raise TypeError("JSON input must be str, bytes, or bytearray")
     _check_nesting(source, max_depth=max_depth)
-    value = json.loads(source, object_pairs_hook=_unique, parse_int=parse_int,
-                       parse_float=parse_float, parse_constant=_unsupported)
+    value = _parse_json(source, parse_int, parse_float)
     if _SURROGATES.search(source):
         _require_text(value)  # escapes may pair validly; only then encodable
     return value
@@ -381,13 +487,14 @@ def _tag(value):
 
 
 def _expanded(value):
-    if type(value) is dict:
-        _require(value.get("op") != "Macro", "expand macros before admission")
-        for v in value.values():
-            _expanded(v)
-    elif type(value) is list:
-        for v in value:
-            _expanded(v)
+    pending = [value]
+    while pending:
+        node = pending.pop()
+        if type(node) is dict:
+            _require(node.get("op") != "Macro", "expand macros before admission")
+            pending.extend(node.values())
+        elif type(node) is list:
+            pending.extend(node)
 
 
 def _validate_utf8_name(value, message):
@@ -443,13 +550,22 @@ def _cat_arguments(request):
 
 def _conforms(actual, expected):
     """Every field of expected is present in actual with a conforming value."""
-    if type(expected) is dict:
-        return type(actual) is dict and all(
-            k in actual and _conforms(actual[k], v) for k, v in expected.items())
-    if type(expected) is list:
-        return (type(actual) is list and len(actual) == len(expected) and
-                all(map(_conforms, actual, expected)))
-    return type(actual) is type(expected) and actual == expected
+    pending = [(actual, expected)]
+    while pending:
+        actual, expected = pending.pop()
+        if type(actual) is not type(expected):
+            return False
+        if type(expected) is dict:
+            if not expected.keys() <= actual.keys():
+                return False
+            pending.extend((actual[k], v) for k, v in expected.items())
+        elif type(expected) is list:
+            if len(actual) != len(expected):
+                return False
+            pending.extend(zip(actual, expected))
+        elif actual != expected:
+            return False
+    return True
 
 
 def _state_digest(view):
@@ -531,13 +647,15 @@ def _validate_binding(binding):
         _require(grant is None, "read/local operation carries no authorization")
 
 
-def _validate_cat_item(item):
+def _cat_receipt_identity(item):
     _require(_exact_dict(item), "invalid CAT Cafe obligation")
     request = item.get("request")
     _require(_exact_dict(request) and _name(request.get("operation")),
              "invalid CAT Cafe request")
+    request = request.copy()
     binding = item.get("binding")
     _validate_binding(binding)
+    binding = _clone_admitted(binding)
     _require(binding["effect"] == CAT_EFFECTS.get(request["operation"]),
              "CAT Cafe binding effect class differs from observation contract catalog")
     if "scope" in request:
@@ -547,13 +665,22 @@ def _validate_cat_item(item):
     return request, binding
 
 
+def _validate_cat_item(item):
+    request, binding = _cat_receipt_identity(item)
+    return request, binding, _clone_admitted(_cat_arguments(request))
+
+
 def _cat_attribution(item, envelope_json):
     """Check the receipt identifies this invocation, without interpreting it."""
-    request, binding = _validate_cat_item(item)
+    request, binding = _cat_receipt_identity(item)
+    return _attributed_envelope(request["operation"], binding, envelope_json)
+
+
+def _attributed_envelope(operation, binding, envelope_json):
     _require(type(envelope_json) is str, "CAT Cafe response must be JSON text")
     envelope = external_json(envelope_json)
     _require(type(envelope) is dict and
-             envelope.get("operation") == request["operation"],
+             envelope.get("operation") == operation,
              "CAT Cafe operation mismatch")
     scope = binding["scope"]
     expected_scope = None if scope is None else {
@@ -642,7 +769,7 @@ _CELL_PERMISSIONS = {
 }
 
 
-def _verify_capture(envelope):
+def _verify_capture(envelope, *, compare_data=True):
     """Single-pass capture custody verification returning an algebraic capture state."""
     if not _exact_dict(envelope):
         return _CorruptCapture()
@@ -659,28 +786,33 @@ def _verify_capture(envelope):
         sha = capture.get("sha256")
         if (type(enc) is not str or enc != "base64" or
                 type(body) is not str or
-                type(nbytes) is not int or
+                type(nbytes) is not int or not 0 <= nbytes <= 16 * 1024 * 1024 or
+                len(body) != 4 * ((nbytes + 2) // 3) or
                 type(complete) is not bool or
                 type(sha) is not str):
             return _CorruptCapture()
         raw = base64.b64decode(body, validate=True)
         if len(raw) != nbytes or hashlib.sha256(raw).hexdigest() != sha:
             return _CorruptCapture()
-        if "data" in envelope:
-            # Canonical normalized comparison distinguishes bool/int and
-            # int/float. Original numeric lexemes come from CAT Cafe's
-            # typed projection, never this lossy equality test.
-            if not complete:
-                return _CorruptCapture()
-            data_val = envelope["data"]
-            _require_admitted(data_val, allow_float=True)
-            if encode(external_json(raw)) != encode(data_val):
-                return _CorruptCapture()
         code = capture.get("http_status")
         complete_2xx = complete is True and type(code) is int and 200 <= code < 300
-        return _VerifiedCapture(complete=complete, complete_2xx=complete_2xx, sha256=sha, raw_bytes=raw)
-    except (ValueError, TypeError, UnicodeError, RecursionError):
+        verified = _VerifiedCapture(complete=complete, complete_2xx=complete_2xx, sha256=sha, raw_bytes=raw)
+        if compare_data and not _capture_matches_data(verified, envelope):
+            return _CorruptCapture()
+        return verified
+    except (ValueError, TypeError, UnicodeError):
         return _CorruptCapture()
+
+
+def _capture_matches_data(verified, envelope):
+    if "data" not in envelope:
+        return True
+    try:
+        data = envelope["data"]
+        _require_admitted(data, allow_float=True)
+        return verified.complete and encode(external_json(verified.raw_bytes)) == encode(data)
+    except (ValueError, TypeError, UnicodeError):
+        return False
 
 
 def _capture_integrity(envelope):
@@ -707,8 +839,9 @@ def _derive_interpretation(operation, item, cat_module=None, retain_reason=None)
     if operation["op"] != "cat-observe":
         return None
     text = operation.get("envelope_json")
-    envelope = _cat_attribution(item, text)
-    request, binding = item["request"], item["binding"]
+    request, binding, request_args = _validate_cat_item(item)
+    envelope = _attributed_envelope(request["operation"], binding, text)
+    args_sha256 = digest(request_args)
     decision = {"contract": INTERPRETATION_CONTRACT}
     measurement = (envelope["status"] in _MEASUREMENT_STATUSES or
                    "measurement_projection" in envelope or "measurement_withhold" in envelope)
@@ -719,6 +852,7 @@ def _derive_interpretation(operation, item, cat_module=None, retain_reason=None)
         decision["expected_interpreter_sha256"] = pinned
     capture_state = _verify_capture(envelope)
     if isinstance(capture_state, _CorruptCapture):
+        decision["capture_mismatch"] = True
         # Match cat_observation(): custody failure takes precedence over retention.
         if measurement:
             decision["projection_rejected"] = "capture integrity mismatch"
@@ -727,7 +861,6 @@ def _derive_interpretation(operation, item, cat_module=None, retain_reason=None)
         if measurement:
             decision["projection_rejected"] = decision["retained"]
     else:
-        request_args = _clone_admitted(_cat_arguments(request))
         # Resolve an explicitly supplied directory only after custody.
         # The automatic dispatch path already holds the loaded module.
         if cat_module is None:
@@ -775,15 +908,16 @@ def _derive_interpretation(operation, item, cat_module=None, retain_reason=None)
             _require(type(decision) is dict and decision.get("contract") == INTERPRETATION_CONTRACT,
                      "CAT Cafe did not return the required interpretation contract")
             decision.pop("retained", None)
+            decision.pop("capture_mismatch", None)
             decision["interpreter_sha256"] = actual
         if pinned is not None:
             decision["expected_interpreter_sha256"] = pinned
         else:
             decision.pop("expected_interpreter_sha256", None)
-    return {**decision, "envelope_sha256": _evidence_ref(text)["sha256"]}
+    return {**decision, "envelope_sha256": _evidence_ref(text)["sha256"], "arguments_sha256": args_sha256}
 
 
-def _admit_interpretation(interpretation, envelope, env_sha256, binding, capture_state):
+def _admit_interpretation(interpretation, envelope, env_sha256, binding, capture_state, args_sha256):
     """Phase 1: total declarative admission of an observation interpretation.
 
     Validates closed key universe, exact contract/digest/binding, every marker
@@ -961,6 +1095,11 @@ def _admit_interpretation(interpretation, envelope, env_sha256, binding, capture
             _require("interpreter_sha256" in interpretation,
                      "recorded interpretation omits interpreter digest")
 
+    _require(_hex_digest(interpretation.get("arguments_sha256")) and
+             interpretation["arguments_sha256"] == args_sha256,
+             "recorded interpretation does not identify the request arguments")
+    _require("capture_mismatch" not in interpretation or interpretation["capture_mismatch"] is True,
+             "invalid capture_mismatch marker")
     # Full structural JSON admissibility runs unconditionally inside Phase 1.
     _require_admitted(interpretation)
     meta = {
@@ -1083,11 +1222,20 @@ def _project_observation(admitted, envelope, envelope_json, binding, capture_sta
 
 def cat_observation(item, envelope_json, interpretation):
     """Stdlib-only replay verifier for a CAT Cafe observation and its recorded interpretation."""
-    envelope = _cat_attribution(item, envelope_json)
-    binding = item["binding"]
+    request, binding, arguments = _validate_cat_item(item)
+    envelope = _attributed_envelope(request["operation"], binding, envelope_json)
     env_sha256 = _evidence_ref(envelope_json)["sha256"]
-    capture_state = _verify_capture(envelope)
-    admitted = _admit_interpretation(interpretation, envelope, env_sha256, binding, capture_state)
+    args_sha256 = digest(arguments)
+    if type(interpretation) is dict:
+        interpretation = interpretation.copy()
+    capture_bytes = _verify_capture(envelope, compare_data=False)
+    mismatch = _exact_dict(interpretation) and interpretation.get("capture_mismatch") is True
+    capture_state = _CorruptCapture() if mismatch else capture_bytes
+    admitted = _admit_interpretation(interpretation, envelope, env_sha256, binding, capture_state, args_sha256)
+    actual_mismatch = (isinstance(capture_bytes, _CorruptCapture) or
+                       isinstance(capture_bytes, _VerifiedCapture) and
+                       not _capture_matches_data(capture_bytes, envelope))
+    _require(mismatch == actual_mismatch, "recorded capture disposition differs from evidence")
     return _project_observation(admitted, envelope, envelope_json, binding, capture_state)
 
 
@@ -1124,19 +1272,35 @@ def _exact_projection(envelope, envelope_json, verified):
             value = value["data"]
         numbers = []
 
-        def walk(node, path):
+        stack = []
+
+        def project(node, path):
             if isinstance(node, Lexeme):
-                numbers.append({"path": path, "text": node.text})
+                numbers.append({"path": list(path), "text": node.text})
                 return None
             if isinstance(node, dict):
-                return {k: walk(v, path + [k]) for k, v in node.items()}
-            if isinstance(node, list):
-                return [walk(v, path + [i]) for i, v in enumerate(node)]
-            return node
+                # The format-2 value has sorted keys. Numeric paths are recorded
+                # in the original document's order, including in nested objects.
+                output = dict.fromkeys(sorted(node))
+                children = iter(node.items())
+            elif isinstance(node, list):
+                output = [None] * len(node)
+                children = enumerate(node)
+            else:
+                return node
+            stack.append((children, output, path))
+            return output
 
-        # Internal normalization of already admitted data: the wrapper adds a
-        # level, so re-applying the admission bound would reject 128-level data.
-        return json.loads(encode({"source": source, "value": walk(value, []), "numbers": numbers}))
+        projected = project(value, ())
+        while stack:
+            children, output, path = stack[-1]
+            entry = next(children, None)
+            if entry is None:
+                stack.pop()
+            else:
+                key, child = entry
+                output[key] = project(child, path + (key,))
+        return {"numbers": numbers, "source": source, "value": projected}
     except (ValueError, KeyError, TypeError):
         # Includes data beyond MAX_NESTING; within it recursion cannot fail.
         return None
@@ -1248,6 +1412,14 @@ def _kernel():
     return SessionRunner, SessionConfig, load_transducer, validate
 
 
+def _operation_snapshot(operation):
+    """Bind semantic admission to the exact JSON body used for custody."""
+    _require(_exact_dict(operation), "operation must be an object")
+    _require_admitted(operation)
+    body = encode(operation)
+    return body, decode(body)
+
+
 class Machine:
     def __init__(self, program, run=None):
         _shape(program, {"version", "transducers", "stimuli", "routes", "complete"})
@@ -1311,7 +1483,7 @@ class Machine:
         # Set when the program cannot react to a real result. The result is
         # still recorded; the program admits no further stimuli or claims.
         self.fault = None
-        self._fold_max_depth = MAX_NESTING
+        self._receipt_digests = set()
         self._fold_committed = False
         self._tainted = False
         self._initial_digest = _state_digest(self.view())
@@ -1372,11 +1544,13 @@ class Machine:
         return "additional"
 
     def fold(self, event_tag, data):
-        self._require_untainted()
+        """Deliver a declared stimulus under the same admission rules as apply."""
+        self.apply({"op": "event", "tag": event_tag, "data": data})
+
+    def _fold(self, event_tag, data, *, max_depth=MAX_NESTING):
         self._fold_committed = False
         _require(type(data) is dict and not self.slots.intersection(data),
                  "event must be an object without slot shadowing")
-        max_depth = self._fold_max_depth
         data = decode(_encode_admitted(data, max_depth=max_depth), max_depth=max_depth)
         _require(_call_kernel(self.runner.check_inbound, event_tag, data) is None,
                  "inbound checks are not supported")
@@ -1422,12 +1596,16 @@ class Machine:
             self._tainted = True
             raise
 
+    def _new_receipt_digest(self, body):
+        key = hashlib.sha256(body.encode()).hexdigest()
+        _require(key not in self._receipt_digests,
+                 "receipt already retained; inspect instead of resubmitting")
+        return key
+
     def _receipt(self, operation, interpretation=None, *, attribution_only=False):
         """Validate attribution without evaluating a successor (returns live item for apply)."""
         _require(type(attribution_only) is bool, "attribution_only must be a boolean")
         self._require_untainted()
-        _require(_exact_dict(operation), "operation must be an object")
-        _require_admitted(operation)
         op = operation.get("op")
         fields = {
             "resolve": {"outcome", "result"},
@@ -1483,6 +1661,9 @@ class Machine:
 
     def receipt(self, operation, interpretation=None, *, attribution_only=False):
         """Validate attribution without evaluating a successor (returns unaliased copy)."""
+        self._require_untainted()
+        body, operation = _operation_snapshot(operation)
+        self._new_receipt_digest(body)
         checked = self._receipt(operation, interpretation, attribution_only=attribution_only)
         if checked is None:
             return None
@@ -1492,8 +1673,8 @@ class Machine:
     def apply(self, operation, rejection=None, interpretation=None):
         self._require_untainted()
         self._fold_committed = False
-        _require(_exact_dict(operation), "operation must be an object")
-        operation = decode(_encode_admitted(operation))
+        body, operation = _operation_snapshot(operation)
+        receipt_digest = None
         if interpretation is not None:
             _require(_exact_dict(interpretation), "recorded interpretation must be an object")
             interpretation = decode(_encode_admitted(interpretation))
@@ -1518,16 +1699,12 @@ class Machine:
             data = operation["data"]
             _require(isinstance(data, dict) and not _RESULT_FIELDS.intersection(data),
                      "stimulus cannot supply reserved result fields")
-            _require(not self.slots.intersection(data),
-                     "event must be an object without slot shadowing")
             _require(operation["tag"] in self.program["stimuli"], "undeclared stimulus")
-            _require(_call_kernel(self.runner.check_inbound, operation["tag"], data) is None,
-                     "inbound checks are not supported")
             prev_revision = self.revision
             self.revision = prev_revision + 1
             self._fold_committed = False
             try:
-                self.fold(operation["tag"], data)
+                self._fold(operation["tag"], data)
             except BaseException:
                 if self._fold_committed:
                     self._tainted = True
@@ -1579,6 +1756,7 @@ class Machine:
             self.revision += 1
             self.affirmations.append({**operation, "revision": self.revision})
         elif op in RECEIPTS:
+            receipt_digest = self._new_receipt_digest(body)
             item, late, outcome, result, summary = self._receipt(operation, interpretation)
             self.revision += 1
             record = {"receipt": operation["receipt"], "result": result}
@@ -1612,8 +1790,7 @@ class Machine:
                 try:
                     # Retained without evaluation, it never folds (even in an
                     # already-faulted run): keep its own reason on its record.
-                    self.finish(operation["id"], outcome, result, operation["receipt"], summary,
-                                retained=rejection)
+                    self._finish(item, outcome, result, operation["receipt"], summary, rejection)
                 except BaseException:
                     if self._fold_committed:
                         self._tainted = True
@@ -1630,11 +1807,20 @@ class Machine:
                 self._tainted = True
             raise
         self._fold_committed = False
+        if receipt_digest is not None:
+            self._receipt_digests.add(receipt_digest)
         return snapshot
 
-    def finish(self, oid, outcome, result, receipt, summary=None, retained=None):
+    def finish(self, oid, outcome, result, receipt, summary=None, retained=None, *, run=None):
+        """Resolve a reasoning claim for the observed run (None in simulation)."""
+        self._require_untainted()
+        _require(summary is None, "use cat-observe to derive a CAT Cafe summary")
+        self.apply({"op": "resolve", "run": run, "id": oid, "outcome": outcome,
+                    "result": result, "receipt": receipt}, rejection=retained)
+
+    def _finish(self, item, outcome, result, receipt, summary, retained):
         prev_work = dict(self.work)
-        item = self.work.pop(oid)
+        del self.work[item["id"]]
         entry = {**item, "state": "resolved", "outcome": outcome, "receipt": receipt,
                  "result": result, "folded": self.fault is None}
         if summary is not None:
@@ -1643,20 +1829,16 @@ class Machine:
             entry["retained"] = retained
         self.completed.append(entry)
         if self.fault is None:
-            prev_depth = self._fold_max_depth
-            self._fold_max_depth = MAX_NESTING + _INTERNAL_RESULT_WRAPPER_DEPTH
             self._fold_committed = False
             try:
-                self.fold(item["result_tag"], {"outcome": outcome, "result": result,
-                                               "receipt": receipt,
-                                               "key": item["request"]["key"]})
+                self._fold(item["result_tag"], {"outcome": outcome, "result": result,
+                                                "receipt": receipt, "key": item["request"]["key"]},
+                           max_depth=MAX_NESTING + _INTERNAL_RESULT_WRAPPER_DEPTH)
             except BaseException:
                 if not self._fold_committed:
                     self.completed.pop()
                     self.work = prev_work
                 raise
-            finally:
-                self._fold_max_depth = prev_depth
 
 
 # --- SQLite run store, receipt custody & replay ---
@@ -1669,14 +1851,27 @@ def open_run(path):
     return db
 
 
+@contextlib.contextmanager
+def _transaction(db, *, write=False):
+    # BEGIN must succeed before this function owns anything it can roll back.
+    # SQL COMMIT also settles a manual BEGIN on sqlite3 autocommit connections.
+    db.execute("BEGIN IMMEDIATE" if write else "BEGIN")
+    try:
+        yield
+        db.execute("COMMIT")
+    except BaseException:
+        if db.in_transaction:
+            db.execute("ROLLBACK")
+        raise
+
+
 def _initialize_db(db, machine):
     initial = machine.view()
     initial_digest = _state_digest(initial)
     _require(machine.revision == 0 and initial_digest == machine._initial_digest,
              "initialize_db requires an unstepped initial machine")
     program_body = _encode_admitted(machine.program)
-    with db:
-        db.execute("BEGIN IMMEDIATE")
+    with _transaction(db, write=True):
         db.execute(f"PRAGMA user_version = {STORE_VERSION}")
         db.execute("CREATE TABLE program (body TEXT NOT NULL, run TEXT, initial TEXT NOT NULL)")
         # Uniqueness is enforced on the body's digest: an index on the body
@@ -1694,20 +1889,19 @@ def _initialize_db(db, machine):
 
 
 def initialize(path, program):
-    snap = _snapshot_path(path, "run path is empty")
-    raw_path = str(snap)
+    target = _snapshot_path(path, "run path is empty").absolute()
     machine = Machine(program, secrets.token_hex(16))
-    fd = os.open(raw_path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
-    os.close(fd)
+    fd = os.open(target, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
     try:
-        db = open_run(raw_path)
+        os.close(fd)
+        db = open_run(target)
         try:
             return _initialize_db(db, machine)
         finally:
             db.close()
     except BaseException:
         with contextlib.suppress(OSError):
-            os.unlink(raw_path)
+            os.unlink(target)
         raise
 
 
@@ -1747,10 +1941,13 @@ def _reconstruct(db):
 
 
 def pending_receipts(db):
-    return [{"id": seq, "operation": _checked_receipt(body, checksum)}
-            for seq, body, checksum in db.execute("""
-        SELECT r.id, r.body, r.digest FROM receipts r LEFT JOIN journal j ON j.receipt_id = r.id
-        WHERE j.receipt_id IS NULL ORDER BY r.id""")]
+    """Read the format and queue from the same snapshot, with or without a caller transaction."""
+    with contextlib.nullcontext() if db.in_transaction else _transaction(db):
+        _receipt_store(db)
+        return [{"id": seq, "operation": _checked_receipt(body, checksum)}
+                for seq, body, checksum in db.execute("""
+            SELECT r.id, r.body, r.digest FROM receipts r LEFT JOIN journal j ON j.receipt_id = r.id
+            WHERE j.receipt_id IS NULL ORDER BY r.id""")]
 
 
 def _inspect_db(db, machine):
@@ -1767,8 +1964,7 @@ def _inspect_db(db, machine):
 
 def _show_db(db, oid=None, receipt_id=None):
     _require((oid is None) != (receipt_id is None), "name exactly one occurrence or receipt")
-    with db:
-        db.execute("BEGIN")
+    with _transaction(db):
         if oid is not None:
             return _reconstruct(db).show(oid)
         _require(type(receipt_id) is int and 0 < receipt_id < 2**63, "invalid receipt id")
@@ -1782,8 +1978,7 @@ def receipts(path):
     """Enumerate custody records without importing or replaying Gamelan."""
     db = open_run(path)
     try:
-        with db:
-            db.execute("BEGIN")
+        with _transaction(db):
             _receipt_store(db)
             return {"receipts": [
                 {"id": seq, "digest": checksum, "revision": rev}
@@ -1796,10 +1991,9 @@ def receipts(path):
 
 def _write_private(path, value):
     """Write evidence to a new owner-only file instead of the transcript."""
-    snap = _snapshot_path(path, "output path is empty")
-    raw_path = str(snap)
+    target = _snapshot_path(path, "output path is empty").absolute()
     data = encode(value).encode()
-    fd = os.open(raw_path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+    fd = os.open(target, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
     try:
         try:
             f = os.fdopen(fd, "wb")
@@ -1810,19 +2004,22 @@ def _write_private(path, value):
             f.write(data)
     except BaseException:
         with contextlib.suppress(OSError):
-            os.unlink(raw_path)
+            os.unlink(target)
         raise
-    return {"status": "written", "path": _safe_error_text(str(snap.absolute())), "bytes": len(data),
+    return {"status": "written", "path": _safe_error_text(str(target)), "bytes": len(data),
             "sha256": hashlib.sha256(data).hexdigest()}
 
 
 def stage(db, operation, revision, correlated=False, *, expected_run=None):
-    """Commit attributable evidence before any attempt to assimilate it."""
-    _require(_exact_dict(operation) and type(operation.get("op")) is str,
-             "operation must be an object with a string op")
+    """Commit attributable evidence. Supply a connection without an active transaction."""
+    return _stage(db, _operation_snapshot(operation), revision, correlated, expected_run)
+
+
+def _stage(db, snapshot, revision, correlated, expected_run):
+    body, operation = snapshot
+    _require(type(operation.get("op")) is str, "operation must be an object with a string op")
     _require(type(correlated) is bool, "correlated must be a boolean")
-    with db:
-        db.execute("BEGIN IMMEDIATE")
+    with _transaction(db, write=True):
         machine = _reconstruct(db)
         _require(expected_run is None or (type(expected_run) is str and expected_run == machine.run),
                  "run identity changed")
@@ -1836,8 +2033,7 @@ def stage(db, operation, revision, correlated=False, *, expected_run=None):
         # same occurrence. External observations may still arrive later.
         if operation["op"] in ("abandon", "decline"):
             _require(not pending_receipts(db), "assimilate retained receipts before decisions")
-        machine.receipt(operation, attribution_only=True)
-        body = _encode_admitted(operation)
+        machine._receipt(operation, attribution_only=True)
         key = hashlib.sha256(body.encode()).hexdigest()
         _require(db.execute("SELECT 1 FROM receipts WHERE digest = ?", (key,)).fetchone() is None,
                  "receipt already retained; inspect instead of resubmitting")
@@ -1874,8 +2070,7 @@ def _assimilate_db(db, retain_reason=None, receipt_id=None, *, cat_module=None, 
                  "through must match receipt_id when retaining")
         through = receipt_id
     while True:
-        with db:
-            db.execute("BEGIN IMMEDIATE")
+        with _transaction(db, write=True):
             machine = _reconstruct(db)
             queue = pending_receipts(db)
             # Ours may already be journaled (by another caller's pass): then
@@ -1926,16 +2121,16 @@ def _assimilate_db(db, retain_reason=None, receipt_id=None, *, cat_module=None, 
 def _execute_db(db, operation=None, revision=None, *, correlated=False, expected_run=None, cat_module=None):
     _require(type(correlated) is bool, "correlated must be a boolean")
     if operation is not None:
-        _require(_exact_dict(operation), "operation must be an object")
+        snapshot = _operation_snapshot(operation)
+        encoded, operation = snapshot
     if operation is not None and type(operation.get("op")) is str and operation["op"] in RECEIPTS:
-        receipt_id = stage(db, operation, revision, correlated, expected_run=expected_run)
+        receipt_id = _stage(db, snapshot, revision, correlated, expected_run)
         try:
             return _assimilate_db(db, cat_module=cat_module, through=receipt_id)
         except Exception as exc:
             return {"status": "observation_retained", "receipt_id": receipt_id,
                     "message": _safe_error_text(exc)}
-    with db:
-        db.execute("BEGIN IMMEDIATE" if operation is not None else "BEGIN")
+    with _transaction(db, write=operation is not None):
         machine = _reconstruct(db)
         _require(expected_run is None or (type(expected_run) is str and expected_run == machine.run),
                  "run identity changed")
@@ -1945,8 +2140,7 @@ def _execute_db(db, operation=None, revision=None, *, correlated=False, expected
         _require(type(revision) is int and revision == machine.revision,
                  "stale revision; inspect and reconcile")
         _require(not pending_receipts(db), "assimilate retained receipts before new work")
-        encoded = _encode_admitted(operation)
-        view = machine.apply(decode(encoded))
+        view = machine.apply(operation)
         db.execute("INSERT INTO journal(revision, operation, successor) VALUES (?, ?, ?)",
                    (machine.revision, encoded, _state_digest(view)))
         return _inspect_db(db, machine)
@@ -2030,6 +2224,7 @@ def prepare_cat_cafe(module, run, oid, request, authorization, *,
     _validate_utf8_name(oid, "invalid occurrence identity")
     _require(type(has_explicit_scope) is bool, "has_explicit_scope must be a boolean")
     _require(_exact_dict(request) and "operation" in request, "invalid CAT Cafe request")
+    request = request.copy()
     operation = request["operation"]
     _require(_is_utf8_str(operation), "invalid CAT Cafe operation name")
     request_args = _clone_admitted(_cat_arguments(request))
@@ -2059,6 +2254,7 @@ def prepare_cat_cafe(module, run, oid, request, authorization, *,
     if has_request_scope and expected_effect is not None and expected_effect != "local":
         _validate_scope(request_scope_raw)
         request_view["scope"] = _clone_admitted(request_scope_raw)
+    request_id = _prepared_request_id(request, request_args, request_view.get("scope"))
     auth_snapshot = None
     if authorization is not None and expected_effect in _EFFECTS:
         _admit_authorization(authorization)
@@ -2155,20 +2351,38 @@ def prepare_cat_cafe(module, run, oid, request, authorization, *,
     binding = {"effect": effect, "scope": _clone_admitted(scope), "authorization": grant,
                "interpreter_sha256": source_sha}
     _validate_binding(binding)
-    return admitted, client, binding
+    return _PreparedInvocation(module, admitted, client, request_id, digest(binding)), client, binding
+
+
+@dataclass(frozen=True, slots=True)
+class _PreparedInvocation:
+    module: object
+    admitted: object
+    client: object
+    request_id: str
+    binding_id: str
+
+
+def _prepared_request_id(request, arguments, scope):
+    return digest({"operation": request["operation"], "arguments": arguments, "scope": scope,
+                   **{key: request[key] for key in ("type", "key") if key in request}})
 
 
 def invoke_cat_cafe(module, request, prepared, client, binding):
-    request, binding = _validate_cat_item({"request": request, "binding": binding})
+    request, binding, arguments = _validate_cat_item({"request": request, "binding": binding})
     operation = request["operation"]
-    binding = _clone_admitted(binding)
     scope = binding["scope"]
+    expected_request = _prepared_request_id(request, arguments, request.get("scope"))
+    _require(type(prepared) is _PreparedInvocation and prepared.module is module and
+             prepared.client is client and prepared.request_id == expected_request and
+             prepared.binding_id == digest(binding),
+             "CAT Cafe preparation does not identify this request, client and binding")
     envelope_json = None
     try:
-        raw_envelope = module.acquire(prepared, client)
+        raw_envelope = module.acquire(prepared.admitted, client)
         _require_admitted(raw_envelope, allow_float=True)
         envelope_json = encode(raw_envelope)
-        _cat_attribution({"request": {"operation": operation}, "binding": binding}, envelope_json)
+        _attributed_envelope(operation, binding, envelope_json)
     except Exception:
         # Only an effect can have happened without an admissible response.
         # A failed read or local computation is a terminal observation.

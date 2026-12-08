@@ -6,12 +6,14 @@
 import argparse
 import base64
 import contextlib
+import calendar
 import copy
 import importlib.util
 from fractions import Fraction
 import hashlib
 import http.client
 import ipaddress
+import io
 import json
 import math
 import os
@@ -54,7 +56,7 @@ __all__ = [
 
 MAX_BYTES = 16 * 1024 * 1024
 MAX_NESTING = 256
-INTERPRETATION_CONTRACT = "cat-cafe.observation/v19"
+INTERPRETATION_CONTRACT = "cat-cafe.observation/v20"
 
 _CHUNK = 64 * 1024
 _JSON_TOKENS = re.compile(r'"[^"\\]*(?:\\.[^"\\]*)*("?)|[\[\]{}]', re.DOTALL)
@@ -191,6 +193,8 @@ def _admit_json(value, *, max_depth=MAX_NESTING, allow_lexeme=False, clone=True)
             stack.pop()
             active.remove(nid)
             continue
+        except RuntimeError as exc:
+            raise ContractError("JSON container changed during admission") from exc
         if is_dict:
             key, item = entry
             if type(key) is not str:
@@ -224,23 +228,52 @@ def _admit_json(value, *, max_depth=MAX_NESTING, allow_lexeme=False, clone=True)
     return root
 
 
+_JSON_ENCODER = json.JSONEncoder(ensure_ascii=False, separators=(",", ":"), allow_nan=False)
+
+
+def _encoded_members(container):
+    """Yield each member's punctuation and its unencoded child."""
+    prefix = ""
+    if isinstance(container, dict):
+        for key, child in sorted(container.items()):
+            if type(key) is not str:
+                raise TypeError("JSON object keys must be strings")
+            yield prefix + _JSON_ENCODER.encode(key) + ":", child
+            prefix = ","
+    else:
+        for child in container:
+            yield prefix, child
+            prefix = ","
+
+
 def _canonical(value):
-    return json.dumps(value, sort_keys=True, separators=(",", ":"),
-                      ensure_ascii=False, allow_nan=False)
-
-
-def _canonical_with_headroom(value, margin=8):
-    """Encode value wrapped in nested dicts so both C and Python recursion stacks
-    have headroom for response-envelope encoding on Python 3.10-3.14."""
-    wrapped = value
-    for _ in range(margin):
-        wrapped = {"_": wrapped}
-    encoded = _canonical(wrapped)
-    prefix = '{"_":' * margin
-    suffix = "}" * margin
-    if encoded.startswith(prefix) and encoded.endswith(suffix):
-        return encoded[len(prefix):-len(suffix) if margin else None]
-    return _canonical(value)
+    """Canonical UTF-8 JSON. Container depth consumes no Python call frames."""
+    out = io.StringIO()
+    active = set()
+    stack = []
+    while True:
+        if isinstance(value, (dict, list, tuple)):
+            identity = id(value)
+            if identity in active:
+                raise ValueError("Circular reference detected")
+            active.add(identity)
+            opener, closer = ("{", "}") if isinstance(value, dict) else ("[", "]")
+            out.write(opener)
+            stack.append((identity, closer, _encoded_members(value)))
+        else:
+            out.write(_JSON_ENCODER.encode(value))
+        while stack:
+            identity, closer, members = stack[-1]
+            member = next(members, None)
+            if member is not None:
+                prefix, value = member
+                out.write(prefix)
+                break
+            out.write(closer)
+            active.remove(identity)
+            stack.pop()
+        else:
+            return out.getvalue()
 
 
 def _require_text(value):
@@ -255,6 +288,64 @@ def _require_text(value):
             stack.extend(node.values())
         elif isinstance(node, list):
             stack.extend(node)
+
+
+def _parse_json(source, scalar, unique):
+    """Let the stdlib read scalars at their original offsets. Stack only containers."""
+    whitespace = json.decoder.WHITESPACE.match
+    if source.startswith("\ufeff"):
+        raise json.JSONDecodeError("Unexpected UTF-8 BOM (decode using utf-8-sig)", source, 0)
+    pos = whitespace(source, 0).end()
+    frames = []
+    state = "value"
+    while True:
+        if state == "key":
+            if source[pos:pos + 1] != '"':
+                raise json.JSONDecodeError("Expecting property name enclosed in double quotes", source, pos)
+            key, pos = scalar(source, pos)
+            frames[-1][1].append(key)
+            pos = whitespace(source, pos).end()
+            if source[pos:pos + 1] != ":":
+                raise json.JSONDecodeError("Expecting ':' delimiter", source, pos)
+            pos = whitespace(source, pos + 1).end()
+            state = "value"
+        if state == "value":
+            token = source[pos:pos + 1]
+            if token in ("{", "["):
+                obj = token == "{"
+                pos = whitespace(source, pos + 1).end()
+                if source[pos:pos + 1] != ("}" if obj else "]"):
+                    frames.append(([], [] if obj else None))
+                    state = "key" if obj else "value"
+                    continue
+                value = {} if obj else []
+                pos += 1
+            else:
+                value, pos = scalar(source, pos)
+
+        pos = whitespace(source, pos).end()
+        if not frames:
+            if pos != len(source):
+                raise json.JSONDecodeError("Extra data", source, pos)
+            return value
+        items, keys = frames[-1]
+        items.append(value)
+        closer = "]" if keys is None else "}"
+        delimiter = source[pos:pos + 1]
+        if delimiter == closer:
+            frames.pop()
+            value = items if keys is None else unique(zip(keys, items))
+            pos += 1
+            state = "complete"
+        elif delimiter == ",":
+            comma = pos
+            pos = whitespace(source, pos + 1).end()
+            if sys.version_info >= (3, 13) and source[pos:pos + 1] == closer:
+                kind = "array" if keys is None else "object"
+                raise json.JSONDecodeError(f"Illegal trailing comma before end of {kind}", source, comma)
+            state = "value" if keys is None else "key"
+        else:
+            raise json.JSONDecodeError("Expecting ',' delimiter", source, pos)
 
 
 def _decode(value, *, parse_int=None, parse_float=None, max_depth=MAX_NESTING):
@@ -287,22 +378,10 @@ def _decode(value, *, parse_int=None, parse_float=None, max_depth=MAX_NESTING):
             result[key] = item
         return result
 
-    decoded = json.loads(value, parse_constant=reject_constant, parse_float=finite,
-                         parse_int=parse_int, object_pairs_hook=unique)
+    scalar = json.JSONDecoder(parse_int=parse_int, parse_float=finite, parse_constant=reject_constant).raw_decode
+    decoded = _parse_json(value, scalar, unique)
     if _SURROGATES.search(value):
         _require_text(decoded)
-    return decoded
-
-
-def _probe_json_roundtrip(value, margin=32):
-    """Verify value survives canonical encode/decode with real C and Python
-    recursion headroom (via nested dict wrappers) and return an unaliased copy."""
-    wrapped = value
-    for _ in range(margin):
-        wrapped = {"_": wrapped}
-    decoded = _decode(_canonical(wrapped), max_depth=None)
-    for _ in range(margin):
-        decoded = decoded["_"]
     return decoded
 
 
@@ -310,10 +389,13 @@ def _request_target(path, query):
     return f"{path}?{urlencode(query)}" if query else path
 
 
-def _check_request_budget(path, query, raw_body):
+def _check_request_budget(path, query, raw_body, *, project_segment=None):
     target = _request_target(path, query)
     body_len = len(raw_body) if raw_body is not None else 0
-    if len(target.encode("utf-8")) + body_len > MAX_BYTES:
+    size = len(target.encode("utf-8")) + body_len
+    if size > MAX_BYTES:
+        if project_segment is None or size - len(project_segment) + 1 > MAX_BYTES:
+            raise ContractError("request exceeds byte budget for every project")
         raise ContractError("request exceeds byte budget")
     return target
 
@@ -323,7 +405,7 @@ def _body_bytes(body):
         return None
     raw = _canonical(body).encode("utf-8")
     if len(raw) > MAX_BYTES:
-        raise ContractError("request exceeds byte budget")
+        raise ContractError("request exceeds byte budget for every project")
     return raw
 
 
@@ -332,22 +414,28 @@ class Capture:
     raw: bytes
     complete: bool = True
     http_status: int | None = None
+    _sha256: str = field(init=False, repr=False, compare=False)
+
+    def __post_init__(self):
+        if type(self.raw) not in (bytes, bytearray):
+            raise ContractError("capture payload must be bytes or bytearray")
+        if len(self.raw) > MAX_BYTES:
+            raise ContractError("capture exceeds byte budget")
+        raw = bytes(self.raw)
+        if len(raw) > MAX_BYTES:
+            raise ContractError("capture exceeds byte budget")
+        if type(self.complete) is not bool:
+            raise ContractError("capture complete flag must be a boolean")
+        if self.http_status is not None and type(self.http_status) is not int:
+            raise ContractError("capture http_status must be an integer or null")
+        object.__setattr__(self, "raw", raw)
+        object.__setattr__(self, "_sha256", hashlib.sha256(raw).hexdigest())
 
     def evidence(self):
         raw = self.raw
-        if type(raw) is bytearray:
-            raw = bytes(raw)
-        elif type(raw) is not bytes:
-            raise ContractError("capture payload must be bytes or bytearray")
-        complete = self.complete
-        http_status = self.http_status
-        if type(complete) is not bool:
-            raise ContractError("capture complete flag must be a boolean")
-        if http_status is not None and type(http_status) is not int:
-            raise ContractError("capture http_status must be an integer or null")
         return {"encoding": "base64", "bytes": len(raw),
-                "sha256": hashlib.sha256(raw).hexdigest(),
-                "complete": complete, "http_status": http_status,
+                "sha256": self._sha256,
+                "complete": self.complete, "http_status": self.http_status,
                 "body": base64.b64encode(raw).decode("ascii")}
 
 
@@ -356,6 +444,24 @@ class Admitted:
     # Supported callers cannot change the planned operation between
     # authorization and send. This is not a sandbox against Python code.
     snapshot: str
+    _issued_snapshot: str | None = field(default=None, init=False, repr=False)
+
+
+def _body_name_schema(allowed, forbidden):
+    # These ASCII catalog keys have single-character case-fold equivalents.
+    # Spell out the classes for JSON Schema regex engines without a fold flag.
+    names = []
+    for key in (*allowed, *forbidden):
+        parts = []
+        for char in key:
+            if char.isalpha():
+                extra = {"s": "ſ", "k": "K"}.get(char, "")
+                parts.append(f"[{char}{char.upper()}{extra}]")
+            else:
+                parts.append(re.escape(char))
+        names.append("".join(parts))
+    unrestricted = {"not": {"pattern": r"^(?:" + "|".join(names) + r")(?![\s\S])"}}
+    return {"anyOf": [{"enum": list(allowed)}, unrestricted]} if allowed else unrestricted
 
 
 @dataclass(frozen=True, slots=True)
@@ -371,9 +477,10 @@ class _Operation:
     collection: str = ""  # array, nullable_array, or a named array field
     # Catalog-owned Go encoding/json casefold body-key rules:
     forbidden_body_keys: tuple = ()    # tuple[(canonical_key, error_message), ...]
-    required_body_fields: tuple = ()   # tuple[(canonical_key, kind), ...]
+    required_body_fields: tuple = ()   # tuple[(canonical_key, JSON schema), ...]
     required_body_error: str = ""
     forced_body_flags: tuple = ()      # tuple[(canonical_key, forced_bool, error_message), ...]
+    query_constraints: tuple = ()
 
     def schema(self):
         properties = {}
@@ -385,18 +492,31 @@ class _Operation:
                                 else {"type": "string", "minLength": 1}
                                 if name in self.required.split()
                                 else {"type": "string"})
+        for name, constraint in self.query_constraints:
+            properties[name].update(constraint)
         required = self.fields.split() + self.required.split()
         if self.body:
-            properties["body"] = {"type": "object"}
+            body_schema = {"type": "object"}
+            body_props = {}
+            if self.required_body_fields:
+                body_schema["required"] = [k for k, _ in self.required_body_fields]
+                body_props.update((key, dict(constraint)) for key, constraint in self.required_body_fields)
+            for k, flag, _ in self.forced_body_flags:
+                body_props[k] = {"type": "boolean", "const": flag}
+            if body_props:
+                body_schema["properties"] = body_props
+            if body_props or self.forbidden_body_keys:
+                body_schema["propertyNames"] = _body_name_schema(body_props, [k for k, _ in self.forbidden_body_keys])
+            properties["body"] = body_schema
             required.append("body")
         return {"type": "object", "properties": properties,
                 "required": required, "additionalProperties": False}
 
 
 _BACKFILL_REQUIRED_FIELDS = (
-    ("from", "nonblank_str"),
-    ("to", "nonblank_str"),
-    ("limit", "backfill_limit"),
+    ("from", {"type": "string", "pattern": r"\S"}),
+    ("to", {"type": "string", "pattern": r"\S"}),
+    ("limit", {"type": "integer", "minimum": 1, "maximum": 10000}),
 )
 _BACKFILL_REQUIRED_ERROR = "backfill requires explicit from, to and limit (integer 1..10000)"
 _BACKFILL_DRY_RUN_ERROR = (
@@ -407,12 +527,18 @@ _BACKFILL_DRY_RUN_ERROR = (
 _OPERATIONS = {
     "server.info": _Operation("/api/info", global_route=True),
     "projects.list": _Operation("/api/projects", global_route=True, collection="array"),
-    "traces.search": _Operation("/traces", query="start end limit cursor service_name service_namespace"),
+    "traces.search": _Operation("/traces", query="start end limit cursor service_name service_namespace",
+                                query_constraints=(("start", {"format": "date-time"}),
+                                                   ("end", {"format": "date-time"}),
+                                                   ("cursor", {"format": "cat-cafe-trace-cursor"}),
+                                                   ("limit", {"minimum": 1, "maximum": 100}),
+                                                   ("service_name", {"minLength": 1}),
+                                                   ("service_namespace", {"minLength": 1}))),
     "traces.get": _Operation("/traces/{trace_id}/tree", "trace_id"),
     "traces.node": _Operation("/traces/{trace_id}/nodes/{node_id}", "trace_id node_id"),
     "scores.list": _Operation("/traces/{trace_id}/scores", "trace_id", "limit", collection="array"),
     "scores.record": _Operation("/scores", method="POST", effect="write", body=True),
-    "evaluators.kinds": _Operation("/api/evaluator-kinds", global_route=True),
+    "evaluators.kinds": _Operation("/api/evaluator-kinds", global_route=True, collection="nullable_array"),
     "evaluators.list": _Operation("/evaluator-templates", collection="nullable_array"),
     "evaluators.get": _Operation("/evaluator-templates/{template_id}", "template_id"),
     "evaluators.test": _Operation("/evaluator-templates/test", method="POST", effect="paid_or_compute", body=True),
@@ -546,9 +672,59 @@ def _validate(value, schema):
             raise ContractError("expected string")
         if not _is_utf8_str(value):
             raise ContractError("arguments must be valid Unicode text")
+        if "pattern" in schema and not re.search(schema["pattern"], value):
+            raise ContractError("string does not match the required pattern")
+        if schema.get("format") == "date-time":
+            _validate_trace_time(value)
+        elif schema.get("format") == "cat-cafe-trace-cursor":
+            _validate_trace_cursor(value)
     elif kind == "integer":
         if type(value) is not int or value < schema.get("minimum", 0):
             raise ContractError("expected nonnegative integer")
+        if "maximum" in schema and value > schema["maximum"]:
+            raise ContractError(f"integer exceeds maximum {schema['maximum']}")
+
+
+def _validate_trace_time(value):
+    # time.Parse(time.RFC3339) in the pinned handler drops unparseable bounds.
+    match = re.fullmatch(
+        r"([0-9]{4})-(0[1-9]|1[0-2])-([0-9]{2})T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]"
+        r"(?:\.[0-9]+)?(?:Z|[+-](?:[01][0-9]|2[0-3]):[0-5][0-9])", value)
+    if match:
+        year, month, day = map(int, match.groups())
+        if 1 <= day <= calendar.monthrange(year, month)[1]:
+            return
+    raise ContractError("trace time bound must be an RFC3339 timestamp")
+
+
+def _validate_trace_cursor(value):
+    # DecodePaginationCursor requires a nonzero int64 timestamp and either a
+    # row identity or a boundary marker. An undecodable cursor restarts paging.
+    if (not value or len(value) > MAX_BYTES or
+            not re.fullmatch(r"[A-Za-z0-9_-]+={0,2}", value)):
+        raise ContractError("invalid trace pagination cursor")
+    unpadded = value.rstrip("=")
+    padding = -len(unpadded) % 4
+    if padding == 3 or len(value) > len(unpadded) + padding:
+        raise ContractError("invalid trace pagination cursor")
+    try:
+        raw = base64.b64decode(unpadded + "=" * padding, altchars=b"-_", validate=True)
+        data = _decode(raw)
+        if _exact_dict(data):
+            cursor = {"ts": 0, "tid": "", "b": False, "v": 1}
+            for key, val in data.items():
+                key = key.casefold()
+                if key not in cursor or val is None:
+                    continue
+                if (type(val) is not type(cursor[key]) or
+                        (type(val) is int and not -(1 << 63) <= val < (1 << 63))):
+                    raise ContractError("invalid trace pagination cursor")
+                cursor[key] = val
+            if cursor["ts"] and bool(cursor["tid"]) != cursor["b"]:
+                return
+    except (ValueError, TypeError, RecursionError):
+        pass
+    raise ContractError("invalid trace pagination cursor")
 
 
 def _segment(value):
@@ -854,8 +1030,13 @@ class MetricObservation:
         if self.score_id is not None and not _is_utf8_str(self.score_id):
             raise ContractError("score_id must be a UTF-8 string")
         if self.status == "numeric":
-            if not _is_utf8_str(self.decimal_text) or not _valid_numeric_lexeme_text(self.decimal_text):
+            if self.score_type not in ("binary", "continuous"):
+                raise ContractError("numeric metric requires binary or continuous score_type")
+            if not _valid_numeric_lexeme_text(self.decimal_text):
                 raise ContractError("numeric metric requires a valid decimal lexeme")
+            score = _decimal_score(self.decimal_text)
+            if self.score_type == "binary" and score not in (0, 1):
+                raise ContractError("binary score is not zero or one")
         elif self.status == "categorical":
             if not _is_utf8_str(self.label) or not self.label.strip():
                 raise ContractError("categorical metric requires a nonblank label")
@@ -863,7 +1044,7 @@ class MetricObservation:
             if not _is_utf8_str(self.reason) or not self.reason.strip():
                 raise ContractError("invalid metric requires a nonblank reason")
         elif self.status == "withheld":
-            if self.original_status not in ("numeric", "categorical"):
+            if type(self.original_status) is not str or self.original_status not in ("numeric", "categorical"):
                 raise ContractError("withheld metric requires numeric or categorical original_status")
             if not _is_utf8_str(self.reason) or not self.reason.strip():
                 raise ContractError("withheld metric requires a nonblank reason")
@@ -885,7 +1066,7 @@ class MetricObservation:
         )
 
     def to_dict(self):
-        """Return a fresh pure-JSON dict matching the cat-cafe.observation/v19 metric schema."""
+        """Return a fresh pure-JSON dict matching the cat-cafe.observation/v20 metric schema."""
         record = {}
         if self.score_type is not None:
             record["score_type"] = self.score_type
@@ -932,7 +1113,7 @@ class MeasurementProjection:
         seen_id = set()
         for pair in self.identity_fields:
             if (type(pair) is not tuple or len(pair) != 2 or
-                    pair[0] not in _PROJECTION_IDENTITY_KEYS or pair[0] in seen_id or
+                    type(pair[0]) is not str or pair[0] not in _PROJECTION_IDENTITY_KEYS or pair[0] in seen_id or
                     not _is_utf8_str(pair[1])):
                 raise ContractError("invalid projection identity field")
             seen_id.add(pair[0])
@@ -949,7 +1130,8 @@ class MeasurementProjection:
             raise ContractError("rows must be a nonnegative integer")
         if type(self.unidentified_rows) is not int or self.unidentified_rows < 0:
             raise ContractError("unidentified_rows must be a nonnegative integer")
-        if self.unidentified_rows + len(self.metrics) > self.rows:
+        identified = self.rows - self.unidentified_rows
+        if identified < len(self.metrics) or (identified and not self.metrics):
             raise ContractError("projection row counts are inconsistent")
 
     def withhold(self, withheld):
@@ -980,7 +1162,7 @@ class MeasurementProjection:
         )
 
     def to_dict(self):
-        """Construct a brand-new, deeply unaliased pure-JSON dict matching v19 wire schema."""
+        """Construct a fresh, deeply unaliased pure-JSON projection."""
         out = {
             "contract": self.contract,
             "source": self.source,
@@ -1030,20 +1212,17 @@ def _measurement_projection(name, value, capture):
     if capture is not None:
         if type(capture) is not Capture:
             raise ContractError("measurement capture must be a Capture with byte payload")
-        raw_obj = capture.raw
-        if type(raw_obj) not in (bytes, bytearray):
-            raise ContractError("measurement capture must be a Capture with byte payload")
         if capture.complete is not True:
             raise ContractError("measurement capture is incomplete")
         if type(capture.http_status) is not int or not 200 <= capture.http_status < 300:
             raise ContractError("measurement capture requires a 2xx HTTP status")
         source = "capture"
-        raw = bytes(raw_obj) if type(raw_obj) is bytearray else raw_obj
+        raw = capture.raw
     else:
         source = "normalized"
         _require_projection_json(value)
         try:
-            raw = _canonical_with_headroom(value)
+            raw = _canonical(value)
         except ContractError:
             raise
         except (ValueError, TypeError, RecursionError, UnicodeError) as exc:
@@ -1061,7 +1240,7 @@ def _measurement_projection(name, value, capture):
         return None
     if name == "evaluators.test" and exact.get("error"):
         return None
-    capture_sha256 = hashlib.sha256(raw).hexdigest() if capture is not None else None
+    capture_sha256 = capture._sha256 if capture is not None else None
     identity_fields = tuple(
         (key, exact[key])
         for key in _PROJECTION_IDENTITY_KEYS
@@ -1120,9 +1299,6 @@ def _measurement_projection(name, value, capture):
             )
         else:
             try:
-                numeric = _decimal_score(score.text)
-                if kind == "binary" and numeric not in (0, 1):
-                    raise ContractError("binary score is not zero or one")
                 obs = MetricObservation(
                     metric_name=metric, status="numeric",
                     score_type=kind, score_id=score_id, decimal_text=score.text,
@@ -1153,6 +1329,8 @@ def _verify_capture(capture, *, expected_data=None, check_data=False):
     if type(check_data) is not bool:
         raise ContractError("check_data must be a boolean")
     try:
+        if type(capture) is dict:
+            capture = capture.copy()
         if not _exact_dict(capture):
             return None, None, "response is not admissible JSON/capture"
         encoding = capture.get("encoding")
@@ -1160,28 +1338,33 @@ def _verify_capture(capture, *, expected_data=None, check_data=False):
         sha = capture.get("sha256")
         if type(encoding) is not str or encoding != "base64" or type(body) is not str:
             return None, None, "response is not admissible JSON/capture"
+        size = capture.get("bytes")
+        if (type(size) is not int or not 0 <= size <= MAX_BYTES or
+                len(body) > 4 * ((MAX_BYTES + 2) // 3) or type(sha) is not str):
+            return None, None, "response is not admissible JSON/capture"
         raw = base64.b64decode(body, validate=True)
-        if (type(capture.get("bytes")) is not int or len(raw) != capture["bytes"] or
-                type(sha) is not str or hashlib.sha256(raw).hexdigest() != sha):
+        if len(raw) != size:
             return None, None, "response is not admissible JSON/capture"
         code = capture.get("http_status")
+        verified = Capture(raw, capture.get("complete") is True, code if type(code) is int else None)
+        if verified._sha256 != sha:
+            return None, None, "response is not admissible JSON/capture"
         if type(code) is int and not 200 <= code < 300:
             return None, None, f"HTTP {code}"
-        if capture.get("complete") is not True:
+        if not verified.complete:
             return None, None, "incomplete response capture"
         if type(code) is not int:
             return None, None, "response lacks HTTP status"
         value = _decode(raw)
         _admit_json(value, clone=False)
-        encoded = _canonical_with_headroom(value)
+        encoded = _canonical(value)
         encoded.encode("utf-8")
         if check_data:
-            _admit_json(expected_data, clone=False)
-            if _canonical_with_headroom(expected_data) != encoded:
+            if _canonical(_admit_json(expected_data)) != encoded:
                 return None, None, "response capture differs from data"
     except (ValueError, TypeError, RecursionError, UnicodeError, KeyError):
         return None, None, "response is not admissible JSON/capture"
-    return Capture(raw, True, code), value, None
+    return verified, value, None
 
 
 def _format_int(n):
@@ -1300,17 +1483,21 @@ def _interpret(name, value, arguments=None):
     if name == "traces.get":
         if not _exact_dict(value) or not _is_utf8_str(value.get("trace_id")) or not value["trace_id"].strip():
             raise RemoteError("unrecognized trace response")
-        if "trace_id" in arguments and (not _is_utf8_str(arguments["trace_id"]) or value["trace_id"] != arguments["trace_id"]):
+        if not _is_utf8_str(arguments.get("trace_id")) or value["trace_id"] != arguments["trace_id"]:
             raise RemoteError("trace response identity differs from request")
     if name == "traces.node":
         if (not _exact_dict(value) or not _is_utf8_str(value.get("trace_id")) or
                 not value["trace_id"].strip() or not _is_utf8_str(value.get("id")) or not value["id"].strip()):
             raise RemoteError("unrecognized trace node response")
-        if "trace_id" in arguments and (not _is_utf8_str(arguments["trace_id"]) or value["trace_id"] != arguments["trace_id"]):
+        if not _is_utf8_str(arguments.get("trace_id")) or value["trace_id"] != arguments["trace_id"]:
             raise RemoteError("trace response identity differs from request")
-        if "node_id" in arguments and (not _is_utf8_str(arguments["node_id"]) or value["id"] != arguments["node_id"]):
+        if not _is_utf8_str(arguments.get("node_id")) or value["id"] != arguments["node_id"]:
             raise RemoteError("node response identity differs from request")
     if name == "traces.search":
+        try:
+            _validate(arguments, _OPERATIONS[name].schema())
+        except ContractError as exc:
+            raise RemoteError(str(exc)) from exc
         if not _exact_dict(value) or type(value.get("traces")) is not list or type(value.get("has_more")) is not bool:
             raise RemoteError("unrecognized trace search response")
         more = value["has_more"]
@@ -1347,7 +1534,7 @@ def _interpret(name, value, arguments=None):
     if name in {"jobs.submit", "jobs.get", "jobs.replay"}:
         if not _exact_dict(value) or not _is_utf8_str(value.get("id")) or not value["id"].strip():
             raise RemoteError("unrecognized job response")
-        if name == "jobs.get" and "job_id" in arguments and (not _is_utf8_str(arguments["job_id"]) or value["id"] != arguments["job_id"]):
+        if name == "jobs.get" and (not _is_utf8_str(arguments.get("job_id")) or value["id"] != arguments["job_id"]):
             raise RemoteError("job response identity differs from request")
         status = value.get("status")
         if not _is_utf8_str(status):
@@ -1406,17 +1593,14 @@ def _enforce_body_rules(op, body):
         if folded.get(forbidden_key.casefold()):
             raise ContractError(msg)
     if op.required_body_fields:
-        for req_key, kind in op.required_body_fields:
+        for req_key, constraint in op.required_body_fields:
             matches = folded.get(req_key.casefold(), ())
             if any(k != req_key for k in matches):
                 raise ContractError(op.required_body_error)
-            val = body.get(req_key)
-            if kind == "nonblank_str":
-                if type(val) is not str or not val.strip():
-                    raise ContractError(op.required_body_error)
-            elif kind == "backfill_limit":
-                if type(val) is not int or not 1 <= val <= 10000:
-                    raise ContractError(op.required_body_error)
+            try:
+                _validate(body.get(req_key), constraint)
+            except ContractError as exc:
+                raise ContractError(op.required_body_error) from exc
     for flag_key, forced, msg in op.forced_body_flags:
         matches = folded.get(flag_key.casefold(), ())
         if any(k != flag_key for k in matches) or (flag_key in body and body[flag_key] is not forced):
@@ -1447,6 +1631,11 @@ def _build_remote_plan(name, args, origin, scope):
         raise ContractError("CAT_CAFE_URL must be a canonical bare origin")
     Client(url=origin, workspace=scope["workspace"], project=scope["project"])
     contract = describe(name)
+    op = _OPERATIONS[name]
+    # The catalog's body normalizer enforces these fields with operation-specific
+    # diagnostics, including aliases and an explicit conflicting dry-run flag.
+    if op.body:
+        contract["arguments"]["properties"]["body"] = {"type": "object"}
     try:
         _validate(args, contract["arguments"])
         _admit_json(args, clone=False)
@@ -1457,10 +1646,10 @@ def _build_remote_plan(name, args, origin, scope):
         raise ContractError("arguments must be valid Unicode text") from exc
     except (ValueError, TypeError, RecursionError) as exc:
         raise ContractError("arguments must be canonical JSON") from exc
-    op = _OPERATIONS[name]
     path = op.path.format(**{k: _segment(args[k]) for k in op.fields.split()})
-    if not op.global_route:
-        path = "/api/projects/" + _segment(scope["project"]) + path
+    project_segment = None if op.global_route else _segment(scope["project"])
+    if project_segment is not None:
+        path = "/api/projects/" + project_segment + path
     query = {k: args[k] for k in op.query.split() if k in args}
     for k in op.required.split():
         if not args[k].strip():
@@ -1472,7 +1661,7 @@ def _build_remote_plan(name, args, origin, scope):
         raw_body = _body_bytes(body)
     except RecursionError as exc:
         raise ContractError("arguments must be canonical JSON") from exc
-    _check_request_budget(path, query, raw_body)
+    _check_request_budget(path, query, raw_body, project_segment=project_segment)
     return {"operation": name, "effect": op.effect, "method": op.method, "path": path,
             "origin": origin, "query": query, "body": body,
             "scope": dict(scope),
@@ -1488,9 +1677,7 @@ def plan(name, args, client=None):
     contract = describe(name)
     name = contract["operation"]
     try:
-        _validate(args, contract["arguments"])
-        _admit_json(args, clone=False)
-        _canonical(args).encode("utf-8")
+        args = _admit_json(args)
     except ContractError:
         raise
     except UnicodeEncodeError as exc:
@@ -1499,9 +1686,11 @@ def plan(name, args, client=None):
         raise ContractError("arguments must be canonical JSON") from exc
     if name in _LOCAL:
         try:
-            planned = {"operation": name, "effect": "local", "data": _local(name, args)}
+            _validate(args, contract["arguments"])
+            _canonical(args).encode("utf-8")
+            planned = {"operation": name, "effect": "local", "effective": args, "data": _local(name, args)}
             _admit_json(planned["data"], clone=False)
-            return _probe_json_roundtrip(planned, margin=32)
+            return _decode(_canonical(planned), max_depth=None)
         except ContractError:
             raise
         except (ValueError, TypeError, RecursionError) as exc:
@@ -1513,10 +1702,9 @@ def plan(name, args, client=None):
         name, args, raw_scope["origin"],
         {k: v for k, v in raw_scope.items() if k != "origin"},
     )
-    # Establish deterministic body encodability, byte budget, C/Python stack
-    # headroom, and unaliased snapshots before the caller claims anything.
+    # Preserve separate snapshots of the computed body and effective arguments.
     try:
-        return _probe_json_roundtrip(planned, margin=32)
+        return _decode(_canonical(planned), max_depth=None)
     except (ValueError, TypeError, RecursionError) as exc:
         raise ContractError("arguments must be canonical JSON") from exc
 
@@ -1525,9 +1713,12 @@ def _validate_prepared(fixed, *, label="invalid prepared operation"):
     op_name = fixed.get("operation")
     effect = fixed.get("effect")
     if type(op_name) is str and op_name in _LOCAL:
-        if set(fixed) != {"operation", "effect", "data"} or effect != "local":
+        if set(fixed) != {"operation", "effect", "effective", "data"} or effect != "local":
             raise ContractError(label)
-        _admit_json(fixed["data"], clone=False)
+        args = fixed["effective"]
+        _validate(args, _LOCAL[op_name])
+        if _canonical(_local(op_name, args)) != _canonical(fixed["data"]):
+            raise ContractError(f"{label}: does not match canonical plan")
         return op_name, effect
     expected_keys = {"operation", "effect", "method", "path", "origin",
                      "query", "body", "scope", "effective"}
@@ -1548,8 +1739,7 @@ def authorized(prepared, authorize):
     try:
         if not _exact_dict(prepared):
             raise ContractError("invalid prepared operation")
-        _admit_json(prepared, max_depth=MAX_NESTING + 8, clone=False)
-        fixed = _probe_json_roundtrip(prepared, margin=24)
+        fixed = _admit_json(prepared, max_depth=MAX_NESTING + 8)
         op_name, effect = _validate_prepared(fixed)
         snapshot = _canonical(fixed)
         snapshot.encode("utf-8")
@@ -1575,7 +1765,9 @@ def authorized(prepared, authorize):
             raise ContractError("authorization callback changed admitted operation") from exc
         if not unchanged:
             raise ContractError("authorization callback changed admitted operation")
-    return Admitted(snapshot)
+    admitted = Admitted(snapshot)
+    object.__setattr__(admitted, "_issued_snapshot", snapshot)
+    return admitted
 
 
 def _decode_admitted(admitted):
@@ -1586,8 +1778,13 @@ def _decode_admitted(admitted):
         prepared = _decode(snap, max_depth=MAX_NESTING + 8)
         if not _exact_dict(prepared):
             raise ContractError("admitted operation must be an object")
+        if admitted._issued_snapshot is snap:
+            # authorized() validated this exact immutable snapshot before issuance.
+            return prepared
         _admit_json(prepared, max_depth=MAX_NESTING + 8, clone=False)
-        _validate_prepared(prepared, label="invalid admitted operation")
+        _, effect = _validate_prepared(prepared, label="invalid admitted operation")
+        if effect in _EFFECTFUL_CLASSES:
+            raise ContractError("effectful operation requires host-issued admission")
         if _canonical(prepared) != snap:
             raise ContractError("admitted operation is not valid canonical JSON")
     except ContractError:
@@ -1617,7 +1814,12 @@ def _acquire_prepared(prepared, client):
         return {**envelope, "status": unknown, "error": _safe_error_text(exc)}
     if type(received) is Capture:
         return {**envelope, "status": "acquired", "capture": received.evidence()}
-    return {**envelope, "status": "acquired", "data": received}
+    try:
+        data = _admit_json(received)
+        _canonical(data).encode("utf-8")
+    except (ValueError, TypeError, RuntimeError):
+        return {**envelope, "status": unknown, "error": "response is not admissible JSON/capture"}
+    return {**envelope, "status": "acquired", "data": data}
 
 
 def acquire(admitted, client):
@@ -1674,8 +1876,7 @@ def _finalize_projection(decision, name, data_val, verified_capture, envelope, *
             projection = projection.withhold(envelope["measurement_withhold"])
         projection_dict = projection.to_dict()
         if proposed:
-            proposed_val = envelope["measurement_projection"]
-            _admit_json(proposed_val, clone=False)
+            proposed_val = _admit_json(envelope["measurement_projection"])
             if _canonical(proposed_val) != _canonical(projection_dict):
                 raise ContractError("supplied projection differs from canonical interpretation")
         decision["measurement_projection"] = projection_dict
@@ -1684,7 +1885,7 @@ def _finalize_projection(decision, name, data_val, verified_capture, envelope, *
     return True, None
 
 
-def _evaluate_observation(envelope, arguments, effect):
+def _evaluate_observation(envelope, arguments, effect, *, owned_data=False):
     """Single-pass canonical evaluator for acquired evidence and attested assertions.
 
     Preconditions: _admit_effect(effect), _exact_dict(envelope), and
@@ -1731,10 +1932,12 @@ def _evaluate_observation(envelope, arguments, effect):
                 early_error = err
         elif not has_data:
             early_error = "acquired response has no data"
+        elif owned_data:
+            payload = data_val
         else:
             try:
                 payload = _admit_json(data_val, clone=True)
-                _canonical_with_headroom(payload).encode("utf-8")
+                _canonical(payload).encode("utf-8")
             except (ContractError, ValueError, UnicodeError, RecursionError, TypeError):
                 early_error = "response is not admissible JSON/capture"
         if early_error is not None:
@@ -1785,19 +1988,19 @@ def _evaluate_observation(envelope, arguments, effect):
             if not has_data:
                 return fail_inconsistent(f"status {status} is not established by the response", eligible_flag=eligible_attested)
             if has_capture:
-                verified_capture, _, err = _verify_capture(
+                verified_capture, payload, err = _verify_capture(
                     cap_val, expected_data=data_val, check_data=True,
                 )
                 if err is not None:
                     return fail_inconsistent("positive status lacks a complete successful capture", eligible_flag=eligible_attested)
             else:
                 try:
-                    _admit_json(data_val, clone=False)
-                    _canonical_with_headroom(data_val).encode("utf-8")
+                    payload = _admit_json(data_val)
+                    _canonical(payload).encode("utf-8")
                 except (ContractError, ValueError, TypeError, RecursionError, UnicodeError):
                     return fail_inconsistent("response is not admissible JSON", eligible_flag=eligible_attested)
             try:
-                derived = _derive_status(name, data_val, arguments)
+                derived = _derive_status(name, payload, arguments)
             except (KeyError, RemoteError, TypeError, AttributeError):
                 derived = None
             if derived != status:
@@ -1854,10 +2057,14 @@ def admit_observation(envelope, arguments, effect):
     data, not a second copy of the body. Generic decoding is deterministic.
     """
     _admit_effect(effect)
+    if type(envelope) is dict:
+        envelope = envelope.copy()
     if not _exact_dict(envelope):
         return {"contract": INTERPRETATION_CONTRACT, "status_inconsistent": True,
                 "status_reason": "observation envelope must be an object"}
     _admit_effect(effect, envelope.get("operation"))
+    if type(arguments) is dict:
+        arguments = arguments.copy()
     return _evaluate_observation(envelope, arguments, effect).decision
 
 
@@ -1867,7 +2074,7 @@ def send(admitted, client):
         raise ContractError("send requires an admitted operation")
     prepared = _decode_admitted(admitted)
     acquired = _acquire_prepared(prepared, client)
-    ev = _evaluate_observation(acquired, prepared.get("effective", {}), prepared["effect"])
+    ev = _evaluate_observation(acquired, prepared.get("effective", {}), prepared["effect"], owned_data=True)
     result = dict(acquired)
     if acquired["status"] == "acquired":
         result.pop("error", None)
@@ -2022,8 +2229,15 @@ def _emit(text, code, lost, context):
                     header = header.encode("ascii", "backslashreplace").decode("ascii")
                     payload = _ascii_json(text)
             try:
-                print(f"{header}\n{payload}", file=sys.stderr)
-                sys.stderr.flush()
+                recovery = f"{header}\n{payload}\n"
+                binary = getattr(sys.stderr, "buffer", None)
+                if binary is not None:
+                    sys.stderr.flush()
+                    binary.write(recovery.encode("utf-8"))
+                    binary.flush()
+                else:
+                    sys.stderr.write(recovery)
+                    sys.stderr.flush()
             except UnicodeEncodeError:
                 with contextlib.suppress(OSError, ValueError, AttributeError):
                     safe_header = header.encode("ascii", "backslashreplace").decode("ascii")

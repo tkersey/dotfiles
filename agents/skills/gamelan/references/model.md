@@ -74,8 +74,8 @@ The raw custody commands (`receipts` and `show --receipt`) require only Python
 3.11+ and SQLite, not the Gamelan package, an available program, or successful
 replay. The list is index metadata; the selected receipt's body is checked
 against its digest before return. CAT Cafe interpretation
-(`cat-cafe.observation/v19`) is derived after receipt custody, then retained
-with its contract identity and the envelope digest in the semantic journal. It
+(`cat-cafe.observation/v20`) is derived after receipt custody, then retained
+with its contract identity and digests of the envelope and request arguments in the semantic journal. It
 checks every status CAT Cafe derives from a response (coverage, job progress
 and measurement) against that response, and canonicalizes measurements.
 Replay consumes the recorded interpretation and checks the successor digest,
@@ -83,8 +83,9 @@ without importing CAT Cafe. An unavailable or incompatible interpreter leaves
 the receipt pending; resume assimilation with a matching CAT Cafe
 (`--cat-cafe-dir`, or the one installed beside Gamelan), or explicitly retain
 without evaluation. This does not authenticate manual observations. Replay
-refuses an interpretation journaled under another observation contract, naming
-both; the raw custody commands still read that run.
+reports both contract versions when a run contains an earlier interpretation.
+Use the matching Gamelan version for semantic replay. The raw custody commands
+read format-2 receipts across observation contract versions.
 `show --id` requires semantic replay. Replay and pending-receipt admission
 also verify stored receipt body digests; the store is not tamper-proof.
 

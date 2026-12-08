@@ -54,7 +54,7 @@ authorized server, or a local one started by the cat-cafe skill's
 `scripts/server.py` (its `env` command prints the bindings; a fresh server's
 scope is the `default` workspace and project on 127.0.0.1).
 Local calibration and fingerprint operations do not. The native client is
-bound and the operation planned before claim. A rejected plan (invalid
+bound and the operation planned before claim. The prepared invocation identifies the client, request arguments, and claim binding. A rejected plan (invalid
 arguments, missing backfill bounds, duplicate calibration cases) or grant
 leaves the obligation ready; nothing is sent or claimed. A rejection of the
 request itself (invalid arguments, unknown operation, a local operation that
@@ -98,8 +98,9 @@ an admissible response are also exposed directly.
 Every admitted data value uses one structural representation, data_exact:
 value contains the VM-representable tree; numbers maps each unrepresentable
 number's path (keys/indices) to its original literal text; source is capture
-or envelope. For an integer-only tree numbers is empty and data_projected is
-true. A fractional field is represented by a null and a matching path entry.
+or envelope. When every number fits the VM’s signed 64-bit integer domain, numbers is
+empty and data_projected is true. Fractions and out-of-range integers appear
+as null in the tree, with their exact digits recorded at the matching path.
 Original nulls and strings have no such entry. There is no duplicate result.data
 view; use result.data_exact.value. Preserve the side table when claiming full
 fidelity. For a supported bare collection, the canonical value is a list;
@@ -118,7 +119,7 @@ admission and replay agree on every interpreter, setting and stack depth. A
 native capture outside it becomes a failed observation (effect_unknown for an
 effect) with the capture retained for inspection.
 
-CAT Cafe defines the versioned cat-cafe.observation/v19 interpretation. For
+CAT Cafe defines the versioned cat-cafe.observation/v20 interpretation. For
 every observation it checks that a status CAT Cafe derives from a response
 (ok or partial coverage, pending job progress, measurement_failed,
 unverified_measurement, inconclusive) is the status that response
@@ -145,8 +146,8 @@ disposition, identity and counts. It cannot fabricate missingness or suppress
 coverage. A rejected proposal is recorded as projection_rejected.
 
 Attributable receipts are committed before interpretation. The semantic journal
-retains the actual canonical decision, its contract, and the envelope digest;
-replay checks its identity without loading CAT Cafe. The interpreter is the
+retains the canonical decision, its contract, and digests of the envelope and
+the evaluated request arguments. Replay checks both digests without loading CAT Cafe. The interpreter is the
 CAT Cafe that executed the call, the directory named by `--cat-cafe-dir`
 (apply, assimilate, simulate, verify), or otherwise the cat-cafe skill
 installed beside Gamelan. If it is unavailable or its contract differs, the
@@ -258,6 +259,6 @@ For paired empirical comparisons use CAT Cafe's native local `compare.paired` op
 
 ### Realization identity and recovery
 
-Native dispatch uses CAT Cafe's acquire ability. The retained envelope may have status acquired and contain only the bounded raw capture, not decoded data or a positive domain disposition. The canonical observation/v19 interpreter derives the actual status from that evidence after custody. It checks capture success/completeness, trace/node/job identity where applicable and response shape; generic ok is not proof of exhaustive coverage. The semantic journal stores the interpretation decision, not a duplicate captured response. Historical replay uses that decision and the retained bytes without loading CAT Cafe. The observation contract version decides which implementation may interpret a receipt; the native claim's interpreter source digest and the interpreting implementation's digest are recorded as provenance, not compared as a gate. A managed source's scope includes store_id. Use the full scope from the returned result or server manager for follow-up work and grants. The client checks its managed storage/process witness at construction and again under a shared realization lease before sending. The lease covers the HTTP acquisition, not subsequent interpretation or replay. Other requests can hold shared leases concurrently; cooperating lifecycle mutations require exclusive access, and once a mutation holds the gate later requests cannot replenish the leases it is draining. Admission is bounded separately from HTTP acquisition and shutdown. A failed pre-send identity check establishes non-execution. A launch also holds all four endpoint reservations within the common local state root and network domain; managed source checks require those reservations. This is a cooperative local guarantee, not server authentication, rollback protection, or protection from noncooperating endpoint replacement. Foreign or unavailable process-domain observations fail closed.
+Native dispatch uses CAT Cafe's acquire ability. The retained envelope may have status acquired and contain only the bounded raw capture, not decoded data or a positive domain disposition. The canonical observation/v20 interpreter derives the actual status from that evidence after custody. It checks capture success/completeness, trace/node/job identity where applicable and response shape; generic ok is not proof of exhaustive coverage. The semantic journal stores the interpretation decision, not a duplicate captured response. Historical replay uses that decision and the retained bytes without loading CAT Cafe. The observation contract version decides which implementation may interpret a receipt; the native claim's interpreter source digest and the interpreting implementation's digest are recorded as provenance, not compared as a gate. A managed source's scope includes store_id. Use the full scope from the returned result or server manager for follow-up work and grants. The client checks its managed storage/process witness at construction and again under a shared realization lease before sending. The lease covers the HTTP acquisition, not subsequent interpretation or replay. Other requests can hold shared leases concurrently; cooperating lifecycle mutations require exclusive access, and once a mutation holds the gate later requests cannot replenish the leases it is draining. Admission is bounded separately from HTTP acquisition and shutdown. A failed pre-send identity check establishes non-execution. A launch also holds all four endpoint reservations within the common local state root and network domain; managed source checks require those reservations. This is a cooperative local guarantee, not server authentication, rollback protection, or protection from noncooperating endpoint replacement. Foreign or unavailable process-domain observations fail closed.
 
 A lost lifecycle record does not release a managed launch's endpoint reservations. Use CAT Cafe status/reservations to identify an exact retirement target and establish termination externally where necessary. Reconcile only that record or orphan reservation with a reason; the manager preserves the attestation before release and never signals from reconciliation. Unrecorded is not evidence of termination.

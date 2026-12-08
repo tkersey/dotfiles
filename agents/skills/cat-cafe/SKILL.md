@@ -60,13 +60,13 @@ draining. Source identity includes the reservation; a missing listener does
 not grant another managed launch its port. Failure to inspect a process is
 not evidence that it has exited. Stop only the instance owned for this
 investigation, not an unrelated or previously shared server. Linux uses
-pidfds when the kernel allows them (otherwise, like macOS, a fresh ownership
-check immediately before the signal). Stop, and a start replacing an exited
-launch, kill what remains of the launch's own process group, proven by the
-launch generation its plugins inherit, so plugins end with it even after a
-crash; when that cannot be established, the launch's record and endpoint
-reservation are kept (`launch_group: unsettled`), re-examined by every later
-stop or start, and retired by reconcile once its processes have ended. The
+pidfds for the server leader when the kernel permits them. The fallback and
+the macOS leader path recheck ownership immediately before signalling. After
+the leader exits, stop or a replacement start can end each surviving plugin
+with the inherited generation and a kernel identity for that member. When
+the manager cannot establish termination it keeps the launch record and
+port reservations (`launch_group: unsettled`). Later stop and start commands
+re-examine them. Reconciliation can retire them once the processes have ended. The
 manager reads Linux process generation from procfs without ps or access to a
 replacement process's executable/cwd. Compare generations
 only within the recorded boot/PID/network observation domain. A mismatch in
@@ -75,8 +75,7 @@ different generation in the same domain establishes exit only after both
 generation keys are admitted. Invalid or missing generation data cannot
 establish either equality or inequality. Spawn evidence is retained before
 the complete ownership witness; a bare PID authorizes neither signalling
-nor automatic retirement. macOS uses a generation check before
-signalling, not an atomic process capability. After interruption, preserve uncertain records
+nor automatic retirement. After interruption, preserve uncertain records
 and reconcile them with `reconcile --expected-record ... --reason ...`,
 which refuses an owned server, a still-observable recorded generation/start time, or a live local generation-token carrier,
 never signals and preserves the targeted record and attestation. Missing

@@ -665,7 +665,7 @@ class Tests(unittest.TestCase):
             with self.subTest(status=status, data=data):
                 decision = cat_cafe.admit_observation(
                     {"operation": "jobs.get", "status": status, "data": data}, args, "read")
-                self.assertEqual(decision["contract"], "cat-cafe.observation/v19")
+                self.assertEqual(decision["contract"], "cat-cafe.observation/v20")
                 self.assertEqual(decision.get("status_inconsistent", False), not consistent)
         # Contract v7: only the job operations take the postcondition, and
         # only as a non-empty string; elsewhere no status is derived.
@@ -1131,7 +1131,7 @@ class Tests(unittest.TestCase):
         import cat_cafe, copy, functools, operator
         client = cat_cafe.Client("http://127.0.0.1:8000", "w", "p")
 
-        # 1. Iterative MAX_NESTING=256 and dict-wrapped _probe_json_roundtrip reserve real C/Python stack headroom.
+        # 1. MAX_NESTING=256 covers ordinary plans independently of caller frames.
         ok_body = {"trace_id": "t"}
         cur = ok_body
         for _ in range(cat_cafe.MAX_NESTING - 3):
@@ -1279,7 +1279,7 @@ class Tests(unittest.TestCase):
                 {"operation": "jobs.get", "status": "acquired",
                  "capture": cat_cafe.Capture(body, True, 200).evidence()},
                 {"job_id": "j"}, "read")
-            self.assertEqual(dec["contract"], "cat-cafe.observation/v19")
+            self.assertEqual(dec["contract"], "cat-cafe.observation/v20")
             self.assertEqual(dec["measurement_projection"]["metrics"]["tone"]["status"], "invalid")
         ok_body = b'{"id":"j","status":"completed","scores":[{"metric_name":"tone","score_type":"categorical","label":"good"}]}'
         ok_proj = cat_cafe._measurement_projection("jobs.get", {"id": "j", "status": "completed"},
@@ -1362,17 +1362,16 @@ class Tests(unittest.TestCase):
         stub = {"id": "j", "status": "completed"}
         for bad_cap, pattern in (
             ("not-a-capture", "Capture with byte payload"),
-            (cat_cafe.Capture("str-raw", True, 200), "Capture with byte payload"),
             (cat_cafe.Capture(good_raw, False, 200), "incomplete"),
-            (cat_cafe.Capture(good_raw, 1, 200), "incomplete"),
             (cat_cafe.Capture(good_raw), "2xx HTTP status"),
             (cat_cafe.Capture(good_raw, True, None), "2xx HTTP status"),
             (cat_cafe.Capture(good_raw, True, 503), "2xx HTTP status"),
             (cat_cafe.Capture(good_raw, True, 302), "2xx HTTP status"),
-            (cat_cafe.Capture(good_raw, True, True), "2xx HTTP status"),
         ):
             with self.assertRaisesRegex(ContractError, pattern):
                 cat_cafe._measurement_projection("jobs.get", stub, bad_cap)
+        with self.assertRaisesRegex(ContractError, "bytes"):
+            cat_cafe.Capture("str-raw", True, 200)
 
         class DictSub(dict):
             pass
@@ -1534,7 +1533,7 @@ class Tests(unittest.TestCase):
              "paid_or_compute", "response data does not establish effect non-execution"),
         ):
             dec = cat_cafe.admit_observation(env, {}, eff)
-            self.assertEqual(dec["contract"], "cat-cafe.observation/v19")
+            self.assertEqual(dec["contract"], "cat-cafe.observation/v20")
             self.assertTrue(dec.get("status_inconsistent"), (env, eff, dec))
             self.assertRegex(dec.get("status_reason", ""), reason_pat)
             self.assertNotIn("collection_encoding", dec)
@@ -1548,7 +1547,7 @@ class Tests(unittest.TestCase):
             ({"operation": "jobs.submit", "status": "effect_unknown", "data": {"id": "j"}}, "paid_or_compute"),
         ):
             self.assertEqual(cat_cafe.admit_observation(env, {}, eff),
-                             {"contract": "cat-cafe.observation/v19"})
+                             {"contract": "cat-cafe.observation/v20"})
 
 
     def test_epoch7_regressions(self):
@@ -1637,7 +1636,7 @@ class Tests(unittest.TestCase):
              "local", "read or local operation does not report rejected"),
         ):
             dec = cat_cafe.admit_observation(env, {}, eff)
-            self.assertEqual(dec["contract"], "cat-cafe.observation/v19")
+            self.assertEqual(dec["contract"], "cat-cafe.observation/v20")
             self.assertTrue(dec.get("status_inconsistent"), (env, dec))
             self.assertRegex(dec.get("status_reason", ""), pat)
             dec["status_reason"].encode("utf-8")
@@ -1681,7 +1680,7 @@ class Tests(unittest.TestCase):
         client = FakeClient({})
         with patch.object(cat_cafe, "MAX_BYTES", 48):
             with self.assertRaisesRegex(ContractError, "request exceeds byte budget"):
-                plan("traces.search", {"cursor": "🎉🎉🎉"}, client)
+                plan("traces.search", {"service_name": "🎉🎉🎉"}, client)
             with self.assertRaisesRegex(ContractError, "request exceeds byte budget"):
                 plan("jobs.replay", {"job_id": "a" * 64}, client)
             with self.assertRaisesRegex(ContractError, "request exceeds byte budget"):
@@ -2075,16 +2074,10 @@ class Tests(unittest.TestCase):
         with self.assertRaises(RemoteError):
             cat_cafe._interpret(spoof, {})
 
-        # 3. Capture.evidence enforces exact bool complete and int|None http_status.
-        for bad_cap in (
-            cat_cafe.Capture(b"{}", complete="yes", http_status=200),
-            cat_cafe.Capture(b"{}", complete=1, http_status=200),
-            cat_cafe.Capture(b"{}", complete=True, http_status=True),
-            cat_cafe.Capture(b"{}", complete=True, http_status="200"),
-            cat_cafe.Capture(b"{}", complete=True, http_status=object()),
-        ):
+        # 3. Every Capture owns its payload and admits metadata on construction.
+        for complete, code in (("yes", 200), (1, 200), (True, True), (True, "200"), (True, object())):
             with self.assertRaises(ContractError):
-                bad_cap.evidence()
+                cat_cafe.Capture(b"{}", complete=complete, http_status=code)
 
         # 4. _decode_admitted requires exact str pure-JSON valid plan shape (no bytes/bytearray/KeyError/TypeError).
         local_snap = authorized(plan("calibrate.binary", {"cases": []}), None).snapshot
@@ -2381,6 +2374,150 @@ class Tests(unittest.TestCase):
         ]
         self.assertEqual(leaked_data, [])
 
+    def test_capture_owns_bytes_and_reuses_verified_digest(self):
+        import cat_cafe
+        raw = bytearray(b'{"id":"j","status":"completed","scores":[]}')
+        capture = cat_cafe.Capture(raw, True, 200)
+        evidence = capture.evidence()
+        raw.clear()
+        self.assertEqual(capture.evidence(), evidence)
+        with patch.object(cat_cafe.hashlib, "sha256", wraps=cat_cafe.hashlib.sha256) as hashed:
+            decision = cat_cafe.admit_observation(
+                {"operation": "jobs.get", "status": "acquired", "capture": evidence},
+                {"job_id": "j"}, "read")
+        self.assertEqual(decision["measurement_projection"]["capture_sha256"], evidence["sha256"])
+        hashed.assert_called_once_with(capture.raw)
+        with patch.object(cat_cafe, "MAX_BYTES", 8):
+            with self.assertRaisesRegex(ContractError, "byte budget"):
+                cat_cafe.Capture(capture.raw, True, 200)
+            with patch.object(base64, "b64decode", wraps=base64.b64decode) as decoded:
+                decision = cat_cafe.admit_observation(
+                    {"operation": "jobs.get", "status": "acquired", "capture": evidence},
+                    {"job_id": "j"}, "read")
+                self.assertEqual(decision["observed_status"], "failed")
+                decoded.assert_not_called()
+
+    def test_normalized_response_is_owned_and_failures_are_recordable(self):
+        import cat_cafe
+        projects = [{"name": "one"}]
+        client = FakeClient(projects)
+        result = cat_cafe.acquire(authorized(plan("projects.list", {}, client), None), client)
+        projects[0]["name"] = "two"
+        self.assertEqual(result["data"], [{"name": "one"}])
+
+        for op, args, expected in (("projects.list", {}, "failed"),
+                                   ("jobs.submit", {"body": {}}, "effect_unknown")):
+            with self.subTest(op=op):
+                client = FakeClient({"value": float("inf")})
+                approved = []
+                result = execute(op, args, client, lambda *seen: approved.append(seen) or True)
+                self.assertEqual(result["status"], expected)
+                self.assertEqual(len(approved), int(op == "jobs.submit"))
+                self.assertEqual(json.loads(json.dumps(result, allow_nan=False)), result)
+
+    def test_target_and_local_input_identity(self):
+        import cat_cafe
+        plan_a = plan("datasets.fingerprint", {"examples": [{"name": "a"}]})
+        plan_b = plan("datasets.fingerprint", {"examples": [{"name": "b"}]})
+        self.assertNotEqual(plan_a["data"], plan_b["data"])
+        self.assertEqual(json.loads(authorized(plan_a, None).snapshot)["effective"], plan_a["effective"])
+        with self.assertRaisesRegex(ContractError, "canonical plan"):
+            authorized({**plan_a, "data": plan_b["data"]}, None)
+
+        for op, data, status in (("jobs.get", {"id": "j", "status": "pending"}, "pending"),
+                                 ("traces.get", {"trace_id": "t"}, "ok"),
+                                 ("traces.node", {"trace_id": "t", "id": "n"}, "ok")):
+            with self.subTest(op=op):
+                self.assertTrue(cat_cafe.admit_observation(
+                    {"operation": op, "status": status, "data": data}, {}, "read")["status_inconsistent"])
+
+    def test_typed_score_and_projection_construction(self):
+        import cat_cafe
+        class Column(str):
+            pass
+        args = {"contract": cat_cafe.INTERPRETATION_CONTRACT, "source": "normalized"}
+        with self.assertRaisesRegex(ContractError, "binary score"):
+            cat_cafe.MetricObservation("passed", "numeric", score_type="binary", decimal_text="2")
+        zero = cat_cafe.MetricObservation("passed", "numeric", score_type="binary", decimal_text="-0.00")
+        self.assertEqual(zero.to_dict()["value"]["text"], "-0.00")
+        with self.assertRaisesRegex(ContractError, "row counts"):
+            cat_cafe.MeasurementProjection(**args, rows=1)
+        self.assertEqual(cat_cafe.MeasurementProjection(**args, rows=1, unidentified_rows=1)
+                         .to_dict()["coverage"]["duplicate_rows"], 0)
+        with self.assertRaisesRegex(ContractError, "identity field"):
+            cat_cafe.MeasurementProjection(**args, identity_fields=((Column("id"), "j"),))
+        with self.assertRaisesRegex(ContractError, "original_status"):
+            cat_cafe.MetricObservation("m", "withheld", reason="review", original_status=Column("numeric"))
+
+    def test_pinned_trace_filters_kinds_and_descriptions(self):
+        import cat_cafe
+        import re
+        client = FakeClient([])
+        for fields in ({"ts": 123, "tid": "abc", "v": 1}, {"ts": -321, "b": True, "v": 1}):
+            cursor = base64.urlsafe_b64encode(json.dumps(fields).encode()).rstrip(b"=").decode()
+            args = {"cursor": cursor, "start": "2024-02-29T09:23:15.123456789+05:30",
+                    "end": "2024-03-01T00:00:00Z", "limit": 100}
+            self.assertEqual(plan("traces.search", args, client)["query"], args)
+        for args in ({"start": "2023-02-29T12:00:00Z"}, {"end": "2024-07-01"},
+                     {"cursor": "first-page"}, {"limit": 0}, {"limit": 101}):
+            with self.subTest(args=args), self.assertRaises(ContractError):
+                plan("traces.search", args, client)
+        for data, status in (([], "ok"), (None, "ok"), ({"name": "score"}, "failed")):
+            self.assertEqual(execute("evaluators.kinds", {}, FakeClient(data))["status"], status)
+        for name, dry_run in (("rules.preview", True), ("rules.backfill", False)):
+            schema = cat_cafe.describe(name)["arguments"]["properties"]["body"]
+            self.assertEqual(set(schema["required"]), {"from", "to", "limit"})
+            self.assertEqual(schema["properties"]["limit"], {"type": "integer", "minimum": 1, "maximum": 10000})
+            self.assertIs(schema["properties"]["dry_run"]["const"], dry_run)
+            exact, other = schema["propertyNames"]["anyOf"]
+            self.assertIn("dry_run", exact["enum"])
+            controlled = re.compile(other["not"]["pattern"])
+            self.assertIsNotNone(controlled.search("Dry_Run"))
+            self.assertIsNone(controlled.search("extension"))
+
+    def test_budget_distinguishes_project_and_request(self):
+        import cat_cafe
+        client = FakeClient([])
+        client.project = "long-project-name"
+        with patch.object(cat_cafe, "MAX_BYTES", 40):
+            with self.assertRaisesRegex(ContractError, "^request exceeds byte budget$"):
+                plan("datasets.get", {"dataset_id": "d"}, client)
+            with self.assertRaisesRegex(ContractError, "for every project"):
+                plan("datasets.import", {"body": {"name": "a" * 40}}, client)
+            with self.assertRaisesRegex(ContractError, "for every project"):
+                plan("datasets.get", {"dataset_id": "x" * 40}, client)
+
+    def test_result_recovery_survives_two_utf16_streams(self):
+        import cat_cafe
+        out, err = io.BytesIO(), io.BytesIO()
+        with io.TextIOWrapper(out, encoding="utf-16") as stdout, io.TextIOWrapper(err, encoding="utf-16") as stderr:
+            with patch.object(sys, "stdout", stdout), patch.object(sys, "stderr", stderr):
+                self.assertEqual(cat_cafe._emit('{"label":"café"}', 0, 1, "calibration ran"), 1)
+            self.assertEqual(out.getvalue(), b"")
+            self.assertEqual(json.loads(err.getvalue().decode("utf-8").splitlines()[-1]), {"label": "café"})
+
+    def test_observation_depth_is_independent_of_interpreter_stack(self):
+        import subprocess
+        # Give this test its own interpreter. Both the captured and normalized
+        # input contain the same ordinary metadata at 127 levels of nesting.
+        script = """
+import sys
+import cat_cafe as cat
+raw = b'{"scores":[],"metadata":' + b'[' * 126 + b'0' + b']' * 126 + b'}'
+capture = cat.Capture(raw, True, 200).evidence()
+value = cat._decode(raw)
+def decide():
+    return [cat.admit_observation({"operation": "evaluators.test", "status": "acquired", **fields},
+                                  {"body": {}}, "paid_or_compute")
+            for fields in ({"capture": capture, "data": value}, {"data": value})]
+expected = decide()
+assert all(d["observed_status"] == "inconclusive" for d in expected)
+sys.setrecursionlimit(80)
+assert decide() == expected
+"""
+        subprocess.run([sys.executable, "-B", "-c", script], cwd=Path(__file__).resolve().parents[1] / "scripts",
+                       check=True, capture_output=True, timeout=30)
+
     def test_single_pass_observation_and_frozen_projection_invariants(self):
         import cat_cafe
         import dataclasses
@@ -2448,7 +2585,7 @@ class Tests(unittest.TestCase):
         spec = importlib.util.spec_from_file_location("_cat_cafe_isolated_load_test", script_path)
         mod = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(mod)
-        self.assertEqual(mod.INTERPRETATION_CONTRACT, "cat-cafe.observation/v19")
+        self.assertEqual(mod.INTERPRETATION_CONTRACT, "cat-cafe.observation/v20")
         self.assertEqual(mod.describe("jobs.get")["effect"], "read")
 
 
