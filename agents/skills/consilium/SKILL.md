@@ -172,7 +172,8 @@ Only active seats count, so an independent cross-family approval always backs a 
 In standalone **convergence** campaigns, initialize `approved_on_head` to `{author}`
 (author-implied) only when a current active seat authored initial `head_sha` in this task **and**
 already holds matching complete-inspection evidence covering the full frozen scope (`base_sha..C`
-or `whole-file`); otherwise initialize `approved_on_head = {}` (always `{}` in
+or `whole-file`) and reports zero remaining blockers with no explicit `REQUEST_CHANGES`. Otherwise
+preserve any explicit objection and initialize `approved_on_head = {}` (always `{}` in
 [review-only runs](#review-only-run)—never skip a seat on author-implied credit alone—and `{}` for
 any pre-existing or partially inspected commit). On rejoin, apply the same family-uniqueness check
 against the other active voters before restoring that seat; a colliding return remains unavailable
@@ -470,8 +471,8 @@ For standalone convergence, one seat at a time reviews and may edit directly. An
 4. **Admit the pass** once `S`'s process has exited:
    - **Clean + unheld `APPROVE`:** add `S` to `approved_on_head`; if `S` had edit access while open
      blockers remained, apply the declined-edit rule via [writer assignments](#writer-assignments);
-     stop if converged (a clean held `APPROVE` defers credit and decline until
-     [complete-inspection](#shared-loop-rules) recovery).
+     stop if converged. For a clean held `APPROVE`, record any decline immediately from `S`'s edit
+     grant and unchanged tree. Hold only approval credit until [complete-inspection](#shared-loop-rules) recovery.
    - **Modified files:** take the commit path (after a read-only pass this is a read-only breach
      instead) and continue from step 1 on `C+1` only when it commits an in-scope change. If it
      discards every edit back to clean `C`, credit no approval from the discarded pass, drop
