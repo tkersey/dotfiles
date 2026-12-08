@@ -117,7 +117,7 @@ Establish these before Round 1:
    verdict/severity output convention before dispatch per
    [review mode](references/review-mode.md#review-guidance-and-overrides).
 
-Every seat prompt states `base_sha`, the reviewed commit `C`, the review scope
+Every voting seat prompt states `base_sha`, the reviewed commit `C`, the review scope
 (`base_sha..C` or `whole-file`), selected file paths, the immutable identities
 (commit SHA, revision ID, or content digest) of any required external inputs,
 the full premise, the delivered review guidance (and any focus), and the bound
@@ -356,21 +356,28 @@ These assessments neither spend a rebuttal nor grant or withdraw whole-head appr
   at `C` plus that history, empty when `base_sha == C`), delivers
   [review-rubric.md](references/review-rubric.md) by default (unless overridden
   per [review mode](references/review-mode.md#review-guidance-and-overrides)),
-  and returns `APPROVE`
-  (zero `BLOCKING` findings) or `REQUEST_CHANGES`. Findings are **`BLOCKING`**
-  (concrete defect, semantic
-  regression, contradiction, broken contract/test, or safety/authority
-  violation, with file:line or command evidence) or **`NON-BLOCKING`** (style,
-  nuance, optional follow-up). A label alone never resets convergence. The
+  and returns `APPROVE` (zero `BLOCKING` findings) or `REQUEST_CHANGES`.
+  Findings are **`BLOCKING`** (concrete defect, semantic regression,
+  contradiction, broken contract/test, or safety/authority violation, with
+  file:line or command evidence) or **`NON-BLOCKING`** (style, nuance, optional
+  follow-up). A label alone never resets convergence. The
   [Actuating panel](#actuating-panel) adjudicates the underlying evidence. Accept only a nonblank
   response matching the bound convention (with verdict consistent with findings)
   and no blocking `denied_actions`. Classify
   unusable output under [transport failures](references/transports.md#failure-classification).
+- **Complete inspection:** in standalone runs, review-only included, hold any
+  returned `APPROVE` whose `overall_explanation` or session evidence shows
+  incomplete inspection of the required scope: never add it to
+  `approved_on_head` or report it as a completed review. Unless the commit
+  path moved the head, give that seat the same-key read-only follow-up of the
+  [panel recovery rule](#actuating-panel) to cover the omission and reassess
+  its whole verdict. If inspection is still incomplete, stop as
+  `HALTED (blocked)`. Incomplete inspection alone never removes a seat from quorum.
 - **One review verdict per seat per verdict key.** On an unchanged key,
   contact a seat again only for an action authorized by the bound
   [Actuating panel](#actuating-panel) or standalone mode, or by the shared
-  validation, breach, and transport recovery rules. Each action retains its
-  own authority and limits.
+  inspection, validation, breach, and transport recovery rules. Each action
+  retains its own authority and limits.
 - **Restore `C`:** never commit a failed or partial pass's unverified edits.
   Confirm no seat process is still running, save a diagnostic diff to scratch
   if useful, then recreate the worktree at `C` or run `git reset --hard <C>`
@@ -395,9 +402,9 @@ These assessments neither spend a rebuttal nor grant or withdraw whole-head appr
      findings. For an [Actuating panel](#actuating-panel), every seat starts
      pending on the successor. Writer output is evidence for adjudication and
      consumes no review verdict. For standalone convergence, initialize
-     `approved_on_head = {author}` if the author reports zero remaining blockers.
-     Otherwise start with no approvals and record the author's `REQUEST_CHANGES`
-     on `C+1` for its open blockers.
+     `approved_on_head = {author}` if the author reports zero remaining blockers
+     and no inspection hold applies. Otherwise start with no approvals and
+     record the author's `REQUEST_CHANGES` on `C+1` for any open blockers.
 - **Standalone declined edit:** a seat has declined a blocker once it had edit access and
   left it unresolved, whether the blocker was handed to it or its own.
   Retain the blockers and use [writer assignments](#writer-assignments) for
@@ -449,9 +456,9 @@ runs.
    and read-only. A host seat audits under the same standard.
 3. **Admit the round.** Once all attempts finish, rerun the admission check
    and validate each returned verdict before tallying.
-4. **Tally.** Add each `APPROVE` to `approved_on_head`. Check every `BLOCKING`
-   finding against the actual code and contracts, separating verified defects
-   from false positives and policy preferences. Stop if converged.
+4. **Tally.** Add each `APPROVE` not held for inspection to `approved_on_head`.
+   Check every `BLOCKING` finding against the actual code and contracts, separating
+   verified defects from false positives and policy preferences. Stop if converged.
 5. **Rebut.** Never silently overrule an objecting seat. If no verified blocker
    remains but a seat still holds `REQUEST_CHANGES`, send it at most one
    evidence-backed rebuttal query on unchanged `C`. An explicit `APPROVE`
@@ -462,9 +469,9 @@ runs.
 6. **Write.** With verified blockers open, stop as `STOPPED (round-cap)` if the
    edit-round cap is reached. Otherwise apply the oscillation check and rotate
    among the [eligible writer assignments](#writer-assignments), preferring a
-   reviewer other than `C`'s author. Give the **single writer** its assigned
-   blockers on `C` and label any contested items. Use the same rule to stop
-   when no assignment is executable.
+   reviewer other than `C`'s author. Give the **single writer** the explicit
+   in-scope edit grant and its assigned blockers on `C`, and label any
+   contested items. Use the same rule to stop when no assignment is executable.
 7. **Commit.** For a clean writer return, apply the declined-edit rule and go
    directly to step 6. For edits, take the commit path and loop to step 1 on `C+1`.
 
@@ -478,13 +485,14 @@ An [Actuating panel](#actuating-panel) serializes the read-only review step inst
    `REQUEST_CHANGES` on `C`. Below the cap, the declined-edit rule picks the
    writer for an open blocker. Otherwise stop if converged or pick the next
    active seat missing a current-key verdict, round-robin.
-3. **Dispatch `S`.** Grant worktree-confined write access only below the edit
-   cap with a verified edit boundary. Include prior round summaries, open
-   blockers and flagged tradeoffs. The seat edits **only for substantive issues**
-   or leaves the tree clean. When collecting a missing review, use read-only
-   access if the edit role is held or the cap is reached.
+3. **Dispatch `S`.** Grant worktree-confined write access and the
+   [explicit in-scope edit grant](references/review-mode.md#review-guidance-and-overrides)
+   only below the edit cap with a verified edit boundary. Include prior round
+   summaries, open blockers and flagged tradeoffs. The seat edits **only for
+   substantive issues** or leaves the tree clean. When collecting a missing
+   review, use read-only access if the edit role is held or the cap is reached.
 4. **Admit the pass** once `S`'s process has exited:
-   - **Clean + `APPROVE`:** add `S` to `approved_on_head`; stop if converged.
+   - **Clean + unheld `APPROVE`:** add `S` to `approved_on_head`; stop if converged.
    - **Modified files:** take the commit path and continue from step 1 on
      `C+1` (after a read-only pass this is a read-only breach instead).
    - **Clean + `REQUEST_CHANGES`:** do **not** add `S` to `approved_on_head`.

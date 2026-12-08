@@ -9,6 +9,7 @@ SKILL_MD = SKILL_ROOT / "SKILL.md"
 REVIEW_MODE = SKILL_ROOT / "references" / "review-mode.md"
 REVIEW_RUBRIC = SKILL_ROOT / "references" / "review-rubric.md"
 TRANSPORTS = SKILL_ROOT / "references" / "transports.md"
+ACTUATING_CLOSEOUT = SKILL_ROOT.parent / "actuating" / "review-closeout.md"
 
 FRESH_EYES_DOCTRINE = (
     "Once again, check over everything again with fresh eyes looking for any "
@@ -16,10 +17,87 @@ FRESH_EYES_DOCTRINE = (
     "misconceptions, bugs, etc. Be SUPER thorough and meticulous!"
 )
 
+# Distinctive investigative requirements that must sit inside each lens body,
+# so a lens cannot be reduced to its heading.
+LENS_BODY_REQUIREMENTS = {
+    "### 1. Soundness-Skeptic": (
+        "work backward through the premises and evidence justifying them",
+        "attack its weakest necessary premise",
+        "**violation witness**",
+        "**justification failure**",
+    ),
+    "### 2. Footgun": (
+        "*before* inspecting the implementation",
+        "`actor -> plausible action -> evidence-backed expectation -> "
+        "hidden hazard or contract mismatch -> actual consequence`",
+        "Warnings never waive an accepted safety contract",
+    ),
+    "### 3. Invariant": (
+        "`valid admission -> permitted operation, alias write, interleaving, "
+        "callback, composition, or lifecycle event -> violated invariant`",
+        "Crossing an admission cut never proves preservation afterward",
+        "reject-all is not success",
+    ),
+    "### 4. Complexity & Semantic Authority": (
+        "Start from independently maintained correctness facts",
+        "Duplicate semantic owners",
+        "unknown ownership is uncertainty, not deletion authority",
+        "**independent test or verification oracles**",
+    ),
+    "### 5. Fresh-Eyes & Blunder Avoidance": (
+        FRESH_EYES_DOCTRINE,
+        "Start from the accepted outcome rather than the candidate's "
+        "architecture or explanation",
+        "then attack a materially different required case or failure path",
+        "Equally challenge *unjustified stronger guarantees*",
+    ),
+}
+
+
+def normalize(text: str) -> str:
+    return re.sub(r"\s+", " ", text)
+
+
+def read(path: Path) -> str:
+    return path.read_text(encoding="utf-8")
+
+
+def section(text: str, heading: str) -> str:
+    """Return one heading's body, up to the next heading of the same or higher level."""
+    level = len(heading) - len(heading.lstrip("#"))
+    lines = text.split("\n")
+    starts = [
+        i for i, line in enumerate(lines)
+        if line == heading or line.startswith(heading + " ")
+    ]
+    if len(starts) != 1:
+        raise AssertionError(f"expected exactly one section {heading!r}, found {len(starts)}")
+    body = []
+    for line in lines[starts[0] + 1:]:
+        match = re.match(r"(#+) ", line)
+        if match and len(match.group(1)) <= level:
+            break
+        body.append(line)
+    return "\n".join(body)
+
+
+def bullet(text: str, label: str) -> str:
+    """Return one top-level `- **label**` bullet from a section body."""
+    lines = text.split("\n")
+    starts = [i for i, line in enumerate(lines) if line.startswith(f"- **{label}")]
+    if len(starts) != 1:
+        raise AssertionError(f"expected exactly one bullet {label!r}, found {len(starts)}")
+    body = [lines[starts[0]]]
+    for line in lines[starts[0] + 1:]:
+        if line.startswith("- ") or (line and not line.startswith(" ")):
+            break
+        body.append(line)
+    return "\n".join(body)
+
 
 class ConsiliumReviewModeTests(unittest.TestCase):
     def test_rubric_amalgamates_standard_and_all_five_angles(self) -> None:
-        text = REVIEW_RUBRIC.read_text(encoding="utf-8")
+        text = read(REVIEW_RUBRIC)
         self.assertIn(FRESH_EYES_DOCTRINE, text)
         for marker in (
             "## Scope, Goal Alignment, and Repository Rules",
@@ -42,20 +120,35 @@ class ConsiliumReviewModeTests(unittest.TestCase):
         ):
             self.assertIn(marker, text, f"missing rubric requirement: {marker}")
 
+    def test_each_lens_body_keeps_its_investigative_requirements(self) -> None:
+        text = read(REVIEW_RUBRIC)
+        self.assertEqual(
+            re.findall(r"^### (\d)\. ", text, flags=re.M),
+            ["1", "2", "3", "4", "5"],
+            "the rubric must keep exactly five ordered lens sections",
+        )
+        for heading, requirements in LENS_BODY_REQUIREMENTS.items():
+            body = normalize(section(text, heading))
+            for requirement in requirements:
+                self.assertIn(
+                    normalize(requirement), body,
+                    f"{heading} lost its body requirement: {requirement}",
+                )
+
     def test_rubric_is_caller_agnostic(self) -> None:
-        text = REVIEW_RUBRIC.read_text(encoding="utf-8")
+        text = read(REVIEW_RUBRIC)
         for leaked in ("Actuating", "Review Fold", "Codex", "overall_correctness"):
             self.assertNotIn(leaked, text, f"caller-specific term leaked into rubric: {leaked}")
 
     def test_review_mode_binds_defaults_overrides_and_freezing(self) -> None:
-        text = REVIEW_MODE.read_text(encoding="utf-8")
-        normalized = re.sub(r"\s+", " ", text)
+        normalized = normalize(read(REVIEW_MODE))
         for marker in (
             "[review rubric](review-rubric.md)",
             "## When to invoke review mode",
             "## Kickoff inputs",
             "## Review guidance and overrides",
             "## Freezing the common premise",
+            "## Complete inspection",
             "## Caller-governed panel composition",
             "a caller may replace the default rubric with custom review guidance",
             "bind how each seat expresses its verdict and classifies each finding before dispatch",
@@ -64,13 +157,234 @@ class ConsiliumReviewModeTests(unittest.TestCase):
             self.assertIn(marker, normalized, f"missing review-mode contract clause: {marker}")
 
     def test_skill_and_transports_wire_default_rubric_and_review_mode(self) -> None:
-        skill = SKILL_MD.read_text(encoding="utf-8")
+        skill = read(SKILL_MD)
         self.assertIn("[review mode](references/review-mode.md)", skill)
         self.assertIn("[review rubric](references/review-rubric.md)", skill)
         self.assertIn("[review mode](references/review-mode.md#review-guidance-and-overrides)", skill)
-        transports = TRANSPORTS.read_text(encoding="utf-8")
+        transports = read(TRANSPORTS)
         self.assertIn("[review-rubric.md](review-rubric.md)", transports)
         self.assertIn('plain `codex exec` with `- <"$prompt"`', transports)
+
+    # F1: only a substitution changes a verdict key.
+    def test_only_substitution_changes_a_verdict_key(self) -> None:
+        freezing = normalize(section(read(REVIEW_MODE), "## Freezing the common premise"))
+        self.assertIn(
+            "Only a seat substitution changes a verdict key, and only for the substituted seat",
+            freezing,
+        )
+        preserved = freezing.split("Only a seat substitution changes a verdict key", 1)[1]
+        for unchanged in ("availability changes", "retries", "late results", "eligible rejoins"):
+            self.assertIn(unchanged, preserved, f"{unchanged} must keep every verdict key")
+        self.assertIn(
+            "leave both the frozen common bytes and every seat's verdict key intact",
+            preserved,
+        )
+        self.assertIn("the one-rebuttal limit survive", preserved)
+        self.assertNotIn("change only the affected seat's verdict key", freezing)
+        self.assertNotRegex(
+            freezing, r"late results,? and substitutions",
+            "late results must not be grouped with substitutions",
+        )
+        kickoff = normalize(section(read(SKILL_MD), "## Freeze kickoff parameters"))
+        self.assertIn(
+            "A fresh session or retry of the same assignment preserves the key and its retry limits",
+            kickoff,
+        )
+        self.assertIn("On eligible rejoin, restore evidence matching the returning reviewer's own key", kickoff)
+        closeout = normalize(section(read(ACTUATING_CLOSEOUT), "## Consilium review"))
+        self.assertIn("A seat substitution changes that seat's key.", closeout)
+        self.assertIn("Late results and changes in availability leave the frozen input intact.", closeout)
+
+    # F2: read-only by default, with an explicit edit grant only on standalone edit passes.
+    def test_rubric_read_only_mandate_is_conditional_on_an_explicit_edit_grant(self) -> None:
+        rubric = normalize(read(REVIEW_RUBRIC))
+        grant = "unless the dispatch explicitly grants in-scope edit authority"
+        self.assertIn(f"strictly read-only {grant}", rubric)
+        self.assertIn(
+            "Unless the dispatch explicitly grants in-scope edit authority, "
+            "remain strictly read-only throughout review:",
+            rubric,
+        )
+        for sentence in re.findall(r"[^.]*strictly read-only[^.]*\.", rubric):
+            self.assertIn(
+                grant, sentence.lower(),
+                f"unconditional read-only mandate: {sentence.strip()}",
+            )
+        self.assertIn("an explicit dispatch grant of edit authority, override these defaults", rubric)
+        self.assertIn("Never infer edit authority from write access", rubric)
+
+    def test_rubric_defines_post_edit_reporting(self) -> None:
+        rubric = read(REVIEW_RUBRIC)
+        severity = section(rubric, "## Severity, Priority, Verdict, and Comment Discipline")
+        reporting = normalize(bullet(severity, "Post-Edit Reporting:"))
+        self.assertIn(
+            "`findings` and `verdict` cover only `BLOCKING` defects still unresolved after your edits",
+            reporting,
+        )
+        self.assertIn("plus every remaining `NON-BLOCKING` note", reporting)
+        self.assertIn("Omit each defect your own edits resolved from `findings`", reporting)
+        self.assertIn("in `overall_explanation`", reporting)
+        verdict_rule = normalize(bullet(severity, "Verdict Rule:"))
+        self.assertIn('Emit `"REQUEST_CHANGES"` if and only if `findings` contains at least one `"BLOCKING"`', verdict_rule)
+        self.assertIn(
+            "After authorized edits, both describe only what remains unresolved",
+            normalize(section(rubric, "## Output Schema")),
+        )
+
+    def test_review_mode_and_skill_scope_the_edit_grant(self) -> None:
+        guidance = section(read(REVIEW_MODE), "## Review guidance and overrides")
+        edit_passes = normalize(bullet(guidance, "Standalone edit passes:"))
+        self.assertIn("only a standalone convergence run gives that grant", edit_passes)
+        self.assertIn("outside the frozen common bytes", edit_passes)
+        self.assertIn("report only the blockers still unresolved", edit_passes)
+        self.assertIn("Every other voting pass carries no edit grant and stays strictly read-only", edit_passes)
+        read_only = edit_passes.split("stays strictly read-only", 1)[1]
+        for mode in (
+            "review-only runs",
+            "`parallel` review rounds",
+            "read-only `serial` collection",
+            "inspection follow-ups",
+            "rebuttals",
+            "every caller-governed panel review",
+        ):
+            self.assertIn(mode, read_only, f"{mode} must stay read-only")
+        skill = read(SKILL_MD)
+        serial = normalize(section(skill, "## Mode 2: `serial` (opt-in)"))
+        self.assertIn(
+            "[explicit in-scope edit grant](references/review-mode.md#review-guidance-and-overrides) "
+            "only below the edit cap with a verified edit boundary",
+            serial,
+        )
+        self.assertIn("use read-only access if the edit role is held or the cap is reached", serial)
+        self.assertIn(
+            "Give the **single writer** the explicit in-scope edit grant",
+            normalize(section(skill, "## Mode 1: `parallel` (default)")),
+        )
+        shared = normalize(section(skill, "## Shared loop rules"))
+        self.assertIn("if the author reports zero remaining blockers and no inspection hold applies", shared)
+        self.assertIn("Review assignments are read-only.", normalize(section(skill, "## Actuating panel")))
+        self.assertIn("in parallel read-only", normalize(section(skill, "## Review-only run")))
+
+    # F3: standalone runs hold an explicitly incomplete inspection too.
+    def test_standalone_runs_hold_incomplete_inspection(self) -> None:
+        skill = read(SKILL_MD)
+        shared = section(skill, "## Shared loop rules")
+        hold = normalize(bullet(shared, "Complete inspection:"))
+        for clause in (
+            "in standalone runs, review-only included",
+            "hold any returned `APPROVE` whose `overall_explanation` or session evidence "
+            "shows incomplete inspection of the required scope",
+            "never add it to `approved_on_head` or report it as a completed review",
+            "same-key read-only follow-up",
+            "reassess its whole verdict",
+            "If inspection is still incomplete, stop as `HALTED (blocked)`",
+            "Incomplete inspection alone never removes a seat from quorum",
+        ):
+            self.assertIn(clause, hold, f"standalone inspection hold lost: {clause}")
+        self.assertIn(
+            "or by the shared inspection, validation, breach, and transport recovery rules",
+            normalize(bullet(shared, "One review verdict per seat per verdict key.")),
+        )
+        parallel = normalize(section(skill, "## Mode 1: `parallel` (default)"))
+        self.assertIn("Add each `APPROVE` not held for inspection to `approved_on_head`", parallel)
+        self.assertNotIn("Add each `APPROVE` to `approved_on_head`", parallel)
+        serial = normalize(section(skill, "## Mode 2: `serial` (opt-in)"))
+        self.assertIn("**Clean + unheld `APPROVE`:** add `S` to `approved_on_head`", serial)
+        self.assertNotIn("**Clean + `APPROVE`:**", serial)
+
+    def test_review_mode_and_rubric_support_the_inspection_hold(self) -> None:
+        review_mode = read(REVIEW_MODE)
+        inspection = normalize(section(review_mode, "## Complete inspection"))
+        self.assertIn("This applies to every mode, not only to caller-governed panels", inspection)
+        self.assertIn("**Standalone runs (review-only, `parallel`, and `serial`):**", inspection)
+        self.assertIn("(../SKILL.md#shared-loop-rules)", inspection)
+        self.assertIn("(../SKILL.md#actuating-panel)", inspection)
+        self.assertIn("`HALTED (blocked)`", inspection)
+        self.assertNotIn(
+            "Complete inspection",
+            section(review_mode, "## Caller-governed panel composition"),
+            "the inspection hold must not be confined to caller-governed panels",
+        )
+        rubric = normalize(read(REVIEW_RUBRIC))
+        self.assertIn(
+            "Name every assigned file, diff region, or required input you did not fully inspect",
+            rubric,
+        )
+        self.assertIn("its credit may be withheld until that inspection is completed", rubric)
+        self.assertIn("Never fabricate a code finding for unavailable validation", rubric)
+
+    # F4: no native diff-review transport inside Consilium.
+    def test_transports_forbid_native_diff_review(self) -> None:
+        transports = normalize(read(TRANSPORTS))
+        self.assertIn("Dispatch every Codex voting pass", transports)
+        self.assertIn("where `review_model` is inert", transports)
+        self.assertIn("Do **not** use `codex exec review --base` in Consilium", transports)
+        self.assertIn("it cannot deliver the frozen common premise", transports)
+        for required in ("guidance bytes", "verdict/severity convention", "publication observation"):
+            self.assertIn(required, transports.split("Do **not** use `codex exec review --base`", 1)[1])
+        self.assertNotRegex(transports, r"pin `review_model`")
+        self.assertNotIn("overrides to native `$cas` diff review", transports)
+        self.assertEqual(
+            transports.count("codex exec review"), 1,
+            "the only native-review mention must be its prohibition",
+        )
+
+    # F5: only voting prompts carry the frozen verdict inputs.
+    def test_only_voting_seat_prompts_carry_the_verdict_inputs(self) -> None:
+        kickoff = normalize(section(read(SKILL_MD), "## Freeze kickoff parameters"))
+        self.assertIn("Every voting seat prompt states `base_sha`", kickoff)
+        self.assertNotIn("Every seat prompt states", kickoff)
+
+    # F6: standalone review mode is open to any caller; the governed panel is Actuating's.
+    def test_governed_panel_is_bound_to_actuating_closeout(self) -> None:
+        review_mode = read(REVIEW_MODE)
+        normalized = normalize(review_mode)
+        self.assertIn("Any caller may run standalone review mode.", normalized)
+        invoke = normalize(section(review_mode, "## When to invoke review mode"))
+        self.assertIn("**Standalone review or convergence (any caller):**", invoke)
+        self.assertIn("it depends on no Actuating proof, admission, or assignment rule", invoke)
+        self.assertIn("**Caller-governed panel (currently Actuating closeout only):**", invoke)
+        self.assertIn("no other caller inherits them", invoke)
+        panel = section(review_mode, "## Caller-governed panel composition")
+        composition = normalize(panel)
+        self.assertIn("Consilium's checked-in governed-panel rules are bound to one caller", composition)
+        for link in (
+            "(../../actuating/review-closeout.md#consilium-review)",
+            "(../SKILL.md#actuating-panel)",
+            "(../SKILL.md#actuating-finding-cross-review)",
+            "[credit boundary](../SKILL.md#invocation-and-authority)",
+        ):
+            self.assertIn(link, composition, f"governed panel lost its Actuating binding: {link}")
+        owners = re.findall(r"^\| \*\*([^*]+)\*\* \|", panel, flags=re.M)
+        self.assertEqual(owners, ["Actuating", "Consilium"])
+        self.assertIn(
+            "must first have its own panel, finding-admission, and credit contract "
+            "explicitly bound in Consilium",
+            composition,
+        )
+        self.assertIn("It never inherits the Actuating-specific rules above", composition)
+        self.assertNotRegex(normalized, r"such as \[`\$actuating`\]")
+        self.assertNotIn("or other structured workflows", normalized)
+        authority = normalize(section(read(SKILL_MD), "## Invocation and authority"))
+        self.assertIn(
+            "Only an Actuating closeout explicitly bound to Consilium can use that "
+            "campaign's convergence to discharge its review obligation",
+            authority,
+        )
+
+    # F9: the ancestry check names which commit is the ancestor.
+    def test_kickoff_states_the_ancestry_direction(self) -> None:
+        kickoff = normalize(section(read(REVIEW_MODE), "## Kickoff inputs"))
+        self.assertIn(
+            "`head_sha` (with `base_sha` verified as its ancestor by "
+            "`git merge-base --is-ancestor <base_sha> <head_sha>`)",
+            kickoff,
+        )
+        self.assertNotIn("(verified ancestor)", kickoff)
+        self.assertIn(
+            "`git merge-base --is-ancestor <base_sha> <head_sha>`",
+            normalize(section(read(SKILL_MD), "## Freeze kickoff parameters")),
+        )
 
 
 if __name__ == "__main__":

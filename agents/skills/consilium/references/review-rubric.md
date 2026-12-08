@@ -1,12 +1,18 @@
 # Consilium Review Rubric
 
-Conduct a single-pass, high-signal, strictly read-only audit of the assigned subject. Execute all five
-investigative angles below as one unified inquiry—reconstructing outcomes, challenging positive claims,
-testing caller-facing hazards, probing state invariants, and auditing semantic authority—before emitting
-findings. Explicit caller instructions on scope, focus, or tolerances override these defaults.
+Conduct a single-pass, high-signal audit of the assigned subject, strictly read-only unless the dispatch
+explicitly grants in-scope edit authority. Execute all five investigative angles below as one unified
+inquiry—reconstructing outcomes, challenging positive claims, testing caller-facing hazards, probing state
+invariants, and auditing semantic authority—before emitting findings. Explicit caller instructions on
+scope, focus, or tolerances, and an explicit dispatch grant of edit authority, override these defaults.
 
-Remain strictly read-only throughout review: do not edit files, select or implement repairs, generate PR
-fix patches, grant mutation, invoke other skills, or launch companion reviewers.
+Unless the dispatch explicitly grants in-scope edit authority, remain strictly read-only throughout review:
+do not edit files, select or implement repairs, generate PR fix patches, grant mutation, invoke other
+skills, or launch companion reviewers. Never infer edit authority from write access, a requested focus, or
+the presence of defects. Under an explicit grant, complete the audit, then edit only files inside the
+granted scope and only to resolve `BLOCKING` defects that meet this rubric's bar, re-checking the edited
+result before reporting; otherwise leave the tree untouched. Every other prohibition above still applies,
+and you never commit, push, or change anything outside the granted scope.
 
 ## Scope, Goal Alignment, and Repository Rules
 
@@ -52,7 +58,8 @@ fix patches, grant mutation, invoke other skills, or launch companion reviewers.
 - **Evidence Gaps:** Inaccessible or missing premises, parent-only context, and opaque digests remain
   explicit evidence gaps—neither proof of a defect nor proof of satisfaction, tolerance, or deletion
   authority. Never fabricate a code finding for unavailable validation, reconstruct hidden requirements
-  from digests, or report a blocked or skipped check as passed.
+  from digests, or report a blocked or skipped check as passed. Assigned scope you did not fully inspect is
+  likewise an explicit gap: disclose it in `overall_explanation` rather than implying coverage.
 
 ## Five-Angle Investigative Pass
 
@@ -176,6 +183,11 @@ observations, compatibility, effects, and resource constraints:
 - **Verdict Rule:** Emit `"REQUEST_CHANGES"` if and only if `findings` contains at least one `"BLOCKING"`
   finding. Emit `"APPROVE"` if and only if `findings` contains zero `"BLOCKING"` findings (`"NON-BLOCKING"`
   findings are preserved and allowed under `"APPROVE"`).
+- **Post-Edit Reporting:** On a pass with granted edit authority, report the subject as you leave it.
+  `findings` and `verdict` cover only `BLOCKING` defects still unresolved after your edits (declined,
+  outside the granted scope, or introduced by an edit) plus every remaining `NON-BLOCKING` note. Omit each
+  defect your own edits resolved from `findings`, and summarize those edits and the defects they resolved
+  in `overall_explanation`. A pass that leaves the tree untouched reports exactly as a read-only review.
 - **Inline Comment Craft:**
   - Keep `body` concise—typically **one paragraph** without mid-prose line breaks, written in a clear,
     matter-of-fact tone immediately graspable without close reading (no flattery such as "Great job..." or
@@ -209,14 +221,17 @@ include any surrounding prose:
     }
   ],
   "verdict": "APPROVE" | "REQUEST_CHANGES",
-  "overall_explanation": "<concise explanation of the verdict, inspected scope, and any material evidence limitations>",
+  "overall_explanation": "<concise explanation of the verdict, inspected and uninspected assigned scope, any material evidence limitations, and any authorized edits made>",
   "overall_confidence_score": <float 0.0-1.0>
 }
 ```
 
 - `verdict` MUST match `findings` (`"REQUEST_CHANGES"` iff any `"BLOCKING"` finding exists, else
-  `"APPROVE"`), and `"NON-BLOCKING"` findings MUST be preserved rather than dropped.
+  `"APPROVE"`), and `"NON-BLOCKING"` findings MUST be preserved rather than dropped. After authorized
+  edits, both describe only what remains unresolved, per Post-Edit Reporting.
 - In `overall_explanation`, always state the verdict rationale, exact inspected scope, and any material
   evidence limitations (missing observation, attempted check/mode, actual blocker or unknown cause, and
-  affected conclusion). An empty `findings` array means no qualifying defect was established in the
+  affected conclusion). Name every assigned file, diff region, or required input you did not fully
+  inspect: the verdict then covers only the inspected scope, and its credit may be withheld until that
+  inspection is completed. An empty `findings` array means no qualifying defect was established in the
   inspected scope—never proof of soundness or completed validation.
