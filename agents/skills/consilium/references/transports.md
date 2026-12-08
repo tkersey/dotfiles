@@ -343,10 +343,11 @@ GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null GIT_OPTIONAL_LOCKS=0 \
   resolved profile differs.
 - Encode every dynamic `-c` key and value with a JSON/TOML encoder as
   [`$cas`](../../cas/reviews.md) does, never by interpolating shell text.
-- `review_model` is inert for plain `codex exec`. Pin it only for
-  `codex exec review --base "$base_sha"`, which follows `$cas` and reviews diffs
-  only (`scope: whole-file` runs must use plain `codex exec` with a custom
-  prompt).
+- `review_model` is inert for plain `codex exec`. Default
+  [review-rubric.md](review-rubric.md), caller-overridden prompt, and
+  `scope: whole-file` runs must use plain `codex exec` with `- <"$prompt"`; pin
+  `review_model` only for `codex exec review --base "$base_sha"` when a caller
+  explicitly overrides to native `$cas` diff review.
 - `--json` streams JSONL: `thread_id` from `thread.started`, token usage from
   `turn.completed`, and possibly non-fatal `error` items. The final reply is in
   `$report`.

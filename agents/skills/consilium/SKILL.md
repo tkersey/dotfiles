@@ -22,7 +22,9 @@ orchestrator** dispatching every voting seat externally through its native CLI
 ## Invocation and authority
 
 - **Explicit-only:** activate only on an explicit `$consilium` / `/consilium`
-  request, including an explicitly selected [Actuating closeout with Consilium](../actuating/review-closeout.md#consilium-review).
+  request, including callers invoking Consilium's
+  [review mode](references/review-mode.md) (such as an explicitly selected
+  [Actuating closeout with Consilium](../actuating/review-closeout.md#consilium-review)).
   Discussion of the mode alone does not activate it. Multi-model `xhigh` runs are expensive. Shared frontmatter carries
   only `name` and `description`, so this relies on host explicit-only
   conventions (plus `agents/openai.yaml` where supported).
@@ -106,11 +108,20 @@ Establish these before Round 1:
    repository has no test suite, use a deterministic structural check
    (encoding, balanced fences, table column counts, local and anchor link
    targets with no network).
+7. **Review guidance:** by default, inline the exact UTF-8 bytes of Consilium's
+   amalgamated [review rubric](references/review-rubric.md) into every voting
+   seat's prompt (both standalone runs and caller-invoked
+   [review mode](references/review-mode.md)), appending any requested focus
+   without altering the rubric bytes. A caller may override the default by
+   supplying complete replacement instructions and binding an unambiguous
+   verdict/severity output convention before dispatch per
+   [review mode](references/review-mode.md#review-guidance-and-overrides).
 
 Every seat prompt states `base_sha`, the reviewed commit `C`, the review scope
 (`base_sha..C` or `whole-file`), selected file paths, the immutable identities
 (commit SHA, revision ID, or content digest) of any required external inputs,
-and the full premise. Combine those frozen inputs with the selected reviewer
+the full premise, the delivered review guidance (and any focus), and the bound
+output convention. Combine those frozen inputs with the selected reviewer
 to form the **verdict key**. Identify the reviewer at kickoff or substitution:
 
 ```text
@@ -282,8 +293,9 @@ availability rules if the seat cannot be isolated. Reuse on resume only an
 original dispatch and verdict with the same key that meets these requirements.
 
 Decode voting responses only under the output convention bound at kickoff
-by [Actuating](../actuating/review-closeout.md#consilium-review). This includes
-an unambiguous verdict encoded by the caller's replacement format.
+per [review mode](references/review-mode.md#review-guidance-and-overrides)
+(defaulting to [review-rubric.md](references/review-rubric.md), or an
+unambiguous verdict encoded by the caller's replacement format).
 For `adopt-existing`, every approving seat's dispatch and result must bind
 [Ship's observation](../ship/existing-publication.md#existing-publication-observation)
 on that head. Obtain a matching observation for a successor before its review.
@@ -341,14 +353,17 @@ These assessments neither spend a rebuttal nor grant or withdraw whole-head appr
   [transport checks](references/transports.md#failure-classification).
 - **Seat verdict:** every voting pass (including standalone review/edit) targets `base_sha..C` with the commit log since
   `base_sha` (or, when `scope: whole-file` is set, every selected file in full
-  at `C` plus that history, empty when `base_sha == C`) and returns `APPROVE`
+  at `C` plus that history, empty when `base_sha == C`), delivers
+  [review-rubric.md](references/review-rubric.md) by default (unless overridden
+  per [review mode](references/review-mode.md#review-guidance-and-overrides)),
+  and returns `APPROVE`
   (zero `BLOCKING` findings) or `REQUEST_CHANGES`. Findings are **`BLOCKING`**
   (concrete defect, semantic
   regression, contradiction, broken contract/test, or safety/authority
   violation, with file:line or command evidence) or **`NON-BLOCKING`** (style,
   nuance, optional follow-up). A label alone never resets convergence. The
   [Actuating panel](#actuating-panel) adjudicates the underlying evidence. Accept only a nonblank
-  response with one of those verdicts (as bound for an [Actuating panel](#actuating-panel))
+  response matching the bound convention (with verdict consistent with findings)
   and no blocking `denied_actions`. Classify
   unusable output under [transport failures](references/transports.md#failure-classification).
 - **One review verdict per seat per verdict key.** On an unchanged key,

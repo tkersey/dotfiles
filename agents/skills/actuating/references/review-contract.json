@@ -1,6 +1,6 @@
 {
-  "schema": "actuating-review-contract/v24",
-  "contract_id": "actuating-review-contract-v42",
+  "schema": "actuating-review-contract/v25",
+  "contract_id": "actuating-review-contract-v43",
   "closeout_review": {
     "default_policy": "standard",
     "standard": {
@@ -9,7 +9,9 @@
     "consilium": {
       "explicit_selection": "review-closeout with consilium",
       "guidance_ref": "agents/skills/actuating/review-closeout.md#consilium-review",
-      "default_instructions_from": "review_execution.modes.subagents.standard_review",
+      "review_mode_ref": "agents/skills/consilium/references/review-mode.md",
+      "default_instructions_ref": "agents/skills/consilium/references/review-rubric.md",
+      "caller_override_supported": true,
       "seats_from": "agents/skills/consilium/SKILL.md#freeze-kickoff-parameters",
       "panel_rules_ref": "agents/skills/consilium/SKILL.md#actuating-panel",
       "finding_admission_ref": "agents/skills/consilium/SKILL.md#actuating-finding-cross-review",
