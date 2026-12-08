@@ -1,4 +1,7 @@
 import contextlib
+import hashlib
+import io
+import json
 import importlib.util
 from pathlib import Path
 import sqlite3
@@ -152,3 +155,134 @@ class MachineCustodyTests(unittest.TestCase):
             with self.assertRaisesRegex(OSError, "fixture"):
                 cli._write_private(path, {"example": True})
             remove.assert_called_once_with(target)
+
+    def test_read_historical_format_two_receipt_outside_vm_domain(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "run.sqlite"
+            receipt = {**self.claimed_run(path), "result": {"score": 0.5}}
+            body = json.dumps(receipt, sort_keys=True, separators=(",", ":"))
+            with contextlib.closing(cli.open_run(path)) as db, db:
+                row = db.execute("INSERT INTO receipts(digest, body) VALUES (?, ?)",
+                                 (hashlib.sha256(body.encode()).hexdigest(), body))
+                rid = row.lastrowid
+            with patch.object(cli, "_kernel", side_effect=AssertionError("unexpected replay")):
+                self.assertEqual(cli.show(path, receipt_id=rid), {"id": rid, "operation": receipt})
+            with contextlib.closing(cli.open_run(path)) as db:
+                self.assertEqual(cli.pending_receipts(db), [{"id": rid, "operation": receipt}])
+            with self.assertRaises(ValueError):
+                cli.decode(body)
+
+    def test_raw_receipt_preserves_text_when_host_cannot_materialize_a_number(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "run.sqlite"
+            op = self.claimed_run(path)
+            body = cli.encode({**op, "result": "large integer"}).replace('"large integer"', "9" * 641)
+            with contextlib.closing(cli.open_run(path)) as db, db:
+                row = db.execute("INSERT INTO receipts(digest, body) VALUES (?, ?)",
+                                 (hashlib.sha256(body.encode()).hexdigest(), body))
+                rid = row.lastrowid
+            limit = cli.sys.get_int_max_str_digits()
+            try:
+                cli.sys.set_int_max_str_digits(640)
+                self.assertEqual(cli.show(path, receipt_id=rid), {"id": rid, "operation_json": body})
+                self.assertEqual(cli.stored(path)["status"], "observation_pending")
+            finally:
+                cli.sys.set_int_max_str_digits(limit)
+
+    def test_utf8_fallback_and_offline_command_recovery(self):
+        evidence = json.dumps({"status": "observation_not_committed", "receipt": "判定"}, ensure_ascii=False)
+        for enc in ("utf-16", "ascii", "iso2022_jp"):
+            raw = io.BytesIO()
+            with io.TextIOWrapper(raw, encoding=enc) as err, patch.object(cli.sys, "stdout", None), \
+                    patch.object(cli.sys, "stderr", err):
+                self.assertEqual(cli._emit(evidence, 1, keep=True), 1)
+                self.assertEqual(raw.getvalue().decode("utf-8").splitlines()[-1], evidence)
+        # A stateful stdout may already be shifted away from its ASCII state.
+        raw = io.BytesIO()
+        with io.TextIOWrapper(raw, encoding="iso2022_jp") as out, patch.object(cli.sys, "stdout", out):
+            out.write("判")
+            out.flush()
+            prefix = raw.getvalue()
+            self.assertEqual(cli._emit('{"status":"ok"}', 0), 0)
+            self.assertEqual(raw.getvalue()[len(prefix):], b'{"status":"ok"}\n')
+        for cmd, args in (("validate", []), ("simulate", ["trace"]), ("verify", ["trace", "expected"])):
+            err = io.StringIO()
+            with patch.object(cli.sys, "stdout", None), patch.object(cli.sys, "stderr", err):
+                self.assertEqual(cli.main([cmd, "absent-program.json", *args]), 1)
+            self.assertIn("rerun", err.getvalue())
+            self.assertIn("absent-program.json", json.loads(err.getvalue().splitlines()[-1])["message"])
+            self.assertNotIn("inspect the run", err.getvalue())
+
+    def test_program_and_runner_observations_belong_to_the_admitted_revision(self):
+        machine = cli.Machine(self.program)
+        first = machine.view()
+        seen = machine.runner
+        machine.program["stimuli"].append("Elsewhere")
+        self.assertEqual(machine.view(), first)
+        with self.assertRaisesRegex(ValueError, "undeclared stimulus"):
+            machine.fold("Elsewhere", {})
+        with self.assertRaises(AttributeError):
+            seen.fold_event("Start", {})
+        machine.fold("Start", {})
+        self.assertEqual(seen.events_processed, 1)
+        self.assertEqual(seen.event_log, ["Start"])
+        self.assertEqual(set(seen.pending), {i["request"]["key"] for i in machine.view()["ready"]})
+
+    def test_kernel_counter_distinguishes_pre_fold_and_post_fold_conversion(self):
+        from gamelan import runner
+        machine = cli.Machine(self.program)
+        before = machine.view()
+        seen = machine.runner
+        with patch.object(runner.SessionRunner, "fold_event", side_effect=ValueError("input rejected")):
+            with self.assertRaisesRegex(ValueError, "input rejected"):
+                machine.fold("Start", {})
+        self.assertEqual(machine.view(), before)
+        self.assertEqual(seen.events_processed, 0)
+        with patch.object(runner, "_to_fold_result", side_effect=RuntimeError("conversion interrupted")):
+            with self.assertRaisesRegex(RuntimeError, "conversion interrupted"):
+                machine.fold("Start", {})
+        self.assertEqual(machine.revision, 0)
+        for read in (machine.view, machine.disputes, seen.get_state, lambda: seen.event_log):
+            with self.assertRaisesRegex(ValueError, "machine state is invalidated"):
+                read()
+
+    def test_interrupted_late_view_publishes_neither_dispute_nor_digest(self):
+        machine = cli.Machine(self.program)
+        for operation in self.trace[:4]:
+            machine.apply(operation)
+        before = machine.view()
+        late = {**self.trace[3], "receipt": "supplement"}
+        with patch.object(cli.Machine, "view", side_effect=RuntimeError("view interrupted")):
+            with self.assertRaisesRegex(RuntimeError, "view interrupted"):
+                machine.apply(late)
+        self.assertEqual(machine.view(), before)
+        view = machine.apply(late)
+        self.assertEqual(view["disputes"], [5])
+        self.assertEqual(len(view["late_evidence"]), 1)
+        with self.assertRaisesRegex(ValueError, "already retained"):
+            machine.apply(late)
+
+    def test_interrupt_at_publication_preserves_the_complete_disposition(self):
+        class InterruptPublication(cli.Machine):
+            def __setattr__(self, name, value):
+                if name == "__dict__" and self is live:
+                    if timing == "before":
+                        raise KeyboardInterrupt()
+                    super().__setattr__(name, value)
+                    raise KeyboardInterrupt()
+                super().__setattr__(name, value)
+
+        for timing in ("before", "after"):
+            with self.subTest(timing=timing):
+                live = None
+                live = InterruptPublication(self.program)
+                with self.assertRaises(KeyboardInterrupt):
+                    live.apply(self.trace[0])
+                if timing == "before":
+                    self.assertEqual(live.revision, 0)
+                    with self.assertRaisesRegex(ValueError, "invalidated"):
+                        live.view()
+                else:
+                    self.assertEqual(live.view()["revision"], 1)
+                    self.assertEqual(live.runner.events_processed, 1)
+                    self.assertEqual(len(live.view()["ready"]), 2)

@@ -95,7 +95,7 @@ class Tests(unittest.TestCase):
 
     def test_preview_cannot_mutate(self):
         client = FakeClient({"complete": True, "incomplete": False})
-        args = {"rule_id": "r", "body": {"from": "a", "to": "b", "limit": 1}}
+        args = {"rule_id": "r", "body": {"from": "2026-01-01T00:00:00Z", "to": "2026-01-02T00:00:00Z", "limit": 1}}
         execute("rules.preview", args, client)
         self.assertIs(client.calls[0][3]["dry_run"], True)
         self.assertNotIn("dry_run", args["body"])
@@ -511,7 +511,14 @@ class Tests(unittest.TestCase):
                 expect(decision, case["decision"])
                 for field in case.get("absent", []):
                     self.assertNotIn(field, decision)
-                standalone = execute(case["operation"], arguments, FakeClient(capture),
+                dispatch_args = arguments
+                if case["operation"] in ("rules.preview", "rules.backfill"):
+                    # The frozen cases describe observations made with legacy
+                    # dates. New requests require native timestamp bounds.
+                    body = {**arguments["body"], "from": "2026-01-01T00:00:00Z",
+                            "to": "2026-01-02T00:00:00Z"}
+                    dispatch_args = {**arguments, "body": body}
+                standalone = execute(case["operation"], dispatch_args, FakeClient(capture),
                                      lambda *_: True)
                 self.assertEqual(standalone["status"], case["decision"]["observed_status"])
                 for key in ("collection_encoding", "measurement_projection"):
@@ -665,7 +672,7 @@ class Tests(unittest.TestCase):
             with self.subTest(status=status, data=data):
                 decision = cat_cafe.admit_observation(
                     {"operation": "jobs.get", "status": status, "data": data}, args, "read")
-                self.assertEqual(decision["contract"], "cat-cafe.observation/v20")
+                self.assertEqual(decision["contract"], "cat-cafe.observation/v21")
                 self.assertEqual(decision.get("status_inconsistent", False), not consistent)
         # Contract v7: only the job operations take the postcondition, and
         # only as a non-empty string; elsewhere no status is derived.
@@ -902,9 +909,11 @@ class Tests(unittest.TestCase):
                 {"trace_id": "t"}, "read").get("status_inconsistent"))
 
         # 6. interpret_acquired drops preexisting envelope['error'] on success.
+        calibration = {"cases": [{"id": "case", "reference": "pass", "candidate": "pass"}]}
+        result = cat_cafe.plan("calibrate.binary", calibration)["data"]
         obs = cat_cafe.admit_observation(
-            {"operation": "calibrate.binary", "status": "acquired", "data": {"counts": {}}, "error": 1.5},
-            {}, "local")
+            {"operation": "calibrate.binary", "status": "acquired", "data": result, "error": 1.5},
+            calibration, "local")
         self.assertEqual(obs["observed_status"], "ok")
         self.assertNotIn("observed_error", obs)
 
@@ -1056,7 +1065,7 @@ class Tests(unittest.TestCase):
 
         # 5. Whitespace-only path IDs, required query IDs, and expected_revision_id are rejected locally and in derive_status.
         for op, args in (("jobs.replay", {"job_id": "   "}),
-                         ("rules.backfill", {"rule_id": "\t", "body": {"from": "a", "to": "b", "limit": 1}}),
+                         ("rules.backfill", {"rule_id": "\t", "body": {"from": "2026-01-01T00:00:00Z", "to": "2026-01-02T00:00:00Z", "limit": 1}}),
                          ("experiments.compare", {"experiment_a": "   ", "experiment_b": "b"}),
                          ("jobs.submit", {"body": {"trace_id": "t"}, "expected_revision_id": "   "})):
             with self.subTest(op=op), self.assertRaises(ContractError):
@@ -1203,7 +1212,7 @@ class Tests(unittest.TestCase):
         p_scope["scope"]["origin"] = "http://127.0.0.1:9999"
         with self.assertRaises(ContractError):
             cat_cafe.authorized(p_scope, lambda *_: True)
-        prev_plan = plan("rules.preview", {"rule_id": "r", "body": {"from": "2026-01-01", "to": "2026-01-02", "limit": 5}}, client)
+        prev_plan = plan("rules.preview", {"rule_id": "r", "body": {"from": "2026-01-01T00:00:00Z", "to": "2026-01-02T00:00:00Z", "limit": 5}}, client)
         prev_plan["body"]["dry_run"] = False
         with self.assertRaises(ContractError):
             cat_cafe.authorized(prev_plan, None)
@@ -1253,7 +1262,7 @@ class Tests(unittest.TestCase):
 
         # 7. CLI main() rejects --allow-effect on read and local operations with exit 2.
         for argv in (
-            ["rules.preview", "--args", '{"rule_id":"r","body":{"from":"2026-01-01","to":"2026-01-02","limit":1}}', "--allow-effect"],
+            ["rules.preview", "--args", '{"rule_id":"r","body":{"from":"2026-01-01T00:00:00Z","to":"2026-01-02T00:00:00Z","limit":1}}', "--allow-effect"],
             ["traces.search", "--allow-effect"],
             ["datasets.fingerprint", "--args", '{"examples":[]}', "--allow-effect"],
         ):
@@ -1279,7 +1288,7 @@ class Tests(unittest.TestCase):
                 {"operation": "jobs.get", "status": "acquired",
                  "capture": cat_cafe.Capture(body, True, 200).evidence()},
                 {"job_id": "j"}, "read")
-            self.assertEqual(dec["contract"], "cat-cafe.observation/v20")
+            self.assertEqual(dec["contract"], "cat-cafe.observation/v21")
             self.assertEqual(dec["measurement_projection"]["metrics"]["tone"]["status"], "invalid")
         ok_body = b'{"id":"j","status":"completed","scores":[{"metric_name":"tone","score_type":"categorical","label":"good"}]}'
         ok_proj = cat_cafe._measurement_projection("jobs.get", {"id": "j", "status": "completed"},
@@ -1533,7 +1542,7 @@ class Tests(unittest.TestCase):
              "paid_or_compute", "response data does not establish effect non-execution"),
         ):
             dec = cat_cafe.admit_observation(env, {}, eff)
-            self.assertEqual(dec["contract"], "cat-cafe.observation/v20")
+            self.assertEqual(dec["contract"], "cat-cafe.observation/v21")
             self.assertTrue(dec.get("status_inconsistent"), (env, eff, dec))
             self.assertRegex(dec.get("status_reason", ""), reason_pat)
             self.assertNotIn("collection_encoding", dec)
@@ -1547,7 +1556,7 @@ class Tests(unittest.TestCase):
             ({"operation": "jobs.submit", "status": "effect_unknown", "data": {"id": "j"}}, "paid_or_compute"),
         ):
             self.assertEqual(cat_cafe.admit_observation(env, {}, eff),
-                             {"contract": "cat-cafe.observation/v20"})
+                             {"contract": "cat-cafe.observation/v21"})
 
 
     def test_epoch7_regressions(self):
@@ -1636,7 +1645,7 @@ class Tests(unittest.TestCase):
              "local", "read or local operation does not report rejected"),
         ):
             dec = cat_cafe.admit_observation(env, {}, eff)
-            self.assertEqual(dec["contract"], "cat-cafe.observation/v20")
+            self.assertEqual(dec["contract"], "cat-cafe.observation/v21")
             self.assertTrue(dec.get("status_inconsistent"), (env, dec))
             self.assertRegex(dec.get("status_reason", ""), pat)
             dec["status_reason"].encode("utf-8")
@@ -1987,7 +1996,7 @@ class Tests(unittest.TestCase):
         # 7. Backfill limit error reports 1..10000 range.
         for bad_limit in (0, 10001):
             with self.assertRaisesRegex(ContractError, r"1\.\.10000"):
-                plan("rules.preview", {"rule_id": "r", "body": {"from": "a", "to": "b", "limit": bad_limit}},
+                plan("rules.preview", {"rule_id": "r", "body": {"from": "2026-01-01T00:00:00Z", "to": "2026-01-02T00:00:00Z", "limit": bad_limit}},
                      Client("http://127.0.0.1:9", "w", "p"))
 
         # 8. admit_observation rejects unknown op on positive/rejected and non-array non-null scores.
@@ -2449,6 +2458,237 @@ class Tests(unittest.TestCase):
         with self.assertRaisesRegex(ContractError, "original_status"):
             cat_cafe.MetricObservation("m", "withheld", reason="review", original_status=Column("numeric"))
 
+    def test_native_lookup_and_submission_targets(self):
+        import cat_cafe
+        trace = "DEADbeef-1234-5678-9012-ABCDEF012345"
+        native = trace.lower().replace("-", "")
+        for op, args, field, target in (
+                ("traces.get", {"trace_id": trace}, "trace_id", native),
+                ("traces.node", {"trace_id": trace, "node_id": "span"}, "trace_id", native),
+                ("datasets.get", {"dataset_id": "d"}, "id", "d"),
+                ("evaluators.get", {"template_id": "e"}, "id", "e"),
+                ("experiments.get", {"experiment_id": "e"}, "experiment_id", "e"),
+                ("rules.get", {"rule_id": "r"}, "id", "r")):
+            result = {field: target, **({"id": "span"} if op == "traces.node" else {})}
+            for status, data in (("ok", result), ("failed", {**result, field: "different"})):
+                with self.subTest(op=op, status=status):
+                    observed = execute(op, args, FakeClient(data))
+                    self.assertEqual((observed["status"], observed["data"]), (status, data))
+        body = {"trace_id": native.upper(), "span_id": "AB12", "evaluator_template_id": "template"}
+        job = {"id": "j", "status": "completed", "trace_id": native, "span_id": "ab12",
+               "evaluator_template_id": "template", "scores": []}
+        for field in body:
+            wrong = {**job, field: "different"}
+            decision = cat_cafe.admit_observation({"operation": "jobs.submit", "status": "acquired",
+                                                   "data": wrong}, {"body": body}, "paid_or_compute")
+            self.assertEqual(decision["observed_status"], "effect_unknown")
+            self.assertNotIn("measurement_projection", decision)
+        for data in (job, {"id": "j", "status": "completed", "scores": []}):
+            self.assertEqual(execute("jobs.submit", {"body": body}, FakeClient(data),
+                                     lambda *_: True)["status"], "inconclusive")
+
+    def test_local_observation_calculation_and_argument_depth(self):
+        import cat_cafe
+        for op, args in (("datasets.fingerprint", {"examples": [{"tag": "first"}]}),
+                         ("calibrate.binary", {"cases": []}),
+                         ("compare.paired", {"cases": [], "direction": "higher", "measurement_id": "v1"})):
+            result = plan(op, args)["data"]
+            for stated in ("ok", "acquired"):
+                envelope = {"operation": op, "status": stated, "data": result}
+                dec = cat_cafe.admit_observation(envelope, args, "local")
+                self.assertFalse(dec.get("status_inconsistent", False))
+                wrong = cat_cafe.admit_observation({**envelope, "data": {**result, "total": True}}, args, "local")
+                self.assertTrue(wrong.get("status_inconsistent") or wrong.get("observed_status") == "failed")
+        node = {}
+        for _ in range(cat_cafe.MAX_NESTING - 3):
+            node = {"next": node}
+        args = {"examples": [node]}
+        prepared = plan("datasets.fingerprint", args)
+        self.assertEqual(json.loads(authorized(prepared, None).snapshot)["effective"], args)
+        too_deep = {"examples": [{"next": node}]}
+        with self.assertRaisesRegex(ContractError, "nested deeper"):
+            authorized({**prepared, "effective": too_deep}, None)
+
+    def test_native_dispatch_limits_windows_and_resume(self):
+        import cat_cafe
+        client = FakeClient([])
+        for op, target, maximum in (("scores.list", {"trace_id": "t"}, 200),
+                                    ("jobs.list", {"trace_id": "t"}, 1000),
+                                    ("datasets.examples", {"dataset_id": "d"}, 1000)):
+            limit = cat_cafe.describe(op)["arguments"]["properties"]["limit"]
+            self.assertEqual((limit["minimum"], limit["maximum"]), (1, maximum))
+            for valid in (1, maximum):
+                self.assertEqual(plan(op, {**target, "limit": valid}, client)["query"]["limit"], valid)
+            for invalid in (0, maximum + 1):
+                with self.assertRaises(ContractError):
+                    plan(op, {**target, "limit": invalid}, client)
+        cursor = base64.urlsafe_b64encode(b'{"ts":23,"tid":"ab"}').rstrip(b"=").decode()
+        earlier = "2026-01-01T01:01:00.1234567899+01:00"
+        later = "2026-01-01T00:01:00.123456790Z"
+        for op in ("rules.preview", "rules.backfill"):
+            def prepare(start, end, cursor):
+                return plan(op, {"rule_id": "r", "body": {"from": start, "to": end,
+                                                          "limit": 1, "cursor": cursor}}, client)
+            self.assertEqual(prepare(earlier, later, cursor)["body"]["cursor"], cursor)
+            self.assertEqual(prepare(earlier, later, "")["body"]["cursor"], "")
+            for start, end, resume in ((later, earlier, ""), (earlier, earlier, ""),
+                    (earlier, "2026-01-01T00:01:00.123456789Z", ""), ("2026-01-01", later, ""),
+                    (earlier, later, "invalid"), (earlier, later, 123)):
+                with self.subTest(op=op, start=start, end=end, resume=resume), self.assertRaises(ContractError):
+                    prepare(start, end, resume)
+        self.assertFalse(client.calls)
+
+    def test_backend_population_evidence_and_native_page_flags(self):
+        import cat_cafe
+        page = {"traces": [{"traceID": "ab"}], "has_more": True, "next_cursor": "continued",
+                "incomplete": True}
+        limited = (("traces.search", {"service_namespace": "billing"}, page),
+                   ("traces.search", {"end": "1970-01-01T00:10:00Z"}, {**page, "incomplete": False}),
+                   ("rules.preview", {"rule_id": "r", "body": {"from": "1969-12-31T23:59:59Z",
+                     "to": "2026-01-02T00:00:00Z", "limit": 1}},
+                    {"complete": True, "incomplete": False, "traces_scanned": 0}))
+        for op, args, data in limited:
+            client = FakeClient(data)
+            result = execute(op, args, client)
+            self.assertEqual((result["status"], result["data"]), ("partial", data))
+            self.assertTrue(result["coverage_limitation"])
+            attested = cat_cafe.admit_observation(result, args, "read")
+            self.assertEqual(attested["coverage_limitation"], result["coverage_limitation"])
+            client.store_id = "s"
+            with self.assertRaisesRegex(ContractError, "Badger"):
+                plan(op, args, client)
+        client = FakeClient({"has_more": False, "traces": []})
+        client.store_id = "s"
+        self.assertEqual(execute("traces.search", {"service_name": "billing"}, client)["status"], "ok")
+
+        external = FakeClient({"complete": True, "incomplete": False, "jobs_scheduled": 0})
+        args = {"rule_id": "r", "body": {"from": "1969-12-31T23:59:59Z",
+                                         "to": "1970-01-02T00:00:00Z", "limit": 1}}
+        grant = []
+        result = execute("rules.backfill", args, external, lambda op, scope, eff: grant.append(eff) or True)
+        self.assertEqual(external.calls[0][3], grant[0]["body"])
+        self.assertEqual(grant[0]["body"], {**args["body"], "dry_run": False})
+        self.assertEqual((result["status"], result["data"]["jobs_scheduled"]), ("partial", 0))
+        for start, end in (("1969-12-31T23:58:00Z", "1969-12-31T23:59:59Z"),
+                           ("1969-12-31T23:58:00Z", "2400-01-01T00:00:00Z")):
+            outside = {"rule_id": "r", "body": {"from": start, "to": end, "limit": 1}}
+            with self.assertRaisesRegex(ContractError, "paid backfill"):
+                plan("rules.backfill", outside, external)
+            self.assertEqual(execute("rules.preview", outside, external)["status"], "partial")
+
+    def test_managed_client_reuses_verified_root(self):
+        import cat_cafe
+        from contextlib import contextmanager
+        from types import SimpleNamespace
+
+        verified = Path("/verified/store")
+        requests = []
+        @contextmanager
+        def access(path, url, identity):
+            requests.append(path)
+            yield verified
+
+        with patch.object(cat_cafe, "_local_manager", return_value=SimpleNamespace(managed_access=access)):
+            client = Client("https://example.invalid", "w", "p", managed_data="relative", store_id="s")
+            self.assertEqual(client.managed_data, str(verified))
+            with patch.object(Client, "_request", return_value=[]):
+                self.assertEqual(execute("projects.list", {}, client)["status"], "ok")
+        self.assertEqual(requests, ["relative", str(verified)])
+
+    def test_interrupted_chunk_capture_contains_only_observed_payload(self):
+        import cat_cafe
+
+        class Body(io.BytesIO):
+            status = 200
+            chunked = True
+
+            def read1(self, size):
+                chunk = super().read(size)
+                if chunk:
+                    return chunk
+                # CPython can report the first delimiter byte on an
+                # interrupted chunk boundary after delivering the whole chunk.
+                raise http.client.IncompleteRead(b"\r", 1)
+
+        with patch("urllib.request.OpenerDirector.open", return_value=Body(b"payload")):
+            client = Client("https://example.invalid", "w", "p")
+            result = cat_cafe.acquire(authorized(plan("projects.list", {}, client), None), client)
+        self.assertEqual(result["capture"], cat_cafe.Capture(b"payload", False, 200).evidence())
+
+    def test_metric_variant_duplicate_coverage_and_paired_schema(self):
+        import cat_cafe
+        from dataclasses import replace
+        categorical = cat_cafe.MetricObservation("label", "categorical", label="good", score_type="categorical")
+        self.assertEqual(categorical.withhold("pending review").to_dict()["original_status"], "categorical")
+        for item in (categorical, categorical.withhold("pending review")):
+            with self.assertRaises(ContractError):
+                replace(item, score_type="binary")
+        numeric = cat_cafe.MetricObservation("n", "numeric", score_type="binary", decimal_text="1")
+        with self.assertRaises(ContractError):
+            replace(numeric.withhold("pending review"), score_type="categorical")
+        observations = cat_cafe.MeasurementProjection(cat_cafe.INTERPRETATION_CONTRACT, "normalized",
+                                                     metrics=(categorical, numeric), rows=2)
+        reasons = {"label": "review label", "n": "review score"}
+        withhold = cat_cafe.MetricObservation.withhold
+        def finish(metric, reason):
+            reasons.clear()
+            return withhold(metric, reason)
+        with patch.object(cat_cafe.MetricObservation, "withhold", finish):
+            withheld = observations.withhold(reasons)
+        self.assertEqual(withheld.to_dict()["coverage"]["counts"]["withheld"], 2)
+        with self.assertRaises(ContractError):
+            cat_cafe.MetricObservation("m", "missing", label=[])
+        duplicate = cat_cafe.MetricObservation("d", "invalid", reason="duplicate metric identity")
+        args = {"contract": cat_cafe.INTERPRETATION_CONTRACT, "source": "normalized"}
+        for count in (3, 4):
+            cov = cat_cafe.MeasurementProjection(**args, metrics=(duplicate, categorical), rows=count)
+            self.assertEqual(cov.to_dict()["coverage"]["duplicate_rows"], count - 2)
+        for metrics, count in (((duplicate,), 1), ((categorical,), 2),
+                               ((duplicate, replace(duplicate, metric_name="e")), 3)):
+            with self.assertRaisesRegex(ContractError, "row counts"):
+                cat_cafe.MeasurementProjection(**args, metrics=metrics, rows=count)
+        sides = cat_cafe.describe("compare.paired")["arguments"]["properties"]["cases"]["items"]["properties"]
+        for side in ("candidate", "baseline"):
+            observed, unavailable = sides[side]["oneOf"]
+            self.assertEqual(set(observed["required"]), {"measurement_id", "score"})
+            self.assertEqual(observed["properties"]["status"]["const"], "observed")
+            self.assertEqual(unavailable["maxProperties"], 1)
+            self.assertNotIn("observed", unavailable["properties"]["status"]["enum"])
+
+    def test_bounded_normalized_response_and_single_render(self):
+        import cat_cafe
+        sample = {"id": "sample-job", "status": "completed", "scores": []}
+        capture = cat_cafe.Capture(json.dumps(sample).encode(), True, 200).evidence()
+        base = {"operation": "jobs.get", "status": "acquired"}
+        args = {"job_id": "sample-job"}
+        for evidence, count in (({"capture": capture}, 0), ({"data": sample}, 1)):
+            with patch.object(cat_cafe, "_canonical", wraps=cat_cafe._canonical) as render:
+                dec = cat_cafe.admit_observation({**base, **evidence}, args, "read")
+            self.assertEqual(dec["observed_status"], "inconclusive")
+            self.assertEqual(sum(c.args == (sample,) for c in render.call_args_list), count)
+        # {} followed by a space is a full base64 quantum. Extra padding was
+        # accepted by some versions of the stdlib despite validate=True.
+        cap = cat_cafe.Capture(b"{} ", True, 200).evidence()
+        cap["body"] += "="
+        dec = cat_cafe.admit_observation({"operation": "server.info", "status": "acquired",
+                                          "capture": cap}, {}, "read")
+        self.assertEqual(dec["observed_status"], "failed")
+        with patch.object(cat_cafe, "MAX_BYTES", 80):
+            for op, args, failure in (("projects.list", {}, "failed"),
+                                      ("jobs.submit", {"body": {}}, "effect_unknown")):
+                client = FakeClient(["世界" * 20])
+                result = cat_cafe.acquire(authorized(plan(op, args, client), lambda *_: True), client)
+                self.assertEqual(result["status"], failure)
+                self.assertNotIn("data", result)
+                self.assertIn("byte budget", result["error"])
+            local = plan("calibrate.binary", {"cases": []})
+            self.assertIn("counts", local["data"])
+            receipt = cat_cafe.acquire(authorized(local, None), None)
+            self.assertEqual(receipt["status"], "failed")
+            self.assertEqual(cat_cafe.send(authorized(local, None), None), receipt)
+            self.assertFalse(cat_cafe.admit_observation(receipt, local["effective"], "local")
+                             .get("status_inconsistent", False))
+
     def test_pinned_trace_filters_kinds_and_descriptions(self):
         import cat_cafe
         import re
@@ -2585,7 +2825,7 @@ assert decide() == expected
         spec = importlib.util.spec_from_file_location("_cat_cafe_isolated_load_test", script_path)
         mod = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(mod)
-        self.assertEqual(mod.INTERPRETATION_CONTRACT, "cat-cafe.observation/v20")
+        self.assertEqual(mod.INTERPRETATION_CONTRACT, "cat-cafe.observation/v21")
         self.assertEqual(mod.describe("jobs.get")["effect"], "read")
 
 

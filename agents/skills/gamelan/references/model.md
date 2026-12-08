@@ -13,7 +13,12 @@ harness realizes intelligent work. The script does not interpret prompts
 or run arbitrary commands. It never grants authority.
 
 The Python binding exposes SessionRunner.fold_event, get_state, pending and
-validate. The skill uses the same fold path for every admitted event and all
+validate. A direct Machine publishes its continuation, revision and receipt
+identity together after the successor view is valid. Its program is a detached
+copy. Its runner exposes read-only SDK queries about admitted revisions. An
+input rejected before a native fold can be corrected and retried. If the native
+fold advanced but result conversion or validation failed, reconstruct the
+Machine from its journal or the accepted input trace. The skill uses the same fold path for every admitted event and all
 replay, rather than the SDK's separate legacy resume path. It rejects a
 transition if emitted request identities and kernel pending keys disagree.
 It does not rely on the high-level Agent's persistence, native async
@@ -26,8 +31,9 @@ established. If an established operation's result cannot be written (for
 example a closed pipe, even with stderr closed too), the exit status still
 reflects the operation.
 observation_not_committed, the only copy of its evidence, is then written to
-stderr in full; any other result is recovered by inspecting the run, as stderr
-says. A mutation uses a compare-and-commit revision in an SQLite
+stderr in full as UTF-8 JSON. For durable commands, inspect the run.
+For validate, simulate and verify, rerun the command with writable stdout.
+If an offline command failed, stderr also gives its diagnostic. A mutation uses a compare-and-commit revision in an SQLite
 transaction. An event or claim admits one journal transition. A receipt is committed
 independently before its candidate successor is evaluated; the journal then
 refers to that receipt and records its admitted or rejected disposition.
@@ -73,8 +79,11 @@ uv run --no-project python scripts/gamelan_cli.py receipts run.sqlite
 The raw custody commands (`receipts` and `show --receipt`) require only Python
 3.11+ and SQLite, not the Gamelan package, an available program, or successful
 replay. The list is index metadata; the selected receipt's body is checked
-against its digest before return. CAT Cafe interpretation
-(`cat-cafe.observation/v20`) is derived after receipt custody, then retained
+against its digest before return. Raw recovery reads historical format-2 JSON,
+including fractional values an earlier writer could retain before VM admission.
+If this Python host cannot materialize a historical integer, the raw result
+provides the exact stored JSON in `operation_json`. CAT Cafe interpretation
+(`cat-cafe.observation/v21`) is derived after receipt custody, then retained
 with its contract identity and digests of the envelope and request arguments in the semantic journal. It
 checks every status CAT Cafe derives from a response (coverage, job progress
 and measurement) against that response, and canonicalizes measurements.

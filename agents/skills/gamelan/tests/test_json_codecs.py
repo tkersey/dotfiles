@@ -25,7 +25,7 @@ class CodecTests(unittest.TestCase):
             self.assertEqual(cli.encode(cli.external_json(document)), canonical)
             self.assertTrue(cli._conforms(cli.external_json(document), tree))
             cli._expanded(tree)
-            exact = cli._exact_projection(tree, document, False)
+            exact = cli._exact_projection(document, cli._NoCapture())
             self.assertEqual(exact["numbers"], expected_numbers)
             leaf = exact["value"]
             for _ in range(levels):

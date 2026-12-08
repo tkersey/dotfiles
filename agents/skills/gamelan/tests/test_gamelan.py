@@ -370,7 +370,19 @@ class ContractTests(unittest.TestCase):
             self.assertEqual(remote.call_count, 1)
 
     def test_backfill_grant_names_native_effective_arguments(self):
-        args = {"rule_id": "r", "body": {"from": "a", "to": "b", "limit": 5}}
+        args = {"rule_id": "r", "body": {"from": "2026-01-01T00:00:00Z",
+                                         "to": "2026-01-02T00:00:00Z", "limit": 5}}
+        dates = {**args, "body": {"from": "2026-01-01", "to": "2026-01-02", "limit": 5}}
+        with self.remote() as (path, remote):
+            run = cli.initialize(path, self.cat_program("rules.backfill", dates))["run"]
+            ready = self.store(path, self.trace[0], 0)
+            effective = {**dates, "body": {**dates["body"], "dry_run": False}}
+            with self.assertRaises(ValueError):
+                cli.dispatch_cat_cafe(path, 1, "1.0", CAT_DIR,
+                                      grant(run, "1.0", "rules.backfill", effective))
+            self.assertEqual(cli.stored(path), ready)
+            self.assertEqual(cli.receipts(path)["receipts"], [])
+            remote.assert_not_called()
         with self.remote(return_value={"complete": True, "incomplete": False}) as (path, remote):
             run = cli.initialize(path, self.cat_program("rules.backfill", args))["run"]
             self.store(path, self.trace[0], 0)
@@ -1294,7 +1306,7 @@ class ContractTests(unittest.TestCase):
                 db.execute("UPDATE journal SET interpretation=? WHERE revision=3",(cli.encode(record),))
             self.assertEqual(cli.stored(path),view)
             with patch.object(cli,"INTERPRETATION_CONTRACT","cat-cafe.observation/v99"):
-                with self.assertRaisesRegex(ValueError,"interpreted under 'cat-cafe.observation/v20'; "
+                with self.assertRaisesRegex(ValueError,"interpreted under 'cat-cafe.observation/v21'; "
                                                        "this version replays only cat-cafe.observation/v99"):
                     cli.stored(path)
             self.assertEqual(cli.receipts(path)["receipts"][0]["id"],pending["receipt_id"])
@@ -1445,7 +1457,7 @@ class ContractTests(unittest.TestCase):
                 @staticmethod
                 @contextlib.contextmanager
                 def managed_access(*args):
-                    yield
+                    yield Path(args[0])
             with patch.object(self.cat, "_local_manager", return_value=Manager):
                 a = replace(original, managed_data="/local/a", store_id="a"*32)
                 b = replace(original, managed_data="/local/b", store_id="b"*32)
@@ -1514,11 +1526,11 @@ class ContractTests(unittest.TestCase):
 
         def project_deeper(frames, document):
             if frames == 0:
-                return cli._exact_projection(envelope, document, False)
+                return cli._exact_projection(document, cli._NoCapture())
             return project_deeper(frames - 1, document)
 
         self.assertIsNotNone(project_deeper(400, text(levels)))
-        self.assertIsNone(cli._exact_projection(envelope, text(levels + 1), False))
+        self.assertIsNone(cli._exact_projection(text(levels + 1), cli._NoCapture()))
         with self.assertRaisesRegex(ValueError, "nested deeper"):
             cli.external_json(text(levels + 1))
 
@@ -1592,7 +1604,7 @@ class ContractTests(unittest.TestCase):
         envelope = {"operation":"evaluators.get", "status":"ok", "capture":{
             "encoding":"base64", "body":base64.b64encode(raw).decode(), "bytes":len(raw),
             "sha256":hashlib.sha256(raw).hexdigest(), "complete":True, "http_status":200}}
-        self.assertIsNotNone(cli._exact_projection(envelope, json.dumps(envelope), True))
+        self.assertIsNotNone(cli._exact_projection(json.dumps(envelope), cli._verify_capture(envelope)))
 
     def test_lost_result_keeps_the_operations_exit_status(self):
         # Nonzero exit means the operation was not established; a closed pipe
@@ -1958,11 +1970,11 @@ class ContractTests(unittest.TestCase):
             class Manager:
                 @staticmethod
                 @contextlib.contextmanager
-                def managed_access(*_, failure=failure, checks=checks):
+                def managed_access(*args, failure=failure, checks=checks):
                     checks.append(True)
                     if len(checks) > 1:
                         raise failure
-                    yield
+                    yield Path(args[0])
 
             env = {**ENV, "CAT_CAFE_MANAGED_DATA":"/local/a", "CAT_CAFE_STORE_ID":"a"*32}
             with self.subTest(failure=type(failure).__name__), tempfile.TemporaryDirectory() as tmp, \
@@ -2072,9 +2084,12 @@ class ContractTests(unittest.TestCase):
             db = sqlite3.connect(":memory:")
             try:
                 machine = cli.Machine(prog, "run1")
-                machine.program = {**prog, "extra": 0.5}
+                with self.assertRaises(AttributeError):
+                    machine.program = {**prog, "extra": 0.5}
+                invalid = copy.deepcopy(prog)
+                invalid["transducers"][0]["slots"][0]["initial"]["value"] = 0.5
                 with self.assertRaises(ValueError):
-                    cli._initialize_db(db, machine)
+                    cli._initialize_db(db, cli.Machine(invalid, "run1"))
                 tables = db.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall()
                 self.assertEqual(tables, [])
             finally:
@@ -2395,7 +2410,8 @@ class ContractTests(unittest.TestCase):
         fail_env = cli.encode({"operation": "traces.get", "scope": {"workspace": "w", "project": "p"},
                                "status": "failed", "error": "real failure"})
         interp_fail = cli._derive_interpretation({**op_obs, "envelope_json": fail_env}, item, self.cat)
-        _, sum_fail = cli.cat_observation(item, fail_env, interp_fail)
+        res_fail, sum_fail = cli.cat_observation(item, fail_env, interp_fail)
+        self.assertEqual(res_fail["error"], "real failure")
         self.assertEqual(sum_fail["error"], "real failure")
 
     def test_epoch3_regressions(self):
@@ -2601,6 +2617,9 @@ class ContractTests(unittest.TestCase):
             cli.prepare_cat_cafe(TrickyCat(), "r1", "1.0", req_w, auth_w)
         mut_scope = dict(SCOPE)
         class GoodScopeMutCat(TrickyCat):
+            def acquire(self, admitted, client):
+                raise AssertionError("preparation must not acquire")
+
             def authorized(self, prep, cb):
                 assert cb("scores.record", dict(SCOPE), {"body": {}}) is True
                 mut_scope["project"] = "EVIL"
@@ -3966,6 +3985,9 @@ class ContractTests(unittest.TestCase):
         expected_grant = cli.digest(auth_mut)
 
         class MutatingCat:
+            def acquire(self, admitted, client):
+                raise AssertionError("preparation must not acquire")
+
             INTERPRETATION_CONTRACT = cli.INTERPRETATION_CONTRACT
             __gamelan_source_sha256__ = sha_a
             ContractError = ValueError

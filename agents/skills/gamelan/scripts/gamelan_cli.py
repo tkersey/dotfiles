@@ -8,6 +8,7 @@ import base64
 import contextlib
 import copy
 from dataclasses import dataclass
+from functools import partial, wraps
 import hashlib
 import importlib.metadata
 import importlib.util
@@ -21,6 +22,7 @@ import re
 import secrets
 import sqlite3
 import sys
+import threading
 from urllib.parse import urlsplit
 
 __all__ = [
@@ -70,7 +72,7 @@ RECEIPTS = {"resolve", "cat-observe", "abandon", "decline"}
 # Format 2: journal digests omit the view's observation contract. Format 1
 # came only from pre-release builds; it is refused, never reinterpreted.
 STORE_VERSION = 2
-INTERPRETATION_CONTRACT = "cat-cafe.observation/v20"
+INTERPRETATION_CONTRACT = "cat-cafe.observation/v21"
 # Statuses CAT Cafe derives from a response; its interpreter checks each.
 _INTERPRETED = ("ok", "partial", "pending", "unverified_measurement", "inconclusive",
                 "measurement_failed")
@@ -127,7 +129,7 @@ _UNIVERSAL_INTERP_KEYS = frozenset({"contract", "envelope_sha256", "arguments_sh
 _EVAL_INTERP_KEYS = frozenset({
     "data_from_capture", "status_inconsistent", "status_reason",
     "observed_status", "observed_error", "interpreter_sha256",
-    "collection_encoding", "measurement_projection",
+    "collection_encoding", "measurement_projection", "coverage_limitation",
 })
 _KNOWN_INTERPRETATION_KEYS = _UNIVERSAL_INTERP_KEYS | _EVAL_INTERP_KEYS | frozenset({
     "retained", "projection_rejected",
@@ -351,7 +353,8 @@ def decode(text, *, max_depth=MAX_NESTING):
     return _admit_json(text, parse_int=_integer, parse_float=_unsupported, max_depth=max_depth)
 
 
-def _require_admitted(value, *, allow_float=False, max_depth=MAX_NESTING):
+def _require_admitted(value, *, allow_float=False, max_depth=MAX_NESTING,
+                      external_int_limit=_MAX_EXTERNAL_INT):
     """Ensure value is a pure JSON tree within Gamelan's structural bounds.
 
     Rejects non-string dict keys, tuples, subclasses, cycles, lone or paired
@@ -372,7 +375,7 @@ def _require_admitted(value, *, allow_float=False, max_depth=MAX_NESTING):
             continue
         if kind is int:
             if allow_float:
-                _require(-_MAX_EXTERNAL_INT < node < _MAX_EXTERNAL_INT,
+                _require(external_int_limit is None or -external_int_limit < node < external_int_limit,
                          f"integer literal longer than {_MAX_INTEGER_DIGITS} digits")
             else:
                 _require(-(2**63) <= node < 2**63, "integer outside signed 64-bit range")
@@ -738,6 +741,7 @@ class _AdmittedInterpretation:
     status_reason: str | None
     data_from_capture: bool
     collection_encoding: str | None
+    coverage_limitation: str | None
     measurement_projection: dict | None
     effect_violation_msg: str | None
 
@@ -1023,14 +1027,17 @@ def _admit_interpretation(interpretation, envelope, env_sha256, binding, capture
         _require(not unevaluated and not inconsistent and effective_status == "ok" and has_data_source,
                  "collection_encoding requires an ok observation with data")
 
+    coverage_limitation = interpretation.get("coverage_limitation")
+    if "coverage_limitation" in interpretation:
+        _require(_name(coverage_limitation),
+                 "invalid coverage_limitation marker")
+        _require(not unevaluated and not inconsistent and effective_status == "partial" and
+                 envelope["operation"] in ("traces.search", "rules.preview", "rules.backfill"),
+                 "coverage_limitation requires an evaluated partial trace population")
+
     measurement_projection = None
     if "measurement_projection" in interpretation:
         proj = interpretation["measurement_projection"]
-        _require(_exact_dict(proj) and type(proj.get("source")) is str and
-                 proj["source"] in ("capture", "normalized") and
-                 ("contract" not in proj or
-                  (type(proj["contract"]) is str and proj["contract"] == INTERPRETATION_CONTRACT)),
-                 "invalid measurement projection")
         _require(projection_rejected is None,
                  "measurement_projection conflicts with projection_rejected")
         _require(not unevaluated and not inconsistent and
@@ -1045,8 +1052,7 @@ def _admit_interpretation(interpretation, envelope, env_sha256, binding, capture
                      "normalized measurement_projection cannot carry capture_sha256")
             _require("capture" not in envelope,
                      "captured observation requires capture measurement_projection")
-        _require_admitted(proj)
-        measurement_projection = _clone_admitted(proj)
+        measurement_projection = proj
 
     # Disjoint cell classification & declarative key-table enforcement.
     effectful = binding["effect"] in _EFFECTS
@@ -1119,6 +1125,7 @@ def _admit_interpretation(interpretation, envelope, env_sha256, binding, capture
         status_reason=status_reason,
         data_from_capture=data_from_capture,
         collection_encoding=collection_encoding,
+        coverage_limitation=coverage_limitation,
         measurement_projection=measurement_projection,
         effect_violation_msg=effect_violation_msg,
     )
@@ -1161,6 +1168,13 @@ def _project_observation(admitted, envelope, envelope_json, binding, capture_sta
     result["status"] = status
     if admitted.acquired and admitted.observed_error is not None:
         result["error"] = admitted.observed_error
+    elif (status not in _INTERPRETED or not admitted.acquired and status == "measurement_failed"):
+        # Positive attestations can contain stale incidental error text. A
+        # failed measurement (including revision mismatch) carries its reason.
+        if _is_utf8_str(envelope.get("error")):
+            result["error"] = envelope["error"]
+    if admitted.coverage_limitation is not None:
+        result["coverage_limitation"] = admitted.coverage_limitation
 
     env_for_summary = envelope
     if admitted.acquired and admitted.data_from_capture:
@@ -1177,7 +1191,7 @@ def _project_observation(admitted, envelope, envelope_json, binding, capture_sta
     if "data" in env_for_summary:
         # One representation for all data. Do not duplicate the same large
         # integer-only tree under both data and data_exact.
-        exact = _exact_projection(env_for_summary, envelope_json, result.get("capture_verified"))
+        exact = _exact_projection(envelope_json, capture_state)
         if exact is not None:
             if admitted.collection_encoding is not None:
                 # The recorded interpretation, not a guess from the
@@ -1228,6 +1242,20 @@ def cat_observation(item, envelope_json, interpretation):
     args_sha256 = digest(arguments)
     if type(interpretation) is dict:
         interpretation = interpretation.copy()
+        if (type(interpretation.get("contract")) is str and
+                interpretation["contract"] == INTERPRETATION_CONTRACT and
+                "measurement_projection" in interpretation):
+            # Every other admitted decision field is a scalar. Detach this
+            # tree before checking capture evidence or using the decision.
+            proj = interpretation["measurement_projection"]
+            proj = proj.copy() if type(proj) is dict else proj
+            _require(_exact_dict(proj) and type(proj.get("source")) is str and
+                     proj["source"] in ("capture", "normalized") and
+                     ("contract" not in proj or type(proj["contract"]) is str and
+                      proj["contract"] == INTERPRETATION_CONTRACT),
+                     "invalid measurement projection")
+            _require_admitted(proj)
+            interpretation["measurement_projection"] = decode(encode(proj))
     capture_bytes = _verify_capture(envelope, compare_data=False)
     mismatch = _exact_dict(interpretation) and interpretation.get("capture_mismatch") is True
     capture_state = _CorruptCapture() if mismatch else capture_bytes
@@ -1251,25 +1279,17 @@ def lexical_json(source):
     return _admit_json(source, parse_int=whole, parse_float=Lexeme)
 
 
-def _evidence_text(envelope, envelope_json, verified):
-    """The data's own text: captured bytes when verified, else the envelope."""
-    capture = envelope.get("capture")
-    if verified is True and isinstance(capture, dict) and capture.get("complete") is True:
-        return "capture", base64.b64decode(capture["body"], validate=True), False
-    return "envelope", envelope_json, True
-
-
-def _exact_projection(envelope, envelope_json, verified):
+def _exact_projection(envelope_json, capture_state):
     """Data with unrepresentable numbers as null, plus each one's path and text.
 
     Strings stay strings and original nulls are not listed, so no type is
     erased; ids, children and cursors stay visible to the program.
     """
     try:
-        source, text, nested = _evidence_text(envelope, envelope_json, verified)
-        value = lexical_json(text)
-        if nested:
-            value = value["data"]
+        if isinstance(capture_state, _VerifiedCapture) and capture_state.complete:
+            source, value = "capture", lexical_json(capture_state.raw_bytes)
+        else:
+            source, value = "envelope", lexical_json(envelope_json)["data"]
         numbers = []
 
         stack = []
@@ -1315,7 +1335,8 @@ def _cat_summary(result, envelope):
     """
     _require(_exact_dict(result) and _exact_dict(envelope), "invalid CAT Cafe summary input")
     summary = {k: (_clone_admitted(result[k]) if k == "scope" else result[k])
-               for k in ("status", "data_projected", "scope", "id", "next_cursor", "revision_id")
+               for k in ("status", "data_projected", "scope", "id", "next_cursor", "revision_id",
+                         "coverage_limitation")
                if k in result}
     summary["envelope"] = _evidence_ref(result["envelope_json"])
     if "capture_verified" in result:
@@ -1420,10 +1441,33 @@ def _operation_snapshot(operation):
     return body, decode(body)
 
 
+def _machine_access(method):
+    @wraps(method)
+    def locked(self, *args, **kwargs):
+        with self._lock:
+            self._require_untainted()
+            return method(self, *args, **kwargs)
+    return locked
+
+
+class _RunnerObservation:
+    """Live read-only SDK queries, taken against an admitted Machine revision."""
+    def __init__(self, machine):
+        self._machine = machine
+
+    def __getattr__(self, name):
+        if name in ("is_idle", "events_processed", "event_log", "pending"):
+            return self._machine._read_runner(name)
+        if name in ("get_state", "snapshot", "check_inbound"):
+            return partial(self._machine._read_runner, name)
+        raise AttributeError(name)
+
+
 class Machine:
     def __init__(self, program, run=None):
         _shape(program, {"version", "transducers", "stimuli", "routes", "complete"})
-        program = decode(_encode_admitted(program))
+        program_body = _encode_admitted(program)
+        program = decode(program_body)
         _require(type(program["version"]) is int and program["version"] == 1,
                  "unsupported program version")
         if run is not None:
@@ -1464,8 +1508,14 @@ class Machine:
                                for k, v in sorted(routes.items())],
             "outbound_checks": [], "inbound_checks": [],
         }))
-        self.runner = _call_kernel(Runner, loaded, config)
-        self.program = program
+        self._runner = _call_kernel(Runner, loaded, config)
+        self._program_body = program_body
+        self._program_digest = hashlib.sha256(program_body.encode()).hexdigest()
+        self._complete = complete
+        self._stimuli = frozenset(stimuli)
+        self._routes = routes
+        self._lock = threading.RLock()
+        self._transitioning = False
         self.run = run
         self.slots = set(slots)
         self.revision = 0
@@ -1483,31 +1533,46 @@ class Machine:
         # Set when the program cannot react to a real result. The result is
         # still recorded; the program admits no further stimuli or claims.
         self.fault = None
-        self._receipt_digests = set()
+        self._receipt_digests = frozenset()
         self._fold_committed = False
         self._tainted = False
         self._initial_digest = _state_digest(self.view())
 
+    @property
+    def runner(self):
+        return _RunnerObservation(self)
+
+    @_machine_access
+    def _read_runner(self, name, *args, **kwargs):
+        value = getattr(self._runner, name)
+        return value(*args, **kwargs) if callable(value) else value
+
+    @property
+    def program(self):
+        return decode(self._program_body)
+
     def _require_untainted(self):
+        _require(not self._transitioning, "machine transition is in progress")
         _require(not self._tainted,
                  "machine state is invalidated after a rejected post-fold transition; reconstruct from journal")
 
+    @_machine_access
     def disputes(self):
         affirmed = {rev for decision in self.affirmations for rev in decision["late_revisions"]}
         return [entry["revision"] for entry in self.late
                 if entry["requires_review"] and entry["revision"] not in affirmed]
 
+    @_machine_access
     def view(self):
-        self._require_untainted()
-        state = _call_kernel(self.runner.get_state)
+        state = _call_kernel(self._runner.get_state)
         _require_admitted(state)
-        done = state[self.program["complete"]]
+        done = state[self._complete]
         _require(type(done) is bool, "completion slot ceased to be Boolean")
         _require(set(state) == self.slots, "kernel changed declared slot set")
         keys = [item["request"]["key"] for item in self.work.values()]
         _require(len(keys) == len(set(keys)), "duplicate outstanding obligation")
         if self.fault is None:
-            pending = _call_kernel(lambda: self.runner.pending)
+            pending = _call_kernel(lambda: self._runner.pending)
             _require(sorted(keys) == sorted(pending),
                      "kernel pending and outstanding obligations disagree")
         available = [_public(i) for i in self.work.values() if i["state"] == "ready"]
@@ -1517,7 +1582,7 @@ class Machine:
         status = ("faulted" if self.fault else "disputed" if disputed else
                   "awaiting_effects" if self.work else "complete" if done else "quiescent")
         return {"run": self.run, "revision": self.revision, "status": status,
-                "program": digest(self.program), "kernel": VERSION,
+                "program": self._program_digest, "kernel": VERSION,
                 "observation_contract": INTERPRETATION_CONTRACT,
                 "fault": _clone_admitted(self.fault), "state": state, "ready": ready,
                 "blocked": blocked, "claimed": claimed,
@@ -1526,8 +1591,8 @@ class Machine:
                 "affirmations": _clone_admitted(self.affirmations),
                 "cat_scopes": _clone_admitted(self.cat_scopes)}
 
+    @_machine_access
     def show(self, oid):
-        self._require_untainted()
         _require(type(oid) is str, "occurrence id must be a string")
         item = self.work.get(oid) or next((i for i in self.completed if i["id"] == oid), None)
         _require(item is not None, "unknown occurrence")
@@ -1548,53 +1613,58 @@ class Machine:
         self.apply({"op": "event", "tag": event_tag, "data": data})
 
     def _fold(self, event_tag, data, *, max_depth=MAX_NESTING):
-        self._fold_committed = False
         _require(type(data) is dict and not self.slots.intersection(data),
                  "event must be an object without slot shadowing")
         data = decode(_encode_admitted(data, max_depth=max_depth), max_depth=max_depth)
-        _require(_call_kernel(self.runner.check_inbound, event_tag, data) is None,
+        _require(_call_kernel(self._runner.check_inbound, event_tag, data) is None,
                  "inbound checks are not supported")
-        result = _call_kernel(self.runner.fold_event, event_tag, data)
+        before = self._runner.events_processed
+        # The pinned kernel increments this counter when it installs the new
+        # state and pending set, before either binding converts the result.
         self._fold_committed = True
         try:
-            _require_admitted(_call_kernel(self.runner.get_state))
-            keys = {item["request"]["key"] for item in self.work.values()}
-            admitted = []
-            for i, action in enumerate(result.requests):
-                request = action.request
-                _require(action.action == "Dispatch" and type(request) is dict,
-                         "unsupported checked or non-record request")
-                _require_admitted(request)
-                if _cat_request(request):
-                    _require(set(request) - {"scope"} in _CAT_FORMS and _name(request["operation"]) and
-                             ("arguments" in request or
-                              type(request["arguments_json"]) is str) and
-                             type(_cat_arguments(request)) is dict,
-                             "CAT Cafe request requires type, key, operation and exactly "
-                             "one of an arguments record or arguments_json object text")
-                    if "scope" in request:
-                        _validate_scope(request["scope"])
-                else:
-                    _require({"type", "key", "objective"} <= set(request) <=
-                             {"type", "key", "objective", "input", "skill"},
-                             "invalid intelligent-work request shape")
-                    _require(_name(request["objective"]) and
-                             ("skill" not in request or _name(request["skill"])),
-                             "objective and optional skill must be nonempty strings")
-                kind, key = request["type"], request["key"]
-                _require(_tag(kind) and kind in self.program["routes"], "unknown request route")
-                _require(type(key) is str and key.startswith(kind + ":") and
-                         _name(key[len(kind) + 1:]) and key not in keys,
-                         "malformed or duplicate request key")
-                keys.add(key)
-                admitted.append((f"{self.revision}.{i}", request))
-            # Admit the whole batch or none of it.
-            for oid, request in admitted:
-                self.work[oid] = {"id": oid, "state": "ready", "request": request,
-                                  "result_tag": self.program["routes"][request["type"]]}
+            result = _call_kernel(self._runner.fold_event, event_tag, data)
         except BaseException:
-            self._tainted = True
+            # If the counter cannot be read, the transition stays indeterminate.
+            with contextlib.suppress(BaseException):
+                self._fold_committed = self._runner.events_processed != before
             raise
+        _require_admitted(_call_kernel(self._runner.get_state))
+        keys = {item["request"]["key"] for item in self.work.values()}
+        admitted = []
+        for i, action in enumerate(result.requests):
+            request = action.request
+            _require(action.action == "Dispatch" and type(request) is dict,
+                     "unsupported checked or non-record request")
+            _require_admitted(request)
+            if _cat_request(request):
+                _require(set(request) - {"scope"} in _CAT_FORMS and _name(request["operation"]) and
+                         ("arguments" in request or
+                          type(request["arguments_json"]) is str) and
+                         type(_cat_arguments(request)) is dict,
+                         "CAT Cafe request requires type, key, operation and exactly "
+                         "one of an arguments record or arguments_json object text")
+                if "scope" in request:
+                    _validate_scope(request["scope"])
+            else:
+                _require({"type", "key", "objective"} <= set(request) <=
+                         {"type", "key", "objective", "input", "skill"},
+                         "invalid intelligent-work request shape")
+                _require(_name(request["objective"]) and
+                         ("skill" not in request or _name(request["skill"])),
+                         "objective and optional skill must be nonempty strings")
+            kind, key = request["type"], request["key"]
+            _require(_tag(kind) and kind in self._routes, "unknown request route")
+            _require(type(key) is str and key.startswith(kind + ":") and
+                     _name(key[len(kind) + 1:]) and key not in keys,
+                     "malformed or duplicate request key")
+            keys.add(key)
+            admitted.append((f"{self.revision}.{i}", request))
+        if admitted:
+            self.work = self.work.copy()
+        for oid, request in admitted:
+            self.work[oid] = {"id": oid, "state": "ready", "request": request,
+                              "result_tag": self._routes[request["type"]]}
 
     def _new_receipt_digest(self, body):
         key = hashlib.sha256(body.encode()).hexdigest()
@@ -1659,9 +1729,9 @@ class Machine:
                            "observations": [_public(o) for o in retained]}
         return item, late, outcome, result, summary
 
+    @_machine_access
     def receipt(self, operation, interpretation=None, *, attribution_only=False):
         """Validate attribution without evaluating a successor (returns unaliased copy)."""
-        self._require_untainted()
         body, operation = _operation_snapshot(operation)
         self._new_receipt_digest(body)
         checked = self._receipt(operation, interpretation, attribution_only=attribution_only)
@@ -1670,9 +1740,29 @@ class Machine:
         item, late, outcome, result, summary = checked
         return _clone_admitted(item), late, outcome, _clone_admitted(result), _clone_admitted(summary)
 
+    @_machine_access
     def apply(self, operation, rejection=None, interpretation=None):
-        self._require_untainted()
-        self._fold_committed = False
+        # Only the native runner advances in place. Python containers in the
+        # candidate are replaced on write. Publish the entire admitted view
+        # and receipt set together after all fallible projection has finished.
+        candidate = copy.copy(self)
+        candidate._fold_committed = False
+        self._transitioning = True
+        try:
+            snapshot = candidate._apply(operation, rejection, interpretation)
+            self.__dict__ = candidate.__dict__
+            return snapshot
+        except BaseException:
+            if self.__dict__ is not candidate.__dict__:
+                # The predecessor remains guarded until the native outcome is
+                # known. An interruption after the swap leaves the whole
+                # admitted successor (including its receipt identity) intact.
+                if candidate._fold_committed:
+                    self._tainted = True
+                self._transitioning = False
+            raise
+
+    def _apply(self, operation, rejection, interpretation):
         body, operation = _operation_snapshot(operation)
         receipt_digest = None
         if interpretation is not None:
@@ -1694,23 +1784,14 @@ class Machine:
                      "late evidence requires adjudication before admitting new work")
         if op == "event":
             _shape(operation, {"op", "tag", "data"})
-            _require(not self.work and not self.view()["state"][self.program["complete"]],
+            _require(not self.work and not self.view()["state"][self._complete],
                      "stimuli require quiescent incomplete computation")
             data = operation["data"]
             _require(isinstance(data, dict) and not _RESULT_FIELDS.intersection(data),
                      "stimulus cannot supply reserved result fields")
-            _require(operation["tag"] in self.program["stimuli"], "undeclared stimulus")
-            prev_revision = self.revision
-            self.revision = prev_revision + 1
-            self._fold_committed = False
-            try:
-                self._fold(operation["tag"], data)
-            except BaseException:
-                if self._fold_committed:
-                    self._tainted = True
-                else:
-                    self.revision = prev_revision
-                raise
+            _require(operation["tag"] in self._stimuli, "undeclared stimulus")
+            self.revision += 1
+            self._fold(operation["tag"], data)
         elif op == "claim":
             oid = operation.get("id")
             _require(_name(oid) and oid in self.work and
@@ -1731,19 +1812,19 @@ class Machine:
                 )
                 _check_claim_scope(item["request"], scope, self.cat_scopes, has_explicit)
                 if scope is not None and scope not in self.cat_scopes:
-                    self.cat_scopes.append(scope)
-                item["binding"] = binding
+                    self.cat_scopes = [*self.cat_scopes, scope]
+                item = {**item, "binding": binding}
             else:
                 _shape(operation, {"op", "id"})
             self.revision += 1
-            item["state"] = "claimed"
+            self.work = {**self.work, oid: {**item, "state": "claimed"}}
         elif op == "admit-scope":
             _shape(operation, {"op", "scope"})
             _validate_binding({"effect": "read", "scope": operation["scope"],
                                "authorization": None})
             _require(operation["scope"] not in self.cat_scopes, "scope already admitted")
             self.revision += 1
-            self.cat_scopes.append(operation["scope"])
+            self.cat_scopes = [*self.cat_scopes, operation["scope"]]
         elif op == "affirm":
             _shape(operation, {"op", "run", "late_revisions", "reason", "receipt"})
             _require(self.fault is None, "faulted continuation cannot be affirmed")
@@ -1754,7 +1835,7 @@ class Machine:
                      all(type(rev) is int for rev in revisions) and revisions == self.disputes(),
                      "affirmation must name exactly the current disputed revisions in order")
             self.revision += 1
-            self.affirmations.append({**operation, "revision": self.revision})
+            self.affirmations = [*self.affirmations, {**operation, "revision": self.revision}]
         elif op in RECEIPTS:
             receipt_digest = self._new_receipt_digest(body)
             item, late, outcome, result, summary = self._receipt(operation, interpretation)
@@ -1774,52 +1855,33 @@ class Machine:
                 record["class"] = self.classify(item, summary)
                 record["revision"] = self.revision
                 record["requires_review"] = review
-                item.setdefault("late_observations", []).append(record)
-                self.late.append({"id": item["id"], "class": record["class"],
-                                  "revision": self.revision, "requires_review": review,
-                                  "outcome": outcome, "receipt": operation["receipt"]})
+                updated = {**item, "late_observations": [*item.get("late_observations", []), record]}
+                self.completed = [updated if entry is item else entry for entry in self.completed]
+                self.late = [*self.late, {"id": item["id"], "class": record["class"],
+                                          "revision": self.revision, "requires_review": review,
+                                          "outcome": outcome, "receipt": operation["receipt"]}]
             elif unknown:
-                item.setdefault("observations", []).append(record)
+                updated = {**item, "observations": [*item.get("observations", []), record]}
+                self.work = {**self.work, item["id"]: updated}
             else:
-                prev_revision = self.revision - 1
-                prev_fault = self.fault
                 if rejection is not None and self.fault is None:
                     self.fault = {"revision": self.revision, "id": operation["id"],
                                   "error": rejection}
-                self._fold_committed = False
-                try:
-                    # Retained without evaluation, it never folds (even in an
-                    # already-faulted run): keep its own reason on its record.
-                    self._finish(item, outcome, result, operation["receipt"], summary, rejection)
-                except BaseException:
-                    if self._fold_committed:
-                        self._tainted = True
-                    else:
-                        self.revision = prev_revision
-                        self.fault = prev_fault
-                    raise
+                self._finish(item, outcome, result, operation["receipt"], summary, rejection)
         else:
             raise ValueError("unknown operation")
-        try:
-            snapshot = self.view()
-        except BaseException:
-            if self._fold_committed:
-                self._tainted = True
-            raise
-        self._fold_committed = False
         if receipt_digest is not None:
-            self._receipt_digests.add(receipt_digest)
-        return snapshot
+            self._receipt_digests = self._receipt_digests | {receipt_digest}
+        return self.view()
 
     def finish(self, oid, outcome, result, receipt, summary=None, retained=None, *, run=None):
         """Resolve a reasoning claim for the observed run (None in simulation)."""
-        self._require_untainted()
         _require(summary is None, "use cat-observe to derive a CAT Cafe summary")
         self.apply({"op": "resolve", "run": run, "id": oid, "outcome": outcome,
                     "result": result, "receipt": receipt}, rejection=retained)
 
     def _finish(self, item, outcome, result, receipt, summary, retained):
-        prev_work = dict(self.work)
+        self.work = self.work.copy()
         del self.work[item["id"]]
         entry = {**item, "state": "resolved", "outcome": outcome, "receipt": receipt,
                  "result": result, "folded": self.fault is None}
@@ -1827,18 +1889,11 @@ class Machine:
             entry["summary"] = summary
         if retained is not None:
             entry["retained"] = retained
-        self.completed.append(entry)
+        self.completed = [*self.completed, entry]
         if self.fault is None:
-            self._fold_committed = False
-            try:
-                self._fold(item["result_tag"], {"outcome": outcome, "result": result,
-                                                "receipt": receipt, "key": item["request"]["key"]},
-                           max_depth=MAX_NESTING + _INTERNAL_RESULT_WRAPPER_DEPTH)
-            except BaseException:
-                if not self._fold_committed:
-                    self.completed.pop()
-                    self.work = prev_work
-                raise
+            self._fold(item["result_tag"], {"outcome": outcome, "result": result,
+                                            "receipt": receipt, "key": item["request"]["key"]},
+                       max_depth=MAX_NESTING + _INTERNAL_RESULT_WRAPPER_DEPTH)
 
 
 # --- SQLite run store, receipt custody & replay ---
@@ -1870,7 +1925,7 @@ def _initialize_db(db, machine):
     initial_digest = _state_digest(initial)
     _require(machine.revision == 0 and initial_digest == machine._initial_digest,
              "initialize_db requires an unstepped initial machine")
-    program_body = _encode_admitted(machine.program)
+    program_body = machine._program_body
     with _transaction(db, write=True):
         db.execute(f"PRAGMA user_version = {STORE_VERSION}")
         db.execute("CREATE TABLE program (body TEXT NOT NULL, run TEXT, initial TEXT NOT NULL)")
@@ -1909,7 +1964,25 @@ def _checked_receipt(body, expected_digest):
     _require(_is_utf8_str(body) and type(expected_digest) is str and
              hashlib.sha256(body.encode("utf-8")).hexdigest() == expected_digest,
              "receipt body digest mismatch")
-    return decode(body)
+    return body
+
+
+def _raw_receipt(seq, body, checksum):
+    # Earlier format-2 writers retained canonical JSON before VM admission.
+    # If a number exceeds this host's integer conversion limit, retain its
+    # exact JSON text and keep validating the rest of the document's syntax.
+    use_text = False
+
+    def integer(token):
+        nonlocal use_text
+        try:
+            return int(token)
+        except ValueError:
+            use_text = True
+            return None
+
+    operation = _parse_json(_checked_receipt(body, checksum), integer, float)
+    return {"id": seq, "operation_json": body} if use_text else {"id": seq, "operation": operation}
 
 
 def _receipt_store(db):
@@ -1933,7 +2006,7 @@ def _reconstruct(db):
             FROM journal j LEFT JOIN receipts r ON j.receipt_id = r.id
             ORDER BY j.revision"""):
         _require(rev == machine.revision + 1 and operation is not None, "journal revision gap")
-        parsed = _checked_receipt(operation, checksum) if receipt_id is not None else decode(operation)
+        parsed = decode(_checked_receipt(operation, checksum) if receipt_id is not None else operation)
         recorded = decode(interpretation) if interpretation is not None else None
         _require(_state_digest(machine.apply(parsed, rejection, recorded)) == successor,
                  "replay diverged at revision " + str(rev))
@@ -1944,7 +2017,7 @@ def pending_receipts(db):
     """Read the format and queue from the same snapshot, with or without a caller transaction."""
     with contextlib.nullcontext() if db.in_transaction else _transaction(db):
         _receipt_store(db)
-        return [{"id": seq, "operation": _checked_receipt(body, checksum)}
+        return [_raw_receipt(seq, body, checksum)
                 for seq, body, checksum in db.execute("""
             SELECT r.id, r.body, r.digest FROM receipts r LEFT JOIN journal j ON j.receipt_id = r.id
             WHERE j.receipt_id IS NULL ORDER BY r.id""")]
@@ -1958,8 +2031,10 @@ def _inspect_db(db, machine):
         view["status"] = "observation_pending"
         view["blocked"] = view["blocked"] + view["ready"]
         view["ready"] = []
-    return {**view, "unassimilated": [{"id": e["id"], "operation": _receipt_summary(e["operation"])}
-                                      for e in pending]}
+    return {**view, "unassimilated": [
+        {"id": entry["id"], "operation": _receipt_summary(entry["operation"])
+         if "operation" in entry else {"stored_body": _evidence_ref(entry["operation_json"])}}
+        for entry in pending]}
 
 
 def _show_db(db, oid=None, receipt_id=None):
@@ -1971,7 +2046,7 @@ def _show_db(db, oid=None, receipt_id=None):
         _receipt_store(db)
         row = db.execute("SELECT body, digest FROM receipts WHERE id = ?", (receipt_id,)).fetchone()
         _require(row is not None, "unknown receipt")
-        return {"id": receipt_id, "operation": _checked_receipt(*row)}
+        return _raw_receipt(receipt_id, *row)
 
 
 def receipts(path):
@@ -2081,6 +2156,9 @@ def _assimilate_db(db, retain_reason=None, receipt_id=None, *, cat_module=None, 
             entry = queue[0]
             if receipt_id is not None:
                 _require(entry["id"] == receipt_id, "pending receipt changed; inspect again")
+            _require("operation" in entry,
+                     f"receipt {entry['id']} remains pending: stored number exceeds this host's "
+                     "integer conversion limit; show the raw receipt")
             operation = entry["operation"]
             rejection = retain_reason
             retain_reason = receipt_id = None
@@ -2351,12 +2429,15 @@ def prepare_cat_cafe(module, run, oid, request, authorization, *,
     binding = {"effect": effect, "scope": _clone_admitted(scope), "authorization": grant,
                "interpreter_sha256": source_sha}
     _validate_binding(binding)
-    return _PreparedInvocation(module, admitted, client, request_id, digest(binding)), client, binding
+    acquire = getattr(module, "acquire", None)
+    _require(callable(acquire), "CAT Cafe acquisition is unavailable")
+    return _PreparedInvocation(module, acquire, admitted, client, request_id, digest(binding)), client, binding
 
 
 @dataclass(frozen=True, slots=True)
 class _PreparedInvocation:
     module: object
+    acquire: object
     admitted: object
     client: object
     request_id: str
@@ -2379,8 +2460,10 @@ def invoke_cat_cafe(module, request, prepared, client, binding):
              "CAT Cafe preparation does not identify this request, client and binding")
     envelope_json = None
     try:
-        raw_envelope = module.acquire(prepared.admitted, client)
-        _require_admitted(raw_envelope, allow_float=True)
+        raw_envelope = prepared.acquire(prepared.admitted, client)
+        # CAT Cafe admits data to depth 256 before wrapping it in its response.
+        # Preserve those bytes even if the semantic reader (depth 128) rejects them.
+        _require_admitted(raw_envelope, allow_float=True, max_depth=256 + 1, external_int_limit=None)
         envelope_json = encode(raw_envelope)
         _attributed_envelope(operation, binding, envelope_json)
     except Exception:
@@ -2563,12 +2646,31 @@ def main(argv=None):
         code = 1 if result.get("status") in ("observation_not_committed", "observation_retained") else 0
     except Exception as exc:
         result, code = {"status": "error", "message": _safe_error_text(exc)}, 1
-    # Only an uncommitted observation exists nowhere else: a lost result of
-    # any other command is recovered by inspecting the run.
-    return _emit(encode(result), code, keep=result.get("status") == "observation_not_committed")
+    offline = args.command in ("validate", "simulate", "verify")
+    return _emit(encode(result), code, keep=result.get("status") == "observation_not_committed",
+                 offline=offline)
 
 
-def _emit(text, code, keep=False):
+def _write_utf8_line(stream, text):
+    line = text + "\n"
+    binary = getattr(stream, "buffer", None)
+    if binary is None and isinstance(stream, (io.RawIOBase, io.BufferedIOBase)):
+        binary = stream
+    if binary is None:
+        stream.write(line)
+        stream.flush()
+        return
+    stream.flush()
+    remaining = memoryview(line.encode("utf-8"))
+    while remaining:
+        count = binary.write(remaining)
+        if not count:
+            raise OSError("stream did not accept the result")
+        remaining = remaining[count:]
+    binary.flush()
+
+
+def _emit(text, code, keep=False, *, offline=False):
     """Write the result; the exit status reflects the operation, not delivery
     (_settle_streams keeps interpreter exit from replacing it)."""
     try:
@@ -2582,19 +2684,20 @@ def _emit(text, code, keep=False):
                     raise ValueError(f"stdout encoding {encoding!r} is not UTF-8")
             except LookupError as exc:
                 raise ValueError(f"stdout encoding {encoding!r} is not UTF-8") from exc
-        print(text)
-        sys.stdout.flush()
+        _write_utf8_line(sys.stdout, text)
     except (OSError, ValueError, AttributeError):
         # A closed pipe (or no stdout at all): the operation's outcome stands.
-        # With stderr closed (None), print(file=None) would write to stdout.
         if sys.stderr is not None:
             with contextlib.suppress(OSError, ValueError, AttributeError):
                 if keep:
-                    print("result could not be written to stdout; it follows:", file=sys.stderr)
-                    print(text, file=sys.stderr)
+                    message = "result could not be written to stdout; it follows:\n" + text
+                elif offline:
+                    message = "stdout unavailable; rerun the offline command with writable stdout"
+                    if code:
+                        message += "\n" + text
                 else:
-                    print("result could not be written to stdout; inspect the run", file=sys.stderr)
-                sys.stderr.flush()
+                    message = "result could not be written to stdout; inspect the run"
+                _write_utf8_line(sys.stderr, message)
     return code
 
 

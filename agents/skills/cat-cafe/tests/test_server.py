@@ -633,18 +633,25 @@ class ServerTests(unittest.TestCase):
                 self.assertEqual(server._LAUNCHED, {})
 
     def test_interrupted_spawn_keeps_the_uncertain_launch(self):
-        # Interrupted inside Popen, a child may run with no recorded PID: the
-        # starting intent and reservation stay for explicit reconciliation.
+        # The executable may have started once its grant was attempted. The
+        # durable PID and four reservations remain for exact-target retirement.
         ports = free_ports()
-        with patch.object(server.subprocess, "Popen", side_effect=KeyboardInterrupt):
+        child = SimpleNamespace(pid=4242, returncode=None)
+        with patch.object(server.subprocess, "Popen", return_value=child), \
+                patch.object(server, "_register_launched"), \
+                patch.object(server, "_grant_launch", side_effect=TimeoutError("grant interrupted")):
             with self.assertRaisesRegex(server.ServerError, "interrupted while spawning"):
                 server.start(self.data, ports, self.archive)
         state = server.read_state(self.data)
-        self.assertIsInstance(state, server.StartingNoPidRecord)
-        self.assertIsNone(state.pid)
+        self.assertIsInstance(state, server.LaunchedRecord)
+        self.assertEqual(state.pid, child.pid)
         self.assertTrue(server._endpoints_reserved(state))
-        record = server.status(self.data)["record_sha256"]
-        server.reconcile(self.data, "established: the interrupted spawn left no process", expected_record=record)
+        with patch.object(server, "_interrupted_launch_witness", return_value=None), \
+                patch.object(server, "_carries_launch", return_value=False), \
+                patch.object(server, "_launch_token_carriers", return_value=[]):
+            record = server.status(self.data)["record_sha256"]
+            self.assertEqual(record, state.record_sha256)
+            server.reconcile(self.data, "established: the interrupted spawn left no process", expected_record=record)
         self.assertFalse(server._endpoints_reserved(state))
         # A failed fork or exec establishes non-launch: nothing is retained.
         with patch.object(server.subprocess, "Popen", side_effect=OSError(errno.ENOENT, "no binary")):
@@ -1039,40 +1046,38 @@ class ServerTests(unittest.TestCase):
         self.assertIsInstance(saved.witness, server.ProcessWitness)
         self.assertEqual(server.stop(self.data)["status"], "stopped")
 
-    def test_failed_start_before_pid_assignment_still_settles_launch_group(self):
+    def test_failed_granted_start_still_settles_launch_group(self):
         ports = free_ports()
-        real_fdopen = server.os.fdopen
-        real_popen = server.subprocess.Popen
-        spawned, fired, seen = [], [], []
-        class InterruptOnClose:
-            def __init__(self, inner):
-                self._inner = inner
-            def __enter__(self):
-                return self._inner.__enter__()
-            def __exit__(self, *args):
-                self._inner.__exit__(*args)
-                if spawned and not fired:
-                    fired.append(True)
-                    raise KeyboardInterrupt
-        def record_popen(*args, **kwargs):
-            proc = real_popen(*args, **kwargs)
-            spawned.append(proc.pid)
-            return proc
+        seen = []
+        class Child:
+            pid = 4242
+            returncode = None
+            def poll(self):
+                return self.returncode
+            def wait(self, timeout):
+                self.returncode = 1
+                return self.returncode
+        child = Child()
         def unsettled_group(record, *, kill=False):
             seen.append(record.pid)
             return False, False
-        with patch.object(server.os, "fdopen", side_effect=lambda *a, **kw: InterruptOnClose(real_fdopen(*a, **kw))), \
-                patch.object(server.subprocess, "Popen", side_effect=record_popen), \
+        with patch.object(server.subprocess, "Popen", return_value=child) as spawn, \
+                patch.object(server, "_grant_launch", return_value=False), \
+                patch.object(server, "_linux_generation", return_value=None), \
+                patch.object(server, "_observe_identity", side_effect=KeyboardInterrupt), \
+                patch.object(server, "_signal_failed_start", return_value=True), \
                 patch.object(server, "_settlement_status", side_effect=unsettled_group):
             with self.assertRaises(KeyboardInterrupt):
                 server.start(self.data, ports, self.archive)
-        self.assertEqual(len(spawned), 1)
-        self.assertEqual(seen, spawned)
+        spawn.assert_called_once()
+        self.assertEqual(seen, [child.pid])
         saved = server.read_state(self.data)
-        self.assertEqual(saved.pid, spawned[0])
+        self.assertEqual(saved.pid, child.pid)
         self.assertIsNotNone(saved.unsettled)
         self.assertTrue(server._endpoints_reserved(saved))
-        self.assertEqual(server.stop(self.data)["status"], "stopped")
+        with patch.object(server, "_live_members", return_value=[]), \
+                patch.object(server, "_launch_token_carriers", return_value=[]):
+            self.assertEqual(server.stop(self.data)["status"], "stopped")
 
     def test_the_mark_is_one_predicate_and_ps_keeps_trailing_spaces(self):
         rec_bool = server.LaunchRecord.from_dict(self.data, {"data_dir": str(self.data), "unsettled": True})
@@ -1576,7 +1581,7 @@ class ServerTests(unittest.TestCase):
             if len(attempts) == 1:
                 raise KeyboardInterrupt
             return bind(record, pid)
-        def cleanup_failed(*args):
+        def cleanup_failed(*args, **kwargs):
             self.assertEqual(server.read_state(self.data).pid, child.pid)
             raise OSError("cleanup unavailable")
         try:
@@ -1585,7 +1590,7 @@ class ServerTests(unittest.TestCase):
                     patch.object(server.subprocess, "Popen", return_value=child), \
                     patch.object(server.StartingNoPidRecord, "with_spawned_pid", interrupted_once), \
                     patch.object(server, "_register_launched"), \
-                    patch.object(server, "_signal_unreaped_group", side_effect=cleanup_failed):
+                    patch.object(server, "_wait_launched", side_effect=cleanup_failed):
                 with self.assertRaisesRegex(server.ServerError, "cleanup unavailable"):
                     server.start(self.data, server.PORTS)
             self.assertEqual(attempts, [child.pid, child.pid])
@@ -2146,11 +2151,13 @@ class ServerTests(unittest.TestCase):
         self.assertIn("AttributeError: boom", json.loads(err.getvalue())["message"])
         # Every other command reports it as JSON on stdout, never a traceback.
         for command, target in (("status", "status"), ("stop", "stop"), ("start", "start"),
-                                ("reconcile", "reconcile"), ("reservations", "reservations")):
+                                ("install", "install"), ("reconcile", "reconcile"), ("reservations", "reservations")):
             out = io.StringIO()
             with patch.object(server, target, side_effect=AttributeError("boom")), \
                     contextlib.redirect_stdout(out):
-                argv = [command] if command == "reservations" else [command, "--data-dir", str(self.data)]
+                argv = [command] if command in ("reservations", "install") else [command, "--data-dir", str(self.data)]
+                if command == "reconcile":
+                    argv.extend(["--reason", "retired", "--expected-record", "a" * 64])
                 self.assertEqual(server.main(argv), 1, command)
             self.assertEqual(json.loads(out.getvalue()),
                              {"status": "error", "message": "unexpected AttributeError: boom"}, command)
@@ -2469,7 +2476,7 @@ class ServerTests(unittest.TestCase):
         ports = free_ports()
         base = {"pid": 4242, "data_dir": str(self.data), "domain": domain.to_dict(), "phase": "running",
                 "ports": ports, "store_id": "a" * 32, "provider_enabled": False,
-                "log": str(self.data / "server.log"), "generation": "g1",
+                "binary": "/bin/catcafe", "log": str(self.data / "server.log"), "generation": "g1",
                 "endpoint_directory": str(server._endpoint_directory(domain))}
         for variant in (base, {**base, "version": None}, {**base, "version": ""}):
             server._atomic_json(record_path, variant)
@@ -2560,6 +2567,7 @@ class ServerTests(unittest.TestCase):
             with patch.object(server, "install", return_value=self.data / "bin" / "catcafe"), \
                     patch.object(server, "_port_free", return_value=True), \
                     patch.object(server.subprocess, "Popen", return_value=ExitedChild()), \
+                    patch.object(server, "_grant_launch", return_value=False), \
                     patch.object(server, "_process_identity", side_effect=swap_handle), \
                     patch.object(server, "_retire_launch", return_value=None):
                 with self.assertRaises(server.ServerError):
@@ -2676,7 +2684,7 @@ class ServerTests(unittest.TestCase):
             ascii_err.flush()
             self.assertEqual(rc, 1)
             self.assertEqual(ascii_out.buffer.getvalue(), b"false\n")
-            self.assertIn(b"caf\\xe9.local", ascii_err.buffer.getvalue())
+            self.assertIn("café.local".encode("utf-8"), ascii_err.buffer.getvalue())
 
             # 2. ours() rejects unsettled records even when phase == "running".
             live = server.read_state(self.data)
@@ -3391,6 +3399,7 @@ class ServerTests(unittest.TestCase):
         server._REAPING[id(fake_proc)] = 1
         try:
             with patch.object(server.subprocess, "Popen", return_value=fake_proc), \
+                    patch.object(server, "_grant_launch", return_value=False), \
                     patch.object(server, "_observe_identity", side_effect=server.ServerError("boom")), \
                     patch.object(server, "_retire_launch", side_effect=AssertionError("must not retire live leader")):
                 with self.assertRaisesRegex(server.ServerError, "exit not established"):
@@ -4039,7 +4048,7 @@ class ServerTests(unittest.TestCase):
             (["--data-dir", "--foo bar", "status"], "status"),
             (["--data-dir", "--foo bar", "env"], "env"),
             (["--data-dir", "- ", "status"], "status"),
-            (["--reason", "--foo bar", "reconcile"], "reconcile"),
+            (["--reason", "--foo bar", "--expected-record", "0" * 64, "reconcile"], "reconcile"),
         ):
             with self.subTest(cmd_raw=raw):
                 parsed = server.parse_cli(raw)
@@ -4307,6 +4316,7 @@ class ServerTests(unittest.TestCase):
                 "phase": "running",
                 "version": server.VERSION,
                 "log": str(data / "server.log"),
+                "binary": "/bin/catcafe",
                 "provider_enabled": False,
                 "domain": server._observation_domain().to_dict(),
                 "data_dir": str(data),

@@ -56,7 +56,7 @@ __all__ = [
 
 MAX_BYTES = 16 * 1024 * 1024
 MAX_NESTING = 256
-INTERPRETATION_CONTRACT = "cat-cafe.observation/v20"
+INTERPRETATION_CONTRACT = "cat-cafe.observation/v21"
 
 _CHUNK = 64 * 1024
 _JSON_TOKENS = re.compile(r'"[^"\\]*(?:\\.[^"\\]*)*("?)|[\[\]{}]', re.DOTALL)
@@ -507,6 +507,9 @@ class _Operation:
                 body_schema["properties"] = body_props
             if body_props or self.forbidden_body_keys:
                 body_schema["propertyNames"] = _body_name_schema(body_props, [k for k, _ in self.forbidden_body_keys])
+            if self.required_body_fields is _BACKFILL_REQUIRED_FIELDS:
+                body_props["cursor"] = {"anyOf": [{"enum": [None, ""]},
+                                                  {"type": "string", "format": "cat-cafe-trace-cursor"}]}
             properties["body"] = body_schema
             required.append("body")
         return {"type": "object", "properties": properties,
@@ -514,8 +517,8 @@ class _Operation:
 
 
 _BACKFILL_REQUIRED_FIELDS = (
-    ("from", {"type": "string", "pattern": r"\S"}),
-    ("to", {"type": "string", "pattern": r"\S"}),
+    ("from", {"type": "string", "format": "date-time"}),
+    ("to", {"type": "string", "format": "date-time"}),
     ("limit", {"type": "integer", "minimum": 1, "maximum": 10000}),
 )
 _BACKFILL_REQUIRED_ERROR = "backfill requires explicit from, to and limit (integer 1..10000)"
@@ -536,7 +539,8 @@ _OPERATIONS = {
                                                    ("service_namespace", {"minLength": 1}))),
     "traces.get": _Operation("/traces/{trace_id}/tree", "trace_id"),
     "traces.node": _Operation("/traces/{trace_id}/nodes/{node_id}", "trace_id node_id"),
-    "scores.list": _Operation("/traces/{trace_id}/scores", "trace_id", "limit", collection="array"),
+    "scores.list": _Operation("/traces/{trace_id}/scores", "trace_id", "limit", collection="array",
+                              query_constraints=(("limit", {"minimum": 1, "maximum": 200}),)),
     "scores.record": _Operation("/scores", method="POST", effect="write", body=True),
     "evaluators.kinds": _Operation("/api/evaluator-kinds", global_route=True, collection="nullable_array"),
     "evaluators.list": _Operation("/evaluator-templates", collection="nullable_array"),
@@ -551,11 +555,13 @@ _OPERATIONS = {
         ),
     ),
     "jobs.get": _Operation("/eval-jobs/{job_id}", "job_id"),
-    "jobs.list": _Operation("/traces/{trace_id}/eval-jobs", "trace_id", "limit", collection="array"),
+    "jobs.list": _Operation("/traces/{trace_id}/eval-jobs", "trace_id", "limit", collection="array",
+                            query_constraints=(("limit", {"minimum": 1, "maximum": 1000}),)),
     "jobs.replay": _Operation("/eval-jobs/{job_id}/replay", "job_id", method="POST", effect="paid_or_compute"),
     "datasets.list": _Operation("/datasets", collection="array"),
     "datasets.get": _Operation("/datasets/{dataset_id}", "dataset_id"),
-    "datasets.examples": _Operation("/datasets/{dataset_id}/examples", "dataset_id", "limit offset", collection="array"),
+    "datasets.examples": _Operation("/datasets/{dataset_id}/examples", "dataset_id", "limit offset", collection="array",
+                                    query_constraints=(("limit", {"minimum": 1, "maximum": 1000}),)),
     "datasets.import": _Operation("/datasets/import", method="POST", effect="write", body=True),
     "datasets.add": _Operation("/datasets/{dataset_id}/examples", "dataset_id", method="POST", effect="write", body=True),
     "experiments.list": _Operation("/experiments", collection="experiments"),
@@ -589,6 +595,11 @@ _MEASUREMENT = {
         "score": {"type": "string", "minLength": 1},
     },
     "required": ["status"], "additionalProperties": False,
+    "oneOf": [
+        {"properties": {"status": {"const": "observed"}}, "required": ["measurement_id", "score"]},
+        {"properties": {"status": {"enum": ["missing", "inconclusive", "failed", "withheld"]}},
+         "maxProperties": 1},
+    ],
 }
 
 _LOCAL = {
@@ -686,15 +697,23 @@ def _validate(value, schema):
 
 
 def _validate_trace_time(value):
-    # time.Parse(time.RFC3339) in the pinned handler drops unparseable bounds.
+    # Go parses fractional seconds to nanoseconds, truncating further digits.
+    # Use the proleptic Gregorian year directly (the native parser admits year 0).
     match = re.fullmatch(
-        r"([0-9]{4})-(0[1-9]|1[0-2])-([0-9]{2})T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]"
-        r"(?:\.[0-9]+)?(?:Z|[+-](?:[01][0-9]|2[0-3]):[0-5][0-9])", value)
+        r"([0-9]{4})-(0[1-9]|1[0-2])-([0-9]{2})T([0-9]|[01][0-9]|2[0-3]):([0-5][0-9]):([0-5][0-9])"
+        r"(?:[.,]([0-9]+))?(?:Z|([+-])([01][0-9]|2[0-4]):([0-5][0-9]|60))", value)
     if match:
-        year, month, day = map(int, match.groups())
+        year, month, day, hour, minute, second = map(int, match.groups()[:6])
         if 1 <= day <= calendar.monthrange(year, month)[1]:
-            return
-    raise ContractError("trace time bound must be an RFC3339 timestamp")
+            days = (year - 1970) * 365 + calendar.leapdays(1970, year) + day - 1
+            days += sum(calendar.monthrange(year, m)[1] for m in range(1, month))
+            stamp = ((days * 24 + hour) * 60 + minute) * 60 + second
+            fraction, sign, zone_hour, zone_minute = match.groups()[6:]
+            if sign:
+                offset = (int(zone_hour) * 60 + int(zone_minute)) * 60
+                stamp -= offset if sign == "+" else -offset
+            return stamp * 1_000_000_000 + int((fraction or "")[:9].ljust(9, "0"))
+    raise ContractError("time bound must be an RFC3339 timestamp")
 
 
 def _validate_trace_cursor(value):
@@ -907,8 +926,8 @@ class Client:
             # Realization rechecks under its own shared lifetime lease. Any
             # failure here is local: nothing has been sent.
             try:
-                with _local_manager().managed_access(self.managed_data, self.url, self.store_id):
-                    pass
+                with _local_manager().managed_access(self.managed_data, self.url, self.store_id) as root:
+                    object.__setattr__(self, "managed_data", str(root))
             except Exception as exc:
                 raise ContractError("managed source not established: " + str(exc)) from exc
 
@@ -958,7 +977,8 @@ class Client:
             # the bytes already received. read1 returns what has arrived;
             # read(n) can buffer a partial chunk internally and lose it when
             # a stalled server times out.
-            read = getattr(response, "read1", None) or response.read
+            read1 = getattr(response, "read1", None)
+            read = read1 or response.read
             chunks, size = [], 0
             try:
                 while size <= MAX_BYTES:
@@ -973,7 +993,11 @@ class Client:
                     type(remaining) is int and remaining > 0)
                 return Capture(raw[:MAX_BYTES], complete, status)
             except http.client.IncompleteRead as exc:
-                return Capture((b"".join(chunks) + exc.partial)[:MAX_BYTES], False, status)
+                # HTTPResponse.read1 can raise while discarding a chunk delimiter.
+                # Only successful reads establish body bytes on this path.
+                if read1 is None or not getattr(response, "chunked", False):
+                    chunks.append(exc.partial)
+                return Capture(b"".join(chunks)[:MAX_BYTES], False, status)
             except (OSError, ValueError, http.client.HTTPException):
                 return Capture(b"".join(chunks)[:MAX_BYTES], False, status)
 
@@ -987,8 +1011,9 @@ class Client:
         except HTTPError as exc:
             with exc:
                 return capture(exc, exc.code)
-        except http.client.IncompleteRead as exc:
-            return Capture(exc.partial[:MAX_BYTES], False)
+        except http.client.IncompleteRead:
+            # Opening failed before a body stream was returned.
+            return Capture(b"", False)
         except URLError as exc:
             # Refusal, name resolution and certificate verification all
             # precede the request line: nothing reached the server.
@@ -1025,10 +1050,15 @@ class MetricObservation:
             raise ContractError("metric_name must be a nonblank UTF-8 string")
         if type(self.status) is not str or self.status not in _METRIC_STATUSES:
             raise ContractError("invalid metric observation status")
-        if self.score_type is not None and not _is_utf8_str(self.score_type):
-            raise ContractError("score_type must be a UTF-8 string")
-        if self.score_id is not None and not _is_utf8_str(self.score_id):
-            raise ContractError("score_id must be a UTF-8 string")
+        for key in ("score_type", "score_id", "decimal_text", "label", "reason", "original_status"):
+            val = getattr(self, key)
+            if val is not None and not _is_utf8_str(val):
+                raise ContractError(f"{key} must be a UTF-8 string")
+        observed_kind = self.original_status if self.status == "withheld" else self.status
+        if observed_kind == "categorical" and self.score_type not in (None, "categorical"):
+            raise ContractError("categorical metric requires categorical score_type")
+        if observed_kind == "numeric" and self.score_type not in (None, "binary", "continuous"):
+            raise ContractError("numeric metric requires binary or continuous score_type")
         if self.status == "numeric":
             if self.score_type not in ("binary", "continuous"):
                 raise ContractError("numeric metric requires binary or continuous score_type")
@@ -1066,7 +1096,7 @@ class MetricObservation:
         )
 
     def to_dict(self):
-        """Return a fresh pure-JSON dict matching the cat-cafe.observation/v20 metric schema."""
+        """Return a fresh pure-JSON dict matching the cat-cafe.observation/v21 metric schema."""
         record = {}
         if self.score_type is not None:
             record["score_type"] = self.score_type
@@ -1131,7 +1161,10 @@ class MeasurementProjection:
         if type(self.unidentified_rows) is not int or self.unidentified_rows < 0:
             raise ContractError("unidentified_rows must be a nonnegative integer")
         identified = self.rows - self.unidentified_rows
-        if identified < len(self.metrics) or (identified and not self.metrics):
+        extra_rows = identified - len(self.metrics)
+        duplicated_metrics = sum(obs.status == "invalid" and obs.reason == "duplicate metric identity"
+                                 for obs in self.metrics)
+        if extra_rows < duplicated_metrics or bool(extra_rows) != bool(duplicated_metrics):
             raise ContractError("projection row counts are inconsistent")
 
     def withhold(self, withheld):
@@ -1140,7 +1173,7 @@ class MeasurementProjection:
             raise ContractError("measurement_withhold must map metric names to reasons")
         by_name = {obs.metric_name: obs for obs in self.metrics}
         updates = {}
-        for metric, reason in withheld.items():
+        for metric, reason in withheld.copy().items():
             if type(metric) is not str:
                 raise ContractError("withholding requires an observed value and nonblank reason")
             obs = by_name.get(metric)
@@ -1199,7 +1232,7 @@ def _require_projection_json(value, *, allow_lexeme=False):
         raise ContractError(_safe_error_text(exc)) from exc
 
 
-def _measurement_projection(name, value, capture):
+def _measurement_projection(name, value, capture, *, normalized_bytes=None):
     """Typed, unadjudicated scores from a completed native evaluator response.
 
     Retain original numeric kind and text. A string spelling a number is
@@ -1220,13 +1253,13 @@ def _measurement_projection(name, value, capture):
         raw = capture.raw
     else:
         source = "normalized"
-        _require_projection_json(value)
-        try:
-            raw = _canonical(value)
-        except ContractError:
-            raise
-        except (ValueError, TypeError, RecursionError, UnicodeError) as exc:
-            raise ContractError(_safe_error_text(exc)) from exc
+        if normalized_bytes is None:
+            _require_projection_json(value)
+            try:
+                normalized_bytes = _normalized_bytes(value)
+            except (ValueError, TypeError, RecursionError, UnicodeError) as exc:
+                raise ContractError(_safe_error_text(exc)) from exc
+        raw = normalized_bytes
     # Reuse _decode()'s strict UTF-8, duplicate-member (with surrogate escaping),
     # and finite binary64 rules while keeping original numeric lexemes.
     try:
@@ -1340,7 +1373,7 @@ def _verify_capture(capture, *, expected_data=None, check_data=False):
             return None, None, "response is not admissible JSON/capture"
         size = capture.get("bytes")
         if (type(size) is not int or not 0 <= size <= MAX_BYTES or
-                len(body) > 4 * ((MAX_BYTES + 2) // 3) or type(sha) is not str):
+                len(body) != 4 * ((size + 2) // 3) or type(sha) is not str):
             return None, None, "response is not admissible JSON/capture"
         raw = base64.b64decode(body, validate=True)
         if len(raw) != size:
@@ -1357,11 +1390,8 @@ def _verify_capture(capture, *, expected_data=None, check_data=False):
             return None, None, "response lacks HTTP status"
         value = _decode(raw)
         _admit_json(value, clone=False)
-        encoded = _canonical(value)
-        encoded.encode("utf-8")
-        if check_data:
-            if _canonical(_admit_json(expected_data)) != encoded:
-                return None, None, "response capture differs from data"
+        if check_data and _canonical(_admit_json(expected_data)) != _canonical(value):
+            return None, None, "response capture differs from data"
     except (ValueError, TypeError, RecursionError, UnicodeError, KeyError):
         return None, None, "response is not admissible JSON/capture"
     return verified, value, None
@@ -1432,6 +1462,7 @@ def _paired(args):
 
 
 def _local(name, args):
+    _validate(args, _LOCAL[name])
     if name == "compare.paired":
         return _paired(args)
     if name == "datasets.fingerprint":
@@ -1461,6 +1492,88 @@ def _local(name, args):
             "coverage": "supplied_cases_only"}
 
 
+_LOOKUP_IDS = {
+    "datasets.get": ("dataset_id", "id"),
+    "evaluators.get": ("template_id", "id"),
+    "rules.get": ("rule_id", "id"),
+    "experiments.get": ("experiment_id", "experiment_id"),
+}
+
+
+def _same_trace(requested, returned):
+    if not _is_utf8_str(requested) or not _is_utf8_str(returned) or not returned.strip():
+        return False
+    if requested == returned:
+        return True
+    # TraceService.GetTraceTree accepts hex and dashes before normalization.
+    if not re.fullmatch(r"[a-fA-F0-9-]+", requested) or not re.fullmatch(r"[a-fA-F0-9-]+", returned):
+        return False
+    identity = requested.replace("-", "").lower()
+    return bool(identity) and identity == returned.replace("-", "").lower()
+
+
+def _coverage_limitation(name, arguments, scope):
+    if name not in ("traces.search", "rules.preview", "rules.backfill") or not _exact_dict(arguments):
+        return None
+    if name == "traces.search":
+        bounds = arguments
+        first, last = "start", "end"
+    else:
+        bounds = arguments.get("body")
+        if not _exact_dict(bounds):
+            return None
+        first, last = "from", "to"
+    managed = _exact_dict(scope) and _is_utf8_str(scope.get("store_id")) and bool(scope["store_id"])
+    limitations = []
+    if name == "traces.search" and type(arguments.get("service_namespace")) is str and arguments["service_namespace"]:
+        limitations.append("managed Badger does not filter by service_namespace" if managed else
+                           "the trace page does not establish backend support for service_namespace")
+    try:
+        start = _validate_trace_time(bounds[first]) if type(bounds.get(first)) is str else None
+        end = _validate_trace_time(bounds[last]) if type(bounds.get(last)) is str else None
+    except ContractError:
+        # Historical backfill receipts may use date-only arguments. Their
+        # coverage flags remain interpretable independently of new dispatch.
+        return " and ".join(limitations) or None
+    if name == "traces.search" and start is None and end is not None:
+        start = end - 900 * 1_000_000_000  # pinned scanner's default 15-minute window
+    if any(bound is not None and not 0 <= bound < (1 << 63) for bound in (start, end)):
+        limitations.append("time window exceeds the managed Badger scan range" if managed else
+                           "the trace backend's support for this time window is unverified")
+    return " and ".join(limitations) or None
+
+
+def _check_submission_target(arguments, value):
+    body = arguments.get("body")
+    if body is None:
+        return
+    if not _exact_dict(body):
+        raise RemoteError("unrecognized job submission target")
+    # Go matches the JSON tags case-insensitively. The outbound JSON writer
+    # orders keys, and Go processes them in that order.
+    target = {}
+    for key in sorted(body):
+        field = key.casefold()
+        if field in ("trace_id", "span_id", "evaluator_template_id"):
+            if body[key] is not None or field == "span_id":
+                target[field] = body[key]
+    for field in ("trace_id", "span_id", "evaluator_template_id"):
+        if field not in value or (field not in target and field != "span_id"):
+            continue
+        expected, actual = target.get(field), value[field]
+        if expected is None and actual is None and field == "span_id":
+            continue
+        if _is_utf8_str(expected) and _is_utf8_str(actual):
+            if expected == actual:
+                continue
+            # The job store's target keys lowercase hex IDs; it does not
+            # remove dashes as TraceService.GetTraceTree does.
+            if (field in ("trace_id", "span_id") and re.fullmatch(r"[0-9A-Fa-f-]+", expected)
+                    and expected.lower() == actual.lower()):
+                continue
+        raise RemoteError(f"job response {field} differs from submission target")
+
+
 def _interpret(name, value, arguments=None):
     name = _operation_name(name)
     if name not in _OPERATIONS and name not in _LOCAL:
@@ -1480,16 +1593,31 @@ def _interpret(name, value, arguments=None):
         raise RemoteError("unrecognized wrapped collection response")
     if value is None:
         raise RemoteError("response has no data")
+    if name in _LOCAL:
+        try:
+            args = _admit_json(arguments)
+            if _canonical(_local(name, args)) != _canonical(value):
+                raise RemoteError("response differs from the requested local calculation")
+        except (ValueError, TypeError, RecursionError) as exc:
+            raise RemoteError("invalid local calculation arguments") from exc
+        return "ok"
+    if name in _LOOKUP_IDS:
+        target, field = _LOOKUP_IDS[name]
+        requested = arguments.get(target)
+        if (not _is_utf8_str(requested) or not requested.strip() or not _exact_dict(value)
+                or not _is_utf8_str(value.get(field)) or requested != value[field]):
+            raise RemoteError("response identity differs from request")
+        return "ok"
     if name == "traces.get":
         if not _exact_dict(value) or not _is_utf8_str(value.get("trace_id")) or not value["trace_id"].strip():
             raise RemoteError("unrecognized trace response")
-        if not _is_utf8_str(arguments.get("trace_id")) or value["trace_id"] != arguments["trace_id"]:
+        if not _same_trace(arguments.get("trace_id"), value["trace_id"]):
             raise RemoteError("trace response identity differs from request")
     if name == "traces.node":
         if (not _exact_dict(value) or not _is_utf8_str(value.get("trace_id")) or
                 not value["trace_id"].strip() or not _is_utf8_str(value.get("id")) or not value["id"].strip()):
             raise RemoteError("unrecognized trace node response")
-        if not _is_utf8_str(arguments.get("trace_id")) or value["trace_id"] != arguments["trace_id"]:
+        if not _same_trace(arguments.get("trace_id"), value["trace_id"]):
             raise RemoteError("trace response identity differs from request")
         if not _is_utf8_str(arguments.get("node_id")) or value["id"] != arguments["node_id"]:
             raise RemoteError("node response identity differs from request")
@@ -1536,6 +1664,8 @@ def _interpret(name, value, arguments=None):
             raise RemoteError("unrecognized job response")
         if name == "jobs.get" and (not _is_utf8_str(arguments.get("job_id")) or value["id"] != arguments["job_id"]):
             raise RemoteError("job response identity differs from request")
+        if name == "jobs.submit":
+            _check_submission_target(arguments, value)
         status = value.get("status")
         if not _is_utf8_str(status):
             raise RemoteError("unrecognized job status")
@@ -1555,13 +1685,15 @@ def _interpret(name, value, arguments=None):
     return "ok"
 
 
-def _derive_status(name, value, arguments):
+def _derive_status(name, value, arguments, *, coverage_limitation=None):
     """The status CAT Cafe derives from a response: its interpretation, then
     the expected-revision postcondition (a client-side check, so a response
     otherwise interpretable but for another revision is measurement_mismatch).
     The one derivation for acquired responses and attested envelopes alike."""
     name = _operation_name(name)
     status = _interpret(name, value, arguments)
+    if coverage_limitation and status == "ok":
+        status = "partial"
     args = {} if arguments is None else arguments
     if not _exact_dict(args):
         raise TypeError("arguments must be an object")
@@ -1601,6 +1733,22 @@ def _enforce_body_rules(op, body):
                 _validate(body.get(req_key), constraint)
             except ContractError as exc:
                 raise ContractError(op.required_body_error) from exc
+    if op.required_body_fields is _BACKFILL_REQUIRED_FIELDS:
+        start, end = _validate_trace_time(body["from"]), _validate_trace_time(body["to"])
+        if end <= start:
+            raise ContractError("backfill to must be after from")
+        if op.effect == "paid_or_compute" and (end < 0 or start < -(1 << 63) or end >= (1 << 63)):
+            raise ContractError("trace backend cannot guarantee this paid backfill stays within the requested window")
+        # Go decodes matching spellings in wire order. A JSON null leaves
+        # its string field unchanged. Our canonical writer sorts the keys.
+        cursor = ""
+        for key in sorted(folded.get("cursor", ())):
+            if body[key] is not None:
+                if type(body[key]) is not str:
+                    raise ContractError("invalid backfill cursor")
+                cursor = body[key]
+        if cursor:
+            _validate_trace_cursor(cursor)
     for flag_key, forced, msg in op.forced_body_flags:
         matches = folded.get(flag_key.casefold(), ())
         if any(k != flag_key for k in matches) or (flag_key in body and body[flag_key] is not forced):
@@ -1657,6 +1805,10 @@ def _build_remote_plan(name, args, origin, scope):
     if "expected_revision_id" in args and not args["expected_revision_id"].strip():
         raise ContractError("expected_revision_id must be a nonblank string")
     body = _enforce_body_rules(op, dict(args["body"])) if op.body else None
+    if "store_id" in scope:
+        limitation = _coverage_limitation(name, args, scope)
+        if limitation:
+            raise ContractError(limitation)
     try:
         raw_body = _body_bytes(body)
     except RecursionError as exc:
@@ -1686,8 +1838,6 @@ def plan(name, args, client=None):
         raise ContractError("arguments must be canonical JSON") from exc
     if name in _LOCAL:
         try:
-            _validate(args, contract["arguments"])
-            _canonical(args).encode("utf-8")
             planned = {"operation": name, "effect": "local", "effective": args, "data": _local(name, args)}
             _admit_json(planned["data"], clone=False)
             return _decode(_canonical(planned), max_depth=None)
@@ -1716,7 +1866,7 @@ def _validate_prepared(fixed, *, label="invalid prepared operation"):
         if set(fixed) != {"operation", "effect", "effective", "data"} or effect != "local":
             raise ContractError(label)
         args = fixed["effective"]
-        _validate(args, _LOCAL[op_name])
+        _admit_json(args, clone=False)
         if _canonical(_local(op_name, args)) != _canonical(fixed["data"]):
             raise ContractError(f"{label}: does not match canonical plan")
         return op_name, effect
@@ -1794,10 +1944,21 @@ def _decode_admitted(admitted):
     return prepared
 
 
+def _normalized_bytes(value):
+    raw = _canonical(value).encode("utf-8")
+    if len(raw) > MAX_BYTES:
+        raise ContractError("normalized response exceeds byte budget")
+    return raw
+
+
 def _acquire_prepared(prepared, client):
     name = prepared["operation"]
     if prepared["effect"] == "local":
-        return {"operation": name, "status": "acquired", "data": prepared["data"]}
+        try:
+            raw = _normalized_bytes(prepared["data"])
+        except ContractError as exc:
+            return {"operation": name, "status": "failed", "error": str(exc)}, None
+        return {"operation": name, "status": "acquired", "data": prepared["data"]}, raw
     scope = prepared["scope"]
     if client is None or scope_of(client) != {"origin": prepared["origin"], **scope}:
         raise ContractError("client differs from admitted origin or scope")
@@ -1809,24 +1970,27 @@ def _acquire_prepared(prepared, client):
         received = client.request(prepared["method"], prepared["path"],
                                   prepared["query"], prepared["body"])
     except NotSent as exc:
-        return {**envelope, "status": refused, "error": "request not sent: " + _safe_error_text(exc)}
+        return {**envelope, "status": refused, "error": "request not sent: " + _safe_error_text(exc)}, None
     except RemoteError as exc:
-        return {**envelope, "status": unknown, "error": _safe_error_text(exc)}
+        return {**envelope, "status": unknown, "error": _safe_error_text(exc)}, None
     if type(received) is Capture:
-        return {**envelope, "status": "acquired", "capture": received.evidence()}
+        return {**envelope, "status": "acquired", "capture": received.evidence()}, None
     try:
         data = _admit_json(received)
-        _canonical(data).encode("utf-8")
+        raw = _normalized_bytes(data)
+    except ContractError as exc:
+        return {**envelope, "status": unknown, "error": _safe_error_text(exc)}, None
     except (ValueError, TypeError, RuntimeError):
-        return {**envelope, "status": unknown, "error": "response is not admissible JSON/capture"}
-    return {**envelope, "status": "acquired", "data": data}
+        return {**envelope, "status": unknown, "error": "response is not admissible JSON/capture"}, None
+    return {**envelope, "status": "acquired", "data": data}, raw
 
 
 def acquire(admitted, client):
     """Realize the admitted operation; return bounded evidence before interpretation."""
     if type(admitted) is not Admitted:
         raise ContractError("acquire requires an admitted operation")
-    return _acquire_prepared(_decode_admitted(admitted), client)
+    envelope, _ = _acquire_prepared(_decode_admitted(admitted), client)
+    return envelope
 
 
 def _admit_effect(effect, operation=None):
@@ -1857,7 +2021,7 @@ class _EvaluatedObservation:
     decoded_data: object = None
 
 
-def _finalize_projection(decision, name, data_val, verified_capture, envelope, *, proposed, withholding):
+def _finalize_projection(decision, name, data_val, verified_capture, envelope, *, proposed, withholding, normalized_bytes):
     """Build (or verify) a frozen MeasurementProjection once and attach to decision.
 
     Returns (ok, reason_if_inconsistent). When ok is False, the projection
@@ -1866,7 +2030,7 @@ def _finalize_projection(decision, name, data_val, verified_capture, envelope, *
     status_inconsistent.
     """
     try:
-        projection = _measurement_projection(name, data_val, verified_capture)
+        projection = _measurement_projection(name, data_val, verified_capture, normalized_bytes=normalized_bytes)
     except (ValueError, TypeError, RecursionError, UnicodeError) as exc:
         return False, _safe_error_text(exc)[:256] or type(exc).__name__
     if projection is None:
@@ -1885,7 +2049,7 @@ def _finalize_projection(decision, name, data_val, verified_capture, envelope, *
     return True, None
 
 
-def _evaluate_observation(envelope, arguments, effect, *, owned_data=False):
+def _evaluate_observation(envelope, arguments, effect, *, normalized_bytes=None):
     """Single-pass canonical evaluator for acquired evidence and attested assertions.
 
     Preconditions: _admit_effect(effect), _exact_dict(envelope), and
@@ -1921,6 +2085,7 @@ def _evaluate_observation(envelope, arguments, effect, *, owned_data=False):
 
     verified_capture = None
     derived_error = None
+    limitation = _coverage_limitation(name, arguments, envelope.get("scope"))
     if acquired:
         early_error = None
         payload = None
@@ -1932,12 +2097,12 @@ def _evaluate_observation(envelope, arguments, effect, *, owned_data=False):
                 early_error = err
         elif not has_data:
             early_error = "acquired response has no data"
-        elif owned_data:
+        elif normalized_bytes is not None:
             payload = data_val
         else:
             try:
                 payload = _admit_json(data_val, clone=True)
-                _canonical(payload).encode("utf-8")
+                normalized_bytes = _normalized_bytes(payload)
             except (ContractError, ValueError, UnicodeError, RecursionError, TypeError):
                 early_error = "response is not admissible JSON/capture"
         if early_error is not None:
@@ -1949,7 +2114,7 @@ def _evaluate_observation(envelope, arguments, effect, *, owned_data=False):
                 decision=decision, observed_status=unknown, observed_error=early_error,
             )
         try:
-            status = _derive_status(raw_op, payload, arguments)
+            status = _derive_status(raw_op, payload, arguments, coverage_limitation=limitation)
         except (RemoteError, TypeError, AttributeError, KeyError) as exc:
             err_text = _safe_error_text(exc)
             decision["observed_status"] = unknown
@@ -1996,17 +2161,20 @@ def _evaluate_observation(envelope, arguments, effect, *, owned_data=False):
             else:
                 try:
                     payload = _admit_json(data_val)
-                    _canonical(payload).encode("utf-8")
+                    normalized_bytes = _normalized_bytes(payload)
                 except (ContractError, ValueError, TypeError, RecursionError, UnicodeError):
                     return fail_inconsistent("response is not admissible JSON", eligible_flag=eligible_attested)
             try:
-                derived = _derive_status(name, payload, arguments)
+                derived = _derive_status(name, payload, arguments, coverage_limitation=limitation)
             except (KeyError, RemoteError, TypeError, AttributeError):
                 derived = None
             if derived != status:
                 reason = (f"status {status} is not established by the response ({derived})"
                           if derived else f"status {status} is not established by the response")
                 return fail_inconsistent(reason, eligible_flag=eligible_attested)
+
+    if status == "partial" and limitation:
+        decision["coverage_limitation"] = limitation
 
     # Shared collection-encoding and measurement-projection tail.
     eligible = status in ("unverified_measurement", "inconclusive") and name in _MEASUREMENT_OPERATIONS
@@ -2028,7 +2196,7 @@ def _evaluate_observation(envelope, arguments, effect, *, owned_data=False):
     else:
         ok, fail_reason = _finalize_projection(
             decision, name, payload, verified_capture, envelope,
-            proposed=proposed, withholding=withholding,
+            proposed=proposed, withholding=withholding, normalized_bytes=normalized_bytes,
         )
         if not ok:
             # v9 acquired invalid-projection downgrade: status_inconsistent=True,
@@ -2065,6 +2233,11 @@ def admit_observation(envelope, arguments, effect):
     _admit_effect(effect, envelope.get("operation"))
     if type(arguments) is dict:
         arguments = arguments.copy()
+        if type(arguments.get("body")) is dict:
+            arguments["body"] = arguments["body"].copy()
+    for key in ("scope", "measurement_withhold"):
+        if type(envelope.get(key)) is dict:
+            envelope[key] = envelope[key].copy()
     return _evaluate_observation(envelope, arguments, effect).decision
 
 
@@ -2073,8 +2246,12 @@ def send(admitted, client):
     if type(admitted) is not Admitted:
         raise ContractError("send requires an admitted operation")
     prepared = _decode_admitted(admitted)
-    acquired = _acquire_prepared(prepared, client)
-    ev = _evaluate_observation(acquired, prepared.get("effective", {}), prepared["effect"], owned_data=True)
+    acquired, normalized_bytes = _acquire_prepared(prepared, client)
+    if prepared["effect"] == "local":
+        # _validate_prepared established this exact deterministic calculation.
+        return {**acquired, "status": "ok"} if acquired["status"] == "acquired" else acquired
+    ev = _evaluate_observation(acquired, prepared["effective"], prepared["effect"],
+                               normalized_bytes=normalized_bytes)
     result = dict(acquired)
     if acquired["status"] == "acquired":
         result.pop("error", None)
@@ -2086,7 +2263,7 @@ def send(admitted, client):
     elif ev.decision.get("status_inconsistent"):
         result["status"] = ev.observed_status
         result["error"] = ev.observed_error
-    for key in ("measurement_projection", "projection_rejected", "collection_encoding"):
+    for key in ("measurement_projection", "projection_rejected", "collection_encoding", "coverage_limitation"):
         if key in ev.decision:
             result[key] = ev.decision[key]
     return result
