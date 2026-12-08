@@ -163,8 +163,8 @@ Track for the current head `C`:
 
 Resolve any declared fallback first. Recompute `active_seats`, `active_families`, and
 `pending_seats` after every availability change. Fewer than two active seats **or fewer than two
-distinct active model families** means `HALTED (insufficient quorum)`, except under the
-[unavailable-objector rule](#availability-and-degraded-quorum).
+distinct active model families** means `HALTED (insufficient quorum)`, except in convergence runs
+under the [unavailable-objector rule](#availability-and-degraded-quorum).
 
 **Converged on `C`** only when `len(active_seats) >= 2`, `len(active_families) >= 2`,
 `pending_seats` is empty (`active_seats <= approved_on_head`), no verified `BLOCKING` finding is
@@ -372,7 +372,8 @@ These assessments neither spend a rebuttal nor grant or withdraw whole-head appr
 - **One review verdict per seat per verdict key.** On an unchanged key, contact a seat again only
   for an action authorized by the bound [Actuating panel](#actuating-panel) or standalone mode, or
   by the shared inspection, validation, breach, and transport recovery rules. Each action retains
-  its own authority and limits.
+  its own authority and limits. After discarded edits, the standalone `serial` re-review supplies
+  the missing verdict on clean `C`.
 - **Restore `C`:** never commit a failed or partial pass's unverified edits. Confirm no seat
   process is still running, save a diagnostic diff to scratch if useful, then recreate the
   worktree at `C` or run `git reset --hard <C>` and `git clean -fdx` **inside the isolated
@@ -383,22 +384,23 @@ These assessments neither spend a rebuttal nor grant or withdraw whole-head appr
 - **Oscillation check:** before dispatching a writer and before committing an edit, check whether
   it would revert or re-flip a clause or design already altered in an earlier round of this
   campaign. If so, restore `C` and stop as `STOPPED (oscillation / policy-split)`.
-- **Commit path** (every edit pass, once its process has exited):
+- **Commit path** (every edit pass, after process exit). Bind the standalone report to the exact tree at return.
   1. Discard or repair out-of-scope changes. If that fails, restore `C` and stop as
      `HALTED (blocked)`. If no in-scope diff remains, commit nothing and return on clean `C` as a
      no-change return: standalone convergence credits no approval and applies the declined-edit
      rule; an Actuating panel follows its no-change return. Otherwise apply the oscillation check.
   2. Run required validation. On failure the same seat may repair once within scope and repeat the
-     checks. If validation still fails or no repair is made, restore `C` and stop as
-     `HALTED (validation-failed)`.
+     checks. If the failure goes unrepaired or the retry fails, restore `C` and stop as `HALTED (validation-failed)`.
+     If validation or a repair modifies files, including generated artifacts, reapply step 1's scope,
+     clean-tree, and oscillation checks before step 3. Commit only a tree covered by passing validation.
   3. Commit `C+1` with round and author-model attribution, carrying forward open findings. For an
      [Actuating panel](#actuating-panel), every seat starts pending on the successor; writer
      output is evidence for adjudication and consumes no review verdict. For standalone
      convergence, initialize `approved_on_head = {author}` only if the author reports zero
-     remaining blockers, no inspection hold applies, and step 1 left the author's tree unchanged;
-     otherwise start with no approvals. Keep a held author—or an author whose tree step 1
-     modified—pending for review on `C+1`, and for an unheld author on an unchanged tree record
-     `REQUEST_CHANGES` on `C+1` for any open blockers.
+     remaining blockers, no inspection hold applies, and the committed tree matches the tree covered
+     by the author's report. Otherwise start with no approvals and keep the author pending for review
+     on `C+1`. Record `REQUEST_CHANGES` on `C+1` for open blockers only if the report is unheld
+     and covers the committed tree.
 - **Standalone declined edit:** a seat has declined a blocker once it had edit access and left it
   unresolved after any commit-path discard, whether the blocker was handed to it or its own. Retain
   the blockers and use [writer assignments](#writer-assignments) for the next dispatch or stop.
@@ -432,9 +434,9 @@ apply. A permitted validation retry remains restricted to its original writer.
 
 Without edit authority, run exactly one round: admit `C` (`parallel` step 1),
 dispatch `pending_seats` in parallel read-only, wait for every seat, and rerun
-the admission check. Report every seat's verdict and findings. A completed
-round **always** ends as `REVIEWED (read-only)` — never `CONVERGED`, even when
-every seat approves — and never launches rebuttals or edits.
+the admission check. Report every seat's verdict and findings. Completion requires cross-family quorum
+and unheld inspections for all active seats. A completed round **always** ends as `REVIEWED (read-only)`
+even on unanimous approval. It never reports `CONVERGED` and never launches rebuttals or edits.
 
 ## Mode 1: `parallel` (default)
 
@@ -480,13 +482,15 @@ An [Actuating panel](#actuating-panel) serializes the read-only review step inst
    with a verified edit boundary. Include prior round summaries, open blockers
    and flagged tradeoffs. The seat edits **only for substantive issues** or
    leaves the tree clean. When collecting a missing review, use read-only access
-   if the edit role is held.
+   if the edit role is held or step 4 requires a read-only re-review.
 4. **Admit the pass** once `S`'s process has exited:
    - **Clean + unheld `APPROVE`:** add `S` to `approved_on_head`; stop if converged.
    - **Modified files:** take the commit path (after a read-only pass this is a read-only breach
      instead) and continue from step 1 on `C+1` only when it commits an in-scope change. If it
-     discards every edit back to clean `C`, credit no approval (a reported `APPROVE` leaves `S`
-     pending for a read-only re-review of `C`) and apply the declined-edit rule as below.
+     discards every edit back to clean `C`, credit no approval. Drop findings confined to discarded
+     edits, retain only findings that apply to clean `C`, and apply the declined-edit rule to blockers
+     still open there. For `APPROVE` or for `REQUEST_CHANGES` whose only blockers were discarded,
+     `S` lacks a verdict on clean `C` and stays pending for a read-only re-review of `C`.
    - **Clean + `REQUEST_CHANGES`:** do **not** add `S` to `approved_on_head`. A read-only objection
      carries its blockers forward without recording a decline. If `S` had edit access, apply the
      declined-edit rule. Select any next repair through [writer assignments](#writer-assignments).
@@ -516,8 +520,11 @@ Classify each seat failure with the table in
   seat left `unavailable` after fallback resolution before an explicit, unheld `APPROVE` withdraws
   its `REQUEST_CHANGES`—in pre-rebuttal inspection recovery, rebuttal, or rebuttal inspection
   recovery—keeps its objection: stop as `STOPPED (oscillation / policy-split)`, overriding
-  degraded-quorum `CONVERGED` and `HALTED (insufficient quorum)`. Review-only runs still end
-  `REVIEWED (read-only)`, disclosing retained verdicts, findings, and unavailable seats.
+  degraded-quorum `CONVERGED` and `HALTED (insufficient quorum)`. Review-only runs never report
+  `STOPPED (oscillation / policy-split)`. They require at least two active seats across at least two
+  distinct active model families. Without that quorum, report `HALTED (insufficient quorum)`. With it,
+  report `REVIEWED (read-only)` once all active inspections are unheld. In either outcome, disclose
+  retained verdicts, findings, and unavailable seats.
 - **Degraded quorum:** with `>= 2` active seats across `>= 2` distinct model
   families, record `(seat, reason, round, last_reviewed_sha)`, disclose the
   degradation immediately, and continue under the convergence rule. Single-seat
@@ -530,7 +537,7 @@ Always end in one explicit status:
 - `CONVERGED (degraded quorum K/N)` — `K >= 2` active seats converged; name the
   `N - K` unavailable seat(s) and reason. Never report it as `N/N` consensus.
 - `REVIEWED (read-only)` — review-only run completed with no edits.
-- `STOPPED (oscillation / policy-split)` — an edit would revert or re-flip an
+- `STOPPED (oscillation / policy-split)` — in a convergence run, an edit would revert or re-flip an
   earlier round, a seat maintained a contested blocker, an objector became
   unavailable before withdrawing its objection, an established binding defect
   lacked majority support, or every eligible seat declined an open blocker; list

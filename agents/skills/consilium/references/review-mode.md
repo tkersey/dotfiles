@@ -137,18 +137,26 @@ assignments keep their own:
   severity rules, and verdict discipline, and edits only for substantive
   blockers. After editing, its `findings[]` and `verdict` report only the
   blockers still unresolved, plus any remaining `NON-BLOCKING` notes. The
-  [commit path](../SKILL.md#shared-loop-rules) credits author-implied approval
-  on `C+1` only when the author reports zero remaining blockers, no inspection
-  hold applies, and Commit step 1 left the author's tree unchanged. If step 1
-  discarded or repaired out-of-scope edits and an in-scope change remains, the
-  commit path still commits `C+1` and the author stays pending on it. If step 1
-  discarded every edit, no in-scope diff remains: the commit path commits
-  nothing, and the pass is a no-change return on clean `C`, never a `C+1`. That
-  return credits no approval (a `serial` seat reporting `APPROVE` stays pending
-  for a read-only re-review of `C`), and the declined-edit rule with
-  [writer assignments](../SKILL.md#writer-assignments) selects the next repair
-  or stop, so convergence still terminates. The declined-edit rule counts only
-  blockers the seat left unresolved after any commit-path discard. Every other
+  [commit path](../SKILL.md#shared-loop-rules) binds the report to the exact
+  tree at return, before scope cleanup, validation, or repair. If validation
+  or a repair modifies files, including generated artifacts, reapply step 1's
+  scope, clean-tree, and oscillation checks before step 3. On `C+1`, credit
+  author-implied approval only if the author reports zero remaining blockers,
+  no inspection hold applies, and the committed tree matches the tree covered
+  by the author's report. Otherwise start with no approvals and keep the author
+  pending for review on `C+1`.
+  Record `REQUEST_CHANGES` on `C+1` for open blockers only if the report is
+  unheld and covers the committed tree. If cleanup or validation changes the
+  reported tree and the remaining in-scope diff passes the commit checks,
+  commit `C+1` with the author pending. If step 1 discarded every edit, no
+  in-scope diff remains: the commit path commits nothing, and the pass is a
+  no-change return on clean `C`, never a `C+1`. That
+  return credits no approval. Drop findings confined to discarded edits and
+  retain only findings that apply to clean `C`. For blockers still open there,
+  the declined-edit rule and [writer assignments](../SKILL.md#writer-assignments)
+  select the next repair or stop. In `serial`, for `APPROVE` or for
+  `REQUEST_CHANGES` whose only blockers were discarded, the seat lacks a verdict
+  on clean `C` and stays pending for a read-only re-review of `C`. Every other
   voting pass carries no edit grant and stays strictly read-only: review-only
   runs, `parallel` review rounds, read-only `serial` collection, inspection
   follow-ups, rebuttals, and every caller-governed panel review.
@@ -235,8 +243,12 @@ every mode, not only to caller-governed panels:
     rebuttal inspection recovery—still stops as
     `STOPPED (oscillation / policy-split)`, overriding degraded-quorum
     `CONVERGED` and `HALTED (insufficient quorum)`. Review-only runs never
-    converge or rebut: they still end `REVIEWED (read-only)`, disclosing every
-    retained verdict, finding, and unavailable seat.
+    converge or rebut and never report `STOPPED (oscillation / policy-split)`.
+    They require at least two active seats across at least two distinct active
+    model families. Without that quorum, report `HALTED (insufficient quorum)`.
+    With it, report `REVIEWED (read-only)` once all active inspections are
+    unheld. In either outcome, disclose retained verdicts, findings, and
+    unavailable seats.
 - **Actuating panel:** apply its
   [panel recovery rule](../SKILL.md#actuating-panel), which holds any vote
   while required inspection evidence is missing and layers Actuating's
