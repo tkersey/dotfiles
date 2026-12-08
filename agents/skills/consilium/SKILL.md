@@ -106,10 +106,13 @@ Establish these before Round 1:
 
 Every whole-head voting pass prompt states `base_sha`, the reviewed commit `C`, the review scope
 (`base_sha..C` or `whole-file`), selected file paths, the immutable identities (commit SHA,
-revision ID, or content digest) of any required external inputs, the full premise, the delivered
-review guidance (and any focus), and the bound whole-head output convention. Combine those frozen
-inputs with the selected reviewer to form the **verdict key**. Identify the reviewer at kickoff or
-substitution:
+revision ID, or content digest) of any required external inputs, the full premise (including any
+caller-bound digests, required proof and validation evidence, and pre-review publication
+observation), the delivered review guidance (and any focus), and the bound whole-head output
+convention, frozen as the run's common bytes per
+[freezing the common premise](references/review-mode.md#freezing-the-common-premise). Combine those
+frozen common bytes with the selected reviewer to form the **verdict key**. Identify the reviewer at
+kickoff or substitution:
 
 ```text
 reviewer = (roster_slot, alternative, transport, family, model, effort)

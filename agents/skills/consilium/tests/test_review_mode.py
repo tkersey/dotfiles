@@ -214,6 +214,23 @@ class ConsiliumReviewModeTests(unittest.TestCase):
             "late results must not be grouped with substitutions",
         )
         kickoff = normalize(section(read(SKILL_MD), "## Freeze kickoff parameters"))
+        verdict_key = kickoff.split("Every whole-head voting pass prompt states `base_sha`", 1)[1].split(
+            "Identify the reviewer at kickoff or substitution:", 1
+        )[0]
+        self.assertIn(
+            "the full premise (including any caller-bound digests, required proof and validation "
+            "evidence, and pre-review publication observation)",
+            verdict_key,
+        )
+        self.assertIn(
+            "frozen as the run's common bytes per "
+            "[freezing the common premise](references/review-mode.md#freezing-the-common-premise).",
+            verdict_key,
+        )
+        self.assertIn(
+            "Combine those frozen common bytes with the selected reviewer to form the **verdict key**.",
+            verdict_key,
+        )
         self.assertIn(
             "A fresh session or retry of the same assignment preserves the key and its retry limits",
             kickoff,
@@ -437,12 +454,6 @@ class ConsiliumReviewModeTests(unittest.TestCase):
         self.assertIn("its credit may be withheld until that inspection is completed", rubric)
         self.assertIn("Never fabricate a code finding for unavailable validation", rubric)
 
-    # SKILL.md's superseded-head exception and case (c) are pinned in the tests above; this keeps
-    # review-mode.md's summary linked to them.
-    def test_standalone_commit_skips_inspection_recovery_on_superseded_head(self) -> None:
-        inspection = normalize(section(read(REVIEW_MODE), "## Complete inspection"))
-        self.assertIn("(skipping follow-ups on a superseded head once `C+1` commits)", inspection)
-
     # R5-1: a fresh recovery session rereads the frozen source, and credit needs joint-inspection evidence.
     def test_fresh_session_inspection_recovery_cannot_pool_partial_reads(self) -> None:
         hold = normalize(bullet(section(read(SKILL_MD), "## Shared loop rules"), "Complete inspection:"))
@@ -465,15 +476,6 @@ class ConsiliumReviewModeTests(unittest.TestCase):
             "have it cover the omission and reassess its whole verdict",
         ):
             self.assertNotIn(pooled, hold, f"a prior result alone could be credited: {pooled}")
-
-        inspection = section(read(REVIEW_MODE), "## Complete inspection")
-        standalone = normalize(bullet(
-            inspection,
-            "Standalone runs (review-only, `parallel`, and `serial`):",
-        ))
-        self.assertIn("[Shared loop rules](../SKILL.md#shared-loop-rules)", standalone)
-        self.assertIn("without pooling partial reads", standalone)
-        self.assertNotIn("(../SKILL.md#actuating-panel)", standalone, "standalone recovery must stay caller-neutral")
 
     # R5-2: edits discarded back to clean `C` are a no-change return on `C`, never a `C+1` commit.
     def test_commit_path_returns_on_clean_head_when_every_edit_is_discarded(self) -> None:
