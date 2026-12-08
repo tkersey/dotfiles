@@ -27,8 +27,8 @@ function session(id, entries) {
   return path;
 }
 
-function run(args, success = true) {
-  const result = spawnSync(binary, args, { env, encoding: 'utf8', timeout: 15000, maxBuffer: 4 * 1024 * 1024 });
+function run(args, success = true, extraEnv = {}) {
+  const result = spawnSync(binary, args, { env: { ...env, ...extraEnv }, encoding: 'utf8', timeout: 15000, maxBuffer: 4 * 1024 * 1024 });
   assert.equal(result.error, undefined, `Seq execution failed: ${result.error}`);
   assert.equal(result.status === 0, success, `${result.status}: ${result.stdout}\n${result.stderr}`);
   checks += 1;
@@ -150,6 +150,63 @@ try {
   assert.equal(large.data.rows[0].session_id, 'large-match');
   assert.ok(large.stats.rows_scanned > 100000);
   assert.ok(large.stats.rows_materialized < 1000);
+
+  const agyApp = join(temporary, 'agy-search');
+  const agyCurId = '8a000000-0000-4000-8000-000000000001';
+  const agyHistId = '8a000000-0000-4000-8000-000000000002';
+  function writeAgySession(id, records) {
+    const logs = join(agyApp, 'brain', id, '.system_generated', 'logs');
+    mkdirSync(logs, { recursive: true });
+    writeFileSync(join(logs, 'transcript_full.jsonl'), records.map(r => JSON.stringify(r)).join('\n') + '\n');
+  }
+  writeAgySession(agyCurId, [
+    { step_index: 0, source: 'USER_EXPLICIT', type: 'USER_INPUT', status: 'DONE', created_at: timestamp, content: '<USER_REQUEST>agy-marker current prompt</USER_REQUEST>' },
+    { step_index: 1, source: 'MODEL', type: 'PLANNER_RESPONSE', status: 'DONE', created_at: timestamp, model: 'gemini-3-pro', content: 'agy-marker current reply' },
+  ]);
+  writeAgySession(agyHistId, [
+    { step_index: 0, source: 'USER_EXPLICIT', type: 'USER_INPUT', status: 'DONE', created_at: timestamp, content: '<SKILL>agy-marker skill block</SKILL>\n<USER_REQUEST>agy-marker history user</USER_REQUEST>' },
+    { step_index: 1, source: 'SYSTEM', type: 'SYSTEM_MESSAGE', status: 'DONE', created_at: timestamp, content: '[Message] timestamp=2026-11-01T10:00:00Z sender=other content=agy-marker system private' },
+    { step_index: 2, source: 'MODEL', type: 'PLANNER_RESPONSE', status: 'DONE', created_at: timestamp, model: 'gemini-3-pro', thinking: 'agy-marker SECRET_THINKING', content: '',
+      tool_calls: [
+        { name: 'run_command', args: { CommandLine: 'echo agy-marker-cmd' } },
+        { name: 'invoke_subagent', args: { TypeName: 'research', Role: 'Auditor', Prompt: 'agy-marker-sub' } },
+      ] },
+    { step_index: 3, source: 'SYSTEM', type: 'GENERIC', status: 'DONE', created_at: timestamp, content: 'Created At: 2026-11-01T10:00:00Z\nCompleted At: 2026-11-01T10:00:01Z\nCommand exited with code 0.\n\nCommand output:\nagy-marker-out' },
+    { step_index: 4, source: 'SYSTEM', type: 'GENERIC', status: 'DONE', created_at: timestamp, content: 'Created At: 2026-11-01T10:00:00Z\nCompleted At: 2026-11-01T10:00:02Z\nCreated the following subagent:\n{"conversationId":"8a000000-0000-4000-8000-000000000099"}' },
+    { step_index: 5, source: 'MODEL', type: 'PLANNER_RESPONSE', status: 'DONE', created_at: timestamp, model: 'gemini-3-pro', thinking: 'agy-marker SECRET_THINKING_2', content: 'agy-marker assistant answer' },
+  ]);
+
+  const agyEnv = { ANTIGRAVITY_APP_DATA_DIR: agyApp };
+  for (const projection of ['rows', 'rows-raw']) {
+    const agyMsgs = run(['observe', '--definition', join(definitions, 'message-search.json'),
+      '--source', 'antigravity', '--param', 'needle=agy-marker', '--param', `exclude_session_id=${agyCurId}`,
+      '--projection', projection, '--format', 'json'], true, agyEnv);
+    assert.equal(agyMsgs.corpus.adapter, 'antigravity-transcript-jsonl/v1');
+    assert.equal(agyMsgs.data.rows.length, 2, JSON.stringify(agyMsgs.data.rows));
+    assert.ok(agyMsgs.data.rows.every(r => r.session_id === agyHistId));
+    const serialized = JSON.stringify(agyMsgs.data.rows);
+    assert.ok(!serialized.includes('SECRET_THINKING'));
+    assert.ok(!serialized.includes('system private'));
+    assert.ok(serialized.includes('skill block'));
+    assert.ok(serialized.includes('history user'));
+    assert.ok(serialized.includes('assistant answer'));
+  }
+  const agyAll = run(['observe', '--definition', join(definitions, 'message-search.json'),
+    '--source', 'antigravity', '--param', 'needle=agy-marker', '--param', 'exclude_session_id=',
+    '--projection', 'rows', '--format', 'json'], true, agyEnv);
+  assert.equal(agyAll.data.rows.length, 4);
+
+  const agyTools = run(['observe', '--definition', join(definitions, 'tool-search.json'),
+    '--source', 'antigravity', '--param', 'needle=agy-marker', '--param', `exclude_session_id=${agyCurId}`,
+    '--projection', 'rows-raw', '--format', 'json'], true, agyEnv);
+  assert.equal(agyTools.corpus.adapter, 'antigravity-transcript-jsonl/v1');
+  assert.equal(agyTools.data.rows.length, 2, JSON.stringify(agyTools.data.rows));
+  const runCmd = agyTools.data.rows.find(r => r.tool_name === 'run_command');
+  assert.equal(runCmd.command_text, 'echo agy-marker-cmd');
+  assert.equal(runCmd.exit_code, 0);
+  const subCall = agyTools.data.rows.find(r => r.tool_name === 'invoke_subagent');
+  assert.equal(subCall.arguments_json.Prompt, 'agy-marker-sub');
+
   console.log(`Passed ${checks} search regression invocations.`);
 } finally {
   rmSync(temporary, { recursive: true, force: true });

@@ -1145,7 +1145,7 @@
       "op": "join",
       "inputs": ["request_row_classes","selected_sessions"],
       "as": "selected_requests",
-      "on": {"kind":"semi","keys":[{"left":"session_id","right":"session_id"}]},
+      "on": {"kind":"inner","keys":[{"left":"session_id","right":"session_id"}]},
       "fields": [
         {"source":0,"field":"session_id","name":"session_id","type":"string","nullable":false},
         {"source":0,"field":"timestamp_ms","name":"timestamp_ms","type":"integer","nullable":true},
@@ -1155,7 +1155,8 @@
         {"source":0,"field":"row_unavailable","name":"row_unavailable","type":"integer","nullable":false},
         {"source":0,"field":"row_provisional","name":"row_provisional","type":"integer","nullable":false},
         {"source":0,"field":"row_replayed","name":"row_replayed","type":"integer","nullable":false},
-        {"source":0,"field":"row_unkeyed","name":"row_unkeyed","type":"integer","nullable":false}
+        {"source":0,"field":"row_unkeyed","name":"row_unkeyed","type":"integer","nullable":false},
+        {"source":1,"field":"lineage_conflict","name":"lineage_conflict","type":"boolean","nullable":false}
       ]
     },
     {
@@ -1258,9 +1259,9 @@
         {"name":"cached_input_tokens","type":"integer","nullable":true,"expr":null},
         {"name":"output_tokens","type":"integer","nullable":true,"expr":null},
         {"name":"reasoning_output_tokens","type":"integer","nullable":true,"expr":null},
-        {"name":"unresolved_ancestry","type":"boolean","nullable":false,"expr":false},
+        {"name":"unresolved_ancestry","type":"boolean","nullable":false,"expr":{"field":"lineage_conflict"}},
         {"name":"selected_transition_count","type":"integer","nullable":false,"expr":0},
-        {"name":"unresolved_ancestry_count","type":"integer","nullable":false,"expr":0},
+        {"name":"unresolved_ancestry_count","type":"integer","nullable":false,"expr":{"op":"if","args":[{"field":"lineage_conflict"},1,0]}},
         {"name":"selected_no_usage_count","type":"integer","nullable":false,"expr":{"field":"row_selected_no_usage"}},
         {"name":"unplaced_no_usage_count","type":"integer","nullable":false,"expr":{"field":"row_unplaced_no_usage"}},
         {"name":"unresolved_time_count","type":"integer","nullable":false,"expr":{"field":"row_unresolved_time"}},
