@@ -95,16 +95,17 @@ Establish these before Round 1:
    deterministic structural check (encoding, balanced fences, table column counts, local and
    anchor link targets with no network).
 6. **Review guidance:** by default, inline the exact UTF-8 bytes of Consilium's amalgamated
-   [review rubric](references/review-rubric.md) into every whole-head voting pass prompt (initial
-   reviews, inspection follow-ups, rebuttals, and standalone edit-capable voting passes, in both
-   standalone runs and caller-invoked [review mode](references/review-mode.md)), appending any
+   [review rubric](references/review-rubric.md) into every **whole-head voting pass** prompt
+   (initial reviews, inspection follow-ups, rebuttals, and standalone edit-capable voting passes, in
+   both standalone runs and caller-invoked [review mode](references/review-mode.md)), appending any
    requested focus without altering the rubric bytes. A caller may override the default by
    supplying complete replacement instructions and binding an unambiguous verdict/severity output
    convention before dispatch per [review mode](references/review-mode.md#review-guidance-and-overrides).
-   Non-verdict assignments sent to voting seats—such as
-   [finding cross-review](#actuating-finding-cross-review) ballots and
-   [Actuating panel](#actuating-panel) writer passes—use their own assignment-specific
-   instructions and response formats instead of the whole-head rubric.
+   **Non-verdict assignments** to voting seats ([finding cross-review](#actuating-finding-cross-review)
+   ballots and [Actuating panel](#actuating-panel) writer passes) still receive the frozen subject
+   and premise (`base_sha`, `C`, `goal_type`, acceptance criteria, frozen contracts under `mixed`,
+   allowed file scope) but use their own assignment-specific instructions and response formats
+   instead of the whole-head rubric.
 
 Every whole-head voting pass prompt states `base_sha`, the reviewed commit `C`, the review scope
 (`base_sha..C` or `whole-file`), selected file paths, the immutable identities (commit SHA,
@@ -160,21 +161,18 @@ Track for the current head `C`:
   an **author-implied** approval only for the actual author binding where the bound policy permits it.
 - `pending_seats = active_seats - approved_on_head`.
 
-Resolve any declared fallback first. Recompute `active_seats`,
-`active_families`, and `pending_seats` after every availability change. Fewer
-than two active seats **or fewer than two distinct active model families** means
-`HALTED (insufficient quorum)`, except for an unavailable objector during
-a rebuttal authorized by the bound policy.
+Resolve any declared fallback first. Recompute `active_seats`, `active_families`, and
+`pending_seats` after every availability change. Fewer than two active seats **or fewer than two
+distinct active model families** means `HALTED (insufficient quorum)`, except under the
+[unavailable-objector rule](#availability-and-degraded-quorum).
 
-**Converged on `C`** only when `len(active_seats) >= 2`,
-`len(active_families) >= 2`, `pending_seats` is empty
-(`active_seats <= approved_on_head`), and no verified `BLOCKING` finding is
-open, including one from a seat that later dropped or an ineligible fallback.
-Never test `approved_on_head == active_seats`: a seat that approved or authored
-`C` and then drops must not block convergence (if `C`'s author drops after two
-other seats from distinct families approved `C`, the subset and family tests
-still hold). Only active seats count, so an independent cross-family approval
-always backs a converged `C`.
+**Converged on `C`** only when `len(active_seats) >= 2`, `len(active_families) >= 2`,
+`pending_seats` is empty (`active_seats <= approved_on_head`), no verified `BLOCKING` finding is
+open (including one from a seat that later dropped or an ineligible fallback), and no unavailable
+objector's unwithdrawn objection stands on `C`. Never test `approved_on_head == active_seats`: a
+seat that approved or authored `C` and then drops must not block convergence (if `C`'s author drops
+after two other seats from distinct families approved `C`, the subset and family tests still hold).
+Only active seats count, so an independent cross-family approval always backs a converged `C`.
 
 For standalone campaigns, initialize `approved_on_head` to `{author}` (author-implied) if a current
 active seat authored the initial `head_sha` in this task, else `{}` so every
@@ -265,7 +263,7 @@ one rebuttal on this verdict key. Only an explicit approval changes its vote
 to approval. Fold its full reply before using the table again.
 An admitted new defect takes the repair route even when the original objection
 was withdrawn. With no open liability, any maintained or ambiguous objection
-after its rebuttal is unresolved. An unavailable objector during rebuttal
+after its rebuttal is unresolved. An [unavailable objector](#availability-and-degraded-quorum)
 retains Consilium's policy-split outcome. Report convergence with its actual
 active quorum.
 
@@ -291,9 +289,9 @@ on that head. Obtain a matching observation for a successor before its review.
 
 Cross-review outside the initial whole-head assignments to preserve their
 independence. Drain any open review round first. Give each other configured
-reviewer the same claim, cited evidence and relevant counterevidence on the
-frozen head.
-Withhold peer votes until replies are in. Batch findings by reviewer if useful.
+reviewer the same claim, cited evidence and relevant counterevidence on the frozen
+head, with the [frozen subject and premise](#freeze-kickoff-parameters) to judge Goal-entailed
+severity. Withhold peer votes until replies are in. Batch findings by reviewer if useful.
 Ask for an independent read-only `support`, `reject` or `insufficient evidence`
 on each claim, with a reason and, for support, blocking or non-blocking severity.
 An independent reviewer's explicit finding and severity count as its assessment.
@@ -330,27 +328,24 @@ These assessments neither spend a rebuttal nor grant or withdraw whole-head appr
   return, including a clean tree or validation repair, require `HEAD == C`; if it moved, restore
   `C` and stop as `HALTED (blocked)`. Inspect `git status --porcelain`, `git diff`,
   `git diff --cached`, and untracked files for scope before using the result.
-- **Assignment result:** bind the expected response to the assignment before dispatch. Non-verdict
-  assignments sent to voting seats (such as finding cross-review ballots and Actuating panel
-  writer passes) use their own assignment-specific instructions and response formats instead of
-  the whole-head rubric. An Actuating writer, including a writer repairing failed validation,
-  reports the work performed or declined, its evidence, and remaining or newly discovered
-  findings; check the report against the assignment and actual worktree. No review verdict is required or credited.
-  A rebuttal follows its bound reply rule. All roles retain the identity, permission, worktree,
-  and [transport checks](references/transports.md#failure-classification).
-- **Seat verdict:** for whole-head voting (initial reviews, inspection follow-ups, rebuttals, and
-  standalone edit-capable voting passes), every voting pass (including standalone review/edit)
-  targets `base_sha..C` with the commit log since `base_sha` (or, when `scope: whole-file` is set,
-  every selected file in full at `C` plus that history, empty when `base_sha == C`), delivers
-  [review-rubric.md](references/review-rubric.md) by default (unless overridden per
-  [review mode](references/review-mode.md#review-guidance-and-overrides)), and returns `APPROVE`
-  (zero `BLOCKING` findings) or `REQUEST_CHANGES`. Findings are **`BLOCKING`** (concrete defect,
-  semantic regression, contradiction, broken contract/test, or safety/authority violation, with
-  file:line or command evidence) or **`NON-BLOCKING`** (style, nuance, optional follow-up); a
-  label alone never resets convergence, and the [Actuating panel](#actuating-panel) adjudicates
-  the underlying evidence. Decode whole-head votes only against a nonblank response matching the
-  bound convention (verdict consistent with findings) and no blocking `denied_actions`; classify
-  unusable output under [transport failures](references/transports.md#failure-classification).
+- **Assignment result:** bind the expected response to the assignment before dispatch;
+  [non-verdict assignments](#freeze-kickoff-parameters) keep their own formats. An Actuating
+  writer, including a writer repairing failed validation, reports the work performed or declined,
+  its evidence, and remaining or newly discovered findings; check the report against the
+  assignment and actual worktree. No review verdict is required or credited. A rebuttal follows
+  its bound reply rule. All roles retain the identity, permission, worktree, and
+  [transport checks](references/transports.md#failure-classification).
+- **Seat verdict:** every voting pass (including standalone review/edit) is a
+  [whole-head voting pass](#freeze-kickoff-parameters) carrying the kickoff-bound review guidance:
+  it targets `base_sha..C` with the commit log since `base_sha` (or, when `scope: whole-file` is
+  set, every selected file in full at `C` plus that history, empty when `base_sha == C`) and
+  returns `APPROVE` (zero `BLOCKING` findings) or `REQUEST_CHANGES`. Findings are **`BLOCKING`**
+  (concrete defect, semantic regression, contradiction, broken contract/test, or safety/authority
+  violation, with file:line or command evidence) or **`NON-BLOCKING`** (style, nuance, optional
+  follow-up); a label alone never resets convergence, and the [Actuating panel](#actuating-panel)
+  adjudicates the underlying evidence. Decode whole-head votes only against a nonblank response
+  matching the bound convention (verdict consistent with findings) and no blocking `denied_actions`;
+  classify unusable output under [transport failures](references/transports.md#failure-classification).
 - **Complete inspection:** in standalone runs, review-only included (see
   [complete inspection](references/review-mode.md#complete-inspection)), hold any `APPROVE` or
   `REQUEST_CHANGES` whose `overall_explanation` or session evidence shows incomplete inspection of
@@ -360,18 +355,20 @@ These assessments neither spend a rebuttal nor grant or withdraw whole-head appr
   [availability rules](#availability-and-degraded-quorum), retain its partial findings and hold on
   its original reviewer key for possible rejoin, and evaluate completion and convergence against
   the remaining `active_seats` (preserving degraded-quorum and fallback convergence when no
-  verified blocker is open, subject to the unavailable-objector rule during rebuttal—an objector
-  that drops during rebuttal inspection recovery before an explicit, unheld `APPROVE` is credited
-  still stops as `STOPPED (oscillation / policy-split)`; incomplete inspection alone never removes
-  a seat from quorum). Unless
-  the commit path moved the head or a verified blocker on `C` advances an edit-authorized run to
-  repair for `C+1`, give that active seat a caller-neutral same-key read-only follow-up (no
-  Actuating `review-credit-admission` dependency): deliver the frozen premise unchanged, name the
-  omission separately, resume its isolated session when read-only context and prior observations
-  survive or pass its own prior result to a fresh isolated session within the original read
-  boundary, and have it cover the omission and reassess its whole verdict before finishing
-  review-only, tallying approval, or sending a `parallel` rebuttal or crediting its reply. If an
-  active seat's required inspection remains incomplete after recovery, stop as `HALTED (blocked)`.
+  verified blocker is open, subject to the unavailable-objector rule there: an objector that drops
+  during pre-rebuttal or rebuttal inspection recovery still stops a convergence run as
+  `STOPPED (oscillation / policy-split)`; incomplete inspection alone never removes a seat from
+  quorum). Unless the commit path moved the head or a verified blocker on `C` advances an
+  edit-authorized run to repair for `C+1`, give that active seat a caller-neutral same-key read-only
+  follow-up (no Actuating `review-credit-admission` dependency): deliver the frozen premise
+  unchanged and name the omission separately. Resume its isolated session when read-only context
+  and prior observations survive; otherwise give a fresh isolated session its own prior result
+  separately and have it reread the relevant frozen source, or supply those bytes inline, within
+  the original read boundary. Before finishing review-only, tallying approval, or sending a
+  `parallel` rebuttal or crediting its reply, require evidence that the deciding session inspected
+  the omitted change together with the earlier evidence it affects and reassessed its whole-head
+  verdict. If an active seat's required inspection remains incomplete after recovery, stop as
+  `HALTED (blocked)`.
 - **One review verdict per seat per verdict key.** On an unchanged key, contact a seat again only
   for an action authorized by the bound [Actuating panel](#actuating-panel) or standalone mode, or
   by the shared inspection, validation, breach, and transport recovery rules. Each action retains
@@ -388,7 +385,9 @@ These assessments neither spend a rebuttal nor grant or withdraw whole-head appr
   campaign. If so, restore `C` and stop as `STOPPED (oscillation / policy-split)`.
 - **Commit path** (every edit pass, once its process has exited):
   1. Discard or repair out-of-scope changes. If that fails, restore `C` and stop as
-     `HALTED (blocked)`. Apply the oscillation check.
+     `HALTED (blocked)`. If no in-scope diff remains, commit nothing and return on clean `C` as a
+     no-change return: standalone convergence credits no approval and applies the declined-edit
+     rule; an Actuating panel follows its no-change return. Otherwise apply the oscillation check.
   2. Run required validation. On failure the same seat may repair once within scope and repeat the
      checks. If validation still fails or no repair is made, restore `C` and stop as
      `HALTED (validation-failed)`.
@@ -400,10 +399,9 @@ These assessments neither spend a rebuttal nor grant or withdraw whole-head appr
      otherwise start with no approvals. Keep a held author—or an author whose tree step 1
      modified—pending for review on `C+1`, and for an unheld author on an unchanged tree record
      `REQUEST_CHANGES` on `C+1` for any open blockers.
-- **Standalone declined edit:** a seat has declined a blocker once it had edit access and
-  left it unresolved, whether the blocker was handed to it or its own.
-  Retain the blockers and use [writer assignments](#writer-assignments) for
-  the next dispatch or stop.
+- **Standalone declined edit:** a seat has declined a blocker once it had edit access and left it
+  unresolved after any commit-path discard, whether the blocker was handed to it or its own. Retain
+  the blockers and use [writer assignments](#writer-assignments) for the next dispatch or stop.
 
 ## Writer assignments
 
@@ -454,20 +452,20 @@ runs.
 4. **Tally.** Add each `APPROVE` not held for inspection to `approved_on_head`.
    Check every `BLOCKING` finding against the actual code and contracts, separating
    verified defects from false positives and policy preferences. Stop if converged.
-5. **Rebut.** Never silently overrule an objecting seat. If no verified blocker
-   remains but a seat still holds `REQUEST_CHANGES`, send it at most one
-   evidence-backed rebuttal query on unchanged `C`. An explicit, unheld `APPROVE`
-   adds it to `approved_on_head`. If it maintains the objection, answers
-   ambiguously, or becomes `unavailable` after fallback resolution, preserve
-   the objection and stop as `STOPPED (oscillation / policy-split)`.
-   Recheck convergence after the rebuttals.
+5. **Rebut.** Never silently overrule an objecting seat. If no verified blocker remains but a seat
+   still holds `REQUEST_CHANGES`, send it at most one evidence-backed rebuttal query on unchanged
+   `C`. An explicit, unheld `APPROVE` adds it to `approved_on_head`. If it maintains the objection
+   or answers ambiguously, or the [unavailable-objector rule](#availability-and-degraded-quorum)
+   applies (even during inspection recovery before any rebuttal), preserve the objection and stop
+   as `STOPPED (oscillation / policy-split)`. Recheck convergence after the rebuttals.
 6. **Write.** With verified blockers open, apply the oscillation check and rotate
    among the [eligible writer assignments](#writer-assignments), preferring a
    reviewer other than `C`'s author. Give the **single writer** the explicit
    in-scope edit grant and its assigned blockers on `C`, and label any
    contested items. Use the same rule to stop when no assignment is executable.
-7. **Commit.** For a clean writer return, apply the declined-edit rule and go
-   directly to step 6. For edits, take the commit path and loop to step 1 on `C+1`.
+7. **Commit.** For a clean writer return, apply the declined-edit rule and go directly to step 6.
+   For edits, take the commit path: loop to step 1 on `C+1` only when it commits an in-scope change;
+   if it discards every edit back to clean `C`, credit no approval and treat the return as clean.
 
 ## Mode 2: `serial` (opt-in)
 
@@ -485,12 +483,13 @@ An [Actuating panel](#actuating-panel) serializes the read-only review step inst
    if the edit role is held.
 4. **Admit the pass** once `S`'s process has exited:
    - **Clean + unheld `APPROVE`:** add `S` to `approved_on_head`; stop if converged.
-   - **Modified files:** take the commit path and continue from step 1 on
-     `C+1` (after a read-only pass this is a read-only breach instead).
-   - **Clean + `REQUEST_CHANGES`:** do **not** add `S` to `approved_on_head`.
-     A read-only objection carries its blockers forward without recording a
-     decline. If `S` had edit access, apply the declined-edit rule. Select any
-     next repair through [writer assignments](#writer-assignments).
+   - **Modified files:** take the commit path (after a read-only pass this is a read-only breach
+     instead) and continue from step 1 on `C+1` only when it commits an in-scope change. If it
+     discards every edit back to clean `C`, credit no approval (a reported `APPROVE` leaves `S`
+     pending for a read-only re-review of `C`) and apply the declined-edit rule as below.
+   - **Clean + `REQUEST_CHANGES`:** do **not** add `S` to `approved_on_head`. A read-only objection
+     carries its blockers forward without recording a decline. If `S` had edit access, apply the
+     declined-edit rule. Select any next repair through [writer assignments](#writer-assignments).
 
 ## Availability and degraded quorum
 
@@ -513,7 +512,12 @@ Classify each seat failure with the table in
   fallback's [reviewer binding](#freeze-kickoff-parameters) for every verdict lookup.
   If it has no matching review, it is pending even when its model matches the
   primary. Return to the bound decision with the substitute's own status.
-  Apply the unavailable-objector rule if fallback resolution leaves no replacement.
+- **Unavailable objector:** in a convergence run where no verified blocker sends `C` to repair, a
+  seat left `unavailable` after fallback resolution before an explicit, unheld `APPROVE` withdraws
+  its `REQUEST_CHANGES`—in pre-rebuttal inspection recovery, rebuttal, or rebuttal inspection
+  recovery—keeps its objection: stop as `STOPPED (oscillation / policy-split)`, overriding
+  degraded-quorum `CONVERGED` and `HALTED (insufficient quorum)`. Review-only runs still end
+  `REVIEWED (read-only)`, disclosing retained verdicts, findings, and unavailable seats.
 - **Degraded quorum:** with `>= 2` active seats across `>= 2` distinct model
   families, record `(seat, reason, round, last_reviewed_sha)`, disclose the
   degradation immediately, and continue under the convergence rule. Single-seat
@@ -528,10 +532,10 @@ Always end in one explicit status:
 - `REVIEWED (read-only)` — review-only run completed with no edits.
 - `STOPPED (oscillation / policy-split)` — an edit would revert or re-flip an
   earlier round, a seat maintained a contested blocker, an objector became
-  unavailable during rebuttal, an established binding defect lacked majority
-  support, or every eligible seat declined an open blocker; list the open
-  blockers (including any outstanding Review Fold liabilities with source and
-  original label) and present concise Option A vs Option B choices.
+  unavailable before withdrawing its objection, an established binding defect
+  lacked majority support, or every eligible seat declined an open blocker; list
+  the open blockers (including any outstanding Review Fold liabilities with
+  source and original label) and present concise Option A vs Option B choices.
 - `HALTED (insufficient quorum | validation-failed | blocked)` — report the
   exact blocker, last validated SHA, completed verdicts, and resume step.
 
