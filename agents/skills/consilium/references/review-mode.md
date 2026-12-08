@@ -144,9 +144,12 @@ common prompt. Bind each actual dispatch and original result to that frozen
 context and the seat's resolved binding.
 
 Any change to the frozen common bytes (head, guidance, focus, output convention,
-required proof, or observation reference) invalidates every dependent vote.
-Only a seat substitution changes a verdict key, and only for the substituted
-seat: the replacement votes on its own
+required proof, or observation reference) changes every seat's verdict key and
+invalidates every dependent vote. Each seat may review afresh on its new key
+and use one rebuttal if its mode permits.
+
+While the frozen common bytes remain unchanged, only a seat substitution changes
+a verdict key, and only for the substituted seat. The replacement votes on its own
 [reviewer binding](../SKILL.md#freeze-kickoff-parameters) and can use only its
 own matching review, recovery evidence, and rebuttal history. Seat
 availability changes, retries and fresh sessions of the same assignment, late
@@ -164,20 +167,24 @@ default rubric a seat discloses unread scope and evidence limitations in
 the session evidence, never from the verdict label alone. This applies to
 every mode, not only to caller-governed panels:
 
-- **Standalone runs (review-only, `parallel`, and `serial`):** apply the
-  complete-inspection hold in the
-  [shared loop rules](../SKILL.md#shared-loop-rules). An `APPROVE` whose
-  `overall_explanation` or session evidence shows incomplete inspection is
-  never added to `approved_on_head` or reported as a completed review.
+- **Standalone runs (review-only, `parallel`, and `serial`):** under the
+  [shared loop rules](../SKILL.md#shared-loop-rules), hold either `APPROVE` or
+  `REQUEST_CHANGES` when `overall_explanation` or session evidence shows incomplete inspection.
+  Preserve its findings. A held vote earns no `approved_on_head` credit and prevents
+  `REVIEWED (read-only)` and `CONVERGED`. Complete recovery before finishing review-only,
+  tallying approval, or sending a `parallel` rebuttal or crediting its reply. A verified blocker on
+  `C` can still advance a run with edit authority to repair for `C+1`.
 - **Actuating panel:** apply its
   [panel recovery rule](../SKILL.md#actuating-panel), which holds any vote
   while required inspection evidence is missing.
 
-In both, the same seat covers the omission through a read-only follow-up on
-its original verdict key and reassesses its whole verdict. If required
-inspection is still incomplete after recovery, the run stops as
-`HALTED (blocked)`. Incomplete inspection alone never removes a seat from
-quorum.
+While `C` remains under review, the same seat covers the omission
+through a read-only follow-up on its original verdict key and reassesses its whole verdict.
+If required inspection is still incomplete after recovery, stop as `HALTED (blocked)`.
+Incomplete inspection alone never removes a seat from quorum.
+
+If a standalone edit pass commits `C+1`, skip the follow-up on superseded `C`.
+Review a held author as a normal pending seat on `C+1`, without author-implied approval.
 
 ## Caller-governed panel composition
 

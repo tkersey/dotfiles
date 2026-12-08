@@ -365,13 +365,14 @@ These assessments neither spend a rebuttal nor grant or withdraw whole-head appr
   response matching the bound convention (with verdict consistent with findings)
   and no blocking `denied_actions`. Classify
   unusable output under [transport failures](references/transports.md#failure-classification).
-- **Complete inspection:** in standalone runs, review-only included, hold any
-  returned `APPROVE` whose `overall_explanation` or session evidence shows
-  incomplete inspection of the required scope: never add it to
-  `approved_on_head` or report it as a completed review. Unless the commit
-  path moved the head, give that seat the same-key read-only follow-up of the
-  [panel recovery rule](#actuating-panel) to cover the omission and reassess
-  its whole verdict. If inspection is still incomplete, stop as
+- **Complete inspection:** in standalone runs, review-only included, hold any `APPROVE` or
+  `REQUEST_CHANGES` whose `overall_explanation` or session evidence shows incomplete inspection of the required scope.
+  Preserve its findings. While the vote is held, never add the seat to `approved_on_head`
+  or report `REVIEWED (read-only)` or `CONVERGED`.
+  Unless the commit path moved the head or a verified blocker on `C` advances the run to repair for `C+1`,
+  give that seat a same-key read-only follow-up per the [panel recovery rule](#actuating-panel).
+  Have it cover the omission and reassess its whole verdict before finishing review-only,
+  tallying approval, or sending a `parallel` rebuttal or crediting its reply. If inspection is still incomplete, stop as
   `HALTED (blocked)`. Incomplete inspection alone never removes a seat from quorum.
 - **One review verdict per seat per verdict key.** On an unchanged key,
   contact a seat again only for an action authorized by the bound
@@ -403,8 +404,8 @@ These assessments neither spend a rebuttal nor grant or withdraw whole-head appr
      pending on the successor. Writer output is evidence for adjudication and
      consumes no review verdict. For standalone convergence, initialize
      `approved_on_head = {author}` if the author reports zero remaining blockers
-     and no inspection hold applies. Otherwise start with no approvals and
-     record the author's `REQUEST_CHANGES` on `C+1` for any open blockers.
+     and no inspection hold applies. Otherwise start with no approvals. Keep a held author pending for review
+     on `C+1`. For an unheld author, record `REQUEST_CHANGES` on `C+1` for any open blockers.
 - **Standalone declined edit:** a seat has declined a blocker once it had edit access and
   left it unresolved, whether the blocker was handed to it or its own.
   Retain the blockers and use [writer assignments](#writer-assignments) for
@@ -461,7 +462,7 @@ runs.
    verified defects from false positives and policy preferences. Stop if converged.
 5. **Rebut.** Never silently overrule an objecting seat. If no verified blocker
    remains but a seat still holds `REQUEST_CHANGES`, send it at most one
-   evidence-backed rebuttal query on unchanged `C`. An explicit `APPROVE`
+   evidence-backed rebuttal query on unchanged `C`. An explicit, unheld `APPROVE`
    adds it to `approved_on_head`. If it maintains the objection, answers
    ambiguously, or becomes `unavailable` after fallback resolution, preserve
    the objection and stop as `STOPPED (oscillation / policy-split)`.

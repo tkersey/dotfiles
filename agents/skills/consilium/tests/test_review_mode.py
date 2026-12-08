@@ -165,21 +165,31 @@ class ConsiliumReviewModeTests(unittest.TestCase):
         self.assertIn("[review-rubric.md](review-rubric.md)", transports)
         self.assertIn('plain `codex exec` with `- <"$prompt"`', transports)
 
-    # F1: only a substitution changes a verdict key.
-    def test_only_substitution_changes_a_verdict_key(self) -> None:
+    def test_verdict_key_changes_with_common_bytes_or_seat_substitution(self) -> None:
         freezing = normalize(section(read(REVIEW_MODE), "## Freezing the common premise"))
         self.assertIn(
-            "Only a seat substitution changes a verdict key, and only for the substituted seat",
+            "Any change to the frozen common bytes (head, guidance, focus, output convention, "
+            "required proof, or observation reference) changes every seat's verdict key "
+            "and invalidates every dependent vote.",
             freezing,
         )
-        preserved = freezing.split("Only a seat substitution changes a verdict key", 1)[1]
-        for unchanged in ("availability changes", "retries", "late results", "eligible rejoins"):
+        self.assertIn("Each seat may review afresh on its new key and use one rebuttal if its mode permits", freezing)
+        stable = (
+            "While the frozen common bytes remain unchanged, only a seat substitution changes "
+            "a verdict key, and only for the substituted seat."
+        )
+        self.assertIn(stable, freezing)
+        preserved = freezing.split(stable, 1)[1]
+        for unchanged in (
+            "availability changes", "retries and fresh sessions of the same assignment",
+            "late results", "eligible rejoins",
+        ):
             self.assertIn(unchanged, preserved, f"{unchanged} must keep every verdict key")
         self.assertIn(
             "leave both the frozen common bytes and every seat's verdict key intact",
             preserved,
         )
-        self.assertIn("the one-rebuttal limit survive", preserved)
+        self.assertIn("prior votes, recovery evidence, and the one-rebuttal limit survive", preserved)
         self.assertNotIn("change only the affected seat's verdict key", freezing)
         self.assertNotRegex(
             freezing, r"late results,? and substitutions",
@@ -272,11 +282,14 @@ class ConsiliumReviewModeTests(unittest.TestCase):
         hold = normalize(bullet(shared, "Complete inspection:"))
         for clause in (
             "in standalone runs, review-only included",
-            "hold any returned `APPROVE` whose `overall_explanation` or session evidence "
+            "hold any `APPROVE` or `REQUEST_CHANGES` whose `overall_explanation` or session evidence "
             "shows incomplete inspection of the required scope",
-            "never add it to `approved_on_head` or report it as a completed review",
-            "same-key read-only follow-up",
-            "reassess its whole verdict",
+            "Preserve its findings. While the vote is held, never add the seat to `approved_on_head` or report "
+            "`REVIEWED (read-only)` or `CONVERGED`.",
+            "Unless the commit path moved the head or a verified blocker on `C` advances the run "
+            "to repair for `C+1`, give that seat a same-key read-only follow-up",
+            "cover the omission and reassess its whole verdict before finishing review-only, "
+            "tallying approval, or sending a `parallel` rebuttal or crediting its reply",
             "If inspection is still incomplete, stop as `HALTED (blocked)`",
             "Incomplete inspection alone never removes a seat from quorum",
         ):
@@ -288,18 +301,26 @@ class ConsiliumReviewModeTests(unittest.TestCase):
         parallel = normalize(section(skill, "## Mode 1: `parallel` (default)"))
         self.assertIn("Add each `APPROVE` not held for inspection to `approved_on_head`", parallel)
         self.assertNotIn("Add each `APPROVE` to `approved_on_head`", parallel)
+        rebut = parallel.split("5. **Rebut.**", 1)[1].split("6. **Write.**", 1)[0]
+        self.assertIn("An explicit, unheld `APPROVE` adds it to `approved_on_head`", rebut)
         serial = normalize(section(skill, "## Mode 2: `serial` (opt-in)"))
         self.assertIn("**Clean + unheld `APPROVE`:** add `S` to `approved_on_head`", serial)
         self.assertNotIn("**Clean + `APPROVE`:**", serial)
 
     def test_review_mode_and_rubric_support_the_inspection_hold(self) -> None:
         review_mode = read(REVIEW_MODE)
-        inspection = normalize(section(review_mode, "## Complete inspection"))
+        body = section(review_mode, "## Complete inspection")
+        inspection = normalize(body)
         self.assertIn("This applies to every mode, not only to caller-governed panels", inspection)
-        self.assertIn("**Standalone runs (review-only, `parallel`, and `serial`):**", inspection)
-        self.assertIn("(../SKILL.md#shared-loop-rules)", inspection)
-        self.assertIn("(../SKILL.md#actuating-panel)", inspection)
-        self.assertIn("`HALTED (blocked)`", inspection)
+        standalone = normalize(bullet(body, "Standalone runs (review-only, `parallel`, and `serial`):"))
+        self.assertIn("(../SKILL.md#shared-loop-rules)", standalone)
+        self.assertIn("hold either `APPROVE` or `REQUEST_CHANGES`", standalone)
+        self.assertIn("`overall_explanation` or session evidence shows incomplete inspection", standalone)
+        panel = normalize(bullet(body, "Actuating panel:"))
+        self.assertIn("(../SKILL.md#actuating-panel)", panel)
+        self.assertIn("holds any vote while required inspection evidence is missing", panel)
+        self.assertIn("read-only follow-up on its original verdict key and reassesses its whole verdict", inspection)
+        self.assertIn("If required inspection is still incomplete after recovery, stop as `HALTED (blocked)`", inspection)
         self.assertNotIn(
             "Complete inspection",
             section(review_mode, "## Caller-governed panel composition"),
@@ -312,6 +333,19 @@ class ConsiliumReviewModeTests(unittest.TestCase):
         )
         self.assertIn("its credit may be withheld until that inspection is completed", rubric)
         self.assertIn("Never fabricate a code finding for unavailable validation", rubric)
+
+    def test_standalone_commit_skips_inspection_recovery_on_superseded_head(self) -> None:
+        inspection = normalize(section(read(REVIEW_MODE), "## Complete inspection"))
+        self.assertIn(
+            "If a standalone edit pass commits `C+1`, skip the follow-up on superseded `C`.",
+            inspection,
+        )
+        self.assertIn(
+            "Review a held author as a normal pending seat on `C+1`, without author-implied approval.",
+            inspection,
+        )
+        commit = normalize(bullet(section(read(SKILL_MD), "## Shared loop rules"), "Commit path"))
+        self.assertIn("Keep a held author pending for review on `C+1`", commit)
 
     # F4: no native diff-review transport inside Consilium.
     def test_transports_forbid_native_diff_review(self) -> None:
