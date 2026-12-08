@@ -90,12 +90,11 @@ Establish these before Round 1:
    voting seats externally as fresh CLI sessions. Pin explicit `model` and `effort` for every
    external seat before dispatch, and verify the reported model in each seat's output or
    transcript (also labelling any disk default as configured rather than requested).
-5. **Edit-round cap:** default **`3` edit commits** (caller-configurable).
-6. **Required validation:** the exact test/lint/build/structural commands that must pass on each
+5. **Required validation:** the exact test/lint/build/structural commands that must pass on each
    commit before reviewers inspect it. When a document-only repository has no test suite, use a
    deterministic structural check (encoding, balanced fences, table column counts, local and
    anchor link targets with no network).
-7. **Review guidance:** by default, inline the exact UTF-8 bytes of Consilium's amalgamated
+6. **Review guidance:** by default, inline the exact UTF-8 bytes of Consilium's amalgamated
    [review rubric](references/review-rubric.md) into every whole-head voting pass prompt (initial
    reviews, inspection follow-ups, rebuttals, and standalone edit-capable voting passes, in both
    standalone runs and caller-invoked [review mode](references/review-mode.md)), appending any
@@ -234,7 +233,6 @@ the recovery rule above. No vote discharges an open liability.
 
 | Open liabilities | Repair capacity | Active seat votes | Action |
 | --- | --- | --- | --- |
-| yes | cap reached | any | STOPPED (round-cap) |
 | yes | eligible writer | any | Assign repair |
 | yes | edit access held | any | HALTED (blocked) |
 | yes | writers exhausted | any | STOPPED (oscillation / policy-split) |
@@ -362,7 +360,10 @@ These assessments neither spend a rebuttal nor grant or withdraw whole-head appr
   [availability rules](#availability-and-degraded-quorum), retain its partial findings and hold on
   its original reviewer key for possible rejoin, and evaluate completion and convergence against
   the remaining `active_seats` (preserving degraded-quorum and fallback convergence when no
-  verified blocker is open; incomplete inspection alone never removes a seat from quorum). Unless
+  verified blocker is open, subject to the unavailable-objector rule during rebuttal—an objector
+  that drops during rebuttal inspection recovery before an explicit, unheld `APPROVE` is credited
+  still stops as `STOPPED (oscillation / policy-split)`; incomplete inspection alone never removes
+  a seat from quorum). Unless
   the commit path moved the head or a verified blocker on `C` advances an edit-authorized run to
   repair for `C+1`, give that active seat a caller-neutral same-key read-only follow-up (no
   Actuating `review-credit-admission` dependency): deliver the frozen premise unchanged, name the
@@ -384,21 +385,21 @@ These assessments neither spend a rebuttal nor grant or withdraw whole-head appr
   verdicts, restore `C`, and rerun the round once; a second breach is `HALTED (blocked)`.
 - **Oscillation check:** before dispatching a writer and before committing an edit, check whether
   it would revert or re-flip a clause or design already altered in an earlier round of this
-  campaign. If so, restore `C` and stop as `STOPPED (oscillation / policy-split)` rather than
-  running to the round cap.
+  campaign. If so, restore `C` and stop as `STOPPED (oscillation / policy-split)`.
 - **Commit path** (every edit pass, once its process has exited):
-  1. Discard or repair out-of-scope changes. If that fails or the edit-round cap leaves no room,
-     restore `C` and stop as `HALTED (blocked)`. Apply the oscillation check.
+  1. Discard or repair out-of-scope changes. If that fails, restore `C` and stop as
+     `HALTED (blocked)`. Apply the oscillation check.
   2. Run required validation. On failure the same seat may repair once within scope and repeat the
      checks. If validation still fails or no repair is made, restore `C` and stop as
      `HALTED (validation-failed)`.
   3. Commit `C+1` with round and author-model attribution, carrying forward open findings. For an
      [Actuating panel](#actuating-panel), every seat starts pending on the successor; writer
      output is evidence for adjudication and consumes no review verdict. For standalone
-     convergence, initialize `approved_on_head = {author}` if the author reports zero remaining
-     blockers and no inspection hold applies; otherwise start with no approvals. Keep a held
-     author pending for review on `C+1`, and for an unheld author record `REQUEST_CHANGES` on
-     `C+1` for any open blockers.
+     convergence, initialize `approved_on_head = {author}` only if the author reports zero
+     remaining blockers, no inspection hold applies, and step 1 left the author's tree unchanged;
+     otherwise start with no approvals. Keep a held author—or an author whose tree step 1
+     modified—pending for review on `C+1`, and for an unheld author on an unchanged tree record
+     `REQUEST_CHANGES` on `C+1` for any open blockers.
 - **Standalone declined edit:** a seat has declined a blocker once it had edit access and
   left it unresolved, whether the blocker was handed to it or its own.
   Retain the blockers and use [writer assignments](#writer-assignments) for
@@ -406,7 +407,7 @@ These assessments neither spend a rebuttal nor grant or withdraw whole-head appr
 
 ## Writer assignments
 
-Below the edit cap, form pairs of an active reviewer binding and an open finding
+Form pairs of an active reviewer binding and an open finding
 it has not declined. A decline belongs to the binding that actually received
 edit access for that finding. For each remaining pair, verify that the edit
 transport can perform the assignment with its required inputs and permissions.
@@ -426,7 +427,7 @@ retry that cannot finish, the shared commit path stops as `HALTED (validation-fa
 Assign only verified pairs to the chosen writer. If edit access is held, report
 `HALTED (blocked)` with the outstanding finding and missing capability. Resume
 when that condition changes. If writers are exhausted, report
-`STOPPED (oscillation / policy-split)`. The edit cap and oscillation rules still
+`STOPPED (oscillation / policy-split)`. The oscillation rules still
 apply. A permitted validation retry remains restricted to its original writer.
 
 ## Review-only run
@@ -460,8 +461,7 @@ runs.
    ambiguously, or becomes `unavailable` after fallback resolution, preserve
    the objection and stop as `STOPPED (oscillation / policy-split)`.
    Recheck convergence after the rebuttals.
-6. **Write.** With verified blockers open, stop as `STOPPED (round-cap)` if the
-   edit-round cap is reached. Otherwise apply the oscillation check and rotate
+6. **Write.** With verified blockers open, apply the oscillation check and rotate
    among the [eligible writer assignments](#writer-assignments), preferring a
    reviewer other than `C`'s author. Give the **single writer** the explicit
    in-scope edit grant and its assigned blockers on `C`, and label any
@@ -474,26 +474,23 @@ runs.
 For standalone convergence, one seat at a time reviews and may edit directly.
 An [Actuating panel](#actuating-panel) serializes the read-only review step instead.
 1. **Admit `C`** as in `parallel` step 1.
-2. **Pick `S`.** At the cap, stop immediately as `STOPPED (round-cap)` for
-   any open verified or author-reported `BLOCKING` finding or existing
-   `REQUEST_CHANGES` on `C`. Below the cap, the declined-edit rule picks the
-   writer for an open blocker. Otherwise stop if converged or pick the next
-   active seat missing a current-key verdict, round-robin.
+2. **Pick `S`.** With an open blocker, the declined-edit rule picks the writer.
+   Otherwise stop if converged or pick the next active seat missing a
+   current-key verdict, round-robin.
 3. **Dispatch `S`.** Grant worktree-confined write access and the
    [explicit in-scope edit grant](references/review-mode.md#review-guidance-and-overrides)
-   only below the edit cap with a verified edit boundary. Include prior round
-   summaries, open blockers and flagged tradeoffs. The seat edits **only for
-   substantive issues** or leaves the tree clean. When collecting a missing
-   review, use read-only access if the edit role is held or the cap is reached.
+   with a verified edit boundary. Include prior round summaries, open blockers
+   and flagged tradeoffs. The seat edits **only for substantive issues** or
+   leaves the tree clean. When collecting a missing review, use read-only access
+   if the edit role is held.
 4. **Admit the pass** once `S`'s process has exited:
    - **Clean + unheld `APPROVE`:** add `S` to `approved_on_head`; stop if converged.
    - **Modified files:** take the commit path and continue from step 1 on
      `C+1` (after a read-only pass this is a read-only breach instead).
    - **Clean + `REQUEST_CHANGES`:** do **not** add `S` to `approved_on_head`.
-     At the cap, stop as `STOPPED (round-cap)`. A read-only objection
-     carries its blockers forward without recording a decline. If `S` had
-     edit access, apply the declined-edit rule. Select any next repair through
-     [writer assignments](#writer-assignments).
+     A read-only objection carries its blockers forward without recording a
+     decline. If `S` had edit access, apply the declined-edit rule. Select any
+     next repair through [writer assignments](#writer-assignments).
 
 ## Availability and degraded quorum
 
@@ -529,12 +526,12 @@ Always end in one explicit status:
 - `CONVERGED (degraded quorum K/N)` — `K >= 2` active seats converged; name the
   `N - K` unavailable seat(s) and reason. Never report it as `N/N` consensus.
 - `REVIEWED (read-only)` — review-only run completed with no edits.
-- `STOPPED (round-cap)` — cap reached first. List the open blockers under the
-  bound policy, including every outstanding Review Fold liability for an
-  Actuating panel. Preserve its source and original finding label when present.
 - `STOPPED (oscillation / policy-split)` — an edit would revert or re-flip an
-  earlier round, a seat maintained a contested blocker, or every eligible seat
-  declined an open blocker; present concise Option A vs Option B choices.
+  earlier round, a seat maintained a contested blocker, an objector became
+  unavailable during rebuttal, an established binding defect lacked majority
+  support, or every eligible seat declined an open blocker; list the open
+  blockers (including any outstanding Review Fold liabilities with source and
+  original label) and present concise Option A vs Option B choices.
 - `HALTED (insufficient quorum | validation-failed | blocked)` — report the
   exact blocker, last validated SHA, completed verdicts, and resume step.
 

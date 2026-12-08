@@ -54,7 +54,7 @@ for the exact final head, with every active seat accounted for, adequate review
 evidence, and no unresolved accepted liability. Report any degraded quorum and
 its cause. Changed heads, instructions, or required proof invalidate dependent
 votes. `REVIEWED (read-only)`, `STOPPED`, and `HALTED` leave closeout
-incomplete. Never restart a capped campaign or switch to standard review to
+incomplete. Never restart a stopped campaign or switch to standard review to
 clear a stop. Actuating's [closure](references/closure.md) and Ship/provider
 readback still govern completion.
 

@@ -247,6 +247,16 @@ class ConsiliumReviewModeTests(unittest.TestCase):
         self.assertIn("only a standalone convergence run gives that grant", edit_passes)
         self.assertIn("outside the frozen common bytes", edit_passes)
         self.assertIn("report only the blockers still unresolved", edit_passes)
+        self.assertIn(
+            "when a caller override replaces the default rubric, include post-edit reporting in "
+            "the replacement or the edit-grant addendum as well",
+            edit_passes,
+        )
+        self.assertIn(
+            "only when the author reports zero remaining blockers, no inspection hold applies, "
+            "and Commit step 1 left the author's tree unchanged",
+            edit_passes,
+        )
         self.assertIn("Every other voting pass carries no edit grant and stays strictly read-only", edit_passes)
         read_only = edit_passes.split("stays strictly read-only", 1)[1]
         for mode in (
@@ -262,16 +272,24 @@ class ConsiliumReviewModeTests(unittest.TestCase):
         serial = normalize(section(skill, "## Mode 2: `serial` (opt-in)"))
         self.assertIn(
             "[explicit in-scope edit grant](references/review-mode.md#review-guidance-and-overrides) "
-            "only below the edit cap with a verified edit boundary",
+            "with a verified edit boundary",
             serial,
         )
-        self.assertIn("use read-only access if the edit role is held or the cap is reached", serial)
+        self.assertIn("use read-only access if the edit role is held", serial)
         self.assertIn(
             "Give the **single writer** the explicit in-scope edit grant",
             normalize(section(skill, "## Mode 1: `parallel` (default)")),
         )
         shared = normalize(section(skill, "## Shared loop rules"))
-        self.assertIn("if the author reports zero remaining blockers and no inspection hold applies", shared)
+        self.assertIn(
+            "only if the author reports zero remaining blockers, no inspection hold applies, "
+            "and step 1 left the author's tree unchanged",
+            shared,
+        )
+        self.assertIn(
+            "Keep a held author—or an author whose tree step 1 modified—pending for review on `C+1`",
+            shared,
+        )
         self.assertIn("Review assignments are read-only.", normalize(section(skill, "## Actuating panel")))
         self.assertIn("in parallel read-only", normalize(section(skill, "## Review-only run")))
 
@@ -290,8 +308,10 @@ class ConsiliumReviewModeTests(unittest.TestCase):
             "[availability rules](#availability-and-degraded-quorum), retain its partial findings and "
             "hold on its original reviewer key for possible rejoin, and evaluate completion and "
             "convergence against the remaining `active_seats` (preserving degraded-quorum and fallback "
-            "convergence when no verified blocker is open; incomplete inspection alone never removes a "
-            "seat from quorum).",
+            "convergence when no verified blocker is open, subject to the unavailable-objector rule "
+            "during rebuttal—an objector that drops during rebuttal inspection recovery before an "
+            "explicit, unheld `APPROVE` is credited still stops as `STOPPED (oscillation / policy-split)`; "
+            "incomplete inspection alone never removes a seat from quorum).",
             "Unless the commit path moved the head or a verified blocker on `C` advances an "
             "edit-authorized run to repair for `C+1`, give that active seat a caller-neutral same-key "
             "read-only follow-up (no Actuating `review-credit-admission` dependency)",
@@ -325,25 +345,21 @@ class ConsiliumReviewModeTests(unittest.TestCase):
         standalone = normalize(bullet(body, "Standalone runs (review-only, `parallel`, and `serial`):"))
         for clause in (
             "(../SKILL.md#shared-loop-rules)",
-            "hold either `APPROVE` or `REQUEST_CHANGES`",
-            "`overall_explanation` or session evidence shows incomplete inspection",
-            "While any seat in `active_seats` has a held vote, never report `REVIEWED (read-only)` or `CONVERGED`.",
-            "caller-neutral read-only follow-up on its original verdict key (with no Actuating "
-            "`review-credit-admission` dependency)",
-            "delivering the frozen premise unchanged, naming the omission separately",
-            "inspects the omission and reassesses its whole verdict",
-            "If a held seat becomes `unavailable` or is substituted via "
-            "[availability rules](../SKILL.md#availability-and-degraded-quorum), retain its partial "
-            "findings and hold on its original reviewer key for possible rejoin, and evaluate "
-            "completion and convergence against the remaining `active_seats` (preserving "
-            "degraded-quorum and fallback convergence when no verified blocker is open).",
+            "Hold either `APPROVE` or `REQUEST_CHANGES` on incomplete inspection",
+            "block `REVIEWED (read-only)` and `CONVERGED` while any seat in `active_seats` is held",
+            "caller-neutral same-key read-only follow-up (no Actuating `review-credit-admission` dependency)",
+            "if a held seat becomes `unavailable` or is substituted via "
+            "[availability rules](../SKILL.md#availability-and-degraded-quorum), keep its findings "
+            "and hold on its original reviewer key for rejoin and evaluate completion/convergence "
+            "against `active_seats`—**subject to the unavailable-objector rule during rebuttal**",
+            "still stops as `STOPPED (oscillation / policy-split)`",
         ):
             self.assertIn(clause, standalone, f"review-mode standalone inspection hold lost: {clause}")
         panel = normalize(bullet(body, "Actuating panel:"))
         self.assertIn("(../SKILL.md#actuating-panel)", panel)
         self.assertIn("holds any vote while required inspection evidence is missing", panel)
         self.assertIn(
-            "If an active seat's required inspection remains incomplete after recovery, stop as `HALTED (blocked)`",
+            "an active seat whose required inspection remains incomplete after recovery stops as `HALTED (blocked)`",
             inspection,
         )
         self.assertNotIn(
@@ -362,24 +378,23 @@ class ConsiliumReviewModeTests(unittest.TestCase):
     def test_standalone_commit_skips_inspection_recovery_on_superseded_head(self) -> None:
         inspection = normalize(section(read(REVIEW_MODE), "## Complete inspection"))
         self.assertIn(
-            "If a standalone edit pass commits `C+1`, skip the follow-up on superseded `C`.",
-            inspection,
-        )
-        self.assertIn(
-            "Review a held author as a normal pending seat on `C+1`, without author-implied approval.",
+            "If a standalone edit pass commits `C+1`, skip the follow-up on superseded `C` "
+            "and review a held author as a normal pending seat on `C+1` without author-implied approval.",
             inspection,
         )
         commit = normalize(bullet(section(read(SKILL_MD), "## Shared loop rules"), "Commit path"))
-        self.assertIn("Keep a held author pending for review on `C+1`", commit)
+        self.assertIn("Keep a held author—or an author whose tree step 1 modified—pending for review on `C+1`", commit)
 
-    # F4: no native diff-review transport inside Consilium.
+    # F4 / R4-3: no native diff-review transport inside Consilium.
     def test_transports_forbid_native_diff_review(self) -> None:
         transports = normalize(read(TRANSPORTS))
         self.assertIn("Dispatch every Codex voting pass", transports)
         self.assertIn("where `review_model` is inert", transports)
         self.assertIn("Do **not** use `codex exec review --base` in Consilium", transports)
-        self.assertIn("it cannot deliver the frozen common premise", transports)
-        for required in ("guidance bytes", "verdict/severity convention", "publication observation"):
+        self.assertIn("forbids custom or wrapper instructions alongside `--base`", transports)
+        self.assertIn("`developer_instructions` overlays keep Codex's built-in review rubric", transports)
+        self.assertIn("fixed `ExitedReviewMode` result format", transports)
+        for required in ("exclusive cross-seat guidance bytes", "bound verdict/severity convention"):
             self.assertIn(required, transports.split("Do **not** use `codex exec review --base`", 1)[1])
         self.assertNotRegex(transports, r"pin `review_model`")
         self.assertNotIn("overrides to native `$cas` diff review", transports)
@@ -555,6 +570,20 @@ class ConsiliumReviewModeTests(unittest.TestCase):
         self.assertIn(
             "`git merge-base --is-ancestor <base_sha> <head_sha>`",
             normalize(section(read(SKILL_MD), "## Freeze kickoff parameters")),
+        )
+
+    def test_no_fixed_edit_round_cap(self) -> None:
+        skill = read(SKILL_MD)
+        review_mode = read(REVIEW_MODE)
+        for forbidden in ("STOPPED (round-cap)", "Edit-round cap", "edit-round cap", "below the edit cap", "cap reached"):
+            self.assertNotIn(forbidden, skill, f"removed cap wording remained in SKILL.md: {forbidden}")
+        for forbidden in ("STOPPED (round-cap)", "edit-round-cap", "below the edit cap", "capped campaign"):
+            self.assertNotIn(forbidden, review_mode, f"removed cap wording remained in review-mode.md: {forbidden}")
+        self.assertIn(
+            "Convergence has no fixed edit-round cap; it runs until there are no open findings "
+            "(`CONVERGED`), no agreement on findings (`STOPPED (oscillation / policy-split)`), "
+            "or a concrete blocker (`HALTED`).",
+            normalize(review_mode),
         )
 
 

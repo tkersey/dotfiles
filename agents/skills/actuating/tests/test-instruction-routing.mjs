@@ -120,7 +120,6 @@ function checkPanelDecisions(source) {
   const decisions = rows.slice(2);
   const reached = new Set();
   const repairs = {
-    'cap reached': 'STOPPED (round-cap)',
     'eligible writer': 'Assign repair',
     'edit access held': 'HALTED (blocked)',
     'writers exhausted': 'STOPPED (oscillation / policy-split)'
@@ -305,7 +304,9 @@ function check(src) {
     assert.equal(hash(section(review, heading)), digest, heading);
   // Pin the authorized construction-return routing and screen-hold basis; the epoch,
   // supersession, and convergence sections stay hash-protected in test-composition-contract.sh.
-  assert.equal(blob(src['review-closeout.md']), '1b6deb126b3b863980af04652ad726ba539044d6');
+  assert(!src[panelPath].includes('STOPPED (round-cap)') && !src[panelPath].includes('Edit-round cap'),
+    'Consilium must converge until no findings or no agreement on findings without an edit-round cap');
+  assert.equal(blob(src['review-closeout.md']), '3c112b1c2de7128fc98268c2f834a2c3ff5e3e7f');
   assert.equal(blob(src['references/review-contract.json']), '6f9ebe48983fee392fc008e5ef1b2b01475135e1');
   for (const route of ['(construction.md#construction-rules)',
     '(construction.md#simulation-first-correctness)',
