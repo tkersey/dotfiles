@@ -1,20 +1,28 @@
 # Consilium Review Mode
 
 How a caller invokes Consilium for cross-model review, and how Consilium
-delivers and overrides its default review guidance across every voting seat.
-Any caller may run standalone review mode. Consilium's only checked-in
-caller-governed panel is bound to
+delivers and overrides its default review guidance on whole-head voting passes.
+Any caller may run standalone review mode when the user explicitly selects
+Consilium (never as an implicit default hard-wired by another workflow or
+skill). Consilium's only checked-in caller-governed panel is bound to
 [Actuating closeout](../../actuating/review-closeout.md#consilium-review).
 
-Every Consilium voting seat uses Consilium's amalgamated
-[review rubric](review-rubric.md) by default—in both standalone runs and
-caller-invoked review mode—unless the caller supplies replacement review
-guidance at kickoff.
+Every Consilium whole-head voting pass (initial reviews, inspection follow-ups,
+rebuttals, and standalone edit-capable voting passes) uses Consilium's
+amalgamated [review rubric](review-rubric.md) by default—in both standalone runs
+and caller-invoked review mode—unless the caller supplies replacement review
+guidance at kickoff. Non-verdict assignments sent to voting seats—such as
+[finding cross-review](../SKILL.md#actuating-finding-cross-review) ballots and
+[Actuating panel](../SKILL.md#actuating-panel) writer passes—use their own
+assignment-specific instructions and response formats instead of the whole-head
+rubric.
 
 ## When to invoke review mode
 
-Use review mode when a caller explicitly selects Consilium to audit one frozen
-Git commit (`base_sha..C` or `whole-file`) across distinct model families:
+Use review mode only when the user explicitly selects Consilium—directly or via
+an explicitly user-selected caller option (such as Actuating's
+`with consilium`)—to audit one frozen Git commit (`base_sha..C` or `whole-file`)
+across distinct model families:
 
 - **Standalone review or convergence (any caller):** Consilium runs its full
   [review-only](../SKILL.md#review-only-run), [`parallel`](../SKILL.md#mode-1-parallel-default),
@@ -29,15 +37,20 @@ Git commit (`base_sha..C` or `whole-file`) across distinct model families:
 - **Caller-governed panel (currently Actuating closeout only):** Consilium
   owns cross-family seat resolution, isolated read-only whole-head voting,
   incomplete-inspection recovery, per-finding cross-review ballots, single
-  rebuttals, and rotating writer passes (when edit-authorized). Actuating owns
-  review-entry proof, Review Fold finding admission, construction assignments,
-  Ship publication, and closure. These panel rules are
+  rebuttals, and rotating writer passes (when edit-authorized). Actuating drives
+  closeout coordination—owning review-entry proof, construction assignments, and
+  closure while obtaining [Review Fold](../../review-fold/SKILL.md) finding
+  admission and [Ship](../../ship/SKILL.md) publication/observation so Review
+  Fold's admission authority and Ship's publication/observation authority remain
+  intact. These panel rules are
   [bound to Actuating closeout](#caller-governed-panel-composition); no other
   caller inherits them.
 
 Explicit-only authority still governs: review mode activates only on explicit
-caller or user selection of Consilium, edit passes require explicit convergence
-or edit authority, and Consilium never pushes or merges.
+user selection of Consilium (directly or through an explicitly user-selected
+caller option, never an implicit default hard-wired by another workflow or
+skill), edit passes require explicit convergence or edit authority, and
+Consilium never pushes or merges.
 
 ## Kickoff inputs
 
@@ -62,27 +75,32 @@ Supply and freeze these inputs before Round 1 (see
    `xhigh`/`high`).
 4. **Review guidance:** default [review-rubric.md](review-rubric.md) (with
    optional appended focus) or a caller-supplied replacement prompt and bound
-   output convention.
+   whole-head output convention for whole-head voting passes.
 
 ## Review guidance and overrides
 
-Give every voting seat the exact same substantive instructions on a given head:
+On whole-head voting passes (initial reviews, inspection follow-ups, rebuttals,
+and standalone edit-capable voting passes), give every voting seat the exact
+same substantive review instructions on a given head. Non-verdict assignments
+sent to voting seats—such as finding cross-review ballots and Actuating panel
+writer passes—use their own assignment-specific instructions and response
+formats instead of the whole-head rubric:
 
 - **Default guidance:** inline the exact UTF-8 bytes of Consilium's amalgamated
-  [review rubric](review-rubric.md) unchanged into every voting seat's prompt.
-  It combines standard defect review, repository rule attribution, and all five
-  analytical angles (soundness-skeptic, footgun, invariant, complexity/semantic
-  authority, and fresh-eyes blunder avoidance) into one pass that is read-only
-  unless its dispatch explicitly grants edit authority (see standalone edit
-  passes below). Append any caller-requested focus separately without altering
-  the rubric bytes.
-  Decode responses against the rubric's native JSON schema (`findings[]` with
+  [review rubric](review-rubric.md) unchanged into every whole-head voting pass
+  prompt. It combines standard defect review, repository rule attribution, and
+  all five analytical angles (soundness-skeptic, footgun, invariant,
+  complexity/semantic authority, and fresh-eyes blunder avoidance) into one pass
+  that is read-only unless its dispatch explicitly grants edit authority (see
+  standalone edit passes below). Append any caller-requested focus separately
+  without altering the rubric bytes. Decode whole-head voting responses against
+  the rubric's native JSON schema (`findings[]` with
   `severity: "BLOCKING" | "NON-BLOCKING"`, `verdict: "APPROVE" | "REQUEST_CHANGES"`,
   `overall_explanation`, and `overall_confidence_score`).
 - **Caller override:** a caller may replace the default rubric with custom
-  review guidance. Supply the complete replacement instructions verbatim and
-  **bind how each seat expresses its verdict and classifies each finding before
-  dispatch**:
+  review guidance. Supply the complete replacement instructions verbatim for
+  whole-head voting passes and **bind how each seat expresses its verdict and
+  classifies each finding before dispatch**:
   - Use Consilium's labels directly (`APPROVE` / `REQUEST_CHANGES` and
     `BLOCKING` / `NON-BLOCKING`) wherever the replacement format allows them.
   - Otherwise bind an unambiguous mapping before dispatch—for example, for a
@@ -93,11 +111,12 @@ Give every voting seat the exact same substantive instructions on a given head:
   - If a caller's format cannot distinguish `APPROVE` vs. `REQUEST_CHANGES` or
     `BLOCKING` vs. `NON-BLOCKING`, surface the conflict at kickoff and ask which
     constraint to change rather than dropping required distinctions.
-- **Response validation:** accept only nonblank responses matching the bound
-  output convention with no blocking `denied_actions`. Reject malformed
-  responses, unclassified findings, and verdicts that contradict their findings
-  (`APPROVE` with a `BLOCKING` finding, or `REQUEST_CHANGES` with zero
-  `BLOCKING` findings). Silence supplies no vote.
+- **Response validation:** on whole-head voting passes, accept only nonblank
+  responses matching the bound whole-head output convention with no blocking
+  `denied_actions`. Reject malformed responses, unclassified findings, and
+  verdicts that contradict their findings (`APPROVE` with a `BLOCKING` finding,
+  or `REQUEST_CHANGES` with zero `BLOCKING` findings). Silence supplies no vote.
+  Non-verdict assignments validate against their own bound assignment formats.
 - **Standalone edit passes:** the rubric keeps a pass read-only unless its
   dispatch explicitly grants in-scope edit authority. Among voting passes,
   only a standalone convergence run gives that grant, and only to a pass
@@ -121,7 +140,7 @@ Give every voting seat the exact same substantive instructions on a given head:
 ## Freezing the common premise
 
 Before dispatching Round 1—and again for any successor head—freeze the run's
-common review input once as exact UTF-8 bytes, in standalone and
+common whole-head review input once as exact UTF-8 bytes, in standalone and
 caller-governed runs alike. Include:
 
 - review policy/mode (`consilium`), repository, `base_sha`, and `head_sha`;
@@ -136,12 +155,17 @@ caller-governed runs alike. Include:
   convention.
 
 Compute `review_context_digest` as the SHA-256 of those exact frozen common
-bytes, excluding the digest itself. Deliver the identical common bytes to every
-voting seat, keeping each seat's
+bytes, excluding the digest itself. Deliver the identical common bytes on every
+whole-head voting pass (initial reviews, inspection follow-ups, rebuttals, and
+standalone edit-capable voting passes), keeping each seat's
 [reviewer binding](../SKILL.md#freeze-kickoff-parameters)
-`(roster_slot, alternative, transport, family, model, effort)` outside the
-common prompt. Bind each actual dispatch and original result to that frozen
-context and the seat's resolved binding.
+`(roster_slot, alternative, transport, family, model, effort)` and any
+pass-specific addendum (inspection omission, rebuttal query, or standalone edit
+grant) outside the common prompt. Bind each whole-head voting dispatch and
+original result to that frozen context and the seat's resolved binding;
+non-verdict dispatches to voting seats (finding cross-review ballots and
+Actuating panel writer passes) use their own assignment inputs and response
+formats instead.
 
 Any change to the frozen common bytes (head, guidance, focus, output convention,
 required proof, or observation reference) changes every seat's verdict key and
@@ -169,38 +193,50 @@ every mode, not only to caller-governed panels:
 
 - **Standalone runs (review-only, `parallel`, and `serial`):** under the
   [shared loop rules](../SKILL.md#shared-loop-rules), hold either `APPROVE` or
-  `REQUEST_CHANGES` when `overall_explanation` or session evidence shows incomplete inspection.
-  Preserve its findings. A held vote earns no `approved_on_head` credit and prevents
-  `REVIEWED (read-only)` and `CONVERGED`. Complete recovery before finishing review-only,
-  tallying approval, or sending a `parallel` rebuttal or crediting its reply. A verified blocker on
-  `C` can still advance a run with edit authority to repair for `C+1`.
+  `REQUEST_CHANGES` when `overall_explanation` or session evidence shows
+  incomplete inspection, and preserve its findings without `approved_on_head`
+  credit. While any seat in `active_seats` has a held vote, never report
+  `REVIEWED (read-only)` or `CONVERGED`. Unless a verified blocker advances an
+  edit-authorized run or an edit pass commits `C+1`, send that active seat a
+  caller-neutral read-only follow-up on its original verdict key (with no
+  Actuating `review-credit-admission` dependency)—delivering the frozen premise
+  unchanged, naming the omission separately, and resuming its isolated session
+  or passing its own prior result to a fresh isolated session within the
+  original read boundary so it inspects the omission and reassesses its whole
+  verdict before finishing review-only, tallying approval, or sending or
+  crediting a `parallel` rebuttal. If a held seat becomes `unavailable` or is
+  substituted via [availability rules](../SKILL.md#availability-and-degraded-quorum),
+  retain its partial findings and hold on its original reviewer key for
+  possible rejoin, and evaluate completion and convergence against the
+  remaining `active_seats` (preserving degraded-quorum and fallback convergence
+  when no verified blocker is open).
 - **Actuating panel:** apply its
   [panel recovery rule](../SKILL.md#actuating-panel), which holds any vote
-  while required inspection evidence is missing.
+  while required inspection evidence is missing and layers Actuating's
+  observation recovery on top of same-key reassessment.
 
-While `C` remains under review, the same seat covers the omission
-through a read-only follow-up on its original verdict key and reassesses its whole verdict.
-If required inspection is still incomplete after recovery, stop as `HALTED (blocked)`.
-Incomplete inspection alone never removes a seat from quorum.
-
-If a standalone edit pass commits `C+1`, skip the follow-up on superseded `C`.
-Review a held author as a normal pending seat on `C+1`, without author-implied approval.
+If an active seat's required inspection remains incomplete after recovery, stop
+as `HALTED (blocked)`. Incomplete inspection alone never removes a seat from
+quorum. If a standalone edit pass commits `C+1`, skip the follow-up on
+superseded `C`. Review a held author as a normal pending seat on `C+1`, without
+author-implied approval.
 
 ## Caller-governed panel composition
 
 Consilium's checked-in governed-panel rules are bound to one caller: an
-explicitly selected
+explicitly user-selected
 [Actuating closeout with Consilium](../../actuating/review-closeout.md#consilium-review).
 [Actuating panel](../SKILL.md#actuating-panel),
 [Actuating finding cross-review](../SKILL.md#actuating-finding-cross-review),
-and the [credit boundary](../SKILL.md#invocation-and-authority) name
-Actuating's review-entry proof, Review Fold admission, construction
-assignments, and closeout credit directly. In convergence mode that panel
-uses this ownership split:
+and the [credit boundary](../SKILL.md#invocation-and-authority) bind
+Actuating's review-entry proof, construction assignments, and closeout credit
+alongside [Review Fold](../../review-fold/SKILL.md) admission and
+[Ship](../../ship/SKILL.md) publication/observation. In convergence mode that
+panel uses this ownership split:
 
 | Owner | Responsibilities |
 | --- | --- |
-| **Actuating** | Review-entry proof and applicable re-injection on each head; Review Fold finding admission (consuming panel-supported claims); construction assignments for repair; Ship publication and observation; final closure. |
+| **Actuating** | Closeout coordination: owns review-entry proof and applicable re-injection on each head, construction assignments for repair, and final closure, while obtaining Review Fold finding admission (consuming panel-supported claims under Review Fold's admission authority) and Ship publication/observation (under Ship's publication and observation authority). |
 | **Consilium** | Host toolchain and isolated worktree lifecycle; seat roster, effort, fallback, and cross-family quorum; fresh isolated read-only whole-head voting; incomplete-inspection same-seat recovery; per-finding cross-review ballots; single rebuttals; rotating writer passes and validation-gated local commits; explicit terminal status. |
 
 - **Finding cross-review:** collect every configured seat's independent

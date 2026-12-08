@@ -275,7 +275,7 @@ class ConsiliumReviewModeTests(unittest.TestCase):
         self.assertIn("Review assignments are read-only.", normalize(section(skill, "## Actuating panel")))
         self.assertIn("in parallel read-only", normalize(section(skill, "## Review-only run")))
 
-    # F3: standalone runs hold an explicitly incomplete inspection too.
+    # F3 / R3-1: standalone runs hold incomplete inspection on active seats with caller-neutral recovery.
     def test_standalone_runs_hold_incomplete_inspection(self) -> None:
         skill = read(SKILL_MD)
         shared = section(skill, "## Shared loop rules")
@@ -283,17 +283,27 @@ class ConsiliumReviewModeTests(unittest.TestCase):
         for clause in (
             "in standalone runs, review-only included",
             "hold any `APPROVE` or `REQUEST_CHANGES` whose `overall_explanation` or session evidence "
-            "shows incomplete inspection of the required scope",
-            "Preserve its findings. While the vote is held, never add the seat to `approved_on_head` or report "
-            "`REVIEWED (read-only)` or `CONVERGED`.",
-            "Unless the commit path moved the head or a verified blocker on `C` advances the run "
-            "to repair for `C+1`, give that seat a same-key read-only follow-up",
+            "shows incomplete inspection of the required scope, and preserve its findings",
+            "Never add a held vote to `approved_on_head`, and while any active seat's (`active_seats`) "
+            "vote is held, never report `REVIEWED (read-only)` or `CONVERGED`.",
+            "If a held seat becomes `unavailable` or is substituted under "
+            "[availability rules](#availability-and-degraded-quorum), retain its partial findings and "
+            "hold on its original reviewer key for possible rejoin, and evaluate completion and "
+            "convergence against the remaining `active_seats` (preserving degraded-quorum and fallback "
+            "convergence when no verified blocker is open; incomplete inspection alone never removes a "
+            "seat from quorum).",
+            "Unless the commit path moved the head or a verified blocker on `C` advances an "
+            "edit-authorized run to repair for `C+1`, give that active seat a caller-neutral same-key "
+            "read-only follow-up (no Actuating `review-credit-admission` dependency)",
+            "deliver the frozen premise unchanged, name the omission separately, resume its isolated "
+            "session when read-only context and prior observations survive or pass its own prior result "
+            "to a fresh isolated session within the original read boundary",
             "cover the omission and reassess its whole verdict before finishing review-only, "
             "tallying approval, or sending a `parallel` rebuttal or crediting its reply",
-            "If inspection is still incomplete, stop as `HALTED (blocked)`",
-            "Incomplete inspection alone never removes a seat from quorum",
+            "If an active seat's required inspection remains incomplete after recovery, stop as `HALTED (blocked)`",
         ):
             self.assertIn(clause, hold, f"standalone inspection hold lost: {clause}")
+        self.assertNotIn("(#actuating-panel)", hold)
         self.assertIn(
             "or by the shared inspection, validation, breach, and transport recovery rules",
             normalize(bullet(shared, "One review verdict per seat per verdict key.")),
@@ -313,14 +323,29 @@ class ConsiliumReviewModeTests(unittest.TestCase):
         inspection = normalize(body)
         self.assertIn("This applies to every mode, not only to caller-governed panels", inspection)
         standalone = normalize(bullet(body, "Standalone runs (review-only, `parallel`, and `serial`):"))
-        self.assertIn("(../SKILL.md#shared-loop-rules)", standalone)
-        self.assertIn("hold either `APPROVE` or `REQUEST_CHANGES`", standalone)
-        self.assertIn("`overall_explanation` or session evidence shows incomplete inspection", standalone)
+        for clause in (
+            "(../SKILL.md#shared-loop-rules)",
+            "hold either `APPROVE` or `REQUEST_CHANGES`",
+            "`overall_explanation` or session evidence shows incomplete inspection",
+            "While any seat in `active_seats` has a held vote, never report `REVIEWED (read-only)` or `CONVERGED`.",
+            "caller-neutral read-only follow-up on its original verdict key (with no Actuating "
+            "`review-credit-admission` dependency)",
+            "delivering the frozen premise unchanged, naming the omission separately",
+            "inspects the omission and reassesses its whole verdict",
+            "If a held seat becomes `unavailable` or is substituted via "
+            "[availability rules](../SKILL.md#availability-and-degraded-quorum), retain its partial "
+            "findings and hold on its original reviewer key for possible rejoin, and evaluate "
+            "completion and convergence against the remaining `active_seats` (preserving "
+            "degraded-quorum and fallback convergence when no verified blocker is open).",
+        ):
+            self.assertIn(clause, standalone, f"review-mode standalone inspection hold lost: {clause}")
         panel = normalize(bullet(body, "Actuating panel:"))
         self.assertIn("(../SKILL.md#actuating-panel)", panel)
         self.assertIn("holds any vote while required inspection evidence is missing", panel)
-        self.assertIn("read-only follow-up on its original verdict key and reassesses its whole verdict", inspection)
-        self.assertIn("If required inspection is still incomplete after recovery, stop as `HALTED (blocked)`", inspection)
+        self.assertIn(
+            "If an active seat's required inspection remains incomplete after recovery, stop as `HALTED (blocked)`",
+            inspection,
+        )
         self.assertNotIn(
             "Complete inspection",
             section(review_mode, "## Caller-governed panel composition"),
@@ -363,21 +388,128 @@ class ConsiliumReviewModeTests(unittest.TestCase):
             "the only native-review mention must be its prohibition",
         )
 
-    # F5: only voting prompts carry the frozen verdict inputs.
-    def test_only_voting_seat_prompts_carry_the_verdict_inputs(self) -> None:
-        kickoff = normalize(section(read(SKILL_MD), "## Freeze kickoff parameters"))
-        self.assertIn("Every voting seat prompt states `base_sha`", kickoff)
-        self.assertNotIn("Every seat prompt states", kickoff)
+    # F5 / R3-2: only whole-head voting pass prompts carry the rubric, frozen verdict inputs, and whole-head schema.
+    def test_only_whole_head_voting_passes_carry_rubric_and_verdict_inputs(self) -> None:
+        skill = read(SKILL_MD)
+        kickoff = normalize(section(skill, "## Freeze kickoff parameters"))
+        self.assertIn(
+            "inline the exact UTF-8 bytes of Consilium's amalgamated "
+            "[review rubric](references/review-rubric.md) into every whole-head voting pass prompt "
+            "(initial reviews, inspection follow-ups, rebuttals, and standalone edit-capable voting passes",
+            kickoff,
+        )
+        self.assertIn("Every whole-head voting pass prompt states `base_sha`", kickoff)
+        self.assertIn("Send every whole-head voting pass the same frozen inputs", kickoff)
+        self.assertIn(
+            "Non-verdict assignments sent to voting seats—such as "
+            "[finding cross-review](#actuating-finding-cross-review) ballots and "
+            "[Actuating panel](#actuating-panel) writer passes—use their own assignment-specific "
+            "instructions and response formats instead of the whole-head rubric.",
+            kickoff,
+        )
+        for overly_broad in (
+            "into every voting seat's prompt",
+            "Every voting seat prompt states",
+            "Every seat prompt states",
+        ):
+            self.assertNotIn(overly_broad, kickoff)
+        panel = normalize(section(skill, "## Actuating panel"))
+        self.assertIn("Decode whole-head voting responses only under the output convention bound at kickoff", panel)
+        shared = normalize(section(skill, "## Shared loop rules"))
+        self.assertIn(
+            "Non-verdict assignments sent to voting seats (such as finding cross-review ballots and "
+            "Actuating panel writer passes) use their own assignment-specific instructions and "
+            "response formats instead of the whole-head rubric.",
+            shared,
+        )
+        self.assertIn(
+            "for whole-head voting (initial reviews, inspection follow-ups, rebuttals, and "
+            "standalone edit-capable voting passes), every voting pass (including standalone review/edit)",
+            shared,
+        )
 
-    # F6: standalone review mode is open to any caller; the governed panel is Actuating's.
+        review_mode = read(REVIEW_MODE)
+        normalized_mode = normalize(review_mode)
+        self.assertIn(
+            "Every Consilium whole-head voting pass (initial reviews, inspection follow-ups, "
+            "rebuttals, and standalone edit-capable voting passes) uses Consilium's amalgamated "
+            "[review rubric](review-rubric.md) by default",
+            normalized_mode,
+        )
+        guidance = normalize(section(review_mode, "## Review guidance and overrides"))
+        self.assertIn("into every whole-head voting pass prompt", guidance)
+        self.assertIn("Decode whole-head voting responses against the rubric's native JSON schema", guidance)
+        self.assertIn(
+            "Non-verdict assignments sent to voting seats—such as finding cross-review ballots and "
+            "Actuating panel writer passes—use their own assignment-specific instructions and "
+            "response formats instead of the whole-head rubric",
+            guidance,
+        )
+        freezing = normalize(section(review_mode, "## Freezing the common premise"))
+        self.assertIn(
+            "Deliver the identical common bytes on every whole-head voting pass (initial reviews, "
+            "inspection follow-ups, rebuttals, and standalone edit-capable voting passes)",
+            freezing,
+        )
+        self.assertIn(
+            "non-verdict dispatches to voting seats (finding cross-review ballots and Actuating "
+            "panel writer passes) use their own assignment inputs and response formats instead.",
+            freezing,
+        )
+        for overly_broad in (
+            "into every voting seat's prompt",
+            "Every Consilium voting seat uses Consilium's amalgamated",
+            "Deliver the identical common bytes to every voting seat",
+        ):
+            self.assertNotIn(overly_broad, normalized_mode)
+
+    # R3-3: caller-invoked review mode still requires explicit user selection (no implicit workflow default).
+    def test_caller_invoked_review_mode_requires_explicit_user_selection(self) -> None:
+        authority = normalize(bullet(section(read(SKILL_MD), "## Invocation and authority"), "Explicit-only:"))
+        self.assertIn("activate only on explicit user selection of Consilium", authority)
+        self.assertIn("explicitly user-selected caller option invoking [review mode](references/review-mode.md)", authority)
+        self.assertIn("never as an implicit default hard-wired by another workflow or skill", authority)
+
+        review_mode = read(REVIEW_MODE)
+        normalized_mode = normalize(review_mode)
+        self.assertIn(
+            "Any caller may run standalone review mode when the user explicitly selects Consilium "
+            "(never as an implicit default hard-wired by another workflow or skill).",
+            normalized_mode,
+        )
+        invoke = normalize(section(review_mode, "## When to invoke review mode"))
+        self.assertIn(
+            "Use review mode only when the user explicitly selects Consilium—directly or via an "
+            "explicitly user-selected caller option",
+            invoke,
+        )
+        self.assertIn(
+            "review mode activates only on explicit user selection of Consilium (directly or through "
+            "an explicitly user-selected caller option, never an implicit default hard-wired by "
+            "another workflow or skill)",
+            invoke,
+        )
+        for weakened in ("caller or user selection", "when a caller explicitly selects Consilium"):
+            self.assertNotIn(weakened, normalized_mode)
+
+    # F6 / R3-5: standalone review mode is open to any caller; the governed panel is Actuating's
+    # while preserving Review Fold's admission authority and Ship's publication/observation authority.
     def test_governed_panel_is_bound_to_actuating_closeout(self) -> None:
         review_mode = read(REVIEW_MODE)
         normalized = normalize(review_mode)
-        self.assertIn("Any caller may run standalone review mode.", normalized)
+        self.assertIn("Any caller may run standalone review mode when the user explicitly selects Consilium", normalized)
         invoke = normalize(section(review_mode, "## When to invoke review mode"))
         self.assertIn("**Standalone review or convergence (any caller):**", invoke)
         self.assertIn("it depends on no Actuating proof, admission, or assignment rule", invoke)
         self.assertIn("**Caller-governed panel (currently Actuating closeout only):**", invoke)
+        self.assertIn(
+            "Actuating drives closeout coordination—owning review-entry proof, construction "
+            "assignments, and closure while obtaining [Review Fold](../../review-fold/SKILL.md) "
+            "finding admission and [Ship](../../ship/SKILL.md) publication/observation so Review "
+            "Fold's admission authority and Ship's publication/observation authority remain intact.",
+            invoke,
+        )
+        self.assertNotIn("Actuating owns review-entry proof, Review Fold finding admission", normalized)
         self.assertIn("no other caller inherits them", invoke)
         panel = section(review_mode, "## Caller-governed panel composition")
         composition = normalize(panel)
@@ -391,6 +523,11 @@ class ConsiliumReviewModeTests(unittest.TestCase):
             self.assertIn(link, composition, f"governed panel lost its Actuating binding: {link}")
         owners = re.findall(r"^\| \*\*([^*]+)\*\* \|", panel, flags=re.M)
         self.assertEqual(owners, ["Actuating", "Consilium"])
+        actuating_row = next(line for line in panel.splitlines() if line.startswith("| **Actuating** |"))
+        self.assertIn("Closeout coordination: owns review-entry proof", actuating_row)
+        self.assertIn("obtaining Review Fold finding admission", actuating_row)
+        self.assertIn("under Review Fold's admission authority", actuating_row)
+        self.assertIn("Ship publication/observation (under Ship's publication and observation authority)", actuating_row)
         self.assertIn(
             "must first have its own panel, finding-admission, and credit contract "
             "explicitly bound in Consilium",
