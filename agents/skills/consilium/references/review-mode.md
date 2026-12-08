@@ -177,6 +177,11 @@ original result to that frozen context and the seat's resolved binding.
 [Non-verdict assignments](#consilium-review-mode) still receive the frozen
 subject and premise, but neither the review guidance bytes nor the whole-head
 output convention; bind them to their own assignment and response format.
+A caller-defined goal-level severity criterion or tolerance (for example,
+"regressions below 5% are advisory") must therefore be stated in the frozen
+premise's acceptance criteria, or carried with the ballot's counterevidence,
+rather than only in replacement guidance or appended focus, so fresh finding
+cross-reviewers apply the same blocking threshold.
 
 Any change to the frozen common bytes (head, guidance, focus, output convention,
 required proof, or observation reference) changes every seat's verdict key and

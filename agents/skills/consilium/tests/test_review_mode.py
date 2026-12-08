@@ -437,22 +437,9 @@ class ConsiliumReviewModeTests(unittest.TestCase):
         self.assertIn("its credit may be withheld until that inspection is completed", rubric)
         self.assertIn("Never fabricate a code finding for unavailable validation", rubric)
 
+    # SKILL.md's superseded-head exception and case (c) are pinned in the tests above; this keeps
+    # review-mode.md's summary linked to them.
     def test_standalone_commit_skips_inspection_recovery_on_superseded_head(self) -> None:
-        shared = section(read(SKILL_MD), "## Shared loop rules")
-        hold = normalize(bullet(shared, "Complete inspection:"))
-        self.assertIn(
-            "Unless the commit path moved the head or a verified blocker on `C` advances an "
-            "edit-authorized run to repair for `C+1`, give that active seat a caller-neutral "
-            "same-key read-only follow-up",
-            hold,
-        )
-        commit = normalize(bullet(shared, "Commit path"))
-        self.assertIn(
-            "(c) if the report is held or cleanup/validation/repair changed the reported tree, "
-            "initialize `approved_on_head = {}`, record no verdict for `author`, and keep `author` "
-            "pending for review on `C+1`.",
-            commit,
-        )
         inspection = normalize(section(read(REVIEW_MODE), "## Complete inspection"))
         self.assertIn("(skipping follow-ups on a superseded head once `C+1` commits)", inspection)
 
@@ -480,11 +467,6 @@ class ConsiliumReviewModeTests(unittest.TestCase):
             self.assertNotIn(pooled, hold, f"a prior result alone could be credited: {pooled}")
 
         inspection = section(read(REVIEW_MODE), "## Complete inspection")
-        self.assertIn(
-            "a prior result alone—`[]` under a findings-only override, or a summary without raw code "
-            "facts—never shows what the seat inspected",
-            normalize(inspection),
-        )
         standalone = normalize(bullet(
             inspection,
             "Standalone runs (review-only, `parallel`, and `serial`):",
@@ -605,30 +587,41 @@ class ConsiliumReviewModeTests(unittest.TestCase):
             modified,
         )
 
-    # R5-3: an objector that drops unreplaced keeps its objection in every recovery phase.
+    # R5-3 / R9-1: a standalone objector that drops unreplaced keeps its objection in every recovery
+    # phase; an Actuating panel limits that stop to rebuttal and otherwise halts on lost quorum.
     def test_unavailable_objector_preserves_objection_through_inspection_recovery(self) -> None:
         skill = read(SKILL_MD)
         availability = section(skill, "## Availability and degraded quorum")
         rule = normalize(bullet(availability, "Unavailable objector:"))
+        panel_scope = (
+            "An [Actuating panel](#actuating-panel) covers only rebuttal (including rebuttal "
+            "inspection recovery): losing cross-family quorum during pre-rebuttal initial inspection "
+            "recovery, before the panel decides the finding, halts as `HALTED (insufficient quorum)`, "
+            "preserving findings and resume step."
+        )
         for clause in (
             "in a convergence run where no verified blocker sends `C` to repair",
             "a seat left `unavailable` after fallback resolution before an explicit, unheld `APPROVE` "
-            "withdraws its `REQUEST_CHANGES`",
-            "in pre-rebuttal inspection recovery, rebuttal, or rebuttal inspection recovery",
-            "keeps its objection: stop as `STOPPED (oscillation / policy-split)`, overriding "
-            "degraded-quorum `CONVERGED` and `HALTED (insufficient quorum)`.",
+            "withdraws its `REQUEST_CHANGES` keeps its objection in the phases scoped below: stop as "
+            "`STOPPED (oscillation / policy-split)`, overriding degraded-quorum `CONVERGED` and "
+            "`HALTED (insufficient quorum)`.",
+            "Standalone convergence covers pre-rebuttal inspection recovery, rebuttal, and rebuttal "
+            "inspection recovery, so degraded-quorum `CONVERGED` never silently overrules an "
+            "unwithdrawn `REQUEST_CHANGES`.",
+            panel_scope,
         ):
             self.assertIn(clause, rule, f"unavailable-objector rule lost: {clause}")
 
         seats = normalize(section(skill, "## Seats, state, and convergence"))
         self.assertIn(
-            "means `HALTED (insufficient quorum)`, except in convergence runs under the "
-            "[unavailable-objector rule](#availability-and-degraded-quorum).",
+            "means `HALTED (insufficient quorum)`, except where the "
+            "[unavailable-objector rule](#availability-and-degraded-quorum) applies.",
             seats,
         )
         self.assertIn(
             "no verified `BLOCKING` finding is open (including one from a seat that later dropped or "
-            "an ineligible fallback), and no unavailable objector's unwithdrawn objection stands on `C`.",
+            "an ineligible fallback), and no unwithdrawn objection stands on `C` under the "
+            "[unavailable-objector rule](#availability-and-degraded-quorum).",
             seats,
         )
         hold = normalize(bullet(section(skill, "## Shared loop rules"), "Complete inspection:"))
@@ -648,13 +641,19 @@ class ConsiliumReviewModeTests(unittest.TestCase):
             "`STOPPED (oscillation / policy-split)`.",
             rebut,
         )
+        panel_body = section(skill, "## Actuating panel")
+        panel = normalize(panel_body)
         self.assertIn(
-            "An [unavailable objector](#availability-and-degraded-quorum) retains Consilium's "
-            "policy-split outcome.",
-            normalize(section(skill, "## Actuating panel")),
+            "An [unavailable objector](#availability-and-degraded-quorum) during rebuttal (including "
+            "rebuttal inspection recovery) retains Consilium's policy-split outcome.",
+            panel,
+        )
+        self.assertNotIn(
+            "An [unavailable objector](#availability-and-degraded-quorum) retains", panel,
+            "an Actuating panel must keep `HALTED (insufficient quorum)` before rebuttal",
         )
         self.assertIn(
-            "an objector became unavailable before withdrawing its objection",
+            "an unavailable objector triggered the [unavailable-objector rule](#availability-and-degraded-quorum)",
             normalize(section(skill, "## Stopping conditions")),
         )
         review_only = normalize(section(skill, "## Review-only run"))
@@ -669,13 +668,17 @@ class ConsiliumReviewModeTests(unittest.TestCase):
         self.assertIn("[Availability and degraded quorum](../SKILL.md#availability-and-degraded-quorum)", standalone)
         self.assertIn("unavailable-objector stops", standalone)
 
-        for name, text in (("SKILL.md", normalize(skill)), ("review-mode.md", normalize(review_mode))):
+        # Only the Actuating panel's own scope may limit the rule to rebuttal.
+        outside_panel = normalize(skill.replace(panel_body, "")).replace(panel_scope, "")
+        for name, text in (("SKILL.md", outside_panel), ("review-mode.md", normalize(review_mode))):
             for narrowed in (
                 "unavailable-objector rule during rebuttal",
                 "unavailable objector during rebuttal",
                 "objector became unavailable during rebuttal",
                 "except for an unavailable objector during a rebuttal",
                 "an objector that drops during rebuttal inspection recovery",
+                "covers only rebuttal",
+                "during rebuttal (including rebuttal inspection recovery)",
             ):
                 self.assertNotIn(narrowed, text, f"{name} still limits the rule to rebuttal: {narrowed}")
 
@@ -799,6 +802,17 @@ class ConsiliumReviewModeTests(unittest.TestCase):
             "premise, but neither the review guidance bytes nor the whole-head output convention; "
             "bind them to their own assignment and response format.",
             normalize(section(review_mode, "## Freezing the common premise")),
+        )
+
+    # R9-3: ballots omit the review guidance bytes, so a caller's severity tolerance rides the premise.
+    def test_caller_severity_tolerances_reach_finding_cross_reviewers(self) -> None:
+        self.assertIn(
+            "A caller-defined goal-level severity criterion or tolerance (for example, "
+            '"regressions below 5% are advisory") must therefore be stated in the frozen premise\'s '
+            "acceptance criteria, or carried with the ballot's counterevidence, rather than only in "
+            "replacement guidance or appended focus, so fresh finding cross-reviewers apply the same "
+            "blocking threshold.",
+            normalize(section(read(REVIEW_MODE), "## Freezing the common premise")),
         )
 
     # F4 / R4-3: no native diff-review transport inside Consilium.

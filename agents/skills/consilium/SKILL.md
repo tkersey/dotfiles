@@ -158,13 +158,13 @@ Track for the current head `C`:
 
 Resolve any declared fallback first. Recompute `active_seats`, `active_families`, and
 `pending_seats` after every availability change. Fewer than two active seats **or fewer than two
-distinct active model families** means `HALTED (insufficient quorum)`, except in convergence runs
-under the [unavailable-objector rule](#availability-and-degraded-quorum).
+distinct active model families** means `HALTED (insufficient quorum)`, except where the
+[unavailable-objector rule](#availability-and-degraded-quorum) applies.
 
 **Converged on `C`** only when `len(active_seats) >= 2`, `len(active_families) >= 2`,
 `pending_seats` is empty (`active_seats <= approved_on_head`), no verified `BLOCKING` finding is
-open (including one from a seat that later dropped or an ineligible fallback), and no unavailable
-objector's unwithdrawn objection stands on `C`. Never test `approved_on_head == active_seats`: a
+open (including one from a seat that later dropped or an ineligible fallback), and no unwithdrawn
+objection stands on `C` under the [unavailable-objector rule](#availability-and-degraded-quorum). Never test `approved_on_head == active_seats`: a
 seat that approved or authored `C` and then drops must not block convergence (if `C`'s author drops
 after two other seats from distinct families approved `C`, the subset and family tests still hold).
 Only active seats count, so an independent cross-family approval always backs a converged `C`.
@@ -252,8 +252,9 @@ unresolved after its allowed reply. Under either schedule, each objecting seat g
 rebuttal on this verdict key. Only an explicit approval changes its vote to approval. Fold its full reply
 before using the table again. An admitted new defect takes the repair route even when the original
 objection was withdrawn. With no open liability, any maintained or ambiguous objection after its
-rebuttal is unresolved. An [unavailable objector](#availability-and-degraded-quorum) retains
-Consilium's policy-split outcome. Report convergence with its actual active quorum.
+rebuttal is unresolved. An [unavailable objector](#availability-and-degraded-quorum) during
+rebuttal (including rebuttal inspection recovery) retains Consilium's policy-split outcome. Report
+convergence with its actual active quorum.
 
 Every counted whole-head vote requires a fresh, independent read-only review of that head, including
 the implementing host's seat and the author of a successor. Start each head with no approvals. Writer
@@ -508,9 +509,14 @@ Classify each seat failure with the table in
   the substitute's own status.
 - **Unavailable objector:** in a convergence run where no verified blocker sends `C` to repair, a
   seat left `unavailable` after fallback resolution before an explicit, unheld `APPROVE` withdraws
-  its `REQUEST_CHANGES`—in pre-rebuttal inspection recovery, rebuttal, or rebuttal inspection
-  recovery—keeps its objection: stop as `STOPPED (oscillation / policy-split)`, overriding
-  degraded-quorum `CONVERGED` and `HALTED (insufficient quorum)`. Review-only runs never report
+  its `REQUEST_CHANGES` keeps its objection in the phases scoped below: stop as
+  `STOPPED (oscillation / policy-split)`, overriding degraded-quorum `CONVERGED` and
+  `HALTED (insufficient quorum)`. Standalone convergence covers pre-rebuttal inspection recovery,
+  rebuttal, and rebuttal inspection recovery, so degraded-quorum `CONVERGED` never silently
+  overrules an unwithdrawn `REQUEST_CHANGES`. An [Actuating panel](#actuating-panel) covers only
+  rebuttal (including rebuttal inspection recovery): losing cross-family quorum during pre-rebuttal
+  initial inspection recovery, before the panel decides the finding, halts as
+  `HALTED (insufficient quorum)`, preserving findings and resume step. Review-only runs never report
   `STOPPED (oscillation / policy-split)`. They require at least two active seats across at least two
   distinct active model families. Without that quorum, report `HALTED (insufficient quorum)`. With it,
   report `REVIEWED (read-only)` once all active inspections are unheld. In either outcome, disclose
@@ -527,10 +533,11 @@ Always end in one explicit status:
   seat(s) and reason. Never report it as `N/N` consensus.
 - `REVIEWED (read-only)` — review-only run completed with no edits.
 - `STOPPED (oscillation / policy-split)` — in a convergence run, an edit would revert or re-flip an
-  earlier round, a seat maintained a contested blocker, an objector became unavailable before
-  withdrawing its objection, an established binding defect lacked majority support, or every
-  eligible seat declined an open blocker; list the open blockers (including any outstanding Review
-  Fold liabilities with source and original label) and present concise Option A vs Option B choices.
+  earlier round, a seat maintained a contested blocker, an unavailable objector triggered the
+  [unavailable-objector rule](#availability-and-degraded-quorum), an established binding defect
+  lacked majority support, or every eligible seat declined an open blocker; list the open blockers
+  (including any outstanding Review Fold liabilities with source and original label) and present
+  concise Option A vs Option B choices.
 - `HALTED (insufficient quorum | validation-failed | blocked)` — report the exact blocker, last
   validated SHA, completed verdicts, and resume step.
 
