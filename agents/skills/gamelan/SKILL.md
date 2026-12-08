@@ -129,7 +129,11 @@ It first runs CAT Cafe's planning and authorization checks, including body
 encoding and size limits. Rejection at this stage leaves the obligation
 ready and sends nothing. When the request itself is invalid the rejection
 recurs on every attempt and says so: `decline` the occurrence rather than
-retrying. Environment or grant errors can be corrected and retried. It then commits the claim, acquires bounded transport evidence from the admitted operation,
+retrying. A backend restriction or project-dependent byte budget can be retried under a
+compatible scope while the occurrence has no bound scope. Fix environment
+or grant errors before retrying. Gamelan binds both acquisition and
+interpretation callables before it commits the claim, then acquires bounded
+transport evidence from the admitted operation,
 and commits the correlated receipt before canonical domain interpretation,
 without holding a database transaction across I/O.
 Read/local operations do not require an effect grant; paid, persistent and

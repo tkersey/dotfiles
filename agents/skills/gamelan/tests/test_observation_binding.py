@@ -69,6 +69,31 @@ class ObservationBindingTests(unittest.TestCase):
         self.assertEqual(result["status"], "failed")
         self.assertEqual(result["uninterpretable_envelope_json"], cli.encode(observed))
 
+    def test_reported_inconsistency_precedes_the_effect_partition(self):
+        for name, effect, observed, expected in (
+                ("traces.get", "read", "rejected", "failed"),
+                ("jobs.submit", "paid_or_compute", "failed", "effect_unknown")):
+            args = {"trace_id": "t"} if effect == "read" else {"body": {"trace_id": "t"}}
+            item = {"request": {"operation": name, "arguments": args},
+                    "binding": {"scope": SCOPE, "effect": effect,
+                                "authorization": None if effect == "read" else "a" * 64}}
+            text = cli.encode({"operation": name, "status": "acquired",
+                               "scope": {"project": "p", "workspace": "w"}, "data": {"id": "t"}})
+            base = {"contract": cli.INTERPRETATION_CONTRACT, "envelope_sha256": cli._evidence_ref(text)["sha256"],
+                    "arguments_sha256": cli.digest(args), "observed_status": observed}
+            for marked in (False, True):
+                decision = {**base, "status_inconsistent": marked}
+                if marked:
+                    decision["status_reason"] = "response contradicts the requested target"
+                result, summary = cli.cat_observation(item, text, decision)
+                self.assertEqual(result["status"], expected)
+                self.assertEqual(result["envelope_json"], text)
+                self.assertEqual(result["error"], summary["error"])
+                if marked:
+                    self.assertEqual(result["error"], decision["status_reason"])
+                else:
+                    self.assertIn("interpreter reported", result["error"])
+
     def test_verified_capture_is_decoded_once(self):
         args = {"job_id": "j"}
         item = {"request": {"operation": "jobs.get", "arguments": args},

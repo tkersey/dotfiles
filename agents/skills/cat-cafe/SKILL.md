@@ -42,12 +42,24 @@ uv run --no-project "$skill_dir/scripts/server.py" reconcile --data-dir "$run_di
 
 The local profile fixes SQLite, Badger, plugin and WASM-cache paths under
 the selected storage/cache, and the four loopback endpoints. Provider
-credentials and ambient database/plugin configuration are excluded by default.
-Use --enable-providers only with explicit authority for the capability:
-the server's existing jobs may realize paid work autonomously when keys are
-configured (online rule evaluations stay disabled). CAT Cafe is unauthenticated, even on loopback; it is not
-a security boundary against other local processes. A dedicated private
-environment is necessary for stronger isolation.
+credentials and ambient database/plugin configuration are excluded by default,
+even when keys are set in the calling shell. CAT Cafe is unauthenticated,
+even on loopback. Use a private environment when the investigation needs
+isolation from other local processes.
+
+**Paid evaluations.** With judge credentials, v0.11.0 can process queued jobs
+and schedule new paid jobs automatically when an online rule matches. Both
+can incur charges without another client request. If the operator authorizes
+both and has set `OPENAI_API_KEY` or `ANTHROPIC_API_KEY`, start with both flags.
+
+```sh
+uv run --no-project "$skill_dir/scripts/server.py" start --data-dir "$run_dir/cat-cafe" \
+  --enable-providers --allow-online-rule-jobs
+```
+
+Either flag alone refuses startup. This also applies to older commands that
+passed only `--enable-providers`. If approval covers only queued jobs, keep
+credentials disabled. The pinned service cannot run a paid queue-only profile.
 
 Installation reuses verified bytes from the private cache under
 $XDG_CACHE_HOME (default ~/.cache)/cat-cafe-skill/v0.11.0/<platform>-verified.

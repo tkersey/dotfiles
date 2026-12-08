@@ -5,10 +5,12 @@
 """Bounded CAT Cafe domain operations, shared by CLI and Gamelan."""
 import argparse
 import base64
+import codecs
 import contextlib
 import calendar
 import copy
 import importlib.util
+from decimal import Decimal, DecimalException
 from fractions import Fraction
 import hashlib
 import http.client
@@ -34,6 +36,7 @@ __all__ = [
     "INTERPRETATION_CONTRACT",
     # Exceptions & Frozen Carrier Types
     "ContractError",
+    "ScopeError",
     "RemoteError",
     "NotSent",
     "Capture",
@@ -56,7 +59,7 @@ __all__ = [
 
 MAX_BYTES = 16 * 1024 * 1024
 MAX_NESTING = 256
-INTERPRETATION_CONTRACT = "cat-cafe.observation/v21"
+INTERPRETATION_CONTRACT = "cat-cafe.observation/v22"
 
 _CHUNK = 64 * 1024
 _JSON_TOKENS = re.compile(r'"[^"\\]*(?:\\.[^"\\]*)*("?)|[\[\]{}]', re.DOTALL)
@@ -70,6 +73,10 @@ _HEX_LOWER = frozenset("0123456789abcdef")
 
 class ContractError(ValueError):
     pass
+
+
+class ScopeError(ContractError):
+    """The selected scope cannot realize an otherwise admissible request."""
 
 
 class RemoteError(Exception):
@@ -157,7 +164,7 @@ def _admit_scalar(node, allow_lexeme):
     return False
 
 
-def _admit_json(value, *, max_depth=MAX_NESTING, allow_lexeme=False, clone=True):
+def _admit_json(value, *, max_depth=MAX_NESTING, allow_lexeme=False, clone=True, normalize_floats=False):
     """Validate pure built-in JSON (plus NumericLexeme when allow_lexeme=True)
     within max_depth container levels without recursion.
 
@@ -172,7 +179,7 @@ def _admit_json(value, *, max_depth=MAX_NESTING, allow_lexeme=False, clone=True)
     if max_depth is not None and (type(max_depth) is not int or max_depth < 0):
         raise ContractError("max_depth must be a nonnegative integer or None")
     if _admit_scalar(value, allow_lexeme):
-        return value
+        return float(value.text) if normalize_floats and type(value) is NumericLexeme else value
     kind = type(value)
     if kind not in (list, dict):
         raise TypeError(f"Object of type {kind.__name__} is not JSON serializable")
@@ -204,7 +211,7 @@ def _admit_json(value, *, max_depth=MAX_NESTING, allow_lexeme=False, clone=True)
             key, item = None, entry
 
         if _admit_scalar(item, allow_lexeme):
-            out = item
+            out = float(item.text) if normalize_floats and type(item) is NumericLexeme else item
         else:
             ikind = type(item)
             if ikind not in (list, dict):
@@ -396,7 +403,7 @@ def _check_request_budget(path, query, raw_body, *, project_segment=None):
     if size > MAX_BYTES:
         if project_segment is None or size - len(project_segment) + 1 > MAX_BYTES:
             raise ContractError("request exceeds byte budget for every project")
-        raise ContractError("request exceeds byte budget")
+        raise ScopeError("request exceeds byte budget")
     return target
 
 
@@ -447,19 +454,15 @@ class Admitted:
     _issued_snapshot: str | None = field(default=None, init=False, repr=False)
 
 
+def _go_key_pattern(key):
+    # encoding/json folds ASCII letters, long S and Kelvin sign.
+    extra = {"s": "ſ", "k": "K"}
+    return "".join(f"[{c}{c.upper()}{extra.get(c, '')}]"
+                   if c.isalpha() else re.escape(c) for c in key)
+
+
 def _body_name_schema(allowed, forbidden):
-    # These ASCII catalog keys have single-character case-fold equivalents.
-    # Spell out the classes for JSON Schema regex engines without a fold flag.
-    names = []
-    for key in (*allowed, *forbidden):
-        parts = []
-        for char in key:
-            if char.isalpha():
-                extra = {"s": "ſ", "k": "K"}.get(char, "")
-                parts.append(f"[{char}{char.upper()}{extra}]")
-            else:
-                parts.append(re.escape(char))
-        names.append("".join(parts))
+    names = [_go_key_pattern(key) for key in (*allowed, *forbidden)]
     unrestricted = {"not": {"pattern": r"^(?:" + "|".join(names) + r")(?![\s\S])"}}
     return {"anyOf": [{"enum": list(allowed)}, unrestricted]} if allowed else unrestricted
 
@@ -481,6 +484,12 @@ class _Operation:
     required_body_error: str = ""
     forced_body_flags: tuple = ()      # tuple[(canonical_key, forced_bool, error_message), ...]
     query_constraints: tuple = ()
+    # An addressed read must echo its identity. Sparse write and collection
+    # adapters may omit fields, but their explicit identities must agree.
+    identity: tuple = ()
+    row_parent: str = ""
+    default_limit: int = 0
+    result: str = "object"
 
     def schema(self):
         properties = {}
@@ -508,8 +517,12 @@ class _Operation:
             if body_props or self.forbidden_body_keys:
                 body_schema["propertyNames"] = _body_name_schema(body_props, [k for k, _ in self.forbidden_body_keys])
             if self.required_body_fields is _BACKFILL_REQUIRED_FIELDS:
-                body_props["cursor"] = {"anyOf": [{"enum": [None, ""]},
-                                                  {"type": "string", "format": "cat-cafe-trace-cursor"}]}
+                body_schema["patternProperties"] = {
+                    "^" + _go_key_pattern("cursor") + r"(?![\s\S])": {
+                        "type": ["string", "null"],
+                        "description": "In sorted JSON key order, the last non-null cursor must be empty or a native trace cursor.",
+                    }
+                }
             properties["body"] = body_schema
             required.append("body")
         return {"type": "object", "properties": properties,
@@ -530,58 +543,59 @@ _BACKFILL_DRY_RUN_ERROR = (
 _OPERATIONS = {
     "server.info": _Operation("/api/info", global_route=True),
     "projects.list": _Operation("/api/projects", global_route=True, collection="array"),
-    "traces.search": _Operation("/traces", query="start end limit cursor service_name service_namespace",
+    "traces.search": _Operation("/traces", result="search", default_limit=20, query="start end limit cursor service_name service_namespace",
                                 query_constraints=(("start", {"format": "date-time"}),
                                                    ("end", {"format": "date-time"}),
                                                    ("cursor", {"format": "cat-cafe-trace-cursor"}),
                                                    ("limit", {"minimum": 1, "maximum": 100}),
                                                    ("service_name", {"minLength": 1}),
                                                    ("service_namespace", {"minLength": 1}))),
-    "traces.get": _Operation("/traces/{trace_id}/tree", "trace_id"),
-    "traces.node": _Operation("/traces/{trace_id}/nodes/{node_id}", "trace_id node_id"),
-    "scores.list": _Operation("/traces/{trace_id}/scores", "trace_id", "limit", collection="array",
+    "traces.get": _Operation("/traces/{trace_id}/tree", "trace_id", result="tree"),
+    "traces.node": _Operation("/traces/{trace_id}/nodes/{node_id}", "trace_id node_id", result="node"),
+    "scores.list": _Operation("/traces/{trace_id}/scores", "trace_id", "limit", collection="array", row_parent="trace_id", default_limit=50,
                               query_constraints=(("limit", {"minimum": 1, "maximum": 200}),)),
-    "scores.record": _Operation("/scores", method="POST", effect="write", body=True),
+    "scores.record": _Operation("/scores", method="POST", effect="write", body=True, result="score"),
     "evaluators.kinds": _Operation("/api/evaluator-kinds", global_route=True, collection="nullable_array"),
     "evaluators.list": _Operation("/evaluator-templates", collection="nullable_array"),
-    "evaluators.get": _Operation("/evaluator-templates/{template_id}", "template_id"),
-    "evaluators.test": _Operation("/evaluator-templates/test", method="POST", effect="paid_or_compute", body=True),
-    "evaluators.publish": _Operation("/evaluator-templates", method="POST", effect="write", body=True),
-    "evaluators.revise": _Operation("/evaluator-templates/{template_id}", "template_id", method="PUT", effect="write", body=True),
+    "evaluators.get": _Operation("/evaluator-templates/{template_id}", "template_id", identity=("template_id", "id")),
+    "evaluators.test": _Operation("/evaluator-templates/test", method="POST", effect="paid_or_compute", body=True, result="test"),
+    "evaluators.publish": _Operation("/evaluator-templates", method="POST", effect="write", body=True, result="template"),
+    "evaluators.revise": _Operation("/evaluator-templates/{template_id}", "template_id", method="PUT", effect="write", body=True, identity=("template_id", "id"), result="template"),
     "jobs.submit": _Operation(
-        "/eval-jobs", method="POST", effect="paid_or_compute", body=True,
+        "/eval-jobs", method="POST", effect="paid_or_compute", body=True, result="job",
         forbidden_body_keys=(
             ("expected_revision_id", "expected_revision_id is a top-level wrapper postcondition, not a body field"),
         ),
     ),
-    "jobs.get": _Operation("/eval-jobs/{job_id}", "job_id"),
-    "jobs.list": _Operation("/traces/{trace_id}/eval-jobs", "trace_id", "limit", collection="array",
+    "jobs.get": _Operation("/eval-jobs/{job_id}", "job_id", result="job", identity=("job_id", "id")),
+    "jobs.list": _Operation("/traces/{trace_id}/eval-jobs", "trace_id", "limit", collection="array", row_parent="trace_id", default_limit=200,
                             query_constraints=(("limit", {"minimum": 1, "maximum": 1000}),)),
-    "jobs.replay": _Operation("/eval-jobs/{job_id}/replay", "job_id", method="POST", effect="paid_or_compute"),
+    "jobs.replay": _Operation("/eval-jobs/{job_id}/replay", "job_id", method="POST", effect="paid_or_compute", result="job"),
     "datasets.list": _Operation("/datasets", collection="array"),
-    "datasets.get": _Operation("/datasets/{dataset_id}", "dataset_id"),
-    "datasets.examples": _Operation("/datasets/{dataset_id}/examples", "dataset_id", "limit offset", collection="array",
-                                    query_constraints=(("limit", {"minimum": 1, "maximum": 1000}),)),
-    "datasets.import": _Operation("/datasets/import", method="POST", effect="write", body=True),
-    "datasets.add": _Operation("/datasets/{dataset_id}/examples", "dataset_id", method="POST", effect="write", body=True),
-    "experiments.list": _Operation("/experiments", collection="experiments"),
-    "experiments.get": _Operation("/experiments/{experiment_id}", "experiment_id"),
-    "experiments.runs": _Operation("/experiments/{experiment_id}/runs", "experiment_id", collection="runs"),
-    "experiments.evaluations": _Operation("/experiments/{experiment_id}/runs/{run_id}/evaluations", "experiment_id run_id", collection="nullable_array"),
-    "experiments.compare": _Operation("/experiments/compare", query="experiment_a experiment_b", required="experiment_a experiment_b"),
+    "datasets.get": _Operation("/datasets/{dataset_id}", "dataset_id", identity=("dataset_id", "id")),
+    "datasets.examples": _Operation("/datasets/{dataset_id}/examples", "dataset_id", "limit offset", collection="array", row_parent="dataset_id", default_limit=100,
+                                    query_constraints=(("limit", {"minimum": 1, "maximum": 1000}),
+                                                       ("offset", {"maximum": (1 << 63) - 1}))),
+    "datasets.import": _Operation("/datasets/import", method="POST", effect="write", body=True, result="import"),
+    "datasets.add": _Operation("/datasets/{dataset_id}/examples", "dataset_id", method="POST", effect="write", body=True, result="example"),
+    "experiments.list": _Operation("/experiments", collection="experiments", default_limit=100),
+    "experiments.get": _Operation("/experiments/{experiment_id}", "experiment_id", identity=("experiment_id", "experiment_id")),
+    "experiments.runs": _Operation("/experiments/{experiment_id}/runs", "experiment_id", collection="runs", row_parent="experiment_id", default_limit=100),
+    "experiments.evaluations": _Operation("/experiments/{experiment_id}/runs/{run_id}/evaluations", "experiment_id run_id", collection="nullable_array", row_parent="experiment_id"),
+    "experiments.compare": _Operation("/experiments/compare", query="experiment_a experiment_b", required="experiment_a experiment_b", result="comparison"),
     "rules.list": _Operation("/online-eval-rules", collection="array"),
-    "rules.get": _Operation("/online-eval-rules/{rule_id}", "rule_id"),
-    "rules.create": _Operation("/online-eval-rules", method="POST", effect="ongoing", body=True),
-    "rules.update": _Operation("/online-eval-rules/{rule_id}", "rule_id", method="PATCH", effect="ongoing", body=True),
+    "rules.get": _Operation("/online-eval-rules/{rule_id}", "rule_id", identity=("rule_id", "id")),
+    "rules.create": _Operation("/online-eval-rules", method="POST", effect="ongoing", body=True, result="rule"),
+    "rules.update": _Operation("/online-eval-rules/{rule_id}", "rule_id", method="PATCH", effect="ongoing", body=True, identity=("rule_id", "id"), result="rule"),
     "rules.preview": _Operation(
         "/online-eval-rules/{rule_id}/backfill", "rule_id", method="POST", body=True,
-        required_body_fields=_BACKFILL_REQUIRED_FIELDS,
+        result="backfill", required_body_fields=_BACKFILL_REQUIRED_FIELDS,
         required_body_error=_BACKFILL_REQUIRED_ERROR,
         forced_body_flags=(("dry_run", True, _BACKFILL_DRY_RUN_ERROR),),
     ),
     "rules.backfill": _Operation(
         "/online-eval-rules/{rule_id}/backfill", "rule_id", method="POST", effect="paid_or_compute", body=True,
-        required_body_fields=_BACKFILL_REQUIRED_FIELDS,
+        result="backfill", required_body_fields=_BACKFILL_REQUIRED_FIELDS,
         required_body_error=_BACKFILL_REQUIRED_ERROR,
         forced_body_flags=(("dry_run", False, _BACKFILL_DRY_RUN_ERROR),),
     ),
@@ -732,7 +746,7 @@ def _validate_trace_cursor(value):
         if _exact_dict(data):
             cursor = {"ts": 0, "tid": "", "b": False, "v": 1}
             for key, val in data.items():
-                key = key.casefold()
+                key = key.translate(_GO_FOLD)
                 if key not in cursor or val is None:
                     continue
                 if (type(val) is not type(cursor[key]) or
@@ -740,7 +754,7 @@ def _validate_trace_cursor(value):
                     raise ContractError("invalid trace pagination cursor")
                 cursor[key] = val
             if cursor["ts"] and bool(cursor["tid"]) != cursor["b"]:
-                return
+                return cursor
     except (ValueError, TypeError, RecursionError):
         pass
     raise ContractError("invalid trace pagination cursor")
@@ -1096,7 +1110,7 @@ class MetricObservation:
         )
 
     def to_dict(self):
-        """Return a fresh pure-JSON dict matching the cat-cafe.observation/v21 metric schema."""
+        """Return a fresh pure-JSON dict matching the cat-cafe.observation/v22 metric schema."""
         record = {}
         if self.score_type is not None:
             record["score_type"] = self.score_type
@@ -1128,8 +1142,8 @@ class MeasurementProjection:
     unidentified_rows: int = 0
 
     def __post_init__(self):
-        if not _is_utf8_str(self.contract) or not self.contract.strip():
-            raise ContractError("projection contract must be a nonblank UTF-8 string")
+        if type(self.contract) is not str or self.contract != INTERPRETATION_CONTRACT:
+            raise ContractError("projection requires the current interpretation contract")
         if type(self.source) is not str or self.source not in ("capture", "normalized"):
             raise ContractError("projection source must be 'capture' or 'normalized'")
         if self.source == "capture":
@@ -1354,10 +1368,10 @@ def _measurement_projection(name, value, capture, *, normalized_bytes=None):
     )
 
 
-def _verify_capture(capture, *, expected_data=None, check_data=False):
+def _verify_capture(capture, *, expected_data=None, check_data=False, preserve_decimals=False):
     """Single owner of HTTP capture admissibility for acquired and attested envelopes.
 
-    Returns (Capture, decoded_value, None) on success, or (None, None, reason).
+    Returns the verified capture, (JSON data, evidence for comparison) and error.
     """
     if type(check_data) is not bool:
         raise ContractError("check_data must be a boolean")
@@ -1388,13 +1402,14 @@ def _verify_capture(capture, *, expected_data=None, check_data=False):
             return None, None, "incomplete response capture"
         if type(code) is not int:
             return None, None, "response lacks HTTP status"
-        value = _decode(raw)
-        _admit_json(value, clone=False)
+        wire = _decode(raw, parse_float=NumericLexeme if preserve_decimals else None)
+        value = _admit_json(wire, allow_lexeme=preserve_decimals, clone=preserve_decimals,
+                            normalize_floats=preserve_decimals)
         if check_data and _canonical(_admit_json(expected_data)) != _canonical(value):
             return None, None, "response capture differs from data"
     except (ValueError, TypeError, RecursionError, UnicodeError, KeyError):
         return None, None, "response is not admissible JSON/capture"
-    return verified, value, None
+    return verified, (value, wire), None
 
 
 def _format_int(n):
@@ -1492,14 +1507,6 @@ def _local(name, args):
             "coverage": "supplied_cases_only"}
 
 
-_LOOKUP_IDS = {
-    "datasets.get": ("dataset_id", "id"),
-    "evaluators.get": ("template_id", "id"),
-    "rules.get": ("rule_id", "id"),
-    "experiments.get": ("experiment_id", "experiment_id"),
-}
-
-
 def _same_trace(requested, returned):
     if not _is_utf8_str(requested) or not _is_utf8_str(returned) or not returned.strip():
         return False
@@ -1512,87 +1519,337 @@ def _same_trace(requested, returned):
     return bool(identity) and identity == returned.replace("-", "").lower()
 
 
+_GO_FOLD = str.maketrans("ABCDEFGHIJKLMNOPQRSTUVWXYZſK", "abcdefghijklmnopqrstuvwxyzsk")
+
+
+def _native_body(body, *, scalars=(), maps=(), structs=None, initial=None):
+    """Fold native struct tags in outgoing canonical key order. Null leaves
+    a scalar unchanged, clears pointers/maps, and repeated maps merge."""
+    fields = dict(initial or {})
+    if not _exact_dict(body):
+        raise RemoteError("unrecognized request object")
+    for key in sorted(body):
+        field = key.translate(_GO_FOLD)
+        value = body[key]
+        if value is None and field in scalars:
+            continue
+        if structs and field in structs and value is not None:
+            value = _native_body(value, **structs[field], initial=fields.get(field))
+        elif field in maps and type(fields.get(field)) is dict and type(value) is dict:
+            value = {**fields[field], **value}
+        fields[field] = value
+    return fields
+
+
+def _scan_bounds(arguments, start_key, end_key):
+    start = _validate_trace_time(arguments[start_key]) if start_key in arguments else None
+    end = _validate_trace_time(arguments[end_key]) if end_key in arguments else None
+    if start_key == "start" and start is None and end is not None:
+        start = end - 900 * 1_000_000_000
+    return start, end
+
+
+def _managed_scan_restriction(arguments, start, end):
+    if type(arguments.get("service_namespace")) is str and arguments["service_namespace"]:
+        return "managed Badger does not filter by service_namespace"
+    if any(t is not None and not 0 <= t < (1 << 63) for t in (start, end)):
+        return "time window exceeds the managed Badger scan range"
+    return None
+
+
 def _coverage_limitation(name, arguments, scope):
     if name not in ("traces.search", "rules.preview", "rules.backfill") or not _exact_dict(arguments):
         return None
-    if name == "traces.search":
-        bounds = arguments
-        first, last = "start", "end"
-    else:
-        bounds = arguments.get("body")
-        if not _exact_dict(bounds):
-            return None
-        first, last = "from", "to"
     managed = _exact_dict(scope) and _is_utf8_str(scope.get("store_id")) and bool(scope["store_id"])
-    limitations = []
-    if name == "traces.search" and type(arguments.get("service_namespace")) is str and arguments["service_namespace"]:
-        limitations.append("managed Badger does not filter by service_namespace" if managed else
-                           "the trace page does not establish backend support for service_namespace")
+    search = name == "traces.search"
+    bounds = arguments if search else arguments.get("body")
+    if not _exact_dict(bounds):
+        return None
     try:
-        start = _validate_trace_time(bounds[first]) if type(bounds.get(first)) is str else None
-        end = _validate_trace_time(bounds[last]) if type(bounds.get(last)) is str else None
-    except ContractError:
-        # Historical backfill receipts may use date-only arguments. Their
-        # coverage flags remain interpretable independently of new dispatch.
-        return " and ".join(limitations) or None
-    if name == "traces.search" and start is None and end is not None:
-        start = end - 900 * 1_000_000_000  # pinned scanner's default 15-minute window
-    if any(bound is not None and not 0 <= bound < (1 << 63) for bound in (start, end)):
-        limitations.append("time window exceeds the managed Badger scan range" if managed else
-                           "the trace backend's support for this time window is unverified")
-    return " and ".join(limitations) or None
+        start, end = _scan_bounds(bounds, "start" if search else "from", "end" if search else "to")
+    except (ContractError, TypeError):
+        # The historical date-only backfill observations describe the native
+        # completion flags, without an exact dispatched timestamp interval.
+        return None
+    restrictions = []
+    if not managed:
+        restrictions.append("the page does not establish the trace backend or Tempo's effective end cutoff")
+    restriction = _managed_scan_restriction(arguments, start, end)
+    if restriction:
+        restrictions.append(restriction if managed else "backend coverage is unverified: " + restriction)
+    if search and type(arguments.get("service_name")) is str and arguments["service_name"]:
+        restrictions.append("Badger indexes matching spans by span start, which can miss a service in the trace-start window")
+    return " and ".join(restrictions) or None
 
 
-def _check_submission_target(arguments, value):
-    body = arguments.get("body")
-    if body is None:
+def _check_field(row, field, expected, *, required=False):
+    if field not in row:
+        if required:
+            raise RemoteError(f"response lacks requested {field}")
         return
-    if not _exact_dict(body):
-        raise RemoteError("unrecognized job submission target")
-    # Go matches the JSON tags case-insensitively. The outbound JSON writer
-    # orders keys, and Go processes them in that order.
-    target = {}
-    for key in sorted(body):
-        field = key.casefold()
-        if field in ("trace_id", "span_id", "evaluator_template_id"):
-            if body[key] is not None or field == "span_id":
-                target[field] = body[key]
+    actual = row[field]
+    # Python equates booleans with 0 and 1, including inside containers.
+    # Go decodes interface-valued request numbers as binary64.
+    pending = [(expected, actual)]
+    while pending:
+        left, right = pending.pop()
+        if type(left) in (int, float) and type(right) in (int, float, NumericLexeme):
+            try:
+                observed = right.text if type(right) is NumericLexeme else str(right)
+                if Decimal(str(float(left))) == Decimal(observed):
+                    continue
+            except (OverflowError, ValueError, DecimalException):
+                pass
+        elif type(left) is type(right):
+            if type(left) is dict and left.keys() == right.keys():
+                pending.extend((v, right[k]) for k, v in left.items())
+                continue
+            if type(left) is list and len(left) == len(right):
+                pending.extend(zip(left, right))
+                continue
+            if type(left) in (str, bool, type(None)) and left == right:
+                continue
+        raise RemoteError(f"response {field} differs from request")
+
+
+def _check_fields(row, body, fields):
+    for field in fields.split():
+        if field in body:
+            _check_field(row, field, body[field])
+
+
+def _subobject(row, field):
+    child = row.get(field, {})
+    if not _exact_dict(child):
+        raise RemoteError(f"unrecognized response {field}")
+    return child
+
+
+def _check_submission_target(body, value):
+    target = _native_body(body, scalars=("trace_id", "evaluator_template_id"))
     for field in ("trace_id", "span_id", "evaluator_template_id"):
-        if field not in value or (field not in target and field != "span_id"):
+        if field not in target and field != "span_id":
             continue
-        expected, actual = target.get(field), value[field]
-        if expected is None and actual is None and field == "span_id":
+        expected = target.get(field)
+        # A native job declaring its trace and template omits span_id for a
+        # whole-trace job. A sparse status-only adapter conveys no target.
+        if field not in value:
+            if (field == "span_id" and expected is not None and
+                    "trace_id" in value and "evaluator_template_id" in value):
+                raise RemoteError("job response omits the requested span_id")
             continue
-        if _is_utf8_str(expected) and _is_utf8_str(actual):
-            if expected == actual:
-                continue
-            # The job store's target keys lowercase hex IDs; it does not
-            # remove dashes as TraceService.GetTraceTree does.
-            if (field in ("trace_id", "span_id") and re.fullmatch(r"[0-9A-Fa-f-]+", expected)
-                    and expected.lower() == actual.lower()):
-                continue
-        raise RemoteError(f"job response {field} differs from submission target")
+        actual = value[field]
+        if (field in ("trace_id", "span_id") and _is_utf8_str(expected) and _is_utf8_str(actual)
+                and re.fullmatch(r"[0-9A-Fa-f-]+", expected) and expected.lower() == actual.lower()):
+            continue
+        _check_field(value, field, expected)
+
+
+def _check_recorded_score(body, value):
+    req = _native_body(body, scalars=("trace_id", "source", "annotator_id", "metric_name", "score_type"),
+                       maps=("metadata",))
+    _check_fields(value, req, "trace_id source annotator_id metric_name score_type comment explanation metadata")
+    _check_field(value, "span_id", req.get("span_id"), required=(
+        req.get("span_id") is not None and {"trace_id", "metric_name", "score_type", "annotator_id"} <= value.keys()))
+    label = req.get("label")
+    score = req.get("score_value")
+    kind = req.get("score_type", value.get("score_type"))
+    if kind == "binary" and score is not None:
+        if type(score) not in (bool, int, float):
+            raise RemoteError("invalid binary score request")
+        score = bool(score)
+    elif kind == "continuous" and score is not None and type(score) not in (int, float):
+        raise RemoteError("invalid continuous score request")
+    elif kind == "categorical":
+        if score is not None:
+            if type(score) is not str:
+                raise RemoteError("invalid categorical score request")
+            label = score
+        score = label
+    if kind is not None or "score_value" in req:
+        _check_field(value, "score_value", score)
+    _check_field(value, "label", label)
+
+
+_NATIVE_CONFIG = {"scalars": ("source", "check"), "maps": ("params",)}
+_NATIVE_SELECTOR = {"scalars": ("root_only",), "maps": ("attributes",)}
+
+
+def _evaluator_outputs(config):
+    outputs = (config or {}).get("outputs")
+    if outputs is None:
+        return []
+    if type(outputs) is not list:
+        raise RemoteError("invalid evaluator output declaration")
+    return [_native_body(output, scalars=("name", "score_type")) for output in outputs]
+
+
+def _check_test_target(body, value):
+    req = _native_body(body, scalars=("trace_id", "name", "score_type", "kind"), structs={"config": _NATIVE_CONFIG})
+    _check_field(_subobject(value, "context"), "target", "span" if req.get("span_id") is not None else "trace")
+    if not any(k in req for k in ("name", "config", "score_type", "kind")) or not value.get("scores"):
+        return
+    rows = _object_rows(value, "scores")
+    outputs = _evaluator_outputs(req.get("config"))
+    if (req.get("kind") or "llm_judge") == "llm_judge":
+        outputs = [{"name": "score", **({"score_type": req["score_type"]} if req.get("score_type") else {})}]
+    if outputs and len(rows) != len(outputs):
+        raise RemoteError("evaluator result count differs from its declared outputs")
+    for i, row in enumerate(rows):
+        out = outputs[i] if outputs else {}
+        if "name" in out:
+            _check_field(row, "output", out["name"])
+        _check_fields(row, out, "score_type")
+        if out.get("labels") and "label" in row and row["label"] not in out["labels"]:
+            raise RemoteError("evaluator result label differs from its declared output")
+        output = out.get("name", row.get("output"))
+        if len(rows) == 1 or type(output) is str:
+            name = req.get("name") or "test"
+            _check_field(row, "metric_name", name if len(rows) == 1 else name + "." + output)
+
+
+def _check_template_config(req, value, create):
+    config = req.get("config")
+    if config is None:
+        if not create or req.get("kind") == "llm_judge":
+            _check_fields(value, req, "score_type")
+        return
+    outputs = _evaluator_outputs(config)
+    if outputs and req.get("kind", value.get("kind")) != "llm_judge":
+        _check_fields(value, outputs[0], "score_type")
+    if "config" in value:
+        actual = _subobject(value, "config")
+        _check_fields(actual, config, "source check params")
+        if outputs and "outputs" in actual:
+            returned = _object_rows(actual, "outputs")
+            if len(returned) != len(outputs):
+                raise RemoteError("evaluator configuration changed its declared outputs")
+            for declaration, row in zip(outputs, returned):
+                _check_fields(row, declaration, "name score_type labels")
+
+
+def _check_write_result(op, arguments, body, value):
+    if op.result == "score":
+        _check_recorded_score(body, value)
+    elif op.result == "comparison":
+        for side in ("experiment_a", "experiment_b"):
+            _check_field(_subobject(value, side), "experiment_id", arguments.get(side))
+    elif op.result == "example":
+        example = _subobject(value, "example")
+        _check_field(example, "dataset_id", arguments.get("dataset_id"))
+        _check_field(_subobject(value, "dataset"), "id", arguments.get("dataset_id"))
+        req = _native_body(body, maps=("input", "expected", "output", "metadata"))
+        _check_fields(example, req, "input source_trace_id source_node_id")
+        _check_field(example, "tags", req.get("tags") or [])
+        _check_field(example, "metadata", req.get("metadata") or {})
+        expected = req.get("expected")
+        if expected is None:
+            expected = req.get("output")
+        if req.get("expected_tool_calls") is not None:
+            if expected is not None and type(expected) is not dict:
+                raise RemoteError("invalid expected example")
+            expected = dict(expected or {})
+            expected.setdefault("tool_calls", req["expected_tool_calls"])
+        _check_field(example, "expected", expected)
+    elif op.result == "import":
+        req = _native_body(body, scalars=("name",), maps=("metadata",))
+        dataset = _subobject(value, "dataset") if value.get("dataset") is not None else {}
+        _check_fields(dataset, req, "name description")
+        _check_field(dataset, "tags", req.get("tags") or [])
+        _check_field(dataset, "metadata", req.get("metadata") or {})
+        examples = req.get("examples") or []
+        if type(examples) is not list:
+            raise RemoteError("invalid dataset examples")
+        count = sum(type(ex) is dict and type(ex.get("input")) is dict for ex in examples)
+        if "examples_imported" in value and (type(value["examples_imported"]) is not int or value["examples_imported"] != count):
+            raise RemoteError("response examples_imported differs from the number of admissible examples")
+    elif op.result in ("rule", "template"):
+        create = op.method == "POST"
+        scalars = ("name", "target", "model", "template", "score_type", "kind", "created_by") if create else ()
+        if op.result == "rule":
+            req = _native_body(body, scalars=scalars + (("selector",) if create else ()),
+                               structs={"selector": _NATIVE_SELECTOR})
+        else:
+            req = _native_body(body, scalars=scalars, structs={"config": _NATIVE_CONFIG})
+            if not create:
+                req.pop("kind", None)
+        # Null update pointers preserve the existing resource.
+        req = {k: v for k, v in req.items() if v is not None}
+        if "is_active" in req and (not create or op.result == "rule") and type(req["is_active"]) is not bool:
+            raise RemoteError("invalid requested is_active")
+        if "description" in req and type(req["description"]) is str and not req["description"].strip():
+            req["description"] = None
+        if op.result == "rule":
+            if create:
+                req.setdefault("is_active", True)
+                req.setdefault("sample_rate", 1)
+            _check_fields(value, req, "name description target sample_rate evaluator_template_ids is_active")
+            if (create or "selector" in req) and "selector" in value:
+                # The native selector omits empty filters and root_only=false.
+                selector = req.get("selector", {})
+                actual = _subobject(value, "selector")
+                for key, default in (("root_only", False), ("attributes", {}), ("span_names", []),
+                                     ("services", []), ("operations", [])):
+                    _check_field({key: actual.get(key, default)}, key, selector.get(key) or default)
+        else:
+            if create:
+                req["kind"] = req.get("kind") or "llm_judge"
+                req["is_active"] = True
+                _check_fields(value, req, "kind created_by")
+            _check_fields(value, req, "name description model template is_active")
+            _check_template_config(req, value, create)
+
+
+def _object_rows(row, key, *, nullable=False):
+    rows = row.get(key, [])
+    if nullable and rows is None:
+        return ()
+    if type(rows) is not list or any(not _exact_dict(item) for item in rows):
+        raise RemoteError(f"unrecognized {key} rows")
+    return rows
+
+
+def _check_page_limit(op, arguments, rows):
+    if op.default_limit and len(rows) > arguments.get("limit", op.default_limit):
+        raise RemoteError("response exceeds the requested page size")
+
+
+def _check_search_rows(op, arguments, rows):
+    _check_page_limit(op, arguments, rows)
+    start, end = _scan_bounds(arguments, "start", "end")
+    cursor = _validate_trace_cursor(arguments["cursor"]) if "cursor" in arguments else None
+    previous = None
+    for row in rows:
+        if not _exact_dict(row):
+            raise RemoteError("unrecognized trace search row")
+        if "startTimeUnixNano" not in row:
+            previous = None
+            continue
+        text = row["startTimeUnixNano"]
+        if type(text) is not str or not re.fullmatch(r"-?[0-9]{1,20}", text):
+            raise RemoteError("invalid trace startTimeUnixNano")
+        stamp = int(text)
+        if (start is not None and stamp < start) or (end is not None and stamp > end):
+            raise RemoteError("trace start lies outside the requested window")
+        identity = row.get("traceID")
+        if cursor and (stamp > cursor["ts"] or (stamp == cursor["ts"] and
+                (cursor["b"] or (type(identity) is str and identity >= cursor["tid"])))):
+            raise RemoteError("trace lies before the requested continuation")
+        if previous and (stamp > previous[0] or (stamp == previous[0] and type(identity) is str
+                and type(previous[1]) is str and identity >= previous[1])):
+            raise RemoteError("trace search rows are out of order")
+        previous = (stamp, identity)
 
 
 def _interpret(name, value, arguments=None):
     name = _operation_name(name)
     if name not in _OPERATIONS and name not in _LOCAL:
         raise RemoteError("unknown operation")
-    if arguments is None:
+    response_only = arguments is None
+    if response_only:
         arguments = {}
     elif not _exact_dict(arguments):
         raise TypeError("arguments must be an object")
-    collection = _OPERATIONS[name].collection if name in _OPERATIONS else ""
-    if collection in ("array", "nullable_array"):
-        if type(value) is list or (collection == "nullable_array" and value is None):
-            return "ok"
-        raise RemoteError("unrecognized collection response")
-    if collection:
-        if _exact_dict(value) and type(value.get(collection)) is list:
-            return "ok"
-        raise RemoteError("unrecognized wrapped collection response")
-    if value is None:
-        raise RemoteError("response has no data")
     if name in _LOCAL:
         try:
             args = _admit_json(arguments)
@@ -1601,33 +1858,57 @@ def _interpret(name, value, arguments=None):
         except (ValueError, TypeError, RecursionError) as exc:
             raise RemoteError("invalid local calculation arguments") from exc
         return "ok"
-    if name in _LOOKUP_IDS:
-        target, field = _LOOKUP_IDS[name]
-        requested = arguments.get(target)
-        if (not _is_utf8_str(requested) or not requested.strip() or not _exact_dict(value)
-                or not _is_utf8_str(value.get(field)) or requested != value[field]):
-            raise RemoteError("response identity differs from request")
+    op = _OPERATIONS[name]
+    try:
+        # Standalone private shape checks can omit their operation arguments.
+        body = ({} if response_only and op.result == "backfill" else
+                _request_arguments(name, arguments, observation=True) or {})
+        for field in op.fields.split():
+            if field in arguments:
+                _segment(arguments[field])
+    except ContractError as exc:
+        raise RemoteError(str(exc)) from exc
+    if op.collection:
+        if op.collection == "nullable_array" and value is None:
+            return "ok"
+        rows = (value if op.collection in ("array", "nullable_array") else
+                value.get(op.collection) if _exact_dict(value) else None)
+        if type(rows) is not list:
+            raise RemoteError("unrecognized collection response")
+        _check_page_limit(op, arguments, rows)
+        if op.row_parent:
+            for row in rows:
+                if not _exact_dict(row):
+                    raise RemoteError("unrecognized collection row")
+                _check_field(row, op.row_parent, arguments[op.row_parent])
+                if op.collection == "runs":
+                    for evaluation in _object_rows(row, "evaluations", nullable=True):
+                        _check_field(evaluation, "experiment_id", arguments["experiment_id"])
         return "ok"
-    if name == "traces.get":
-        if not _exact_dict(value) or not _is_utf8_str(value.get("trace_id")) or not value["trace_id"].strip():
-            raise RemoteError("unrecognized trace response")
-        if not _same_trace(arguments.get("trace_id"), value["trace_id"]):
+    if not _exact_dict(value):
+        raise RemoteError("unrecognized response shape")
+    if op.identity:
+        target, field = op.identity
+        _check_field(value, field, arguments[target], required=op.method == "GET")
+    _check_write_result(op, arguments, body, value)
+    if op.result in ("tree", "node"):
+        if not _same_trace(arguments.get("trace_id"), value.get("trace_id")):
             raise RemoteError("trace response identity differs from request")
-    if name == "traces.node":
-        if (not _exact_dict(value) or not _is_utf8_str(value.get("trace_id")) or
-                not value["trace_id"].strip() or not _is_utf8_str(value.get("id")) or not value["id"].strip()):
-            raise RemoteError("unrecognized trace node response")
-        if not _same_trace(arguments.get("trace_id"), value["trace_id"]):
-            raise RemoteError("trace response identity differs from request")
-        if not _is_utf8_str(arguments.get("node_id")) or value["id"] != arguments["node_id"]:
-            raise RemoteError("node response identity differs from request")
-    if name == "traces.search":
-        try:
-            _validate(arguments, _OPERATIONS[name].schema())
-        except ContractError as exc:
-            raise RemoteError(str(exc)) from exc
-        if not _exact_dict(value) or type(value.get("traces")) is not list or type(value.get("has_more")) is not bool:
+    if op.result == "tree":
+        for field in ("all_nodes", "root_nodes"):
+            for node in _object_rows(value, field):
+                _check_field(node, "trace_id", value["trace_id"])
+    if op.result == "node":
+        _check_field(value, "id", arguments["node_id"], required=True)
+        parent = value.get("parent")
+        if parent is not None and "parent_id" in value:
+            _check_field(_subobject(value, "parent"), "id", value["parent_id"])
+        for node in _object_rows(value, "children_full", nullable=True):
+            _check_field(node, "parent_id", arguments["node_id"])
+    if op.result == "search":
+        if type(value.get("traces")) is not list or type(value.get("has_more")) is not bool:
             raise RemoteError("unrecognized trace search response")
+        _check_search_rows(op, arguments, value["traces"])
         more = value["has_more"]
         cursor = value.get("next_cursor")
         if (cursor is not None and not _is_utf8_str(cursor)) or more != bool(cursor):
@@ -1635,19 +1916,20 @@ def _interpret(name, value, arguments=None):
         if any(type(value.get(k, False)) is not bool for k in ("truncated", "incomplete")):
             raise RemoteError("unrecognized coverage flags")
         return "partial" if more or value.get("truncated") or value.get("incomplete") else "ok"
-    if name in {"rules.preview", "rules.backfill"}:
-        if not _exact_dict(value) or any(type(value.get(k)) is not bool for k in ("complete", "incomplete")):
+    if op.result == "backfill":
+        if any(type(value.get(k)) is not bool for k in ("complete", "incomplete")):
             raise RemoteError("unrecognized backfill response")
         cursor = value.get("next_cursor")
         if (cursor is not None and not _is_utf8_str(cursor)) or (value["complete"] and bool(cursor)):
             raise RemoteError("inconsistent backfill continuation")
+        for field in ("traces_scanned", "traces_sampled_out", "traces_excluded", "traces_live",
+                      "traces_unreadable", "jobs_scheduled", "jobs_existing"):
+            if field in value and (type(value[field]) is not int or not 0 <= value[field] < (1 << 63)):
+                raise RemoteError("unrecognized coverage flags")
         unreadable = value.get("traces_unreadable")
-        if unreadable is not None and (type(unreadable) is not int or unreadable < 0):
-            raise RemoteError("unrecognized coverage flags")
         return "partial" if not value["complete"] or value["incomplete"] or bool(unreadable) else "ok"
-    if name == "evaluators.test":
-        if not _exact_dict(value):
-            raise RemoteError("unrecognized evaluator response")
+    if op.result == "test":
+        _check_test_target(body, value)
         err_val = value.get("error")
         try:
             _admit_json(err_val, max_depth=MAX_NESTING - 1, allow_lexeme=True, clone=False)
@@ -1659,13 +1941,11 @@ def _interpret(name, value, arguments=None):
         if scores is not None and type(scores) is not list:
             raise RemoteError("unrecognized evaluator scores")
         return "unverified_measurement" if scores else "inconclusive"
-    if name in {"jobs.submit", "jobs.get", "jobs.replay"}:
-        if not _exact_dict(value) or not _is_utf8_str(value.get("id")) or not value["id"].strip():
+    if op.result == "job":
+        if not _is_utf8_str(value.get("id")) or not value["id"].strip():
             raise RemoteError("unrecognized job response")
-        if name == "jobs.get" and (not _is_utf8_str(arguments.get("job_id")) or value["id"] != arguments["job_id"]):
-            raise RemoteError("job response identity differs from request")
         if name == "jobs.submit":
-            _check_submission_target(arguments, value)
+            _check_submission_target(body, value)
         status = value.get("status")
         if not _is_utf8_str(status):
             raise RemoteError("unrecognized job status")
@@ -1679,9 +1959,6 @@ def _interpret(name, value, arguments=None):
         if status in {"failed", "skipped"}:
             return "measurement_failed"
         raise RemoteError("unrecognized job status")
-    # Generic operations acknowledge a response, not population coverage.
-    if not (_exact_dict(value) or type(value) is list):
-        raise RemoteError("unrecognized response shape")
     return "ok"
 
 
@@ -1691,7 +1968,7 @@ def _derive_status(name, value, arguments, *, coverage_limitation=None):
     otherwise interpretable but for another revision is measurement_mismatch).
     The one derivation for acquired responses and attested envelopes alike."""
     name = _operation_name(name)
-    status = _interpret(name, value, arguments)
+    status = _interpret(name, value, {} if arguments is None else arguments)
     if coverage_limitation and status == "ok":
         status = "partial"
     args = {} if arguments is None else arguments
@@ -1714,19 +1991,25 @@ def _derive_status(name, value, arguments, *, coverage_limitation=None):
     return "measurement_mismatch" if type(actual) is not str or actual != expected else status
 
 
-def _enforce_body_rules(op, body):
+def _enforce_body_rules(op, body, *, observation=False):
     """Enforce catalog-declared Go encoding/json casefold body-key rules."""
     if not (op.forbidden_body_keys or op.required_body_fields or op.forced_body_flags):
         return body
+    if observation and op.result == "backfill":
+        # Contract fixtures from before timestamped dispatch carry civil dates.
+        # Interpret their flags while checking the same order and effect.
+        for key in ("from", "to"):
+            if type(body.get(key)) is str and re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", body[key]):
+                body[key] += "T00:00:00Z"
     folded = {}
     for key in body:
-        folded.setdefault(key.casefold(), []).append(key)
+        folded.setdefault(key.translate(_GO_FOLD), []).append(key)
     for forbidden_key, msg in op.forbidden_body_keys:
-        if folded.get(forbidden_key.casefold()):
+        if folded.get(forbidden_key.translate(_GO_FOLD)):
             raise ContractError(msg)
     if op.required_body_fields:
         for req_key, constraint in op.required_body_fields:
-            matches = folded.get(req_key.casefold(), ())
+            matches = folded.get(req_key.translate(_GO_FOLD), ())
             if any(k != req_key for k in matches):
                 raise ContractError(op.required_body_error)
             try:
@@ -1750,13 +2033,45 @@ def _enforce_body_rules(op, body):
         if cursor:
             _validate_trace_cursor(cursor)
     for flag_key, forced, msg in op.forced_body_flags:
-        matches = folded.get(flag_key.casefold(), ())
+        matches = folded.get(flag_key.translate(_GO_FOLD), ())
         if any(k != flag_key for k in matches) or (flag_key in body and body[flag_key] is not forced):
             # Never silently reverse an explicit flag (true would become a
             # real, paid backfill), including case variants matched by Go JSON.
             raise ContractError(msg)
         body[flag_key] = forced
     return body
+
+
+def _request_arguments(name, args, *, observation=False):
+    op = _OPERATIONS[name]
+    schema = describe(name)["arguments"]
+    if op.body:
+        schema["properties"]["body"] = {"type": "object"}
+    if observation and name in _REVISION_POSTCONDITION:
+        # _derive_status owns the expected-revision decision and diagnostics.
+        schema["properties"]["expected_revision_id"] = {}
+    if observation and op.body and "body" not in args and not op.fields:
+        # A historical response-only adapter could omit the native body.
+        schema["required"] = []
+    try:
+        _admit_json(args, clone=False)
+        _validate(args, schema)
+        for field in op.required.split():
+            if not args[field].strip():
+                raise ContractError(f"{field} must be a nonblank string")
+        if not observation:
+            _canonical(args).encode("utf-8")
+            if "expected_revision_id" in args and not args["expected_revision_id"].strip():
+                raise ContractError("expected_revision_id must be a nonblank string")
+        if op.body and "body" in args:
+            return _enforce_body_rules(op, dict(args["body"]), observation=observation)
+    except ContractError:
+        raise
+    except UnicodeEncodeError as exc:
+        raise ContractError("arguments must be valid Unicode text") from exc
+    except (ValueError, TypeError, RecursionError) as exc:
+        raise ContractError("arguments must be canonical JSON") from exc
+    return None
 
 
 def _build_remote_plan(name, args, origin, scope):
@@ -1778,37 +2093,19 @@ def _build_remote_plan(name, args, origin, scope):
     if type(origin) is not str or origin != origin.rstrip("/"):
         raise ContractError("CAT_CAFE_URL must be a canonical bare origin")
     Client(url=origin, workspace=scope["workspace"], project=scope["project"])
-    contract = describe(name)
     op = _OPERATIONS[name]
-    # The catalog's body normalizer enforces these fields with operation-specific
-    # diagnostics, including aliases and an explicit conflicting dry-run flag.
-    if op.body:
-        contract["arguments"]["properties"]["body"] = {"type": "object"}
-    try:
-        _validate(args, contract["arguments"])
-        _admit_json(args, clone=False)
-        _canonical(args).encode("utf-8")
-    except ContractError:
-        raise
-    except UnicodeEncodeError as exc:
-        raise ContractError("arguments must be valid Unicode text") from exc
-    except (ValueError, TypeError, RecursionError) as exc:
-        raise ContractError("arguments must be canonical JSON") from exc
+    body = _request_arguments(name, args)
     path = op.path.format(**{k: _segment(args[k]) for k in op.fields.split()})
     project_segment = None if op.global_route else _segment(scope["project"])
     if project_segment is not None:
         path = "/api/projects/" + project_segment + path
     query = {k: args[k] for k in op.query.split() if k in args}
-    for k in op.required.split():
-        if not args[k].strip():
-            raise ContractError(f"{k} must be a nonblank string")
-    if "expected_revision_id" in args and not args["expected_revision_id"].strip():
-        raise ContractError("expected_revision_id must be a nonblank string")
-    body = _enforce_body_rules(op, dict(args["body"])) if op.body else None
-    if "store_id" in scope:
-        limitation = _coverage_limitation(name, args, scope)
-        if limitation:
-            raise ContractError(limitation)
+    if "store_id" in scope and op.result in ("backfill", "search"):
+        start, end = (_scan_bounds(args, "start", "end") if op.result == "search" else
+                      _scan_bounds(body, "from", "to"))
+        restriction = _managed_scan_restriction(args, start, end)
+        if restriction:
+            raise ScopeError(restriction)
     try:
         raw_body = _body_bytes(body)
     except RecursionError as exc:
@@ -2085,16 +2382,21 @@ def _evaluate_observation(envelope, arguments, effect, *, normalized_bytes=None)
 
     verified_capture = None
     derived_error = None
+    # These acknowledgements compare values supplied to a native write. Use
+    # the exact returned decimal for that relation and ordinary JSON for data.
+    exact_write = name in _OPERATIONS and _OPERATIONS[name].result in ("score", "example", "import", "rule", "template")
     limitation = _coverage_limitation(name, arguments, envelope.get("scope"))
     if acquired:
         early_error = None
         payload = None
         if has_capture:
             verified_capture, payload, err = _verify_capture(
-                cap_val, expected_data=data_val, check_data=has_data,
+                cap_val, expected_data=data_val, check_data=has_data, preserve_decimals=exact_write,
             )
             if err is not None:
                 early_error = err
+            else:
+                payload, wire = payload
         elif not has_data:
             early_error = "acquired response has no data"
         elif normalized_bytes is not None:
@@ -2114,7 +2416,7 @@ def _evaluate_observation(envelope, arguments, effect, *, normalized_bytes=None)
                 decision=decision, observed_status=unknown, observed_error=early_error,
             )
         try:
-            status = _derive_status(raw_op, payload, arguments, coverage_limitation=limitation)
+            status = _derive_status(raw_op, wire if has_capture else payload, arguments, coverage_limitation=limitation)
         except (RemoteError, TypeError, AttributeError, KeyError) as exc:
             err_text = _safe_error_text(exc)
             decision["observed_status"] = unknown
@@ -2154,10 +2456,11 @@ def _evaluate_observation(envelope, arguments, effect, *, normalized_bytes=None)
                 return fail_inconsistent(f"status {status} is not established by the response", eligible_flag=eligible_attested)
             if has_capture:
                 verified_capture, payload, err = _verify_capture(
-                    cap_val, expected_data=data_val, check_data=True,
+                    cap_val, expected_data=data_val, check_data=True, preserve_decimals=exact_write,
                 )
                 if err is not None:
                     return fail_inconsistent("positive status lacks a complete successful capture", eligible_flag=eligible_attested)
+                payload, wire = payload
             else:
                 try:
                     payload = _admit_json(data_val)
@@ -2165,7 +2468,7 @@ def _evaluate_observation(envelope, arguments, effect, *, normalized_bytes=None)
                 except (ContractError, ValueError, TypeError, RecursionError, UnicodeError):
                     return fail_inconsistent("response is not admissible JSON", eligible_flag=eligible_attested)
             try:
-                derived = _derive_status(name, payload, arguments, coverage_limitation=limitation)
+                derived = _derive_status(name, wire if has_capture else payload, arguments, coverage_limitation=limitation)
             except (KeyError, RemoteError, TypeError, AttributeError):
                 derived = None
             if derived != status:
@@ -2368,60 +2671,73 @@ def _ascii_json(text):
     return re.sub(r"[^\x00-\x7f]", _ascii_json_escape, text)
 
 
-def _emit(text, code, lost, context):
-    """Write one JSON result, returning code, or lost if stdout fails.
+def _binary_stream(stream):
+    if isinstance(stream, (codecs.StreamWriter, codecs.StreamReaderWriter, codecs.StreamRecoder)):
+        return stream.stream
+    if isinstance(stream, (io.RawIOBase, io.BufferedIOBase)):
+        return stream
+    return getattr(stream, "buffer", None)
 
-    stdout to a pipe is block-buffered: flush here, so a loss is known now;
-    _settle_streams keeps interpreter exit from replacing the status.
-    """
+
+def _write_frame(stream, frame):
+    """Deliver a complete UTF-8 frame, or a complete frame to a text capture."""
+    encoded = frame.encode("utf-8")
+    binary = _binary_stream(stream)
+    if binary is None:
+        if not isinstance(stream, io.StringIO) and not _utf8_encoding(stream):
+            raise ValueError("stream has no UTF-8 output capability")
+        sink, data = stream, frame
+    else:
+        stream.flush()
+        sink, data = binary, memoryview(encoded)
+    start, size = 0, len(data)
+    while start < len(data):
+        chunk = data[start:start + size]
+        written = sink.write(chunk)
+        if type(written) is not int or not 0 < written <= len(chunk):
+            raise OSError("stream did not accept the result")
+        start += written
+        size = written
+    sink.flush()
+
+
+def _utf8_encoding(stream):
+    if isinstance(stream, codecs.StreamReaderWriter):
+        return isinstance(stream.writer, codecs.getwriter("utf-8"))
+    encoding = getattr(stream, "encoding", None)
+    if encoding is None:
+        return isinstance(stream, (io.StringIO, io.RawIOBase, io.BufferedIOBase, codecs.getwriter("utf-8")))
     try:
-        encoding = getattr(sys.stdout, "encoding", None)
-        if encoding is not None and encoding != "":
-            if type(encoding) is not str:
-                raise ValueError(f"stdout encoding {encoding!r} is not UTF-8")
-            line = text + "\n"
-            try:
-                if line.encode(encoding, "strict") != line.encode("utf-8"):
-                    raise ValueError(f"stdout encoding {encoding!r} is not UTF-8")
-            except LookupError as exc:
-                raise ValueError(f"stdout encoding {encoding!r} is not UTF-8") from exc
-        print(text)
-        sys.stdout.flush()
-    except (OSError, ValueError, AttributeError) as exc:  # closed, or no stdout at all
-        # The result may be the only record of an effect (a job ID): keep it
-        # on stderr; with stderr closed (None), print(file=None) would write
-        # to stdout.
-        if sys.stderr is not None:
-            header = f"{context}: {exc}; it follows:"
-            payload = text
-            encoding = getattr(sys.stderr, "encoding", None)
-            if encoding is not None and encoding != "":
-                try:
-                    if type(encoding) is not str:
-                        raise ValueError("stderr encoding is not UTF-8")
-                    if (header.encode(encoding, "strict") != header.encode("utf-8") or
-                            payload.encode(encoding, "strict") != payload.encode("utf-8")):
-                        raise ValueError("stderr encoding is not UTF-8")
-                except (UnicodeEncodeError, LookupError, ValueError):
-                    header = header.encode("ascii", "backslashreplace").decode("ascii")
-                    payload = _ascii_json(text)
-            try:
-                recovery = f"{header}\n{payload}\n"
-                binary = getattr(sys.stderr, "buffer", None)
-                if binary is not None:
-                    sys.stderr.flush()
-                    binary.write(recovery.encode("utf-8"))
-                    binary.flush()
-                else:
-                    sys.stderr.write(recovery)
-                    sys.stderr.flush()
-            except UnicodeEncodeError:
-                with contextlib.suppress(OSError, ValueError, AttributeError):
-                    safe_header = header.encode("ascii", "backslashreplace").decode("ascii")
-                    print(f"{safe_header}\n{_ascii_json(text)}", file=sys.stderr)
-                    sys.stderr.flush()
-            except (OSError, ValueError, AttributeError):
-                pass
+        return codecs.lookup(encoding).name == "utf-8"
+    except (LookupError, TypeError):
+        return False
+
+
+def _compatible_frame(stream, frame):
+    if _utf8_encoding(stream):
+        return True
+    encoding = getattr(stream, "encoding", None)
+    if not isinstance(encoding, str) or _binary_stream(stream) is None:
+        return False
+    try:
+        return frame.encode(encoding) == frame.encode("utf-8")
+    except (LookupError, ValueError):
+        return False
+
+
+def _emit(text, code, lost, context):
+    frame = text + "\n"
+    try:
+        if not _compatible_frame(sys.stdout, frame):
+            raise ValueError("stdout encoding is not UTF-8")
+        _write_frame(sys.stdout, frame)
+    except (OSError, ValueError, AttributeError, TypeError) as exc:
+        header = f"{context}: {exc}; it follows:"
+        with contextlib.suppress(OSError, ValueError, AttributeError, TypeError):
+            if not _compatible_frame(sys.stderr, header + "\n" + frame):
+                header = header.encode("ascii", "backslashreplace").decode("ascii")
+                text = _ascii_json(text)
+            _write_frame(sys.stderr, f"{header}\n{text}\n")
         return lost
     return code
 

@@ -2,6 +2,7 @@
 import json
 import sys
 import unittest
+from unittest.mock import patch
 
 from test_gamelan import cli
 
@@ -44,6 +45,36 @@ class CodecTests(unittest.TestCase):
             descend(110)
         finally:
             sys.setrecursionlimit(limit)
+
+    def test_lexeme_admits_exact_json_numbers_without_machine_numeric_limits(self):
+        class Text(str):
+            pass
+
+        for value in (None, 1, [], bytearray(b"1"), Text("1"), "", "+1", ".2", "1.",
+                      "01", "1e", "1e+", " 1", "1\n", "NaN", "Infinity", "١٢", "-0xF"):
+            with self.subTest(value=value), self.assertRaises(ValueError):
+                cli.Lexeme(value)
+        for value in ("0", "-0", "2", "0.000", "-20.12e+23", "1E-4000", "9" * 700, "1e99999"):
+            with self.subTest(value=value):
+                self.assertEqual(cli.Lexeme(value).text, value)
+        self.assertIs(type(cli.lexical_json(str(-(2**63)))), int)
+        self.assertIs(type(cli.lexical_json(str(2**63 - 1))), int)
+        self.assertEqual(cli.lexical_json("9" * 700), cli.Lexeme("9" * 700))
+        self.assertEqual(cli.lexical_json("0.00100E+3"), cli.Lexeme("0.00100E+3"))
+        with self.assertRaises(ValueError):
+            cli.decode(str(2**63))
+
+    def test_program_and_event_use_their_detached_canonical_parse_once(self):
+        from test_gamelan import ROOT
+        program = cli.read(ROOT / "assets/two-researchers.json")
+        data = {"observation": ["original"]}
+        with patch.object(cli, "decode", wraps=cli.decode) as read:
+            machine = cli.Machine(program)
+            machine.fold("Start", data)
+        for value in (program, data):
+            self.assertEqual([call.args[0] for call in read.call_args_list].count(cli.encode(value)), 1)
+        program["stimuli"].clear()
+        self.assertEqual(machine.program["stimuli"], ["Start"])
 
     def test_syntax_errors_match_the_native_decoder(self):
         for text in ("", "\ufeff{}", '{"x" 1}', '{"x": }', '[0 1]', '{"x":0, }',

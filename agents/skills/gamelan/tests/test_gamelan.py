@@ -7,6 +7,7 @@ import importlib.util
 import io
 import json
 from pathlib import Path
+from types import SimpleNamespace
 import sqlite3
 import os
 from unittest.mock import patch
@@ -311,6 +312,60 @@ class ContractTests(unittest.TestCase):
                 cli.dispatch_cat_cafe(path, 1, "1.0", CAT_DIR)
             self.assertEqual(cli.stored(path), ready)
 
+    def test_before_claim_binds_acquirer_and_interpreter_after_claim_keeps_raw_custody(self):
+        with self.remote() as (path, remote):
+            cli.initialize(path, self.cat_program())
+            ready = cli.stored(path, START, 0)
+            with patch.object(self.cat, "admit_observation", None), self.assertRaisesRegex(ValueError, "interpreter"):
+                cli.dispatch_cat_cafe(path, 1, "1.0", CAT_DIR)
+            self.assertEqual(cli.stored(path), ready)
+            self.assertEqual(cli.receipts(path)["receipts"], [])
+
+            native_acquire = self.cat.acquire
+            def acquire(*args):
+                self.cat.admit_observation = None
+                return native_acquire(*args)
+
+            with patch.object(self.cat, "admit_observation", wraps=self.cat.admit_observation) as interpret, \
+                    patch.object(self.cat, "acquire", side_effect=acquire) as call:
+                observed = cli.dispatch_cat_cafe(path, 1, "1.0", CAT_DIR)
+            call.assert_called_once()
+            interpret.assert_called_once()
+            self.assertEqual(observed["completed"][0]["result"]["status"], "ok")
+            with patch.object(cli, "load_cat_cafe", side_effect=AssertionError("replay imported CAT Cafe")):
+                self.assertEqual(cli.stored(path), observed)
+            remote.assert_not_called()
+
+        with self.remote() as (path, remote):
+            cli.initialize(path, self.cat_program())
+            cli.stored(path, START, 0)
+            with patch.object(self.cat, "admit_observation", side_effect=ValueError("interpreter interruption")), \
+                    patch.object(self.cat, "acquire", wraps=self.cat.acquire) as call:
+                pending = cli.dispatch_cat_cafe(path, 1, "1.0", CAT_DIR)
+            self.assertEqual(pending["status"], "observation_retained")
+            self.assertIn("interpreter interruption", pending["message"])
+            receipt = cli.show(path, receipt_id=pending["receipt_id"])
+            self.assertEqual(cli.external_json(receipt["operation"]["envelope_json"])["status"], "acquired")
+            with patch.object(self.cat, "acquire", side_effect=AssertionError("repeated acquisition")):
+                recovered = cli.assimilate(path, cat_module=self.cat)
+            call.assert_called_once()
+            self.assertEqual(recovered["completed"][0]["result"]["status"], "ok")
+            remote.assert_not_called()
+
+    def test_scope_dependent_preparation_diagnoses_only_the_bound_request(self):
+        request = {"operation": "traces.search", "arguments": {"service_namespace": "retail"}}
+        client = SimpleNamespace(url=SCOPE["origin"], workspace="w", project="p", store_id="b" * 32)
+        fixed = self.cat.scope_of(client)
+        with patch.object(self.cat.Client, "from_env", return_value=client):
+            with self.assertRaisesRegex(ValueError, "unbound ambient scope") as unbound:
+                cli.prepare_cat_cafe(self.cat, "run", "1.0", request, None, cat_scopes=[])
+            self.assertNotIn("decline", str(unbound.exception))
+            with self.assertRaisesRegex(ValueError, "decline"):
+                cli.prepare_cat_cafe(self.cat, "run", "1.0", request, None, default_scope=fixed)
+            client.store_id = ""
+            _, _, binding = cli.prepare_cat_cafe(self.cat, "run", "1.0", request, None, cat_scopes=[])
+            self.assertEqual(binding["scope"], SCOPE)
+
     def test_read_rejection_leaves_obligation_ready(self):
         with self.remote() as (path, remote):
             cli.initialize(path, self.cat_program("rules.preview", {"rule_id": "r", "body": {}}))
@@ -383,17 +438,21 @@ class ContractTests(unittest.TestCase):
             self.assertEqual(cli.stored(path), ready)
             self.assertEqual(cli.receipts(path)["receipts"], [])
             remote.assert_not_called()
-        with self.remote(return_value={"complete": True, "incomplete": False}) as (path, remote):
-            run = cli.initialize(path, self.cat_program("rules.backfill", args))["run"]
-            self.store(path, self.trace[0], 0)
-            with self.assertRaises(ValueError):
-                cli.dispatch_cat_cafe(path, 1, "1.0", CAT_DIR,
-                                      grant(run, "1.0", "rules.backfill", args))
-            effective = {**args, "body": {**args["body"], "dry_run": False}}
-            result = cli.dispatch_cat_cafe(path, 1, "1.0", CAT_DIR,
-                                           grant(run, "1.0", "rules.backfill", effective))
-            self.assertEqual(result["completed"][0]["result"]["status"], "ok")
-            self.assertIs(remote.call_args.args[3]["dry_run"], False)
+        for store, status in (("a" * 32, "ok"), ("", "partial")):
+            with self.subTest(store=store), self.remote(return_value={"complete": True, "incomplete": False}) as (path, remote):
+                client = SimpleNamespace(url=SCOPE["origin"], workspace="w", project="p", store_id=store, request=remote)
+                run = cli.initialize(path, self.cat_program("rules.backfill", args))["run"]
+                self.store(path, self.trace[0], 0)
+                approval = {**grant(run, "1.0", "rules.backfill", args), "scope": self.cat.scope_of(client)}
+                with patch.object(self.cat.Client, "from_env", return_value=client):
+                    with self.assertRaises(ValueError):
+                        cli.dispatch_cat_cafe(path, 1, "1.0", CAT_DIR, approval)
+                    effective = {**args, "body": {**args["body"], "dry_run": False}}
+                    result = cli.dispatch_cat_cafe(path, 1, "1.0", CAT_DIR,
+                                                   {**approval, "arguments": effective})
+                self.assertEqual(result["completed"][0]["result"]["status"], status)
+                remote.assert_called_once()
+                self.assertIs(remote.call_args.args[3]["dry_run"], False)
 
     def test_native_cat_cafe_ambiguous_effect_is_not_reissued(self):
         args = {"body": {"trace_id": "t"}}
@@ -482,14 +541,14 @@ class ContractTests(unittest.TestCase):
             self.assertEqual(result["completed"][0]["result"], self.trace[3]["result"])
             self.assertFalse(result["completed"][0]["folded"])
             self.assertEqual(result, cli.stored(path))
-            original_fold = cli.Machine._fold
+            original_fold = cli._MachineState._fold
 
             def forbid(machine, tag, data, **kwargs):
                 if tag == "ResearchResult":
                     self.fail("replay attempted a rejected result transition")
                 return original_fold(machine, tag, data, **kwargs)
 
-            with patch.object(cli.Machine, "_fold", forbid):
+            with patch.object(cli._MachineState, "_fold", forbid):
                 self.assertEqual(cli.stored(path), result)
 
     def test_receipt_is_committed_before_candidate_and_resumes_after_interruption(self):
@@ -499,7 +558,7 @@ class ContractTests(unittest.TestCase):
             for rev, op in enumerate(self.trace[:3]):
                 self.store(path, op, rev)
             receipt = {**self.trace[3], "run": run}
-            original_fold = cli.Machine._fold
+            original_fold = cli._MachineState._fold
 
             def interrupt(machine, tag, data, **kwargs):
                 if tag == "ResearchResult":
@@ -508,7 +567,7 @@ class ContractTests(unittest.TestCase):
                     raise KeyboardInterrupt()
                 return original_fold(machine, tag, data, **kwargs)
 
-            with patch.object(cli.Machine, "_fold", interrupt):
+            with patch.object(cli._MachineState, "_fold", interrupt):
                 with self.assertRaises(KeyboardInterrupt):
                     cli.stored(path, receipt, 3)
             pending = cli.stored(path)
@@ -1306,10 +1365,18 @@ class ContractTests(unittest.TestCase):
                 db.execute("UPDATE journal SET interpretation=? WHERE revision=3",(cli.encode(record),))
             self.assertEqual(cli.stored(path),view)
             with patch.object(cli,"INTERPRETATION_CONTRACT","cat-cafe.observation/v99"):
-                with self.assertRaisesRegex(ValueError,"interpreted under 'cat-cafe.observation/v21'; "
+                with self.assertRaisesRegex(ValueError,"interpreted under 'cat-cafe.observation/v22'; "
                                                        "this version replays only cat-cafe.observation/v99"):
                     cli.stored(path)
             self.assertEqual(cli.receipts(path)["receipts"][0]["id"],pending["receipt_id"])
+            for prior in ("cat-cafe.observation/v21", "cat-cafe.observation/v19"):
+                with contextlib.closing(sqlite3.connect(path)) as db, db:
+                    db.execute("UPDATE journal SET interpretation=? WHERE revision=3",
+                               (cli.encode({**record, "contract": prior}),))
+                with self.assertRaisesRegex(ValueError, f"interpreted under '{prior}'"):
+                    cli.stored(path)
+                self.assertEqual(cli.receipts(path)["receipts"][0]["id"], pending["receipt_id"])
+                self.assertEqual(cli.show(path, receipt_id=pending["receipt_id"])["operation"], receipt)
 
     def test_journal_digests_bind_the_kernel_but_not_the_observation_contract(self):
         # A run without CAT Cafe observations replays under a later contract
@@ -2570,12 +2637,12 @@ class ContractTests(unittest.TestCase):
             ep = Path(tmp) / "deep-emit.sqlite"
             cli.initialize(ep, emit_prog)
             fold_calls = 0
-            orig_fold = cli.Machine._fold
+            orig_fold = cli._MachineState._fold
             def spy_fold(self_m, *a, **kw):
                 nonlocal fold_calls
                 fold_calls += 1
                 return orig_fold(self_m, *a, **kw)
-            with patch.object(cli.Machine, "_fold", spy_fold):
+            with patch.object(cli._MachineState, "_fold", spy_fold):
                 with self.assertRaisesRegex(ValueError, "nested deeper"):
                     cli.stored(ep, {"op": "event", "tag": "go", "data": {"box": box}}, 0)
             self.assertEqual(fold_calls, 1)
@@ -2617,6 +2684,9 @@ class ContractTests(unittest.TestCase):
             cli.prepare_cat_cafe(TrickyCat(), "r1", "1.0", req_w, auth_w)
         mut_scope = dict(SCOPE)
         class GoodScopeMutCat(TrickyCat):
+            def admit_observation(self, envelope, arguments, effect):
+                raise AssertionError("preparation must not interpret")
+
             def acquire(self, admitted, client):
                 raise AssertionError("preparation must not acquire")
 
@@ -3583,7 +3653,7 @@ class ContractTests(unittest.TestCase):
             describe=lambda op: {"effect": "read"},
             Client=types.SimpleNamespace(from_env=lambda: object()),
             scope_of=lambda c: wrong_scope,
-            plan=lambda *a, **k: (_ for _ in ()).throw(self.cat.ContractError("request exceeds byte budget")),
+            plan=lambda *a, **k: (_ for _ in ()).throw(self.cat.ScopeError("request exceeds byte budget")),
         )
         scoped_req = {**req, "scope": SCOPE}
         with self.assertRaises(ValueError) as cm_exp:
@@ -3709,11 +3779,12 @@ class ContractTests(unittest.TestCase):
         budget_mod = types.SimpleNamespace(
             INTERPRETATION_CONTRACT=cli.INTERPRETATION_CONTRACT,
             __gamelan_source_sha256__=sha_interp,
+            ScopeError=self.cat.ScopeError,
             ContractError=self.cat.ContractError,
             describe=lambda op: {"effect": cli.CAT_EFFECTS[op]},
             Client=types.SimpleNamespace(from_env=lambda: object()),
             scope_of=lambda c: long_scope,
-            plan=lambda *a, **k: (_ for _ in ()).throw(self.cat.ContractError("request exceeds byte budget")),
+            plan=lambda *a, **k: (_ for _ in ()).throw(self.cat.ScopeError("request exceeds byte budget")),
         )
         with self.assertRaises(ValueError) as cm_mix:
             cli.prepare_cat_cafe(budget_mod, "run-e9", "1.0", req, None,
@@ -3839,11 +3910,12 @@ class ContractTests(unittest.TestCase):
             return types.SimpleNamespace(
                 INTERPRETATION_CONTRACT=cli.INTERPRETATION_CONTRACT,
                 __gamelan_source_sha256__=sha_interp,
+                ScopeError=self.cat.ScopeError,
                 ContractError=self.cat.ContractError,
                 describe=lambda op: {"effect": cli.CAT_EFFECTS[op]},
                 Client=types.SimpleNamespace(from_env=client_fn),
                 scope_of=scope_fn,
-                plan=plan_fn or (lambda op, args, client: (_ for _ in ()).throw(self.cat.ContractError("request exceeds byte budget"))),
+                plan=plan_fn or (lambda op, args, client: (_ for _ in ()).throw(self.cat.ScopeError("request exceeds byte budget"))),
                 authorized=lambda prep, cb: prep,
             )
 
@@ -3985,6 +4057,9 @@ class ContractTests(unittest.TestCase):
         expected_grant = cli.digest(auth_mut)
 
         class MutatingCat:
+            def admit_observation(self, envelope, arguments, effect):
+                raise AssertionError("preparation must not interpret")
+
             def acquire(self, admitted, client):
                 raise AssertionError("preparation must not acquire")
 

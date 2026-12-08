@@ -1,4 +1,6 @@
 import contextlib
+import copy
+import os
 import hashlib
 import io
 import json
@@ -83,7 +85,7 @@ class MachineCustodyTests(unittest.TestCase):
             path = Path(tmp) / "run.sqlite"
             operation = self.claimed_run(path)
             before = cli.encode(operation)
-            check = cli.Machine._receipt
+            check = cli._MachineState._receipt
 
             def attribute(machine, snapshot, *args, **kwargs):
                 checked = check(machine, snapshot, *args, **kwargs)
@@ -91,10 +93,83 @@ class MachineCustodyTests(unittest.TestCase):
                 return checked
 
             with contextlib.closing(cli.open_run(path)) as db:
-                with patch.object(cli.Machine, "_receipt", attribute):
+                with patch.object(cli._MachineState, "_receipt", attribute):
                     receipt = cli.stage(db, operation, 3)
                 self.assertEqual(db.execute("SELECT body FROM receipts WHERE id=?",
                                             (receipt,)).fetchone(), (before,))
+
+    def test_shallow_handles_share_the_run_and_only_expose_detached_continuations(self):
+        machine = cli.Machine(self.program, "recorded")
+        peer = copy.copy(machine)
+        native = peer.runner
+        for name in ("run", "revision", "program", "runner", "slots", "work", "completed",
+                     "cat_scopes", "late", "affirmations", "fault"):
+            with self.subTest(name=name), self.assertRaises(AttributeError):
+                setattr(peer, name, None)
+        for op in self.trace[:3]:
+            peer.apply(op)
+        machine.work["1.0"]["request"].clear()
+        machine.slots.clear()
+        first = {**self.trace[3], "run": "recorded"}
+        with self.assertRaisesRegex(ValueError, "different run"):
+            peer.apply({**first, "run": "other"})
+        machine.apply(first)
+        machine.completed.clear()
+        self.assertEqual(native.events_processed, 2)
+        late = {**first, "receipt": "supplement"}
+        disputed = peer.apply(late)
+        peer.late[0]["requires_review"] = False
+        peer.affirmations.append({"late_revisions": [5]})
+        self.assertEqual(machine.view(), disputed)
+        self.assertEqual(machine.disputes(), [5])
+        self.assertEqual(peer.revision, machine.revision)
+        with self.assertRaisesRegex(ValueError, "adjudication"):
+            machine.fold("Start", {})
+        with self.assertRaisesRegex(ValueError, "already retained"):
+            machine.apply(late)
+        approved = machine.apply({"op": "affirm", "run": "recorded", "late_revisions": [5],
+                                  "reason": "reviewed", "receipt": "decision"})
+        peer.affirmations[0]["late_revisions"].clear()
+        self.assertEqual(peer.view(), approved)
+        self.assertEqual(machine.disputes(), [])
+
+    def test_initialize_publishes_a_closed_database_without_replacing_prior_custody(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "run.sqlite"
+            class InterruptedClose(sqlite3.Connection):
+                def close(self):
+                    super().close()
+                    raise KeyboardInterrupt()
+
+            def interrupted_close(staging):
+                self.assertFalse(path.exists())
+                return sqlite3.connect(staging, factory=InterruptedClose)
+
+            with patch.object(cli, "open_run", side_effect=interrupted_close), self.assertRaises(KeyboardInterrupt):
+                cli.initialize(path, self.program)
+            self.assertEqual(list(path.parent.iterdir()), [])
+
+            link = os.link
+            def interrupted_response(staging, target):
+                with contextlib.closing(cli.open_run(staging)) as db:
+                    self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0], 2)
+                link(staging, target)
+                raise KeyboardInterrupt()
+
+            with patch.object(cli.os, "link", side_effect=interrupted_response), self.assertRaises(KeyboardInterrupt):
+                cli.initialize(path, self.program)
+            initial = cli.stored(path)
+            self.assertTrue(initial["run"])
+            self.assertEqual(path.stat().st_mode & 0o777, 0o600)
+            for rev, op in enumerate(self.trace[:3]):
+                cli.stored(path, op, rev)
+            receipt = {**self.trace[3], "run": initial["run"]}
+            accepted = cli.stored(path, receipt, 3)
+            with self.assertRaises(FileExistsError):
+                cli.initialize(path, self.program)
+            self.assertEqual(cli.stored(path), accepted)
+            self.assertEqual(cli.show(path, receipt_id=1)["operation"], receipt)
+            self.assertEqual(list(path.parent.iterdir()), [path])
 
     def test_stage_commits_its_own_transaction_and_preserves_the_callers(self):
         modes = [{}, {"isolation_level": None}]
@@ -136,14 +211,20 @@ class MachineCustodyTests(unittest.TestCase):
     def test_relative_paths_are_bound_at_entry(self):
         path = Path("case.sqlite")
         target = path.absolute()
-        with patch.object(cli.os, "open", return_value=10) as create, \
-                patch.object(cli.os, "close"), patch.object(cli.os, "unlink") as remove, \
-                patch.object(cli, "open_run", side_effect=OSError("fixture")) as reopen:
-            with self.assertRaisesRegex(OSError, "fixture"):
-                cli.initialize(path, self.program)
-            self.assertEqual(create.call_args.args[0], target)
-            reopen.assert_called_once_with(target)
-            remove.assert_called_once_with(target)
+        with tempfile.TemporaryDirectory() as tmp, contextlib.chdir(tmp):
+            other = Path(tmp) / "elsewhere"
+            other.mkdir()
+            real_open = cli.open_run
+
+            def change_directory(staging):
+                self.assertTrue(staging.is_absolute())
+                os.chdir(other)
+                return real_open(staging)
+
+            with patch.object(cli, "open_run", side_effect=change_directory):
+                view = cli.initialize(path, self.program)
+            self.assertEqual(cli.stored(Path(tmp) / path), view)
+            self.assertFalse((other / path).exists())
 
         with patch.object(cli.os, "open", return_value=10) as create, patch.object(cli.os, "fdopen"):
             written = cli._write_private(path, {"example": True})
@@ -252,7 +333,7 @@ class MachineCustodyTests(unittest.TestCase):
             machine.apply(operation)
         before = machine.view()
         late = {**self.trace[3], "receipt": "supplement"}
-        with patch.object(cli.Machine, "view", side_effect=RuntimeError("view interrupted")):
+        with patch.object(cli._MachineState, "view", side_effect=RuntimeError("view interrupted")):
             with self.assertRaisesRegex(RuntimeError, "view interrupted"):
                 machine.apply(late)
         self.assertEqual(machine.view(), before)
@@ -263,9 +344,9 @@ class MachineCustodyTests(unittest.TestCase):
             machine.apply(late)
 
     def test_interrupt_at_publication_preserves_the_complete_disposition(self):
-        class InterruptPublication(cli.Machine):
+        class InterruptPublication(cli._MachineState):
             def __setattr__(self, name, value):
-                if name == "__dict__" and self is live:
+                if name == "__dict__" and live is not None and self is live._owner:
                     if timing == "before":
                         raise KeyboardInterrupt()
                     super().__setattr__(name, value)
@@ -275,7 +356,8 @@ class MachineCustodyTests(unittest.TestCase):
         for timing in ("before", "after"):
             with self.subTest(timing=timing):
                 live = None
-                live = InterruptPublication(self.program)
+                with patch.object(cli, "_MachineState", InterruptPublication):
+                    live = cli.Machine(self.program)
                 with self.assertRaises(KeyboardInterrupt):
                     live.apply(self.trace[0])
                 if timing == "before":

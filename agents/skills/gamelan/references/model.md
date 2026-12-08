@@ -14,8 +14,10 @@ or run arbitrary commands. It never grants authority.
 
 The Python binding exposes SessionRunner.fold_event, get_state, pending and
 validate. A direct Machine publishes its continuation, revision and receipt
-identity together after the successor view is valid. Its program is a detached
-copy. Its runner exposes read-only SDK queries about admitted revisions. An
+identity together after the successor view is valid. Public records, including late evidence and affirmations, are detached
+copies. The run identity is fixed. A shallow Machine copy shares the same
+runner, lock and continuation. Its runner exposes read-only SDK queries about
+admitted revisions. An
 input rejected before a native fold can be corrected and retried. If the native
 fold advanced but result conversion or validation failed, reconstruct the
 Machine from its journal or the accepted input trace. The skill uses the same fold path for every admitted event and all
@@ -58,7 +60,9 @@ uv run --script scripts/gamelan_cli.py inspect run.sqlite
 
 Every run has a random `run` identity, fixed at init and shown in the view.
 It distinguishes runs of the same program, e.g. in effect authorizations and
-receipts. The run store is format 2 (SQLite `user_version`); a store in any
+receipts. Initialization creates and closes a private database in the same
+parent directory, then links it at the requested path only if the path is
+available. The run store is format 2 (SQLite `user_version`); a store in any
 other format is refused, never reinterpreted (format 1 came only from
 pre-release builds of this skill). Never rewrite or discard a store to make it
 readable.
@@ -83,7 +87,7 @@ against its digest before return. Raw recovery reads historical format-2 JSON,
 including fractional values an earlier writer could retain before VM admission.
 If this Python host cannot materialize a historical integer, the raw result
 provides the exact stored JSON in `operation_json`. CAT Cafe interpretation
-(`cat-cafe.observation/v21`) is derived after receipt custody, then retained
+(`cat-cafe.observation/v22`) is derived after receipt custody, then retained
 with its contract identity and digests of the envelope and request arguments in the semantic journal. It
 checks every status CAT Cafe derives from a response (coverage, job progress
 and measurement) against that response, and canonicalizes measurements.
@@ -94,7 +98,7 @@ the receipt pending; resume assimilation with a matching CAT Cafe
 without evaluation. This does not authenticate manual observations. Replay
 reports both contract versions when a run contains an earlier interpretation.
 Use the matching Gamelan version for semantic replay. The raw custody commands
-read format-2 receipts across observation contract versions.
+read format-2 receipts recorded at v21 and earlier as well as v22.
 `show --id` requires semantic replay. Replay and pending-receipt admission
 also verify stored receipt body digests; the store is not tamper-proof.
 

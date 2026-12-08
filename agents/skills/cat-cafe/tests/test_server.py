@@ -243,6 +243,50 @@ class ServerTests(unittest.TestCase):
             self.assertNotEqual(given["CAT_PLUGIN_DIR"],"/unrelated")
             self.assertFalse(result["provider_enabled"])
 
+    def test_paid_start_requires_both_grants_before_admitting_credentials(self):
+        ports = free_ports()
+        base = ["start", "--data-dir", str(self.data), "--archive", str(self.archive)]
+        for label, port in ports.items():
+            base.extend(["--" + label.replace("_", "-") + "-port", str(port)])
+        provider, rules = "--enable-providers", "--allow-online-rule-jobs"
+
+        def start_cli(*flags):
+            with contextlib.redirect_stdout(io.StringIO()) as out:
+                code = server.main([*base, *flags])
+            return code, json.loads(out.getvalue())
+
+        with patch.object(server, "_provider_credentials", side_effect=AssertionError("premature key lookup")):
+            for flag in (provider, rules):
+                code, failure = start_cli(flag)
+                self.assertEqual(code, 1)
+                self.assertIn(provider, failure["message"])
+                self.assertIn(rules, failure["message"])
+                self.assertFalse(self.data.exists())
+        for bad in (None, 0, 1, "true"):
+            with self.assertRaisesRegex(server.ServerError, "allow_online_rule_jobs must be a boolean"):
+                server.start(self.data, ports, providers=True, allow_online_rule_jobs=bad)
+
+        with patch.dict(os.environ, {"OPENAI_API_KEY": "", "ANTHROPIC_API_KEY": ""}):
+            code, failure = start_cli(provider, rules)
+            self.assertEqual(code, 1)
+            self.assertIn("credentials", failure["message"])
+            self.assertFalse(self.data.exists())
+
+        # This archive contains a local fixture that records its environment.
+        with patch.dict(os.environ, {"OPENAI_API_KEY": "fixture-judge-key", "ANTHROPIC_API_KEY": ""}):
+            code, launched = start_cli(rules, provider)
+            self.assertEqual(code, 0)
+            self.assertTrue(launched["provider_enabled"])
+            self.assertNotIn("fixture-judge-key", json.dumps(launched))
+            given = json.loads((self.data / "store" / "env.json").read_text())
+            self.assertEqual(given["OPENAI_API_KEY"], "fixture-judge-key")
+            self.assertNotIn("ANTHROPIC_API_KEY", given)
+            self.assertEqual(start_cli(provider)[0], 1)
+            code, reused = start_cli(provider, rules)
+            self.assertEqual(code, 0)
+            self.assertTrue(reused["already_running"])
+            self.assertEqual(reused["pid"], launched["pid"])
+
     def test_storage_identity_survives_restart_not_replacement(self):
         ports = free_ports()
         a = server.start(self.data, ports, self.archive)
@@ -1635,7 +1679,7 @@ class ServerTests(unittest.TestCase):
         with patch.object(server, "_healthy", return_value=False), \
                 patch.object(server.os, "killpg", side_effect=killpg):
             with self.assertRaises(server.ServerError):
-                server.start(self.data, free_ports(), self.archive, timeout=0.5)
+                server.start(self.data, free_ports(), self.archive, timeout=0.5, exclusive_child_wait=True)
         self.assertEqual(signalled[0][1], signal.SIGTERM)
         self.assertEqual(server._LAUNCHED, {})
 
@@ -2935,13 +2979,14 @@ class ServerTests(unittest.TestCase):
                 pass
         self.assertEqual(list(unrelated.iterdir()), [])
 
-        # 8. start --enable-providers rejects missing/whitespace keys before creating data dir.
+        # 8. Even with both opt-ins, reject missing or whitespace keys before creating a directory.
         fresh_dir = Path(self.tmp.name) / "no-creds"
         for env_patch in ({}, {"OPENAI_API_KEY": "   "}, {"OPENAI_API_KEY": "sk-ok", "ANTHROPIC_API_KEY": "\t"}):
             cleaned = {k: v for k, v in os.environ.items() if k not in ("OPENAI_API_KEY", "ANTHROPIC_API_KEY")}
             with patch.object(server.os, "environ", {**cleaned, **env_patch}):
                 with self.assertRaises(server.ServerError):
-                    server.start(fresh_dir, free_ports(), self.archive, providers=True)
+                    server.start(fresh_dir, free_ports(), self.archive, providers=True,
+                                 allow_online_rule_jobs=True)
             self.assertFalse(fresh_dir.exists())
 
         # 9. reconcile() refuses live token carriers even when leader is stopped/unsettled or non-starting,
@@ -4630,7 +4675,7 @@ class ServerTests(unittest.TestCase):
                 server._state_home()
         with patch.object(server.os, "environ", {"HOME": ""}):
             self.assertEqual(server._canonical_data_dir("./~/x"), Path("./~/x").resolve())
-            self.assertEqual(server._resolve_explicit_archive("./~/a.tar.gz"), Path("./~/a.tar.gz"))
+            self.assertEqual(server._resolve_explicit_archive("./~/a.tar.gz"), Path.cwd() / "~" / "a.tar.gz")
 
         # 8. start() / start_locked() snapshot mutable ports dict into frozen Ports across blocking I/O.
         p_mut = free_ports()
@@ -4802,10 +4847,156 @@ class ServerTests(unittest.TestCase):
                     self.assertEqual(server.main(env_err), 2)
                 self.assertEqual(out.getvalue(), "false\n")
 
+    def test_managed_public_values_and_record_projections(self):
+        path = server.CanonicalPath.parse_strict(str(self.data))
+        self.assertEqual(path.as_path(), self.data)
+        self.assertEqual(server.CanonicalPath.from_user_data_dir(None).as_path(), server._default_data_dir())
+        self.assertEqual(server.status(None)["data_dir"], str(server._default_data_dir()))
+        self.assertEqual(server.stop(None)["status"], "unrecorded")
+        with self.assertRaisesRegex(server.ServerError, "no running"):
+            server.env(None)
+        with self.assertRaisesRegex(server.ServerError, "launch record unavailable"):
+            server.reconcile(None, "retired", expected_record="a" * 64)
+        with patch.object(server, "_start_locked", return_value={"status": "starting"}) as launch:
+            self.assertEqual(server.start(None, server.PORTS)["status"], "starting")
+        self.assertEqual(launch.call_args.args[0], server._default_data_dir())
+        for key in ("http", "otlp_grpc", "otlp_http", "health"):
+            self.assertEqual(getattr(server.parse_cli(["start"]), key + "_port"), server.PORTS[key])
+        self.assertEqual(server.parse_cli(["start"]).admission_timeout, server.ADMISSION_TIMEOUT)
+        self.assertIsNone(server.CanonicalPath.parse_strict("/tmp/./data"))
+        self.assertEqual(server.Pid.parse(2).value, 2)
+        for bad in (True, 1, 2**31):
+            self.assertIsNone(server.Pid.parse(bad))
+        self.assertEqual(server.HexDigest.parse("f" * 32, length=32).value, "f" * 32)
+        self.assertIsNone(server.HexDigest.parse("F" * 64))
+        token = server.GenerationToken.parse("g-\udcff")
+        self.assertEqual(token.env_entry_bytes, b"CAT_CAFE_SKILL_GENERATION=g-\xff")
+        self.assertIsNone(server.GenerationToken.parse("g-\ud800"))
+        domain = server.LinuxDomain("boot", "pid", "net")
+        key = server.LinuxGeneration("boot", "1")
+        witness = server.LinuxWitness(2, key, None, str(self.data), ("/bin/c",))
+        self.assertTrue(witness.same_identity_as(server.LinuxWitness(2, key, "image", str(self.data), ("/bin/c",))))
+        self.assertIsNone(server.ProcessWitness.parse(witness.to_dict(), domain=domain, pid=2,
+                                                      expected_cwd=str(self.data)))
+        with self.assertRaises(ValueError):
+            server.LinuxWitness(1, key, None, str(self.data), ("c",))
+        with self.assertRaises(ValueError):
+            server.DarwinWitness(1, server.DarwinStartKey.parse("Thu Jan  1 00:00:00 2026"), "/c")
+        for bad in ("\ud800", "\udc7f", "\udd00"):
+            with self.assertRaises(ValueError):
+                server.ReservationOwner(str(self.data), "g", bad)
+            self.assertIsNone(server.ObservationDomain.parse({"platform": "darwin", "boot": bad}))
+            self.assertIsNone(server.LinuxGeneration.parse(bad, "1"))
+        self.assertEqual(server.ReservationOwner(str(self.data), "g", "s\udcff").store_id, "s\udcff")
+
+        ep = str(server._endpoint_directory(domain))
+        raw = {"phase": "starting", "pid": None, "data_dir": str(self.data), "generation": "g",
+               "endpoint_directory": ep, "domain": domain.to_dict(), "ports": dict(server.PORTS),
+               "store_id": "store", "binary": "/bin/c", "log": "log", "version": "v",
+               "unsettled": {"steps": ["first"]}}
+        with patch.object(server.Ports, "from_mapping", wraps=server.Ports.from_mapping) as parse:
+            record = server.LaunchRecord.from_dict(self.data, raw)
+            self.assertIsInstance(record, server.StartingNoPidRecord)
+            self.assertIs(record.metadata.ports, record.ports)
+            self.assertIsNone(record.pid)
+            self.assertEqual(parse.call_count, 1)
+        with patch.object(server.Ports, "from_mapping", wraps=server.Ports.from_mapping) as parse:
+            launched = server.LaunchRecord.from_dict(self.data, {**raw, "pid": 2})
+            self.assertIsInstance(launched, server.LaunchedRecord)
+            self.assertIs(launched.metadata.ports, launched.ports)
+            parse.assert_called_once()
+        self.assertIsInstance(record.unsettled, server.UnsettledMark)
+        raw["unsettled"]["steps"].clear()
+        self.assertEqual(record.unsettled.to_dict(), {"steps": ["first"]})
+        for spelling in (ep + "/", ep.replace("/endpoint-", "/./endpoint-"), ep.replace("/endpoint-", "//endpoint-")):
+            damaged = server.LaunchRecord.from_dict(self.data, {**raw, "endpoint_directory": spelling})
+            self.assertIsInstance(damaged, server.LegacyIncompleteRecord)
+            self.assertIsNone(damaged.reservation_target)
+
+    def test_healthy_launch_does_not_wait_for_a_duplicate_bootstrap_socket(self):
+        pair = socket.socketpair
+        def inherited_pair():
+            parent, child = pair()
+            self.addCleanup(child.dup().close)
+            return parent, child
+        with patch.object(server.socket, "socketpair", side_effect=inherited_pair):
+            result = server.start(self.data, free_ports(), self.archive, timeout=10)
+        self.assertEqual(result["status"], "running")
+        self.assertEqual(server.stop(self.data)["status"], "stopped")
+
+    def test_matching_generation_in_ordinary_and_explicit_retirement(self):
+        self.data.mkdir(mode=0o700)
+        domain = server.LinuxDomain("boot", "pid", "net")
+        raw = {"pid": 4242, "phase": "starting", "data_dir": str(self.data), "generation": "g",
+               "domain": domain.to_dict(), "process": {"boot": "boot", "start_ticks": "2"}}
+        with patch.object(server.sys, "platform", "linux"), \
+                patch.object(server, "_observation_domain", return_value=domain), \
+                patch.object(server, "_linux_generation", return_value=server.LinuxGeneration("boot", "2")), \
+                patch.object(server, "_observe_liveness", return_value="stopped"), \
+                patch.object(server, "_live_members", return_value=[]), \
+                patch.object(server, "_launch_token_carriers", return_value=[]):
+            for item in (raw, {**raw, "unsettled": {}}):
+                server._atomic_json(self.data / "server.json", item)
+                record = server.read_state(self.data)
+                self.assertEqual(server._ownership(record)[0], "stopped")
+                with self.assertRaisesRegex(server.ServerError, "generation still observable"):
+                    server.reconcile(self.data, "checked", expected_record=record.record_sha256)
+                self.assertEqual(server.read_state(self.data).record_sha256, record.record_sha256)
+            self.assertEqual(server.stop(self.data)["status"], "stopped")
+
+    def test_install_binds_relative_archive_before_cache_admission(self):
+        original_dir = Path.cwd()
+        other = self.data.parent / "other"
+        other.mkdir()
+        acquire = server._locked
+        @contextlib.contextmanager
+        def change_dir(path, **kwargs):
+            os.chdir(other)
+            with acquire(path, **kwargs):
+                yield
+        try:
+            os.chdir(self.archive.parent)
+            with patch.object(server, "_locked", side_effect=change_dir):
+                binary = server.install(self.archive.name)
+            self.assertTrue(binary.is_file())
+        finally:
+            os.chdir(original_dir)
+
+    def test_failed_start_wait_authority_and_exit_observation(self):
+        held = SimpleNamespace(pid=4242, returncode=None, poll=lambda: None)
+        with patch.object(signal, "getsignal", return_value=signal.SIG_DFL), \
+                patch.object(server, "_signal_launch_member", return_value=False) as bound, \
+                patch.object(server, "_signal_unreaped_group", return_value=True) as direct:
+            self.assertFalse(server._signal_failed_start(held, None, signal.SIGTERM, False))
+            direct.assert_not_called()
+            bound.assert_called_once()
+            self.assertTrue(server._signal_failed_start(held, None, signal.SIGTERM, True))
+            direct.assert_called_once()
+        held.returncode = 0
+        with patch.object(signal, "getsignal", return_value=signal.SIG_IGN):
+            msg = str(server._child_exit_error(held, self.data / "log"))
+            self.assertIn("status unavailable", msg)
+            self.assertNotIn("with status 0", msg)
+
+        class Handle:
+            poll = subprocess.Popen.poll
+            pid = 4242
+            returncode = None
+        for result, message in ((0, "exited with status 0"), (5 << 8, "exited with status 5")):
+            child = Handle()
+            with patch.object(os, "waitpid", return_value=(child.pid, result)):
+                server._poll_child(child)
+            self.assertIn(message, str(server._child_exit_error(child, self.data / "log")))
+        child = Handle()
+        with patch.object(os, "waitpid", side_effect=ChildProcessError):
+            server._poll_child(child)
+        self.assertIn("status unavailable", str(server._child_exit_error(child, self.data / "log")))
+
     def test_public_api_surface(self):
         expected = {
             "VERSION", "PORTS", "ADMISSION_TIMEOUT", "ServerError", "Busy",
             "ParsedCommand", "HelpRequest", "ParseError", "parse_cli",
+            "CanonicalPath", "GenerationToken", "HexDigest", "Pid", "UnsettledMark",
             "Ports", "ObservationDomain", "LinuxDomain", "DarwinDomain",
             "LinuxGeneration", "DarwinStartKey", "ProcessWitness", "LinuxWitness", "DarwinWitness",
             "ReservationOwner", "LaunchMetadata", "LaunchRecord",

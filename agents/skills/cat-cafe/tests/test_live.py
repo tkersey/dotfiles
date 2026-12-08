@@ -80,6 +80,18 @@ class LiveTests(unittest.TestCase):
         cls.fresh_evaluators = execute("evaluators.list", {}, cls.client)
         cls.trace_id = send_trace(cls.server["otlp_http"], cls.client)
 
+    def test_two_managed_stores_can_run_together(self):
+        data = self.data.parent / "second"
+        self.addCleanup(server.stop, data)
+        second = server.start(data, free_ports(), os.environ.get("CAT_CAFE_ARCHIVE"), timeout=90)
+        self.assertNotEqual(self.server["store_id"], second["store_id"])
+        self.assertTrue(set(server.read_state(self.data).ports.values()).isdisjoint(
+            server.read_state(data).ports.values()))
+        self.assertEqual((server.status(self.data)["status"], server.status(data)["status"]),
+                         ("running", "running"))
+        self.assertEqual(server.stop(data)["status"], "stopped")
+        self.assertEqual(server.status(self.data)["status"], "running")
+
     def test_fresh_server_lists_no_evaluators(self):
         self.assertEqual(self.fresh_evaluators["status"], "ok")
         self.assertIsNone(self.fresh_evaluators["data"])

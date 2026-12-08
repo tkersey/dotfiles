@@ -5,6 +5,7 @@
 """A durable Gamelan session with explicit CAT Cafe operation dispatch."""
 import argparse
 import base64
+import codecs
 import contextlib
 import copy
 from dataclasses import dataclass
@@ -22,6 +23,7 @@ import re
 import secrets
 import sqlite3
 import sys
+import tempfile
 import threading
 from urllib.parse import urlsplit
 
@@ -72,7 +74,7 @@ RECEIPTS = {"resolve", "cat-observe", "abandon", "decline"}
 # Format 2: journal digests omit the view's observation contract. Format 1
 # came only from pre-release builds; it is refused, never reinterpreted.
 STORE_VERSION = 2
-INTERPRETATION_CONTRACT = "cat-cafe.observation/v21"
+INTERPRETATION_CONTRACT = "cat-cafe.observation/v22"
 # Statuses CAT Cafe derives from a response; its interpreter checks each.
 _INTERPRETED = ("ok", "partial", "pending", "unverified_measurement", "inconclusive",
                 "measurement_failed")
@@ -119,6 +121,7 @@ _MAX_EXTERNAL_INT = 10**_MAX_INTEGER_DIGITS
 # alternation inside the repeat keeps backtracking state per character). The
 # closing quote is optional, so an unterminated string ends the scan instead
 # of being rescanned from every escaped quote: linear on malformed input too.
+_JSON_NUMBER = re.compile(r"-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?")
 _JSON_TOKENS = re.compile(r'"[^"\\]*(?:\\.[^"\\]*)*("?)|[\[\]{}]', re.DOTALL)
 _SURROGATES = re.compile('\\\\u[dD][89a-fA-F]|[\ud800-\udfff]')
 _CAT_REQUEST_KEYS = frozenset({"type", "key", "operation", "scope", "arguments", "arguments_json"})
@@ -450,12 +453,15 @@ def _clone_admitted(value):
     return root
 
 
-def _encode_admitted(value, *, max_depth=MAX_NESTING):
-    """Serialize only values decode() admits canonically, so every stored row replays."""
+def _canonical_snapshot(value, *, max_depth=MAX_NESTING):
+    """Bind the detached admitted value to the exact canonical text used for custody."""
     _require_admitted(value, max_depth=max_depth)
     text = encode(value)
-    decode(text, max_depth=max_depth)
-    return text
+    return text, decode(text, max_depth=max_depth)
+
+
+def _encode_admitted(value, *, max_depth=MAX_NESTING):
+    return _canonical_snapshot(value, max_depth=max_depth)[0]
 
 
 def _snapshot_path(path, message="path is empty"):
@@ -710,6 +716,10 @@ class Lexeme:
     """A JSON number's literal text."""
     text: str
 
+    def __post_init__(self):
+        _require(type(self.text) is str and _JSON_NUMBER.fullmatch(self.text) is not None,
+                 "Lexeme requires a JSON number literal")
+
 
 @dataclass(frozen=True, slots=True)
 class _NoCapture:
@@ -759,7 +769,7 @@ _CELL_PERMISSIONS = {
     "effect_violation": (
         frozenset({"observed_status"}),
         frozenset({"interpreter_sha256", "observed_error", "data_from_capture",
-                   "projection_rejected", "status_inconsistent", "status_reason"}),
+                   "projection_rejected", "status_inconsistent"}),
     ),
     "inconsistent_acquired": (
         frozenset({"observed_status", "status_inconsistent"}),
@@ -829,6 +839,19 @@ def _evidence_ref(text):
     return {"sha256": hashlib.sha256(raw).hexdigest(), "bytes": len(raw)}
 
 
+@dataclass(frozen=True, slots=True)
+class _Interpreter:
+    contract: str
+    source_sha: str
+    admit: object
+
+    @classmethod
+    def from_module(cls, module):
+        return cls(getattr(module, "INTERPRETATION_CONTRACT", None),
+                   getattr(module, "__gamelan_source_sha256__", None),
+                   getattr(module, "admit_observation", None))
+
+
 def _derive_interpretation(operation, item, cat_module=None, retain_reason=None):
     """Derive once, after custody. Replay consumes the recorded decision.
 
@@ -873,10 +896,11 @@ def _derive_interpretation(operation, item, cat_module=None, retain_reason=None)
             module = load_cat_cafe(cat_module)
         else:
             module = cat_module
-        mod_contract = getattr(module, "INTERPRETATION_CONTRACT", None)
+        selected = module if isinstance(module, _Interpreter) else _Interpreter.from_module(module)
+        mod_contract = selected.contract
         _require(type(mod_contract) is str and mod_contract == INTERPRETATION_CONTRACT,
                  "CAT Cafe interpretation contract is incompatible; receipt remains retained")
-        actual = getattr(module, "__gamelan_source_sha256__", None)
+        actual = selected.source_sha
         _require(_hex_digest(actual), "interpreter implementation identity is unavailable")
         # Enforce Gamelan's 128-level / 640-digit structural bound on acquired
         # complete 2xx captures lacking data before calling the interpreter, so
@@ -903,12 +927,12 @@ def _derive_interpretation(operation, item, cat_module=None, retain_reason=None)
                    if "measurement_projection" in envelope or "measurement_withhold" in envelope else {}),
             }
         else:
-            raw_decision = module.admit_observation(
+            raw_decision = selected.admit(
                 _clone_admitted(envelope),
                 request_args,
                 binding["effect"],
             )
-            decision = decode(_encode_admitted(raw_decision))
+            _, decision = _canonical_snapshot(raw_decision)
             _require(type(decision) is dict and decision.get("contract") == INTERPRETATION_CONTRACT,
                      "CAT Cafe did not return the required interpretation contract")
             decision.pop("retained", None)
@@ -1065,6 +1089,9 @@ def _admit_interpretation(interpretation, envelope, env_sha256, binding, capture
         cell, perm_key = "corrupt_capture", "corrupt_capture"
     elif retained is not None:
         cell, perm_key = "retained", "retained"
+    elif inconsistent:
+        cell = "inconsistent"
+        perm_key = "inconsistent_acquired" if acquired else "inconsistent_attested"
     elif acquired and (effective_status == "rejected" or
                        effective_status in (_NON_EFFECT_ONLY if effectful else _EFFECT_ONLY)):
         cell, perm_key = "effect_violation", "effect_violation"
@@ -1072,9 +1099,6 @@ def _admit_interpretation(interpretation, envelope, env_sha256, binding, capture
             f"interpreter reported {effective_status} for an acquired "
             f"{'effectful' if effectful else 'read or local'} response"
         )
-    elif inconsistent:
-        cell = "inconsistent"
-        perm_key = "inconsistent_acquired" if acquired else "inconsistent_attested"
     else:
         cell, perm_key = "evaluated", None
 
@@ -1157,8 +1181,6 @@ def _project_observation(admitted, envelope, envelope_json, binding, capture_sta
     if admitted.cell == "effect_violation":
         return failed_observation(admitted.effect_violation_msg)
     if admitted.cell == "inconsistent":
-        if admitted.acquired and admitted.observed_error is not None:
-            result["error"] = admitted.observed_error
         return failed_observation(admitted.status_reason or
                                   admitted.projection_rejected or
                                   "CAT Cafe status is inconsistent with evidence")
@@ -1436,9 +1458,7 @@ def _kernel():
 def _operation_snapshot(operation):
     """Bind semantic admission to the exact JSON body used for custody."""
     _require(_exact_dict(operation), "operation must be an object")
-    _require_admitted(operation)
-    body = encode(operation)
-    return body, decode(body)
+    return _canonical_snapshot(operation)
 
 
 def _machine_access(method):
@@ -1463,11 +1483,11 @@ class _RunnerObservation:
         raise AttributeError(name)
 
 
-class Machine:
+class _MachineState:
+    """Sole owner of the runner and its admitted continuation."""
     def __init__(self, program, run=None):
         _shape(program, {"version", "transducers", "stimuli", "routes", "complete"})
-        program_body = _encode_admitted(program)
-        program = decode(program_body)
+        program_body, program = _canonical_snapshot(program)
         _require(type(program["version"]) is int and program["version"] == 1,
                  "unsupported program version")
         if run is not None:
@@ -1615,7 +1635,7 @@ class Machine:
     def _fold(self, event_tag, data, *, max_depth=MAX_NESTING):
         _require(type(data) is dict and not self.slots.intersection(data),
                  "event must be an object without slot shadowing")
-        data = decode(_encode_admitted(data, max_depth=max_depth), max_depth=max_depth)
+        _, data = _canonical_snapshot(data, max_depth=max_depth)
         _require(_call_kernel(self._runner.check_inbound, event_tag, data) is None,
                  "inbound checks are not supported")
         before = self._runner.events_processed
@@ -1767,7 +1787,7 @@ class Machine:
         receipt_digest = None
         if interpretation is not None:
             _require(_exact_dict(interpretation), "recorded interpretation must be an object")
-            interpretation = decode(_encode_admitted(interpretation))
+            _, interpretation = _canonical_snapshot(interpretation)
         op = operation.get("op")
         _require(type(op) is str, "unknown operation")
         _require((op == "cat-observe") == (interpretation is not None),
@@ -1896,6 +1916,73 @@ class Machine:
                        max_depth=MAX_NESTING + _INTERNAL_RESULT_WRAPPER_DEPTH)
 
 
+def _machine_field(name):
+    def read(machine):
+        state = machine._owner
+        with state._lock:
+            state._require_untainted()
+            return _clone_admitted(getattr(state, name))
+    return property(read)
+
+
+class Machine:
+    """A handle to one run. Shallow copies observe and advance the same owner."""
+    __slots__ = ("_owner",)
+
+    def __init__(self, program, run=None):
+        self._owner = _MachineState(program, run)
+
+    @property
+    def run(self):
+        return self._owner.run
+
+    @property
+    def revision(self):
+        # Last published revision remains available to identify the predecessor
+        # after a native fold invalidates the live continuation.
+        with self._owner._lock:
+            return self._owner.revision
+
+    @property
+    def program(self):
+        return self._owner.program
+
+    @property
+    def runner(self):
+        return self._owner.runner
+
+    slots = _machine_field("slots")
+    work = _machine_field("work")
+    completed = _machine_field("completed")
+    cat_scopes = _machine_field("cat_scopes")
+    late = _machine_field("late")
+    affirmations = _machine_field("affirmations")
+    fault = _machine_field("fault")
+
+    classify = staticmethod(_MachineState.classify)
+
+    def disputes(self):
+        return self._owner.disputes()
+
+    def view(self):
+        return self._owner.view()
+
+    def show(self, oid):
+        return self._owner.show(oid)
+
+    def fold(self, event_tag, data):
+        return self._owner.fold(event_tag, data)
+
+    def receipt(self, operation, interpretation=None, *, attribution_only=False):
+        return self._owner.receipt(operation, interpretation, attribution_only=attribution_only)
+
+    def apply(self, operation, rejection=None, interpretation=None):
+        return self._owner.apply(operation, rejection, interpretation)
+
+    def finish(self, oid, outcome, result, receipt, summary=None, retained=None, *, run=None):
+        return self._owner.finish(oid, outcome, result, receipt, summary, retained, run=run)
+
+
 # --- SQLite run store, receipt custody & replay ---
 
 def open_run(path):
@@ -1923,9 +2010,9 @@ def _transaction(db, *, write=False):
 def _initialize_db(db, machine):
     initial = machine.view()
     initial_digest = _state_digest(initial)
-    _require(machine.revision == 0 and initial_digest == machine._initial_digest,
+    _require(machine.revision == 0 and initial_digest == machine._owner._initial_digest,
              "initialize_db requires an unstepped initial machine")
-    program_body = machine._program_body
+    program_body = machine._owner._program_body
     with _transaction(db, write=True):
         db.execute(f"PRAGMA user_version = {STORE_VERSION}")
         db.execute("CREATE TABLE program (body TEXT NOT NULL, run TEXT, initial TEXT NOT NULL)")
@@ -1946,18 +2033,15 @@ def _initialize_db(db, machine):
 def initialize(path, program):
     target = _snapshot_path(path, "run path is empty").absolute()
     machine = Machine(program, secrets.token_hex(16))
-    fd = os.open(target, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
-    try:
-        os.close(fd)
-        db = open_run(target)
-        try:
-            return _initialize_db(db, machine)
-        finally:
-            db.close()
-    except BaseException:
-        with contextlib.suppress(OSError):
-            os.unlink(target)
-        raise
+    # The public name appears only after SQLite commits and closes. Linking
+    # cannot replace an existing run, and cleanup owns only this private tree.
+    with tempfile.TemporaryDirectory(dir=target.parent, prefix=".gamelan-") as directory:
+        staging = Path(directory) / "run.sqlite"
+        staging.touch(mode=0o600, exist_ok=False)
+        with contextlib.closing(open_run(staging)) as db:
+            initial = _initialize_db(db, machine)
+        os.link(staging, target)
+    return initial
 
 
 def _checked_receipt(body, expected_digest):
@@ -2108,7 +2192,7 @@ def _stage(db, snapshot, revision, correlated, expected_run):
         # same occurrence. External observations may still arrive later.
         if operation["op"] in ("abandon", "decline"):
             _require(not pending_receipts(db), "assimilate retained receipts before decisions")
-        machine._receipt(operation, attribution_only=True)
+        machine._owner._receipt(operation, attribution_only=True)
         key = hashlib.sha256(body.encode()).hexdigest()
         _require(db.execute("SELECT 1 FROM receipts WHERE digest = ?", (key,)).fetchone() is None,
                  "receipt already retained; inspect instead of resubmitting")
@@ -2322,8 +2406,9 @@ def prepare_cat_cafe(module, run, oid, request, authorization, *,
         admitted_scopes = []
     else:
         admitted_scopes = None
-    mod_contract = getattr(module, "INTERPRETATION_CONTRACT", None)
-    source_sha = getattr(module, "__gamelan_source_sha256__", None)
+    interpreter = _Interpreter.from_module(module)
+    acquire = getattr(module, "acquire", None)
+    mod_contract, source_sha = interpreter.contract, interpreter.source_sha
     _require(type(mod_contract) is str and mod_contract == INTERPRETATION_CONTRACT and
              _hex_digest(source_sha),
              "CAT Cafe interpreter is not compatible with this run")
@@ -2363,7 +2448,7 @@ def prepare_cat_cafe(module, run, oid, request, authorization, *,
     else:
         client = module.Client.from_env()
         _require(client is not None, "CAT Cafe client is unavailable")
-        scope = decode(_encode_admitted(module.scope_of(client)))
+        _, scope = _canonical_snapshot(module.scope_of(client))
         _validate_scope(scope)
     if admitted_scopes is not None:
         _check_claim_scope(
@@ -2382,12 +2467,11 @@ def prepare_cat_cafe(module, run, oid, request, authorization, *,
         prepared = module.plan(operation, _clone_admitted(request_args), client)
     except module.ContractError as exc:
         msg = _safe_error_text(exc)
-        if not scope_fixed and msg == "request exceeds byte budget":
-            suffix = " (and matching effect authorization)" if effect in _EFFECTS else ""
+        if not scope_fixed and isinstance(exc, getattr(module, "ScopeError", ())):
+            suffix = " with matching effect authorization" if effect in _EFFECTS else ""
             raise ValueError(
                 "CAT Cafe rejected the request under the unbound ambient scope: "
-                + msg + f"; admit or select a scope with a shorter CAT_CAFE_PROJECT{suffix} "
-                "if the request fits within the byte budget"
+                + msg + f"; select an admissible scope{suffix} and retry"
             ) from exc
         raise ValueError("CAT Cafe rejected the request: " + msg + decline) from exc
     grant = None
@@ -2429,15 +2513,17 @@ def prepare_cat_cafe(module, run, oid, request, authorization, *,
     binding = {"effect": effect, "scope": _clone_admitted(scope), "authorization": grant,
                "interpreter_sha256": source_sha}
     _validate_binding(binding)
-    acquire = getattr(module, "acquire", None)
     _require(callable(acquire), "CAT Cafe acquisition is unavailable")
-    return _PreparedInvocation(module, acquire, admitted, client, request_id, digest(binding)), client, binding
+    _require(callable(interpreter.admit), "CAT Cafe observation interpreter is unavailable")
+    prepared = _PreparedInvocation(module, acquire, interpreter, admitted, client, request_id, digest(binding))
+    return prepared, client, binding
 
 
 @dataclass(frozen=True, slots=True)
 class _PreparedInvocation:
     module: object
     acquire: object
+    interpreter: _Interpreter
     admitted: object
     client: object
     request_id: str
@@ -2508,7 +2594,7 @@ def dispatch_cat_cafe(path, revision, oid, skill_dir, authorization=None):
                    "envelope_json": envelope_json,
                    "receipt": "cat-cafe-response:" + digest(envelope_json)}
     try:
-        return stored(run_path, observation, correlated=True, cat_module=module)
+        return stored(run_path, observation, correlated=True, cat_module=prepared.interpreter)
     except Exception as exc:
         # The operation must not be repeated merely because recording failed.
         return {"status": "observation_not_committed", "observation": observation,
@@ -2651,53 +2737,78 @@ def main(argv=None):
                  offline=offline)
 
 
-def _write_utf8_line(stream, text):
-    line = text + "\n"
-    binary = getattr(stream, "buffer", None)
-    if binary is None and isinstance(stream, (io.RawIOBase, io.BufferedIOBase)):
-        binary = stream
+def _binary_stream(stream):
+    if isinstance(stream, (codecs.StreamWriter, codecs.StreamReaderWriter, codecs.StreamRecoder)):
+        return stream.stream
+    if isinstance(stream, (io.RawIOBase, io.BufferedIOBase)):
+        return stream
+    return getattr(stream, "buffer", None)
+
+
+def _write_frame(stream, frame):
+    """Deliver a complete UTF-8 frame, or a complete frame to a text capture."""
+    encoded = frame.encode("utf-8")
+    binary = _binary_stream(stream)
     if binary is None:
-        stream.write(line)
+        if not isinstance(stream, io.StringIO) and not _utf8_encoding(stream):
+            raise ValueError("stream has no UTF-8 output capability")
+        sink, data = stream, frame
+    else:
         stream.flush()
-        return
-    stream.flush()
-    remaining = memoryview(line.encode("utf-8"))
-    while remaining:
-        count = binary.write(remaining)
-        if not count:
+        sink, data = binary, memoryview(encoded)
+    start, size = 0, len(data)
+    while start < len(data):
+        chunk = data[start:start + size]
+        written = sink.write(chunk)
+        if type(written) is not int or not 0 < written <= len(chunk):
             raise OSError("stream did not accept the result")
-        remaining = remaining[count:]
-    binary.flush()
+        start += written
+        size = written
+    sink.flush()
+
+
+def _utf8_encoding(stream):
+    if isinstance(stream, codecs.StreamReaderWriter):
+        return isinstance(stream.writer, codecs.getwriter("utf-8"))
+    encoding = getattr(stream, "encoding", None)
+    if encoding is None:
+        return isinstance(stream, (io.StringIO, io.RawIOBase, io.BufferedIOBase, codecs.getwriter("utf-8")))
+    try:
+        return codecs.lookup(encoding).name == "utf-8"
+    except (LookupError, TypeError):
+        return False
+
+
+def _compatible_frame(stream, frame):
+    if _utf8_encoding(stream):
+        return True
+    encoding = getattr(stream, "encoding", None)
+    if not isinstance(encoding, str) or _binary_stream(stream) is None:
+        return False
+    try:
+        return frame.encode(encoding) == frame.encode("utf-8")
+    except (LookupError, ValueError):
+        return False
 
 
 def _emit(text, code, keep=False, *, offline=False):
-    """Write the result; the exit status reflects the operation, not delivery
-    (_settle_streams keeps interpreter exit from replacing it)."""
+    """Report the operation status and preserve the recovery channel on delivery failure."""
+    frame = text + "\n"
     try:
-        encoding = getattr(sys.stdout, "encoding", None)
-        if encoding is not None and encoding != "":
-            if type(encoding) is not str:
-                raise ValueError(f"stdout encoding {encoding!r} is not UTF-8")
-            line = text + "\n"
-            try:
-                if line.encode(encoding, "strict") != line.encode("utf-8"):
-                    raise ValueError(f"stdout encoding {encoding!r} is not UTF-8")
-            except LookupError as exc:
-                raise ValueError(f"stdout encoding {encoding!r} is not UTF-8") from exc
-        _write_utf8_line(sys.stdout, text)
-    except (OSError, ValueError, AttributeError):
-        # A closed pipe (or no stdout at all): the operation's outcome stands.
-        if sys.stderr is not None:
-            with contextlib.suppress(OSError, ValueError, AttributeError):
-                if keep:
-                    message = "result could not be written to stdout; it follows:\n" + text
-                elif offline:
-                    message = "stdout unavailable; rerun the offline command with writable stdout"
-                    if code:
-                        message += "\n" + text
-                else:
-                    message = "result could not be written to stdout; inspect the run"
-                _write_utf8_line(sys.stderr, message)
+        if not _compatible_frame(sys.stdout, frame):
+            raise ValueError("stdout encoding is not UTF-8")
+        _write_frame(sys.stdout, frame)
+    except (OSError, ValueError, AttributeError, TypeError):
+        if keep:
+            message = "result could not be written to stdout; it follows:\n" + text
+        elif offline:
+            message = "stdout unavailable; rerun the offline command with writable stdout"
+            if code:
+                message += "\n" + text
+        else:
+            message = "result could not be written to stdout; inspect the run"
+        with contextlib.suppress(OSError, ValueError, AttributeError, TypeError):
+            _write_frame(sys.stderr, message + "\n")
     return code
 
 

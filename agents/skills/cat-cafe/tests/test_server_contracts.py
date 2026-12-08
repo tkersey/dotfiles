@@ -25,6 +25,9 @@ class ServerContracts(unittest.TestCase):
         install.assert_called_once_with("release")
         self.assertEqual(json.loads(out.getvalue())["binary"], "/cache/bin")
         for argv in (["install", "--timeout", "1"], ["start", "--enable-providers", "--enable-providers"],
+                     ["start", "--allow-online-rule-jobs", "--allow-online-rule-jobs"],
+                     ["start", "--allow-online-rule-jobs=true"], ["start", "--allow-online-rule"],
+                     ["status", "--allow-online-rule-jobs"],
                      ["reconcile"], ["reconcile", "--expected-record", "target"], ["reconcile", "--reason", "r"]):
             with self.subTest(argv=argv), contextlib.redirect_stdout(io.StringIO()) as out, \
                     contextlib.redirect_stderr(io.StringIO()) as err, self.assertRaises(SystemExit) as raised:
@@ -64,7 +67,7 @@ class ServerContracts(unittest.TestCase):
             stack.callback(os.chdir, Path.cwd())
             os.chdir(tmp)
             self.assertEqual(server._canonical_data_dir("~root/sub"), Path("~root/sub").resolve())
-            self.assertEqual(server._resolve_explicit_archive("~root/a"), Path("~root/a"))
+            self.assertEqual(server._resolve_explicit_archive("~root/a"), Path.cwd() / "~root" / "a")
             self.assertEqual(server._canonical_data_dir("~/sub"), Path(tmp, "sub").resolve())
             data = Path(tmp, "data")
             literal = Path("~", "release")
@@ -220,6 +223,7 @@ class ServerContracts(unittest.TestCase):
             server._atomic_json(data / "server.json", raw)
             record = server.read_state(data)
             with patch.object(server, "_recorded_process_running", return_value=True), \
+                    patch.object(server, "_observe_liveness", return_value="running"), \
                     patch.object(server, "_in_process_domain", return_value=True), \
                     patch.object(server, "_retirement_archive") as archive:
                 self.assertEqual(server._ownership(record), ("unknown", record))
@@ -253,10 +257,10 @@ class ServerContracts(unittest.TestCase):
             def recv(self, n):
                 self.count = n
                 return self.reply
-        for reply in (b"", b"!", b"?"):
+        for reply in (b"+", b"!", b"", b"?"):
             with self.subTest(reply=reply), patch.object(server.time, "monotonic", return_value=10):
                 control = Channel(reply)
-                if reply == b"?":
+                if reply in (b"", b"?"):
                     with self.assertRaisesRegex(server.ServerError, "inconclusive"):
                         server._grant_launch(control, "c" * 32, 12)
                 else:
