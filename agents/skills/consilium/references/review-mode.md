@@ -136,30 +136,16 @@ assignments keep their own:
   edit-grant addendum as well. The seat keeps the rubric's defect bar,
   severity rules, and verdict discipline, and edits only for substantive
   blockers. After editing, its `findings[]` and `verdict` report only the
-  blockers still unresolved, plus any remaining `NON-BLOCKING` notes. The
-  [commit path](../SKILL.md#shared-loop-rules) binds the report to the exact
-  tree at return, before scope cleanup, validation, or repair. If validation
-  or a repair modifies files, including generated artifacts, reapply step 1's
-  scope, clean-tree, and oscillation checks before step 3. On `C+1`, credit
-  author-implied approval only if the author reports zero remaining blockers,
-  no inspection hold applies, and the committed tree matches the tree covered
-  by the author's report. Otherwise start with no approvals and keep the author
-  pending for review on `C+1`.
-  Record `REQUEST_CHANGES` on `C+1` for open blockers only if the report is
-  unheld and covers the committed tree. If cleanup or validation changes the
-  reported tree and the remaining in-scope diff passes the commit checks,
-  commit `C+1` with the author pending. If step 1 discarded every edit, no
-  in-scope diff remains: the commit path commits nothing, and the pass is a
-  no-change return on clean `C`, never a `C+1`. That
-  return credits no approval. Drop findings confined to discarded edits and
-  retain only findings that apply to clean `C`. For blockers still open there,
-  the declined-edit rule and [writer assignments](../SKILL.md#writer-assignments)
-  select the next repair or stop. In `serial`, for `APPROVE` or for
-  `REQUEST_CHANGES` whose only blockers were discarded, the seat lacks a verdict
-  on clean `C` and stays pending for a read-only re-review of `C`. Every other
-  voting pass carries no edit grant and stays strictly read-only: review-only
-  runs, `parallel` review rounds, read-only `serial` collection, inspection
-  follow-ups, rebuttals, and every caller-governed panel review.
+  blockers still unresolved, plus any remaining `NON-BLOCKING` notes, bound to
+  the exact tree at return before scope cleanup, validation, or repair. The
+  normative [commit path](../SKILL.md#shared-loop-rules),
+  [writer assignments](../SKILL.md#writer-assignments), and
+  [`serial` pass admission](../SKILL.md#mode-2-serial-opt-in) own scope
+  cleanup, post-validation rechecks, three-way author credit on `C+1`, and
+  discarded-edit returns on clean `C`. Every other voting pass carries no edit
+  grant and stays strictly read-only: review-only runs, `parallel` review
+  rounds, read-only `serial` collection, inspection follow-ups, rebuttals, and
+  every caller-governed panel review.
 
 ## Freezing the common premise
 
@@ -183,8 +169,10 @@ bytes, excluding the digest itself. Deliver the identical common bytes on every
 [whole-head voting pass](#consilium-review-mode), keeping each seat's
 [reviewer binding](../SKILL.md#freeze-kickoff-parameters)
 `(roster_slot, alternative, transport, family, model, effort)` and any
-pass-specific addendum (inspection omission, rebuttal query, or standalone edit
-grant) outside the common prompt. Bind each whole-head voting dispatch and
+pass-specific addendum (e.g., inspection omission, rebuttal query, standalone
+edit grant, parallel writer's assigned blockers and contested labels, or serial
+prior-round summaries, open blockers, and flagged tradeoffs) outside the common
+prompt. Bind each whole-head voting dispatch and
 original result to that frozen context and the seat's resolved binding.
 [Non-verdict assignments](#consilium-review-mode) still receive the frozen
 subject and premise, but neither the review guidance bytes nor the whole-head
@@ -210,55 +198,24 @@ Never credit a vote whose reviewer did not inspect the complete assigned patch
 or file scope: a summary-only or partial read is held, not credited. Under the
 default rubric a seat discloses unread scope and evidence limitations in
 `overall_explanation` and still returns `APPROVE` when it established no
-`BLOCKING` defect, so the orchestrator decides credit from that disclosure and
-the session evidence, never from the verdict label alone. This applies to
-every mode, not only to caller-governed panels:
+`BLOCKING` defect (and a prior result alone—`[]` under a findings-only
+override, or a summary without raw code facts—never shows what the seat
+inspected), so the orchestrator decides credit from that disclosure and the
+session evidence, never from the verdict label alone. This applies to every
+mode, not only to caller-governed panels:
 
-- **Standalone runs (review-only, `parallel`, and `serial`):** apply the
-  normative [complete-inspection rule](../SKILL.md#shared-loop-rules):
-  - Hold either `APPROVE` or `REQUEST_CHANGES` on incomplete inspection without
-    `approved_on_head` credit (preserving findings), and block
-    `REVIEWED (read-only)` and `CONVERGED` while any seat in `active_seats` is
-    held.
-  - Recover active seats via caller-neutral same-key read-only follow-up (no
-    Actuating `review-credit-admission` dependency): deliver the frozen premise
-    unchanged and name the omission separately. Resume the seat's isolated
-    session only when its read-only context and prior observations survive.
-    Otherwise give a fresh isolated session its own prior result separately
-    and have it reread the relevant frozen source, or supply those bytes
-    inline, within the original read boundary. A prior result alone—`[]` under
-    a findings-only override, or a summary without raw code facts—never shows
-    what the seat inspected.
-  - Credit the reassessed whole-head verdict only on evidence that the deciding
-    session inspected the omitted change together with the earlier evidence it
-    affects, so separate partial reads are never pooled into one vote.
-  - If a held seat becomes `unavailable` or is substituted via
-    [availability rules](../SKILL.md#availability-and-degraded-quorum), keep its
-    findings and hold on its original reviewer key for rejoin and evaluate
-    completion/convergence against `active_seats`—**subject to the
-    unavailable-objector rule**. In a convergence run where no verified blocker
-    sends `C` to repair, an objector left `unavailable` after fallback
-    resolution before an explicit, unheld `APPROVE` withdraws its
-    `REQUEST_CHANGES`—during pre-rebuttal inspection recovery, rebuttal, or
-    rebuttal inspection recovery—still stops as
-    `STOPPED (oscillation / policy-split)`, overriding degraded-quorum
-    `CONVERGED` and `HALTED (insufficient quorum)`. Review-only runs never
-    converge or rebut and never report `STOPPED (oscillation / policy-split)`.
-    They require at least two active seats across at least two distinct active
-    model families. Without that quorum, report `HALTED (insufficient quorum)`.
-    With it, report `REVIEWED (read-only)` once all active inspections are
-    unheld. In either outcome, disclose retained verdicts, findings, and
-    unavailable seats.
-- **Actuating panel:** apply its
+- **Standalone runs (review-only, `parallel`, and `serial`):** follow the
+  normative rules in [Shared loop rules](../SKILL.md#shared-loop-rules),
+  [Review-only run](../SKILL.md#review-only-run), and
+  [Availability and degraded quorum](../SKILL.md#availability-and-degraded-quorum)
+  for holding incomplete `APPROVE` or `REQUEST_CHANGES` votes, running
+  caller-neutral same-key read-only follow-ups without pooling partial reads
+  (skipping follow-ups on a superseded head once `C+1` commits), and applying
+  surviving cross-family quorum or unavailable-objector stops.
+- **Actuating panel:** follow the
   [panel recovery rule](../SKILL.md#actuating-panel), which holds any vote
   while required inspection evidence is missing and layers Actuating's
   observation recovery on top of same-key reassessment.
-
-In both, an active seat whose required inspection remains incomplete after
-recovery stops as `HALTED (blocked)` (incomplete inspection alone never removes
-a seat from quorum). If a standalone edit pass commits `C+1`, skip the
-follow-up on superseded `C` and review a held author as a normal pending seat
-on `C+1` without author-implied approval.
 
 ## Caller-governed panel composition
 

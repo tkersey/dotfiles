@@ -303,34 +303,52 @@ class ConsiliumReviewModeTests(unittest.TestCase):
         validation, successor = validation.split("3. Commit `C+1`", 1)
         before_cleanup = before_validation.split("1. Discard or repair out-of-scope changes.", 1)[0]
         self.assertIn("Bind the standalone report to the exact tree at return", before_cleanup)
-        guidance = section(read(REVIEW_MODE), "## Review guidance and overrides")
-        edit_passes = normalize(bullet(guidance, "Standalone edit passes:"))
-        self.assertIn("exact tree at return, before scope cleanup, validation, or repair", edit_passes)
-        recheck = (
+        self.assertIn(
             "If validation or a repair modifies files, including generated artifacts, "
-            "reapply step 1's scope, clean-tree, and oscillation checks before step 3."
+            "reapply step 1's scope, clean-tree, and oscillation checks before step 3.",
+            validation,
         )
-        for body in (validation, edit_passes):
-            self.assertIn(recheck, body)
         self.assertIn("Commit only a tree covered by passing validation.", validation)
         self.assertIn(
-            "If cleanup or validation changes the reported tree and the remaining in-scope diff "
-            "passes the commit checks, commit `C+1` with the author pending.", edit_passes,
+            "For standalone convergence, apply one mutually exclusive case on `C+1`:",
+            successor,
         )
-        gate = (
-            "only if the author reports zero remaining blockers, no inspection hold applies, "
-            "and the committed tree matches the tree covered by the author's report."
+        case_a = (
+            "(a) if the author's report is unheld, covers the exact committed tree, and lists zero "
+            "remaining blockers, initialize `approved_on_head = {author}`;"
         )
-        for body, approval in (
-            (successor, "initialize `approved_on_head = {author}`"),
-            (edit_passes, "credit author-implied approval"),
+        case_b = (
+            "(b) if the report is unheld, covers the exact committed tree, and lists open blockers, "
+            "initialize `approved_on_head = {}` and record `REQUEST_CHANGES` for `author` on `C+1` "
+            "(do not keep `author` pending for another review on `C+1`);"
+        )
+        case_c = (
+            "(c) if the report is held or cleanup/validation/repair changed the reported tree, "
+            "initialize `approved_on_head = {}`, record no verdict for `author`, and keep `author` "
+            "pending for review on `C+1`."
+        )
+        for clause in (case_a, case_b, case_c):
+            self.assertIn(clause, successor)
+        self.assertLess(successor.index(case_a), successor.index(case_b))
+        self.assertLess(successor.index(case_b), successor.index(case_c))
+        self.assertNotIn(
+            "Otherwise start with no approvals and keep the author pending for review on `C+1`",
+            successor,
+        )
+
+        guidance = section(read(REVIEW_MODE), "## Review guidance and overrides")
+        edit_passes = normalize(bullet(guidance, "Standalone edit passes:"))
+        self.assertIn(
+            "bound to the exact tree at return before scope cleanup, validation, or repair",
+            edit_passes,
+        )
+        for link in (
+            "[commit path](../SKILL.md#shared-loop-rules)",
+            "[writer assignments](../SKILL.md#writer-assignments)",
+            "[`serial` pass admission](../SKILL.md#mode-2-serial-opt-in)",
         ):
-            self.assertIn(f"{approval} {gate}", body)
-            self.assertIn("Otherwise start with no approvals and keep the author pending for review on `C+1`.", body)
-            self.assertIn(
-                "Record `REQUEST_CHANGES` on `C+1` for open blockers only if the report is unheld "
-                "and covers the committed tree.", body,
-            )
+            self.assertIn(link, edit_passes)
+        self.assertNotIn("approved_on_head", edit_passes)
 
     # F3 / R3-1 / R5-1: standalone runs hold incomplete inspection on active seats with
     # caller-neutral recovery that never pools separate partial reads into one vote.
@@ -376,7 +394,7 @@ class ConsiliumReviewModeTests(unittest.TestCase):
         self.assertIn("Add each `APPROVE` not held for inspection to `approved_on_head`", parallel)
         self.assertNotIn("Add each `APPROVE` to `approved_on_head`", parallel)
         rebut = parallel.split("5. **Rebut.**", 1)[1].split("6. **Write.**", 1)[0]
-        self.assertIn("An explicit, unheld `APPROVE` adds it to `approved_on_head`", rebut)
+        self.assertIn("an explicit, unheld `APPROVE` adds it to `approved_on_head`", rebut)
         serial = normalize(section(skill, "## Mode 2: `serial` (opt-in)"))
         self.assertIn("**Clean + unheld `APPROVE`:** add `S` to `approved_on_head`", serial)
         self.assertNotIn("**Clean + `APPROVE`:**", serial)
@@ -386,26 +404,26 @@ class ConsiliumReviewModeTests(unittest.TestCase):
         body = section(review_mode, "## Complete inspection")
         inspection = normalize(body)
         self.assertIn("This applies to every mode, not only to caller-governed panels", inspection)
+        self.assertIn(
+            "a prior result alone—`[]` under a findings-only override, or a summary without raw code "
+            "facts—never shows what the seat inspected",
+            inspection,
+        )
         standalone = normalize(bullet(body, "Standalone runs (review-only, `parallel`, and `serial`):"))
         for clause in (
-            "(../SKILL.md#shared-loop-rules)",
-            "Hold either `APPROVE` or `REQUEST_CHANGES` on incomplete inspection",
-            "block `REVIEWED (read-only)` and `CONVERGED` while any seat in `active_seats` is held",
-            "caller-neutral same-key read-only follow-up (no Actuating `review-credit-admission` dependency)",
-            "If a held seat becomes `unavailable` or is substituted via "
-            "[availability rules](../SKILL.md#availability-and-degraded-quorum), keep its findings "
-            "and hold on its original reviewer key for rejoin and evaluate completion/convergence "
-            "against `active_seats`—**subject to the unavailable-objector rule**",
-            "still stops as `STOPPED (oscillation / policy-split)`",
+            "[Shared loop rules](../SKILL.md#shared-loop-rules)",
+            "[Review-only run](../SKILL.md#review-only-run)",
+            "[Availability and degraded quorum](../SKILL.md#availability-and-degraded-quorum)",
+            "holding incomplete `APPROVE` or `REQUEST_CHANGES` votes",
+            "caller-neutral same-key read-only follow-ups without pooling partial reads",
+            "(skipping follow-ups on a superseded head once `C+1` commits)",
         ):
-            self.assertIn(clause, standalone, f"review-mode standalone inspection hold lost: {clause}")
+            self.assertIn(clause, standalone, f"review-mode standalone inspection routing lost: {clause}")
+        self.assertNotIn("(../SKILL.md#actuating-panel)", standalone)
+        self.assertNotIn("STOPPED (oscillation / policy-split)", standalone)
         panel = normalize(bullet(body, "Actuating panel:"))
         self.assertIn("(../SKILL.md#actuating-panel)", panel)
         self.assertIn("holds any vote while required inspection evidence is missing", panel)
-        self.assertIn(
-            "an active seat whose required inspection remains incomplete after recovery stops as `HALTED (blocked)`",
-            inspection,
-        )
         self.assertNotIn(
             "Complete inspection",
             section(review_mode, "## Caller-governed panel composition"),
@@ -420,12 +438,23 @@ class ConsiliumReviewModeTests(unittest.TestCase):
         self.assertIn("Never fabricate a code finding for unavailable validation", rubric)
 
     def test_standalone_commit_skips_inspection_recovery_on_superseded_head(self) -> None:
-        inspection = normalize(section(read(REVIEW_MODE), "## Complete inspection"))
+        shared = section(read(SKILL_MD), "## Shared loop rules")
+        hold = normalize(bullet(shared, "Complete inspection:"))
         self.assertIn(
-            "If a standalone edit pass commits `C+1`, skip the follow-up on superseded `C` "
-            "and review a held author as a normal pending seat on `C+1` without author-implied approval.",
-            inspection,
+            "Unless the commit path moved the head or a verified blocker on `C` advances an "
+            "edit-authorized run to repair for `C+1`, give that active seat a caller-neutral "
+            "same-key read-only follow-up",
+            hold,
         )
+        commit = normalize(bullet(shared, "Commit path"))
+        self.assertIn(
+            "(c) if the report is held or cleanup/validation/repair changed the reported tree, "
+            "initialize `approved_on_head = {}`, record no verdict for `author`, and keep `author` "
+            "pending for review on `C+1`.",
+            commit,
+        )
+        inspection = normalize(section(read(REVIEW_MODE), "## Complete inspection"))
+        self.assertIn("(skipping follow-ups on a superseded head once `C+1` commits)", inspection)
 
     # R5-1: a fresh recovery session rereads the frozen source, and credit needs joint-inspection evidence.
     def test_fresh_session_inspection_recovery_cannot_pool_partial_reads(self) -> None:
@@ -450,23 +479,18 @@ class ConsiliumReviewModeTests(unittest.TestCase):
         ):
             self.assertNotIn(pooled, hold, f"a prior result alone could be credited: {pooled}")
 
+        inspection = section(read(REVIEW_MODE), "## Complete inspection")
+        self.assertIn(
+            "a prior result alone—`[]` under a findings-only override, or a summary without raw code "
+            "facts—never shows what the seat inspected",
+            normalize(inspection),
+        )
         standalone = normalize(bullet(
-            section(read(REVIEW_MODE), "## Complete inspection"),
+            inspection,
             "Standalone runs (review-only, `parallel`, and `serial`):",
         ))
-        for clause in (
-            "deliver the frozen premise unchanged and name the omission separately",
-            "Resume the seat's isolated session only when its read-only context and prior observations survive.",
-            "Otherwise give a fresh isolated session its own prior result separately and have it "
-            "reread the relevant frozen source, or supply those bytes inline, within the original "
-            "read boundary.",
-            "A prior result alone—`[]` under a findings-only override, or a summary without raw code "
-            "facts—never shows what the seat inspected.",
-            "Credit the reassessed whole-head verdict only on evidence that the deciding session "
-            "inspected the omitted change together with the earlier evidence it affects, so separate "
-            "partial reads are never pooled into one vote.",
-        ):
-            self.assertIn(clause, standalone, f"review-mode fresh-session recovery lost: {clause}")
+        self.assertIn("[Shared loop rules](../SKILL.md#shared-loop-rules)", standalone)
+        self.assertIn("without pooling partial reads", standalone)
         self.assertNotIn("(../SKILL.md#actuating-panel)", standalone, "standalone recovery must stay caller-neutral")
 
     # R5-2: edits discarded back to clean `C` are a no-change return on `C`, never a `C+1` commit.
@@ -523,7 +547,10 @@ class ConsiliumReviewModeTests(unittest.TestCase):
             "continue from step 1 on `C+1` only when it commits an in-scope change.",
             modified,
         )
-        self.assertIn("If it discards every edit back to clean `C`, credit no approval.", modified)
+        self.assertIn(
+            "If it discards every edit back to clean `C`, credit no approval from the discarded pass,",
+            modified,
+        )
         self.assertNotIn("take the commit path and continue from step 1 on `C+1` (after", serial)
         self.assertIn(
             "If `S` had edit access, apply the declined-edit rule. Select any next repair through "
@@ -533,34 +560,48 @@ class ConsiliumReviewModeTests(unittest.TestCase):
 
         guidance = section(read(REVIEW_MODE), "## Review guidance and overrides")
         edit_passes = normalize(bullet(guidance, "Standalone edit passes:"))
-        self.assertIn(
-            "If step 1 discarded every edit, no in-scope diff remains: the commit path commits "
-            "nothing, and the pass is a no-change return on clean `C`, never a `C+1`. "
-            "That return credits no approval.", edit_passes,
-        )
+        self.assertIn("discarded-edit returns on clean `C`", edit_passes)
 
-    def test_serial_reassesses_both_discarded_edit_verdicts_on_clean_head(self) -> None:
+    def test_serial_preserves_prior_clean_verdict_and_handles_clean_approvals_with_open_blockers(self) -> None:
         skill = read(SKILL_MD)
         shared = section(skill, "## Shared loop rules")
         same_key = normalize(bullet(shared, "One review verdict per seat per verdict key."))
         self.assertIn(
-            "After discarded edits, the standalone `serial` re-review supplies the missing verdict on clean `C`",
+            "After discarded edits, a standalone `serial` read-only re-review supplies a missing "
+            "verdict on clean `C` only when the seat lacked a prior valid current-key verdict on "
+            "clean `C` and its post-edit verdict depended on discarded edits.",
             same_key,
         )
         serial = normalize(section(skill, "## Mode 2: `serial` (opt-in)"))
         self.assertIn("use read-only access if the edit role is held or step 4 requires a read-only re-review", serial)
-        modified = serial.split("- **Modified files:**", 1)[1].split("- **Clean +", 1)[0]
-        guidance = section(read(REVIEW_MODE), "## Review guidance and overrides")
-        edit_passes = normalize(bullet(guidance, "Standalone edit passes:"))
-        for body in (modified, edit_passes):
-            self.assertIn("Drop findings confined to discarded edits", body)
-            self.assertIn("retain only findings that apply to clean `C`", body)
-            self.assertIn("`APPROVE` or for `REQUEST_CHANGES` whose only blockers were discarded", body)
-            self.assertIn("lacks a verdict on clean `C` and stays pending for a read-only re-review of `C`", body)
-        self.assertIn("apply the declined-edit rule to blockers still open there", modified)
+        clean_approve = serial.split("- **Clean + unheld `APPROVE`:**", 1)[1].split("- **Modified files:**", 1)[0]
         self.assertIn(
-            "For blockers still open there, the declined-edit rule and "
-            "[writer assignments](../SKILL.md#writer-assignments) select the next repair or stop.", edit_passes,
+            "if `S` had edit access while open blockers remained, apply the declined-edit rule via "
+            "[writer assignments](#writer-assignments); stop if converged",
+            clean_approve,
+        )
+        self.assertIn(
+            "(a clean held `APPROVE` defers credit and decline until "
+            "[complete-inspection](#shared-loop-rules) recovery)",
+            clean_approve,
+        )
+        modified = serial.split("- **Modified files:**", 1)[1].split("- **Clean + `REQUEST_CHANGES`:**", 1)[0]
+        self.assertIn("drop findings confined to discarded edits", modified)
+        self.assertIn("retain only findings that still apply to clean `C`", modified)
+        self.assertIn("apply the declined-edit rule to blockers still open on `C`", modified)
+        self.assertIn(
+            "Preserve any valid current-key verdict `S` already held on clean `C` before that writer pass;",
+            modified,
+        )
+        self.assertIn(
+            "leave `S` pending for a read-only re-review of clean `C` only if `S` lacked a prior "
+            "valid current-key verdict on clean `C` and its post-edit verdict depended on discarded "
+            "edits (`APPROVE`, or `REQUEST_CHANGES` whose only blockers were discarded).",
+            modified,
+        )
+        self.assertNotIn(
+            "For `APPROVE` or for `REQUEST_CHANGES` whose only blockers were discarded, `S` lacks a verdict",
+            modified,
         )
 
     # R5-3: an objector that drops unreplaced keeps its objection in every recovery phase.
@@ -600,9 +641,9 @@ class ConsiliumReviewModeTests(unittest.TestCase):
         rebut = parallel.split("5. **Rebut.**", 1)[1].split("6. **Write.**", 1)[0]
         self.assertIn("Never silently overrule an objecting seat.", rebut)
         self.assertIn(
-            "If it maintains the objection or answers ambiguously, or the "
-            "[unavailable-objector rule](#availability-and-degraded-quorum) applies (even during "
-            "inspection recovery before any rebuttal), preserve the objection and stop as "
+            "if any seat maintains the objection, answers ambiguously, or triggers the "
+            "[unavailable-objector rule](#availability-and-degraded-quorum) (even during pre-rebuttal "
+            "or rebuttal inspection recovery), preserve the objection and stop as "
             "`STOPPED (oscillation / policy-split)`.",
             rebut,
         )
@@ -624,15 +665,8 @@ class ConsiliumReviewModeTests(unittest.TestCase):
             section(review_mode, "## Complete inspection"),
             "Standalone runs (review-only, `parallel`, and `serial`):",
         ))
-        for clause in (
-            "In a convergence run where no verified blocker sends `C` to repair, an objector left "
-            "`unavailable` after fallback resolution before an explicit, unheld `APPROVE` withdraws "
-            "its `REQUEST_CHANGES`—during pre-rebuttal inspection recovery, rebuttal, or rebuttal "
-            "inspection recovery—still stops as `STOPPED (oscillation / policy-split)`, overriding "
-            "degraded-quorum `CONVERGED` and `HALTED (insufficient quorum)`.",
-            "Review-only runs never converge or rebut",
-        ):
-            self.assertIn(clause, standalone, f"review-mode unavailable-objector rule lost: {clause}")
+        self.assertIn("[Availability and degraded quorum](../SKILL.md#availability-and-degraded-quorum)", standalone)
+        self.assertIn("unavailable-objector stops", standalone)
 
         for name, text in (("SKILL.md", normalize(skill)), ("review-mode.md", normalize(review_mode))):
             for narrowed in (
@@ -645,20 +679,100 @@ class ConsiliumReviewModeTests(unittest.TestCase):
                 self.assertNotIn(narrowed, text, f"{name} still limits the rule to rebuttal: {narrowed}")
 
     def test_review_only_unavailable_objector_requires_surviving_cross_family_quorum(self) -> None:
-        availability = section(read(SKILL_MD), "## Availability and degraded quorum")
-        inspection = section(read(REVIEW_MODE), "## Complete inspection")
-        for rule in (
-            bullet(availability, "Unavailable objector:"),
-            bullet(inspection, "Standalone runs (review-only, `parallel`, and `serial`):"),
-        ):
-            review_only = normalize(rule).split("Review-only runs ", 1)[1]
-            self.assertIn("never report `STOPPED (oscillation / policy-split)`", review_only)
-            self.assertIn(
-                "They require at least two active seats across at least two distinct active model families. "
-                "Without that quorum, report `HALTED (insufficient quorum)`. With it, report "
-                "`REVIEWED (read-only)` once all active inspections are unheld.", review_only,
-            )
-            self.assertIn("In either outcome, disclose retained verdicts, findings, and unavailable seats.", review_only)
+        skill = read(SKILL_MD)
+        availability = section(skill, "## Availability and degraded quorum")
+        rule = normalize(bullet(availability, "Unavailable objector:"))
+        review_only = rule.split("Review-only runs ", 1)[1]
+        self.assertIn("never report `STOPPED (oscillation / policy-split)`", review_only)
+        self.assertIn(
+            "They require at least two active seats across at least two distinct active model families. "
+            "Without that quorum, report `HALTED (insufficient quorum)`. With it, report "
+            "`REVIEWED (read-only)` once all active inspections are unheld.",
+            review_only,
+        )
+        self.assertIn("In either outcome, disclose retained verdicts, findings, and unavailable seats.", review_only)
+        review_only_section = normalize(section(skill, "## Review-only run"))
+        self.assertIn(
+            "Completion requires surviving cross-family quorum and unheld complete inspections for all active seats.",
+            review_only_section,
+        )
+        standalone = normalize(bullet(
+            section(read(REVIEW_MODE), "## Complete inspection"),
+            "Standalone runs (review-only, `parallel`, and `serial`):",
+        ))
+        self.assertIn("[Review-only run](../SKILL.md#review-only-run)", standalone)
+        self.assertIn("[Availability and degraded quorum](../SKILL.md#availability-and-degraded-quorum)", standalone)
+
+    def test_kickoff_and_review_only_require_full_scope_author_inspection_evidence(self) -> None:
+        skill = read(SKILL_MD)
+        seats = normalize(section(skill, "## Seats, state, and convergence"))
+        self.assertIn(
+            "In standalone **convergence** campaigns, initialize `approved_on_head` to `{author}` "
+            "(author-implied) only when a current active seat authored initial `head_sha` in this task "
+            "**and** already holds matching complete-inspection evidence covering the full frozen scope "
+            "(`base_sha..C` or `whole-file`); otherwise initialize `approved_on_head = {}` "
+            "(always `{}` in [review-only runs](#review-only-run)—never skip a seat on author-implied "
+            "credit alone—and `{}` for any pre-existing or partially inspected commit).",
+            seats,
+        )
+        self.assertNotIn(
+            "For standalone campaigns, initialize `approved_on_head` to `{author}`",
+            seats,
+        )
+        review_only = normalize(section(skill, "## Review-only run"))
+        self.assertIn("start with `approved_on_head = {}`", review_only)
+        self.assertIn(
+            "dispatch all `active_seats` lacking an unheld current-key verdict with matching "
+            "complete-inspection evidence on the frozen scope in parallel read-only "
+            "(never skipping an author on author-implied credit alone)",
+            review_only,
+        )
+        self.assertNotIn("dispatch `pending_seats` in parallel read-only", review_only)
+
+    def test_parallel_rebuttal_reassesses_verified_blockers_before_policy_split_stop(self) -> None:
+        parallel = normalize(section(read(SKILL_MD), "## Mode 1: `parallel` (default)"))
+        rebut = parallel.split("5. **Rebut.**", 1)[1].split("6. **Write.**", 1)[0]
+        inspect_reply = (
+            "inspect each unheld rebuttal reply against the actual code and contracts "
+            "(recovering any held reply first under complete inspection unless a verified blocker "
+            "already sends `C` to step 6)."
+        )
+        repair_branch = (
+            "If any reply establishes a verified `BLOCKING` defect (supporting the original objection "
+            "or surfacing a new defect), proceed to step 6 even if the original objection was withdrawn."
+        )
+        approve_branch = "Otherwise: an explicit, unheld `APPROVE` adds it to `approved_on_head`;"
+        split_branch = (
+            "if any seat maintains the objection, answers ambiguously, or triggers the "
+            "[unavailable-objector rule](#availability-and-degraded-quorum) (even during pre-rebuttal "
+            "or rebuttal inspection recovery), preserve the objection and stop as "
+            "`STOPPED (oscillation / policy-split)`. Recheck convergence after rebuttals."
+        )
+        for clause in (inspect_reply, repair_branch, approve_branch, split_branch):
+            self.assertIn(clause, rebut)
+        positions = [rebut.index(c) for c in (inspect_reply, repair_branch, approve_branch, split_branch)]
+        self.assertEqual(positions, sorted(positions))
+
+    def test_freezing_enumerates_non_exhaustive_pass_specific_addenda(self) -> None:
+        freezing = normalize(section(read(REVIEW_MODE), "## Freezing the common premise"))
+        self.assertIn(
+            "any pass-specific addendum (e.g., inspection omission, rebuttal query, standalone edit "
+            "grant, parallel writer's assigned blockers and contested labels, or serial prior-round "
+            "summaries, open blockers, and flagged tradeoffs) outside the common prompt.",
+            freezing,
+        )
+        self.assertNotIn(
+            "pass-specific addendum (inspection omission, rebuttal query, or standalone edit grant)",
+            freezing,
+        )
+
+    def test_skill_body_stays_within_line_budget_with_headroom(self) -> None:
+        lines = read(SKILL_MD).splitlines()
+        self.assertEqual(lines[0], "---")
+        closing = lines.index("---", 1)
+        body_lines = len(lines) - (closing + 1)
+        self.assertLessEqual(body_lines, 544)
+        self.assertLessEqual(len(lines), 555)
 
     # R5-5: non-verdict assignments still carry the frozen subject and premise.
     def test_non_verdict_assignments_keep_frozen_subject_and_premise(self) -> None:
