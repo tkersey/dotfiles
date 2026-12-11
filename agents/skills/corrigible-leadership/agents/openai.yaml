@@ -1,0 +1,6 @@
+policy:
+  allow_implicit_invocation: true
+interface:
+  display_name: "Corrigible Leadership"
+  short_description: "Make consequential leadership decisions easier to correct"
+  default_prompt: "Use $corrigible-leadership to prepare for this conversation: identify what can change and what evidence might change it, then suggest one concrete next move."
