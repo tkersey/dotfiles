@@ -56,6 +56,7 @@ Establish these before Round 1:
    obligations intact), `policy-change` (judge against the stated goal, not divergence from base),
    or `mixed` (name which contracts stay frozen and which behavior changes).
 3. **Mode:** review-only is parallel. Convergence is `parallel` (default) or `serial` (opt-in).
+   There is no fixed edit-round cap.
 4. **Seats (`2` or `3`, default `3`):** ordered `(cli, family, model, effort)` list with distinct
    voting model families and optional caller-named per-seat fallbacks with their own `family`. Bind family
    to the resolved model across aliases, versions and CLIs. The **default voting roster** uses the latest available
@@ -90,6 +91,8 @@ Establish these before Round 1:
    allowed file scope) but use their own assignment-specific instructions and response formats
    instead of the whole-head rubric.
 
+Build each assignment from the [same premise](references/review-mode.md#freezing-the-common-premise),
+including the effective severity standard and caller terms. Preserve that premise on recovery.
 Every whole-head voting pass prompt states `base_sha`, the reviewed commit `C`, the review scope
 (`base_sha..C` or `whole-file`, both including the commit log), selected paths, immutable identities (commit SHA,
 revision ID, or content digest) of any required external inputs, the full premise (including any
@@ -131,67 +134,50 @@ each external assignment except permitted [standalone](#shared-loop-rules) or [p
 inspection resumptions. Verify reported model metadata wherever exposed. A standalone host may review
 directly or through a fresh subagent or CLI. A host seat on the panel requires an isolated reviewer.
 
-- `active_seats` — the selected reviewer binding for each available roster slot.
-- `active_families` — distinct model families across `active_seats`.
-- `approved_on_head` — seats whose `APPROVE` is bound to exact `C`, including
-  an **author-implied** approval only for the actual author binding where the bound policy permits it.
-- `pending_seats = active_seats - approved_on_head`.
+At entry, on resume and after every return or change of binding, use the original dispatches,
+results, limits and Git evidence. Settle [outstanding work](#shared-loop-rules) before acting.
+Recompute these views. Never restore a tally independently of its evidence.
 
-Resolve any declared fallback first. Recompute `active_seats`, `active_families`, and
-`pending_seats` after every availability change. Fewer than two active seats **or fewer than two
-distinct active model families** means `HALTED (insufficient quorum)`, except where the
-[unavailable-objector rule](#availability-and-degraded-quorum) applies.
+- `active_seats` selects the available reviewer binding for each slot after
+  [fallback resolution](#availability-and-degraded-quorum). Use the same family-uniqueness check
+  against the other active voters before restoring that seat on rejoin. A colliding return
+  stays unavailable. `active_families` are the distinct model families across `active_seats`.
+- Quorum requires `len(active_seats) >= 2` and `len(active_families) >= 2`. Loss of quorum
+  means `HALTED (insufficient quorum)`, except where the
+  [unavailable-objector rule](#availability-and-degraded-quorum) applies.
+- On each active key use its latest [clean vote](#assignment-evidence), holds and spent attempts.
+  Count only unheld approvals on those keys. A missing review has neither a clean vote nor a hold.
+  A hold or objection removes approval. Only explicit unheld approval withdraws an objection.
+  Retain inactive keys' evidence for eligible rejoin. Never transfer it to a substitute.
+- Only standalone convergence permits one initial author-implied approval. Seed it only for
+  the active binding that authored `head_sha` in this task with matching complete inspection of
+  the entire frozen subject and history, zero remaining blockers and no explicit objection.
+  Treat that seed as a clean approval on its original key.
+  Pre-existing heads, review-only runs, panels and successors start without implied credit.
 
-**Converged on `C`** only when `len(active_seats) >= 2`, `len(active_families) >= 2`,
-`pending_seats` is empty (`active_seats <= approved_on_head`), no verified `BLOCKING` finding is
-open (including one from a seat that later dropped or an ineligible fallback), and the selected
-campaign's decision permits convergence.
-
-In standalone **convergence** campaigns, initialize `approved_on_head` to `{author}`
-(author-implied) only when a current active seat authored initial `head_sha` in this task **and**
-already holds matching complete-inspection evidence covering the full frozen scope (`base_sha..C`
-or `whole-file`) and reports zero remaining blockers with no explicit `REQUEST_CHANGES`. Otherwise
-preserve any explicit objection and initialize `approved_on_head = {}` (always `{}` in
-[review-only runs](#review-only-run)—never skip a seat on author-implied credit alone—and `{}` for
-any pre-existing or partially inspected commit). On rejoin, apply the same family-uniqueness check
-against the other active voters before restoring that seat; a colliding return remains unavailable
-while the family is represented. On resume or eligible rejoin restore each key's current verdict,
-holds and spent attempts. Dispatch only work still due under the selected campaign.
+With quorum, apply the selected decision on validated `C`. [Review-only](#review-only-run)
+reports the reviews. [Standalone convergence](#standalone-convergence) requires every active key
+approved and no verified blocker, including from dropped or ineligible seats.
+The [Actuating panel](#actuating-panel) also requires every admitted liability resolved.
+In either case only the decision can declare convergence.
 
 ## Actuating panel
 
-Apply shared availability and quorum rules at kickoff and after every return or key change. Retain
-original results on their subjects. Complete [finding cross-review](#actuating-finding-cross-review)
-before Review Fold admission, including for partial and carried findings from every source.
-Recheck applicability after each commit.
-Only unresolved defects admitted on this head (**open liabilities**) authorize repair.
+Complete [finding cross-review](#actuating-finding-cross-review) before Review Fold admission,
+including for partial and carried findings from every source. Only unresolved defects
+admitted on the current head (**open liabilities**) authorize repair.
 
 Use the table between rounds. Enter it only with [cross-family quorum](#seats-state-and-convergence).
-When it selects collection, first require Actuating's
-[review-entry proof and applicable re-injection](../actuating/review-closeout.md#consilium-review) and
-any required Ship observation on this head. Use the
-[parallel loop's admission and read-only collection](#mode-1-parallel-default) under either schedule.
+Collection requires Actuating's [review-entry proof and applicable re-injection](../actuating/review-closeout.md#consilium-review)
+and any required Ship observation on the exact head. Use [read-only collection](#mode-1-parallel-default) under either schedule.
 Review assignments are read-only. Complete the admitted round before tally or writer dispatch,
-including serial seats still to be called on its frozen premise. A replacement reviews on its own key.
-If the common premise changes, drain outstanding attempts, preserve their findings, and re-enter the
-table on the new binding. Credit only matching votes.
+including serial seats still due on its premise. A replacement reviews on its own key.
+If the common premise changes, drain outstanding attempts, preserve findings and return on the new binding.
+Use [shared inspection recovery](#shared-loop-rules) with Actuating's
+[observation recovery](../actuating/references/review-contract.md#review-credit-admission)
+within bound permissions and resources. Exhausted recovery on an active key means `HALTED (blocked)`.
 
-For a returned current-key review, hold the vote while required evidence is missing. Inspect its
-original session first. If the seat missed part of the patch, give that same seat a read-only follow-up
-on its original key. Deliver the frozen premise unchanged and identify the omission separately. Resume
-the original session when the transport can preserve the bound read-only context and
-the reviewer can still see the relevant earlier observations. Otherwise give a fresh isolated session
-of that seat its own original result separately. Have it reread the relevant frozen source or supply
-those bytes inline within the original read boundary. Keep private session logs outside its grants.
-
-Require evidence that the deciding reviewer inspected the omitted change together with the earlier
-evidence it affects and reassessed the whole-patch verdict. Preserve both responses and count the
-completed review once. Use Actuating's
-[observation recovery](../actuating/references/review-contract.md#review-credit-admission) within the
-bound permissions and resources. If an active seat still lacks required evidence and recovery is
-exhausted, report `HALTED (blocked)`. Incomplete inspection alone never removes a seat from quorum.
-
-Finish required recovery and fold all findings, including recovery and rebuttal evidence.
+Finish recovery and fold all findings, including recovery and rebuttal evidence.
 All configured assessments remain required. Open liabilities of either severity take precedence.
 Apply the [unavailable objector table](#availability-and-degraded-quorum) before active votes.
 Any unresolved result sets the review status to unresolved after rebuttal.
@@ -209,25 +195,21 @@ Otherwise use active current keys. A missing review takes priority. An objection
 
 Derive repair capacity from the [writer assignments](#writer-assignments) for the open liabilities.
 Rotate among eligible writers, preferring one other than the author. Give one writer Actuating's
-construction assignment for its eligible liabilities. Count a decline
-only for a liability in that assignment which the writer leaves unresolved and the fold still admits.
-A new finding may be assigned to its reporter when the edit boundary permits it. Apply the oscillation
-check before assignment and commit. Inspect each writer report, including a validation repair, against
-its assignment and the actual edits. Preserve its findings with their original evidence.
-Discard or repair unassigned edits and take the shared commit path for an in-scope change. For a failed
-pass, restore `C` and apply its failure classification.
+construction assignment for its eligible liabilities. A new finding may be assigned to its
+reporter when the edit boundary permits it. Inspect each writer report against its assignment and edits.
+Discard or repair unassigned edits and take the shared commit path for an in-scope change.
+Follow [edits and commits](#edits-and-commits) before dispatch and after return.
+Apply [assignment evidence](#assignment-evidence) to count a decline only for a liability in that assignment.
 
 Before the next panel decision, cross-review applicable new and carried findings on the resulting
 clean, validated head: `C` for a no-change return or `C+1` for a committed edit. Review Fold then
 decides admission on that head. A finding confined to discarded edits stays with its original evidence.
-Re-enter the table after either a commit or a no-change return. A surviving admitted defect selects
-repair or its applicable stop, even when every vote is missing.
+Re-enter the table after either a commit or a no-change return.
 
 Under either schedule, each objecting seat gets at most one rebuttal on its verdict key.
-Only explicit unheld approval withdraws its objection. Fold its full reply before using the table again.
+Fold its full reply before using the table again.
 A maintained or ambiguous reply is unresolved, including after later loss without substitution.
 Among complete active reviews, unresolved objections take priority over those awaiting rebuttal.
-An admitted new defect takes the repair route even when the original objection was withdrawn.
 
 Every counted whole-head vote requires a fresh, independent read-only review of that head, including
 the implementing host's seat and the author of a successor. Start each head with no approvals. Writer
@@ -277,100 +259,145 @@ neither spend a rebuttal nor grant or withdraw whole-head approval.
 
 ## Shared loop rules
 
-- **Outstanding work:** In standalone runs, including on resume, wait for every dispatched attempt
-  to exit, including rebuttals and recovery. Apply admission and breach rules and account for all
-  results and failures before writer selection, parent worktree changes or a terminal decision.
-  Run each edit pass alone.
-- **Admission check:** require `git rev-parse HEAD` to equal `C` and `git status --porcelain` to
-  be empty before initial dispatch on `C` and after read-only passes. On every authorized-edit
-  return, including a clean tree or validation repair, require `HEAD == C`; if it moved, restore
-  `C` and stop as `HALTED (blocked)`. Inspect `git status --porcelain`, `git diff`,
-  `git diff --cached`, and untracked files for scope before using the result.
-- **Assignment result:** bind the expected response to the assignment before dispatch;
-  [non-verdict assignments](#freeze-kickoff-parameters) keep their own formats. An Actuating
-  writer, including a writer repairing failed validation, reports the work performed or declined,
-  its evidence, and remaining or newly discovered findings; check the report against the
-  assignment and actual worktree. No review verdict is required or credited. A rebuttal follows
-  its bound reply rule. All roles retain the identity, permission, worktree, and
-  [transport checks](references/transports.md#failure-classification).
+- **Outstanding work:** including on resume, wait for every dispatched attempt to exit, including
+  rebuttals and recovery. Account for all results, failures and breaches before writer selection,
+  parent worktree changes or a terminal decision. Run each edit pass alone.
+- **Admission check:** before dispatch on `C` and after read-only passes require `git rev-parse HEAD`
+  equal to `C` and clean `git status --porcelain`. Require passing validation of exact `C`
+  before the first dispatch on that head or report `HALTED (validation-failed)`.
+  A validation repair continues the original assignment on the failed candidate.
+  On every authorized-edit return, including validation repairs, check `HEAD == C` and inspect
+  `git status --porcelain`, `git diff`, `git diff --cached` and untracked files before using the result.
+  On moved HEAD restore `C` and report `HALTED (blocked)`.
+- **Read-only breach:** if admission fails after read-only work, discard that round's verdicts,
+  restore `C` and rerun the round once. A second breach means `HALTED (blocked)`.
+- **Restore `C`:** after all processes exit, save any needed evidence privately, then recreate the
+  worktree at `C` or run `git reset --hard <C>` and `git clean -fdx` **inside the isolated worktree
+  only**. Prove `HEAD == C` with no tracked changes, untracked or ignored leftovers.
+- **Assignment result:** bind the expected response to the assignment before dispatch.
+  [Non-verdict assignments](#freeze-kickoff-parameters) keep their own formats. An Actuating writer,
+  including a validation repairer, reports work performed or declined, evidence, and remaining or new
+  findings. No review verdict is required or credited. A rebuttal follows its bound reply rule.
+  Every role retains identity, permissions, worktree and [transport checks](references/transports.md#failure-classification).
 - **Seat verdict:** every voting pass (including standalone review/edit) is a
-  [whole-head voting pass](#freeze-kickoff-parameters) carrying the kickoff-bound review guidance:
-  it targets `base_sha..C` with the commit log since `base_sha` (or, when `scope: whole-file` is
-  set, every selected file in full at `C` plus that history, empty when `base_sha == C`) and
-  returns `APPROVE` (zero `BLOCKING` findings) or `REQUEST_CHANGES`. Require decisive evidence on
-  the exact subject under defaults and overrides. A `BLOCKING` defect needs `file:line`, source trace,
-  or command evidence. Keep `NON-BLOCKING` advice. A label alone never resets convergence.
-  The [Actuating panel](#actuating-panel) adjudicates the underlying evidence. Apply
-  [response validation](references/review-mode.md#review-guidance-and-overrides) and classify unusable
-  output under [transport failures](references/transports.md#failure-classification).
-- **Complete inspection:** in standalone runs, review-only included (see
-  [complete inspection](references/review-mode.md#complete-inspection)), hold any `APPROVE` or
-  `REQUEST_CHANGES` until the response and available session evidence establish complete inspection
-  on the current verdict key. Treat disclosed gaps and unverified scope alike, up to the whole
-  assignment if coverage is unknown. Preserve and check the findings before deciding on recovery,
-  repair or a stop. Never add a held vote to `approved_on_head`, and
-  while any active seat's (`active_seats`) vote is held, never report `REVIEWED (read-only)` or
-  `CONVERGED`. If a held seat becomes `unavailable` or is substituted under
-  [availability rules](#availability-and-degraded-quorum), retain its partial findings and hold on
-  its original reviewer key for possible rejoin, and evaluate completion and convergence against
-  the remaining `active_seats` (preserving degraded-quorum and fallback convergence when no
-  verified blocker is open, subject to the unavailable-objector rule there). Incomplete inspection
-  alone never removes a seat from quorum. With quorum on unchanged admitted `C`, defer outstanding recovery
-  only for an executable repair. Give each recoverable active hold a caller-neutral same-key
-  read-only follow-up (no Actuating `review-credit-admission` dependency).
-  For each follow-up, deliver the frozen premise unchanged and name the omission separately. Resume
-  its isolated session when read-only context and prior observations survive; otherwise give a fresh isolated
-  session its own prior result separately and have it reread the relevant frozen source, or supply those bytes inline, within
-  the original read boundary. Before finishing review-only, tallying approval, or sending a
-  `parallel` rebuttal or crediting its reply, require evidence that the deciding session inspected
-  the omitted change together with the earlier evidence it affects and reassessed its whole-head
-  verdict. If an active seat still lacks required inspection after recovery, mark recovery exhausted.
-  In review-only, finish other due follow-ups before halting as `HALTED (blocked)`.
-  Otherwise apply [standalone convergence](#standalone-convergence).
+  [whole-head voting pass](#freeze-kickoff-parameters) carrying the kickoff-bound review guidance.
+  Inspect `base_sha..C` or the selected whole files at `C` plus the commit log since `base_sha` in
+  both scopes. Require decisive evidence on the exact subject under defaults and overrides
+  (`file:line`, source trace, or command evidence for a blocker). Apply
+  [response validation](references/review-mode.md#review-guidance-and-overrides).
 - **One review verdict per seat per verdict key.** On an unchanged key, contact a seat again only
   for an action authorized by the bound [Actuating panel](#actuating-panel) or standalone mode, or
   by the shared inspection, validation, breach, and transport recovery rules. Each action retains
   its own authority and limits, including [serial re-review after discard](#mode-2-serial-opt-in).
-- **Restore `C`:** never commit a failed or partial pass's unverified edits. Confirm no seat
-  process is still running, save a diagnostic diff to scratch if useful, then recreate the
-  worktree at `C` or run `git reset --hard <C>` and `git clean -fdx` **inside the isolated
-  worktree only**. The next pass (the next active seat after a mid-pass failure) starts from a
-  provably clean tree at `HEAD == C`: no tracked, untracked, or ignored leftovers.
-- **Read-only breach:** if the admission check fails after read-only passes, discard that round's
-  verdicts, restore `C`, and rerun the round once; a second breach is `HALTED (blocked)`.
-- **Oscillation check:** before writer dispatch and commit, check for reversal of any clause or
-  design changed earlier in this campaign. A reversal bars all further edits and commits in this
-  campaign, including on resume. If found after editing, restore `C` immediately. The panel stops as
-  `STOPPED (oscillation / policy-split)`. Return to [standalone convergence](#standalone-convergence)
-  with oscillation detected in either standalone schedule.
-- **Commit path** after process exit. Bind the standalone report to the exact tree at return.
-  Enter only for a modified return relative to `C`. An untouched grant follows the clean return
-  rules of its schedule. Validation repairs stay within step 2.
-  1. Discard or repair out-of-scope changes. If that fails, restore `C` and stop as
-     `HALTED (blocked)`. If no in-scope diff remains, commit nothing and return on clean `C` as a
-     no-change return: standalone convergence credits no approval and applies the declined-edit
-     rule; an Actuating panel follows its no-change return. Otherwise apply the oscillation check.
-  2. Run required validation. On failure the same seat may repair once within scope and repeat the
-     checks. If the failure goes unrepaired or the retry fails, restore `C` and stop as `HALTED (validation-failed)`.
-     If validation or a repair modifies files, including generated artifacts, reapply step 1's scope,
-     clean-tree, and oscillation checks before step 3. Commit only a tree covered by passing validation.
-  3. Commit `C+1` with round and author-model attribution, carrying forward open findings.
-     Keep `base_sha` fixed. Freeze `C+1` with every seat pending, including its author.
-     [Panel](#actuating-panel) writer evidence consumes no review verdict. In standalone convergence,
-     obtain an author vote only through a normally due voting pass on the new key, including an
-     untouched writer return. A precommit report alone supplies neither vote.
-     Reuse only that binding's unheld, complete observations of the exact returned tree and prior
-     history if the committed tree and all other inputs match, including scope, guidance, required
-     proof, validation evidence and observation. Supply matching bytes within the read boundary or
-     reread the source. The deciding session must inspect the new log entry together with
-     the affected source and reassess the whole successor before crediting either `APPROVE` or `REQUEST_CHANGES`.
-- **Standalone findings:** Before selecting a writer or stopping, recheck new and carried findings
-  against the resulting tree and current premise, including after cleanup, validation or repair.
-  Preserve and recheck the original reports, including writer-resolved defects from every pass.
-  Apply declines only to the same unresolved blocker and reviewer binding.
-- **Standalone declined edit:** a seat has declined a blocker once it had edit access and left it
-  unresolved on either `C` or `C+1`, including after any discard, whether assigned or its own. Retain
-  the blockers and use [writer assignments](#writer-assignments) for the next dispatch or stop.
+- **Complete inspection:** Inspect the original session first. Hold any `APPROVE`, `REQUEST_CHANGES`
+  or rebuttal reply unless the response and session evidence establish complete inspection on the
+  current key. Treat disclosed gaps and unverified scope
+  alike, up to the whole assignment if coverage is unknown. Incomplete inspection alone never removes
+  a seat from quorum. Preserve both responses and count the completed review once.
+  For each due active hold give that same seat a read-only follow-up on its original key.
+  Deliver the frozen premise unchanged and name the omission separately. Resume its isolated session
+  only when read-only context survives and the reviewer can still see the relevant earlier observations.
+  Otherwise give a fresh isolated session of that seat its own original result separately. Have it
+  reread the relevant frozen source or supply those bytes inline within the original read boundary.
+  Keep private logs outside its grants. Before credit, completion or rebuttal require evidence that
+  the deciding reviewer inspected the omitted change together with the earlier evidence it affects
+  and reassessed the whole-patch verdict. Never pool independent partial reads.
+  If an active seat still lacks evidence after permitted recovery, mark recovery exhausted.
+  Standalone recovery is caller-neutral and uses no Actuating credit rules.
+
+## Assignment evidence
+
+Classify the exited attempt by [transport](references/transports.md#failure-classification)
+before interpreting its return. Preserve every finding with its original subject, even on failure.
+A failed attempt supplies neither a vote nor a decline. Restore `C` after a failed edit.
+Complete required transport retries before deciding the assignment's outcome. Keep the
+original limits. For validation repair only the same writer can retry, with the exact
+failed input restored after admission. If unavailable, apply the validation stop.
+
+Use these definitions in both schedules. Python notation specifies the rules without a runtime
+dependency. `vote` includes standalone writers, `writer` means panel writer. `failure` includes
+transport, permission, identity, admission or assignment failure. `report` is the usable role
+response, even when inspection is incomplete. Compare `C`'s tree with the original returned
+tree before cleanup. `granted` covers only actual edit access for each finding.
+`assigned` and `own` identify the findings handed to it and those it reported, including fixes.
+`remaining` means those same defects still open after rechecking on `C` or `C+1`.
+Use the original grant and the reports from the entire assignment, including validation repair.
+Treat a successful host return as exit zero. Preserve partial evidence separately.
+
+```python
+def consequences(exit_code, failure, role, report, C, returned, granted, assigned, own, remaining):
+    if exit_code != 0 or failure or report is None or role not in ("vote", "writer"):
+        return None, set()
+    vote = report if role == "vote" and returned == C else None
+    scope = assigned | own if role == "vote" else assigned
+    return vote, granted & scope & remaining
+```
+
+- **Clean vote.** Only a whole-head pass (`vote`) on clean `C` supplies a vote for its own key.
+  This includes an untouched standalone grant. Apply the inspection hold even to a replacement
+  response. It must cover outstanding gaps. A panel `writer` or `ballot` consumes no review verdict.
+- **Declines.** Charge the returned set to that binding once, even if its vote is held.
+  Apply declines only to the same unresolved blocker and reviewer binding in standalone runs,
+  or the same still-admitted assigned liability and binding on the panel. A lack of edit access,
+  failed attempt or retry in progress consumes no pair. A completed edit discarded in scope
+  cleanup can consume a pair. Recompute [writer assignments](#writer-assignments) on that evidence.
+- **Modified return.** Bind the standalone report to the exact tree at return. A modified pass
+  never replaces a clean vote or hold. If cleanup restores `C`, keep any prior vote or hold.
+  If neither exists, hold any surviving post-edit objection for inspection on `C`. Only a
+  missing review remains due for read-only collection. Findings confined to discarded edits stay historical.
+- **Standalone findings.** Before recovery, selecting a writer or stopping, check all new and
+  carried evidence against the resulting tree and current premise, including after cleanup,
+  validation or repair. Preserve even writer-resolved reports and findings from held replies.
+  Separate verified blockers from false positives and preferences. Panel findings instead
+  require [cross-review](#actuating-finding-cross-review) and Review Fold admission.
+
+## Edits and commits
+
+Compare each proposed **net** change to changes committed in earlier rounds of this campaign.
+Use Git and round evidence to reconstruct the chain from `head_sha` to `C`.
+Only commits created by this campaign enter the chain. Recover missing history before
+using it to authorize an edit. If that fails, report `HALTED (blocked)`. `changes` compares
+clauses and design decisions between two subjects. `undoes` requires evidence that the
+proposed change would revert or re-flip the earlier decision, including semantic reversals
+with different wording. Identify both transitions and the commitment reversed.
+A shared file, issue or changed line alone is insufficient.
+
+```python
+def reversals(initial, rounds, proposal, changes, undoes):
+    heads = [initial] + [r.commit for r in rounds if r.commit is not None]
+    proposed = tuple(changes(heads[-1], proposal))
+    return [(old, new) for a, b in zip(heads, heads[1:])
+            for old in changes(a, b) for new in proposed if undoes(old, new)]
+```
+
+Check before writer dispatch on the proposed repair and before commit on the actual change.
+Use only known proposals before dispatch. Check emerging changes against the same history.
+A draft, cleanup or validation correction never becomes a prior round.
+A reversal bars all further edits and commits in this campaign,
+including on resume. If found after editing, restore `C` immediately. Preserve the comparison.
+The panel reports `STOPPED (oscillation / policy-split)`. In standalone convergence return to
+the decision on `C` with oscillation detected, including any due recovery.
+
+**Commit path** after successful assignment return. Enter only for a modified return relative to `C`.
+Validation repairs stay within step 2. They complete the same assignment and create no separate
+vote or decline. Inspect each report and actual edit before further use.
+
+1. Discard or repair out-of-scope changes. If that fails, restore `C` and stop as
+   `HALTED (blocked)`. If no in-scope diff remains, commit nothing and return on clean `C` as a
+   no-change return under [assignment evidence](#assignment-evidence). Otherwise check for reversal.
+2. Run required validation. On failure the same seat may repair once within scope and repeat the
+   checks. If the failure goes unrepaired or the retry fails, restore `C` and stop as `HALTED (validation-failed)`.
+   If validation or a repair modifies files, including generated artifacts, reapply step 1's scope,
+   clean-tree, and oscillation checks before step 3. Commit only a tree covered by passing validation.
+3. Commit `C+1` with round and author-model attribution, carrying forward open findings.
+   Keep `base_sha` fixed. Freeze `C+1` with every seat pending, including its author.
+   In standalone convergence, obtain an author vote only through a normally due voting pass on the
+   new key, including an untouched writer return. A precommit report alone supplies neither vote.
+   Reuse only that binding's unheld, complete observations of the exact returned tree and prior
+   history if the committed tree and all other inputs match, including scope, guidance, required
+   proof, validation evidence and observation. Supply matching bytes within the read boundary or
+   reread the source. The deciding session must inspect the new log entry together with
+   the affected source and reassess the whole successor before crediting either `APPROVE` or `REQUEST_CHANGES`.
 
 ## Writer assignments
 
@@ -396,9 +423,8 @@ Exhausted writers mean `STOPPED (oscillation / policy-split)`.
 
 ## Review-only run
 
-Without edit authority, admit `C` (`parallel` step 1) and start with `approved_on_head = {}`.
-On resume settle outstanding attempts first. With quorum run one round in parallel read-only.
-Author-implied credit alone leaves a review missing. For each active key apply the table.
+With quorum run one round in parallel read-only. On resume settle outstanding attempts first.
+For each active key use [assignment evidence](#assignment-evidence). Author-implied credit alone leaves a review missing.
 
 | Review | Action |
 | --- | --- |
@@ -407,30 +433,25 @@ Author-implied credit alone leaves a review missing. For each active key apply t
 | Held, recovery exhausted | No dispatch |
 | Unheld approval or objection | Reuse without dispatch |
 
-Wait for every seat and rerun admission. Always disclose retained verdicts, findings, and unavailable seats.
-Without cross-family quorum, report `HALTED (insufficient quorum)`. Completion requires surviving
-cross-family quorum and unheld complete inspections for all active seats. A completed round **always**
-ends as `REVIEWED (read-only)`. This mode never launches rebuttals or edits. Never report `CONVERGED`
-and never report `STOPPED (oscillation / policy-split)`.
+Wait for every seat and rerun admission. Disclose retained verdicts, findings and unavailable seats.
+Without cross-family quorum, report `HALTED (insufficient quorum)`. Finish other due inquiries
+before halting for exhausted inspection as `HALTED (blocked)`. Only complete unheld inspections
+by all active seats with quorum complete the round. It **always** ends as `REVIEWED (read-only)`,
+even with objections. This mode never launches rebuttals or edits. Never report `CONVERGED`
+or `STOPPED (oscillation / policy-split)`.
 
 ## Standalone convergence
 
-In both schedules, the latest admitted vote on clean `C`, including an untouched writer's, replaces
-only that key's vote. Derive `approved_on_head` from current unheld approvals only. A new response
-must cover any outstanding inspection gaps, and a hold or `REQUEST_CHANGES` removes prior approval.
-Only explicit unheld approval withdraws an objection. Discarded edits and edit-only denials preserve
-prior clean votes and holds. Without a prior vote, hold any surviving post-edit objection for evidence
-on clean `C`. Refuting a blocker neither withdraws an objection nor restores a spent rebuttal.
-
-At entry, on resume and after returns or substitutions, settle [outstanding work](#shared-loop-rules).
-Respect admission, validation and transport halts. On the admitted head,
+At entry, on resume and after every return or substitution, settle [outstanding work](#shared-loop-rules).
+Respect admission, validation and transport halts. On the admitted head, derive [assignment evidence](#assignment-evidence),
 recheck findings and apply availability and quorum rules. Use the first matching row.
 With quorum the [unavailable objector](#availability-and-degraded-quorum) row applies in every phase,
 including resume. An active objector never matches that row. A replacement uses only its own key.
-An executable repair requires a verified open blocker and an eligible writer. No repair is executable
-after oscillation, even for a new blocker. A recoverable hold is an active held vote or reply with a
-follow-up still due. Complete the same inquiry within its original limits. Recompute
-[writer capacity](#writer-assignments) after each return, including when edits are denied.
+
+An executable repair requires a verified open blocker and an eligible writer under
+[writer assignments](#writer-assignments). No repair is executable after oscillation, even for a new blocker.
+A recoverable hold is an active held vote or reply with a follow-up still due.
+Refuting a blocker neither withdraws an objection nor restores a spent rebuttal.
 
 | Current evidence | Parallel | Serial |
 | --- | --- | --- |
@@ -440,63 +461,40 @@ follow-up still due. Complete the same inquiry within its original limits. Recom
 | Verified blocker without executable repair | Apply repair stop | Apply repair stop |
 | Unavailable objector | `STOPPED (oscillation / policy-split)` | `STOPPED (oscillation / policy-split)` |
 | Required recovery exhausted | `HALTED (blocked)` | `HALTED (blocked)` |
-| Missing verdict | Step 2 | Next missing seat |
+| Missing verdict | Collect missing reviews | Next missing seat |
 | Active objection after rebuttal | `STOPPED (oscillation / policy-split)` | Inapplicable |
-| Active objection awaiting decision | Step 5 | `STOPPED (oscillation / policy-split)` |
+| Active objection awaiting decision | Rebut | `STOPPED (oscillation / policy-split)` |
 | All active seats approved | Converge | Converge |
+
+Both schedules return here after [edits and commits](#edits-and-commits), including no change,
+and after any review or recovery. Never dispatch directly from a return.
 
 ## Mode 1: `parallel` (default)
 
-An [Actuating panel](#actuating-panel) uses only steps 1–3 for collection, then returns to its decision.
+Collect only missing reviews in parallel read-only, including the host seat when due. Apply
+[admission](#shared-loop-rules) before and after collection. The [Actuating panel](#actuating-panel)
+uses this collection under its own decision and serializes it when requested.
 
-1. **Admit `C`.** Run the admission check; required validation must pass on exact `C`, else stop as
-   `HALTED (validation-failed)`. Only in standalone `parallel` convergence, go to step 4 before
-   dispatch on every head.
-2. **Review.** Dispatch only missing current-key reviews in parallel, read-only, including the host seat.
-3. **Admit the round.** Wait for all attempts, rerun admission and validate every verdict.
-4. **Tally.** Apply [standalone convergence](#standalone-convergence). Select writers in step 6.
-5. **Rebut.** Never silently overrule an objecting seat. Send each unheld objector at most one
-   evidence-backed rebuttal query per verdict key. Check findings from every reply, including held
-   replies and inspection follow-ups, against the actual code and contracts before recovery or a stop.
-   Keep verified defects even if the original objection was withdrawn. Only an explicit, unheld
-   `APPROVE` adds it to `approved_on_head`. On a spent key a maintained or ambiguous objection is
-   unresolved after rebuttal. Return to step 4, including for [unavailable objectors](#availability-and-degraded-quorum)
-   during pre-rebuttal or rebuttal inspection recovery.
-6. **Write.** With verified blockers open, apply the oscillation check and rotate among the
-   [eligible writer assignments](#writer-assignments), preferring a reviewer other than `C`'s
-   author. Give the **single writer** the explicit in-scope edit grant and its assigned blockers on
-   `C`, and label any contested items. Use the same rule to stop when no assignment is executable.
-7. **Commit.** For a clean writer return, apply the declined-edit rule and return to step 4.
-   For edits, take the commit path: loop to step 1 on `C+1` only when it commits an in-scope change;
-   if it discards every edit back to clean `C`, credit no approval and treat the return as clean.
+In [standalone convergence](#standalone-convergence), never silently overrule an objecting seat.
+For Rebut, give each unheld objector at most one evidence-backed rebuttal query per verdict key.
+On a spent key a maintained or ambiguous objection is unresolved after rebuttal. Check every
+reply under [assignment evidence](#assignment-evidence) even if the objection was withdrawn.
+
+For repair rotate among [eligible writers](#writer-assignments), preferring a reviewer other
+than the author. Give the **single writer** the explicit in-scope edit grant and assigned blockers,
+labelling contested items.
 
 ## Mode 2: `serial` (opt-in)
 
-For standalone convergence, one seat at a time reviews and may edit directly. An
-[Actuating panel](#actuating-panel) serializes the read-only review step instead.
-1. **Admit `C`** as in `parallel` step 1.
-2. **Pick `S`.** Apply [standalone convergence](#standalone-convergence). Select writers under
-   the declined-edit rule and missing seats round-robin. Return here after each unchanged pass.
-3. **Dispatch `S`.** Grant worktree-confined write access and the
-   [explicit in-scope edit grant](references/review-mode.md#review-guidance-and-overrides) with a
-   verified edit boundary. Include prior round summaries, open blockers and flagged tradeoffs. The
-   seat edits **only for substantive issues** or leaves the tree clean. When collecting a missing
-   review, use read-only access if the edit role is held or step 4 requires a read-only re-review.
-4. **Admit the pass** once `S`'s process has exited:
-   - **Clean approval:** Apply the declined-edit rule immediately with edit access, even if held.
-     Credit only an unheld vote under [standalone convergence](#standalone-convergence).
-   - **Modified files:** take the commit path (after a read-only pass this is a read-only breach
-     instead) and continue from step 1 on `C+1` only when it commits an in-scope change. If it
-     discards every edit back to clean `C`, credit no approval from the discarded pass, drop
-     findings confined to discarded edits, retain only findings that still apply to clean `C`, and
-     apply the declined-edit rule to blockers still open on `C`. Preserve any valid current-key
-     verdict `S` already held on clean `C` before that writer pass; leave `S` pending for a
-     read-only re-review of clean `C` only if `S` lacked a prior valid current-key verdict on clean
-     `C` and its post-edit verdict depended on discarded edits (`APPROVE`, or `REQUEST_CHANGES`
-     whose only blockers were discarded).
-   - **Clean + `REQUEST_CHANGES`:** do **not** add `S` to `approved_on_head`. A read-only objection
-     carries its blockers forward without recording a decline. If `S` had edit access, apply the
-     declined-edit rule. Select any next repair through [writer assignments](#writer-assignments).
+In [standalone convergence](#standalone-convergence), select one [eligible writer](#writer-assignments)
+for repair or the next missing reviewer round-robin for collection. Give the seat prior round summaries,
+open blockers and flagged tradeoffs. Include its assigned blockers when selecting a writer.
+Give the [explicit in-scope edit grant](references/review-mode.md#review-guidance-and-overrides)
+with a verified edit boundary. When collecting, use read-only access if the edit role is held
+or a missing review follows a discarded edit on that key. Inspection recovery is read-only.
+A read-only objection carries its blockers forward without recording a decline.
+Apply [assignment evidence](#assignment-evidence) to all returns. A serial Actuating panel
+uses only its own read-only collection and separate writer.
 
 ## Availability and degraded quorum
 

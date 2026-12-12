@@ -255,16 +255,19 @@ function check(src) {
     writers.includes('For an ordinary repair, recompute capacity using the table below.') &&
     writers.includes('For a validation retry that cannot finish, the shared commit path stops as `HALTED (validation-failed)`'),
     'an edit denial must preserve the clean head, writer eligibility for other work, and validation retry limit');
-  assert(shared.includes('consumes no review verdict'), 'writer report displaces independent review');
+  const evidence = normalized(section(src[panelPath], 'Assignment evidence'));
+  assert(evidence.includes('consumes no review verdict'), 'writer report displaces independent review');
   assert(shared.includes('One review verdict per seat per verdict key.'), 'a stale vote can suppress a new assignment');
   assert(shared.includes('contact a seat again only for an action authorized by the bound [Actuating panel](#actuating-panel) or standalone mode'),
     'same-key contacts must follow their selected loop');
-  assert(panel.includes("give that same seat a read-only follow-up on its original key") &&
-    panel.includes('count the completed review once.'), 'a held vote needs its own completed inquiry');
-  assert(panel.includes('the reviewer can still see the relevant earlier observations') &&
-    panel.includes('give a fresh isolated session of that seat its own original result separately.'),
+  assert(panel.includes('[shared inspection recovery](#shared-loop-rules)') &&
+    panel.includes('[observation recovery](../actuating/references/review-contract.md#review-credit-admission)') &&
+    shared.includes("give that same seat a read-only follow-up on its original key") &&
+    shared.includes('count the completed review once.'), 'a held vote needs its own completed inquiry');
+  assert(shared.includes('the reviewer can still see the relevant earlier observations') &&
+    shared.includes('give a fresh isolated session of that seat its own original result separately.'),
     'recovery may lose the deciding reviewer’s context');
-  assert(panel.includes('the deciding reviewer inspected the omitted change together with the earlier evidence it affects and reassessed the whole-patch verdict.'),
+  assert(shared.includes('the deciding reviewer inspected the omitted change together with the earlier evidence it affects and reassessed the whole-patch verdict.'),
     'separate partial observations can be pooled into a whole-patch vote');
   assert(panel.includes('Under either schedule, each objecting seat gets at most one rebuttal'), 'serial panel cannot rebut');
   const closeout = normalized(section(src['review-closeout.md'], 'Consilium review'));
@@ -376,6 +379,8 @@ const mutations = [
   ['writer report requires approval', '../consilium/SKILL.md', 'No review verdict is required or credited.', 'Require a review verdict from the writer.'],
   ['transport implicitly requires a vote', '../consilium/references/transports.md', 'unusable assignment result', 'unusable verdict'],
   ['shared scheduling overrides a panel action', '../consilium/SKILL.md', 'action authorized by the bound', 'standalone action authorized by the bound'],
+  ['panel bypasses inspection recovery', '../consilium/SKILL.md', '[shared inspection recovery](#shared-loop-rules)', 'informal inspection'],
+  ['panel ignores Actuating recovery', '../consilium/SKILL.md', '[observation recovery]', '[optional recovery]'],
   ['parent substitutes for the independent reader', '../consilium/SKILL.md', 'give that same seat a read-only follow-up', 'give the parent a read-only follow-up'],
   ['session identity substitutes for retained observations', '../consilium/SKILL.md', 'the reviewer can still see the relevant earlier observations', 'the session identifier matches'],
   ['pool partial reviews', '../consilium/SKILL.md', 'the deciding reviewer inspected the omitted change together', 'the combined transcripts show the omitted change'],

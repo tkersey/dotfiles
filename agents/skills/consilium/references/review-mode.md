@@ -140,9 +140,9 @@ assignments keep their own:
   dispatch, outside the frozen common bytes and without altering the rubric
   bytes, so it changes no verdict key; when a caller override replaces the
   default rubric, include post-edit reporting in the replacement or the
-  edit-grant addendum as well. The seat keeps the rubric's defect bar,
-  severity rules, and verdict discipline, and edits only for substantive
-  blockers. After editing, its `findings[]` and `verdict` report only the
+  edit-grant addendum as well. The same frozen acceptance criteria and verdict
+  rule apply with or without a grant. Edit only for substantive blockers. After
+  editing, `findings[]` and `verdict` report only the
   blockers still unresolved, plus any remaining `NON-BLOCKING` notes, bound to
   the exact tree at return before scope cleanup, validation, or repair.
   On every edit return, including validation repairs, identify each resolved defect,
@@ -150,10 +150,9 @@ assignments keep their own:
   `overall_explanation` by default or the bound equivalent under an override.
   Check this account against each returned tree before accepting the result.
   Missing required evidence makes the [assignment result unusable](transports.md#failure-classification).
-  The normative [commit path](../SKILL.md#shared-loop-rules),
-  [writer assignments](../SKILL.md#writer-assignments), and
-  [`serial` pass admission](../SKILL.md#mode-2-serial-opt-in) own scope
-  cleanup, post-validation rechecks, author review on `C+1`, and
+  Both schedules use the [commit path](../SKILL.md#edits-and-commits) for scope
+  cleanup, validation and author review on `C+1`. Apply [assignment evidence](../SKILL.md#assignment-evidence)
+  and [writer assignments](../SKILL.md#writer-assignments) to every return, including
   discarded-edit returns on clean `C`. Every other voting pass carries no edit
   grant and stays strictly read-only: review-only runs, `parallel` review
   rounds, read-only `serial` collection, inspection follow-ups, rebuttals, and
@@ -191,13 +190,41 @@ original result to that frozen context and the seat's resolved binding.
 subject and premise, but neither the review guidance bytes nor the whole-head
 output convention; bind them to their own assignment and response format.
 
-Freeze every caller-defined goal-level severity criterion or tolerance in the
-acceptance criteria before any assignment. Independent findings can count as
-assessments before any ballot. For example, if regressions below 5% are advisory,
-both original reviewers and later cross-reviewers must have that threshold.
-Replacement guidance, appended focus and ballot counterevidence may repeat it.
-Resolve conflicts before dispatch. A changed threshold invalidates dependent
-assessments as well as votes.
+Build every assignment from one premise. The tuples specify which inputs
+to deliver. The host chooses the encoding once and preserves the frozen bytes.
+`subject` and `requirements` include all the subject, scope and premise
+fields above. `guidance` includes any focus. Each role adds only its own
+instructions and response convention.
+
+```python
+standard = default_severity if replacement_severity is None else replacement_severity
+premise = (subject, requirements, standard, caller_terms)
+whole_head = (premise, guidance, verdict_format)
+ballot = (premise, claim_and_evidence, ballot_format)
+panel_writer = (premise, construction_assignment, report_format)
+```
+
+Use the following **default severity** as `default_severity` in the acceptance criteria.
+
+- `BLOCKING` applies to a concrete defect, semantic regression, soundness,
+  footgun, invariant or authority violation, contradiction, broken contract or test,
+  or justification failure on a mandatory obligation. This includes falsified claims
+  and breaches of explicit structural requirements without runtime failure.
+  Require `file:line`, source trace, or command evidence. A proved breach can be low priority.
+- `NON-BLOCKING` covers a grounded simplification without an established violation,
+  an admissible alternative that refutes no necessity or impossibility claim,
+  minor clarity nuance, or optional follow-up.
+
+Set `replacement_severity` only for an explicit replacement standard. A format change alone
+leaves the standard intact. Freeze every caller-defined goal-level severity criterion
+or tolerance in the acceptance criteria before any assignment. Include in
+`caller_terms` all such terms from the goal, replacement and focus. Explicit caller
+terms govern the cases they cover.
+Resolve incompatible requirements before dispatch. Independent findings can count
+as assessments before any ballot. For example, a 5% tolerance must reach both
+reviewers even when one receives only the ballot. A changed threshold invalidates
+dependent assessments as well as votes. Count only assessments made with the
+same effective criteria and evidence.
 
 Any change to the frozen common bytes (head, guidance, focus, output convention,
 required proof, or observation reference) changes every seat's verdict key and

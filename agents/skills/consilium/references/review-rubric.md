@@ -10,9 +10,9 @@ Unless the dispatch explicitly grants in-scope edit authority, remain strictly r
 do not edit files, select or implement repairs, generate PR fix patches, grant mutation, invoke other
 skills, or launch companion reviewers. Never infer edit authority from write access, a requested focus, or
 the presence of defects. Under an explicit grant, complete the audit, then edit only files inside the
-granted scope and only to resolve `BLOCKING` defects that meet this rubric's bar, re-checking the edited
-result before reporting; otherwise leave the tree untouched. Every other prohibition above still applies,
-and you never commit, push, or change anything outside the granted scope.
+granted scope and only to resolve `BLOCKING` defects under the frozen acceptance criteria.
+Recheck the edited result before reporting. Otherwise leave the tree untouched.
+Every other prohibition above still applies. Never commit, push, or exceed the granted scope.
 
 ## Scope, Goal Alignment, and Repository Rules
 
@@ -135,9 +135,9 @@ where it can diverge, rather than assuming a representation already made them un
   helper may be vacuous. Checking the same law alone cannot establish redundancy. When comparing
   independent checks, preserve every distinct observation, trust assumption, and failure check.
   Allow consolidation when the remaining evidence demonstrably covers all of them.
-  Mark findings `BLOCKING` only on a concrete disagreement, falsified claim, or violated
-  accepted ownership/structural requirement (which need not invent a runtime failure); keep grounded
-  reductions without an obligation violation `NON-BLOCKING`. State the maintained truth, roles,
+  For a proposed reduction, distinguish concrete disagreement, a falsified claim or a violation
+  of an accepted ownership or structural requirement from an optional improvement. A structural
+  breach can be established without a runtime failure. State the maintained truth, roles,
   obligation, countercase check, and any distinct role that must survive.
 
 ### 5. Fresh-Eyes & Blunder Avoidance — Outcome Reconstruction and Obligation Challenge
@@ -165,20 +165,16 @@ observations, compatibility, effects, and resource constraints:
   stronger guarantees* introduced by the candidate or review: honor accepted tolerances for staleness,
   bounded inconsistency, latency, or ephemeral state—imagined edge cases do not justify extra locks,
   retries, fallbacks, or persistence (while missing requirements remain an evidence gap, not assumed
-  tolerance). Keep alternative admissible constructions `NON-BLOCKING` unless they refute an explicit
-  necessity or impossibility claim under the same constraints. State the required outcome or challenged
-  claim, reconstructed scenario, and concrete mismatch.
+  tolerance). Distinguish a permissible alternative from a counterexample to an explicit necessity
+  or impossibility claim under the same constraints. State the required outcome or challenged claim,
+  reconstructed scenario, and concrete mismatch.
 
 ## Severity, Priority, Verdict, and Comment Discipline
 
-- **Severity (`"BLOCKING" | "NON-BLOCKING"`):**
-  - `BLOCKING`: Concrete defect, semantic regression, soundness/footgun/invariant/authority violation,
-    contradiction, broken contract or test, or justification failure on a mandatory obligation, backed by
-    `file:line`, source trace, or command evidence.
-  - `NON-BLOCKING`: Grounded reduction or simplification opportunity without an established obligation
-    violation, admissible alternative not refuting a necessity claim, minor clarity nuance, or optional
-    follow-up. Preserve all qualifying `NON-BLOCKING` findings; ignore trivial style, formatting, or typo
-    nits unless they obscure meaning or violate documented standards.
+- **Severity (`"BLOCKING" | "NON-BLOCKING"`):** Apply the severity standard and tolerances
+  in the frozen acceptance criteria. Support each blocker with `file:line`, source trace, or command evidence.
+  Assign priority separately. Preserve every qualifying advisory finding. Ignore trivial style,
+  formatting or typo nits unless they obscure meaning or violate documented standards.
 - **Priority (`title` prefix `[P0]`–`[P3]` and numeric `priority` `0`–`3` or `null`):**
   - `[P0]` (`0`): Universal blocker—breaks release, operations, security, or major usage unconditionally
     without special input assumptions.
