@@ -323,9 +323,19 @@ A held result neither advances nor by itself resets existing credit. Continue
 independent authorized work; a held standard pauses serial confirmations until
 credited or invalidated, rather than being skipped to fill the quota. All required
 changeset auxiliaries and every selected file/lens pair need credit, not merely terminal receipts and an
-acknowledged caveat. Findings, changed inputs, and newly discovered missing
-pre-review proof retain their existing
-invalidation rules. Do not downgrade such missing proof to a review-only limitation.
+acknowledged caveat.
+
+Credit discharges the assigned inquiry. Count a changeset standard toward
+convergence only when credited and clean across the original result and any
+supplemental inquiry. Pending adjudication holds the count. Once credited,
+a changeset standard with findings resets the streak to zero even if every finding
+was refuted. Four cleans followed by such a result require five fresh serial
+cleans. Keep the candidate and unrelated credits, including file and auxiliary
+work. A nonblocking file or auxiliary result leaves the streak unchanged.
+An accepted current material entailed finding immediately invalidates the
+candidate and all credit, even during a hold. Changed inputs and newly discovered
+missing pre-review proof retain their existing invalidation rules. Do not
+downgrade such missing proof to a review-only limitation.
 
 Derive changeset standard counts, scope/lens completion, and user/PR readiness statements
 from these same owner dispositions, never directly from receipt labels. Preserve
@@ -397,10 +407,10 @@ Claude Code confirmations rerun `/review` at the bound `standard_level` in fresh
 sessions; subagent confirmations use the pinned rubric in fresh contexts. Rerank files from
 the full bound base for each proved successor. File-standard outcomes neither
 advance nor break the changeset standard suffix; any material finding still
-invalidates all credit. For `N` selected files, a clean epoch requires
-`6 * (1 + N)` initial requests plus four later changeset standards: at most 24
-initial and 28 total, excluding recovery. File lenses have no confirmation streaks;
-request count is not a token or time bound.
+invalidates all credit. For `N` selected files, an uninterrupted clean run requires
+`6 * (1 + N)` initial requests plus four later changeset standards, at most 24
+initial and 28 total before any recovery or streak reset. File lenses have no
+confirmation streaks. Request count is not a token or time bound.
 
 ## Review recovery
 
@@ -466,9 +476,10 @@ reviewable   actual candidate satisfies all applicable construction obligations
 invalidated  a current material counterexample falsifies the candidate
 ```
 
-Only `reviewable` may dispatch closure review. Closing an invalidated evidence cut
-ends its freeze; it does not certify a proposed successor or authorize unentailed
-changes.
+Only a `reviewable` head can enter review or receive a confirmation. After
+invalidation, [remaining initial requests and recovery](#scheduling) continue
+on the frozen head for evidence only unless lawfully superseded. Closing the
+cut ends its freeze without certifying a successor or authorizing unentailed changes.
 
 Return the complete admitted basis to the
 [construction core](../SKILL.md#initial-construction) through the existing

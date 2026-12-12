@@ -95,11 +95,15 @@ invalidated epochs keep appearing only under a particular sequence, interleaving
 or timing of inputs, faults, restarts, or transfers, confirm that the applicable
 generator catches each such family on
 [re-injection](counterexamples.md#re-inject-confirmed-defects): the simulator's
-for trace-dependent laws and the property tests' for sequence laws. Extend that
-generator or oracle for every family it misses, then sweep again, before selecting
-the next repair. For software classified as a pure library or one-shot tool,
+for trace-dependent laws and the property tests' for sequence laws. Keep simulator
+re-injection for every confirmed runtime defect in stateful or concurrent software.
+Extend the deficient generator or oracle, then sweep again before selecting the
+next repair. Check the relationship that kept escaping against a permitted
+variation and its valid counterpart where the source admits them.
+For software classified as a pure library or one-shot tool,
 extend the applicable property-test generator or oracle to expose recurring
-families, including operation sequences, and reassess the classification.
+families, including operation sequences, retain one-shot seam fault injection
+and reassess the classification.
 Reclassify it only when evidence establishes a listed stateful or concurrent
 property; recurring sequence findings alone do not establish one. Clean
 counts do not measure this coverage.

@@ -24,7 +24,7 @@ const section = (source, heading) => {
 };
 const coreHashes = {
   'Source binding': '660e5ed6a07454e5559ceb583b62137f66d52ef94558018f9e6b111e7a3c2518',
-  'Construction decision': 'b8f1e79cb032dee419fd185e392e22c4449bf406980c21493cb01287b71dca27',
+  'Construction decision': 'e95b781662727408dcfd68d9db7384da775f8e6e13d36e44b83667250a13185e',
   'Proof acceptance': '8cefa9c1e82aa83b5c54737a9bbcb77d70d1442c916f434473d22679b82b0fc9',
   'Comments in code': '9dfab826dd63fbdd4ac448cbf0d7c690edef00145282604d9f0737c39edc39bf',
   'Realization and common proof obligations': '8f782e151a2c48cca2da1506830376ad597b689fde6985014f30c466f87be6e3',
@@ -36,8 +36,8 @@ const reviewHashes = {
   // Authorized revision: Antigravity (agy) defaults to subagents; other hosts require explicit selection.
   "Binding and owner authority": "46ea9ed18cf51f79fef6dbfecf38a11f15ede65a9c0ab1d666328cc7ac2ed699",
   "Focused file reviews": "5b1bec665bf3332c0be22d05facf1fb0a0a814d13fdb3ec1f32657de07ae2de1",
-  "Review-credit admission": "2ba81997c7aa9a7ebd59df70f9b43332a809ce05bf9babc2c412608e9fb19ded",
-  "Candidate lifecycle and causal response": "a887cf18ee794184cb80e1319500a0af833f94cd8031182f0de3a6af28718bdd",
+  "Review-credit admission": "4517652f2a242905b4579a3b27488eec7fdc43dc31f12682f7f76d3c437e8f94",
+  "Candidate lifecycle and causal response": "706974af1d5546513d1ff228ca07e761bbaa9d2aec317cb572777cd98381a993",
   "Falsification and resumption": "9b0359eddd51ffbae1b67e9c69be9da40ef3fda1a618ac0ef6c4d48d655e1452",
   "Lens ownership and evaluation": "e1664a4d02474f1bc255921b0b317a3f2f0c194720625c8f503c40a61bccf3ef"
 };
@@ -285,8 +285,8 @@ function check(src) {
     assert.equal(hash(section(review, heading)), digest, heading);
   // Pin the authorized construction-return routing and screen-hold basis; the epoch,
   // supersession, and convergence sections stay hash-protected in test-composition-contract.sh.
-  assert.equal(blob(src['review-closeout.md']), 'b9059979bc8092c90af1c833e2cc64a3be99ba2e');
-  assert.equal(blob(src['references/review-contract.json']), 'afbf30c1eedfddd33a41fde493b7ad0a338fe834');
+  assert.equal(blob(src['review-closeout.md']), 'bd57dbdfb049eddb5aef8a9a32e5f6859cd20300');
+  assert.equal(blob(src['references/review-contract.json']), '8f640ce7a4270a7a4df5ac55832a42e4e066df03');
   for (const route of ['(construction.md#construction-rules)',
     '(construction.md#simulation-first-correctness)',
     '(counterexamples.md#re-inject-confirmed-defects)',
@@ -305,6 +305,9 @@ function check(src) {
     'An unqualified review, inspect, audit, classify, or analyze request selects `analyze`',
     'It may acquire evidence about an existing candidate but cannot mutate, publish, grant closure credit, or claim completion',
     'Mutation requires explicit implement, fix, resolve, address, or closeout intent',
+    'For analysis, `corpus_write_authorized: false` forbids new semantic captures',
+    'prepare or restore it only when its typed result calls for it',
+    'Explicit file or custody-maintenance prohibitions still govern',
     'It dispatches no review and requires no review receipt, counterexample, or initial falsification wave',
     'Implicit selection makes this skill available; it does not authorize mutation, publication, or a broader route',
     'A local fix stays local unless publication is authorized',
@@ -398,6 +401,9 @@ const mutations = [
   ['antigravity host default changed', 'references/review-contract.json', '"antigravity": "subagents"', '"antigravity": "codex"'],
   ['freeze removed', 'review-closeout.md', 'forbid successor mutation', 'allow successor mutation'],
   ['supersession without invalidation', 'review-closeout.md', 'When an accepted current material entailed finding', 'When any suspicion'],
+  ['adjacent assent drops required work', 'review-closeout.md', 'leaves the inventory intact', 'releases queued work'],
+  ['custody prohibition ignored', 'SKILL.md', 'custody-maintenance prohibitions still govern', 'custody-maintenance prohibitions can be ignored'],
+  ['refutation becomes clean', 'references/review-contract.md', 'resets the streak to zero even if every finding', 'counts as clean when every finding'],
   ['supersession skips drain', 'review-closeout.md', 'every already-started attempt is observed terminal', 'every queued request is renamed'],
   ['supersession transfers credit', 'review-closeout.md', 'Transfer no clean credit', 'Transfer old-head clean credit'],
   ['credit weakened', 'references/review-contract.md', 'including for historical receipts; do not infer adequacy', 'including for historical receipts; infer adequacy'],

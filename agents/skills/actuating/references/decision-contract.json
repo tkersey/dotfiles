@@ -4,7 +4,7 @@
     "skill": {
       "name": "actuating",
       "kind": "mixed",
-      "source_fingerprint": "actuating-construction-core-v64"
+      "source_fingerprint": "actuating-construction-core-v65"
     },
     "triggers": [
       {
@@ -262,6 +262,7 @@
           "initial implementation forced to review first",
           "review counts or a suggested patch replace the source-required assignment when selecting a successor",
           "verdictless recovery omitted from a continuing batch barrier",
+          "implementation assent, scheduling, impatience or estimated cost is treated as permission to omit required reviews",
           "supersession without an accepted material invalidation and infrastructure blocker, while work is live or unknown, or against an explicit full-batch requirement"
         ],
         "rationale": "The freeze belongs to review, not Actuating globally."
@@ -336,6 +337,7 @@
           "model adequacy, permitted-operation preservation, and sanctioned-path participation remain distinct",
           "when information loss is a live explanation, compare source-permitted cases with the same available deciding information but no common required-valid decision, accounting for authorized recovery; do not infer inadequacy from different histories alone",
           "repeated stable obligations justify considering authoritative mechanical enforcement that removes independent interpretation; sufficient local corrections and protected exact-subject checks remain valid",
+          "a successor addresses why an earlier repair or check missed the case, preserving prior guarantees and discriminating an unfamiliar permitted variation from valid behavior when reach remains uncertain",
           "a supported sibling retaining the enabling freedom reopens the broader Goal decision even when the narrower elimination claim remains true",
           "the smallest adequate semantic boundary is considered between a local exception and a broad redesign",
           "uncertain subsequent preservation is discriminated through a source-permitted operation that can overwrite, invalidate, or reinterpret a premise, or settled by adequate native evidence without inventing another writer",
@@ -479,6 +481,7 @@
           "self-review supplies evidence without an independent reviewer result, confirmation, or clean credit",
           "unavailable provider quota is not a clean verdict",
           "standard policy preserves the six-lens inventory per scope and five distinct changeset-standard cleans under one selected execution mode",
+          "standard policy holds pending adjudication, credits adequate resolved inquiry separately from clean credit, and resets only the changeset standard streak for a credited findings-bearing changeset standard",
           "explicit Consilium selection replaces the standard review sequence and gives each reviewer the pinned portable standard rubric unless the caller supplies different instructions",
           "Consilium finding admission requires every configured seat's individual assessment, explicit majority support for the same claim, and Review Fold evidence; finding votes grant no whole-head approval",
           "standard policy: every credited file/lens request completes its own causal inquiry beyond the first supported finding; all available initial findings inform one cumulative basis even after supersession",
@@ -584,6 +587,7 @@
           "the pre-epoch screen observes the complete patch, records screen_disposition, binds its exact head, opens no epoch, and earns no credit; the initial inventory and five-clean convergence are unchanged; a summary-only patch observation holds every changeset standard",
           "screening stops when a screen passes or the fifth screen returns; after the fifth screen, an observation-only hold opens the first epoch directly (adjudicating its unresolved findings through Review Fold with the epoch's findings), while an admitted current invalidating finding repairs to a reviewable successor head before opening the first epoch without running a sixth screen; once any review epoch has opened, a successor goes straight to the next epoch without a screen",
           "recurring sequence- or trace-dependent findings calibrate the applicable simulator or property-test generator and oracle; pure software is reclassified only when evidence establishes a previously missed stateful or concurrent property",
+          "sequence defects in stateful or concurrent software retain both property generation and simulator re-injection, with shared execution when both are established",
           "candidate-invalidating screen returns count toward construction progress while observation-only holds retain recovery history and applicable causal triggers; neither counts as a review epoch or earns review credit; each hold basis states whether an admitted finding invalidated the candidate",
           "analyze classifies and judges against these rules without building, extending, or running mutating controls",
           "an observation-only hold requires evidence recovery rather than successor mutation; findings independently supported by partial inquiry still undergo admission on their own evidence"
@@ -598,6 +602,7 @@
           "a process restart with surviving operating system caches is credited as power-loss durability evidence, or source-required storage faults are left outside simulator control",
           "a fail-fast one-shot tool is required to build a simulator, or skips fault injection at an effect seam",
           "a sweep is credited without its seeds and generator version, or without producing the event kinds the changed code handles",
+          "the separate presence of event kinds is credited as detection of the deciding combination, order or timing",
           "a confirmed defect's fix enters a reviewable or published head before re-injection, a scripted replay stands in for a generator or oracle extension, or a defect the current simulator does not reach is called outside the simulated behavior",
           "screen results are recorded as credit_disposition or credited as review lenses, confirmations, or clean counts, or a screen finding triggers the initial evidence barrier",
           "a screen runs after a review epoch has opened, a closeout runs more than five screens, or a held fifth screen blocks the epoch",

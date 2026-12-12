@@ -1,6 +1,6 @@
 {
-  "schema": "actuating-review-contract/v24",
-  "contract_id": "actuating-review-contract-v42",
+  "schema": "actuating-review-contract/v25",
+  "contract_id": "actuating-review-contract-v43",
   "closeout_review": {
     "default_policy": "standard",
     "standard": {
@@ -250,7 +250,8 @@
       "reviewable",
       "invalidated"
     ],
-    "review_dispatch_requires": "reviewable",
+    "review_entry_and_confirmation_require": "reviewable",
+    "invalidated_initial_work": "continue-for-evidence-only-unless-superseded",
     "material_finding_invalidates_immediately": true,
     "material_finding_resets_all_credit": true,
     "mutation_closed_while_review_epoch_open": true,
@@ -393,6 +394,9 @@
     "scope": "changeset",
     "required_consecutive_clean_attempts": 5,
     "initial_standard_counts": true,
+    "clean_requires_credit_and_no_findings_including_supplements": true,
+    "pending_adjudication_preserves_streak_unless_invalidated": true,
+    "credited_refuted_findings_reset_streak_only": true,
     "later_attempts_serial": true,
     "findings_reset_streak": true,
     "selected_execution_mode_required": true,

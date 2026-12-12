@@ -70,6 +70,26 @@ test('continuation construction: completed deliveries can resume the wrong owner
   }
 });
 
+test('both delivery order and an independent owner observation are needed to detect misdelivery', () => {
+  const owners = [0,1,2];
+  for (const first of owners) for (const second of owners) {
+    if (first === second) continue;
+    const order = [first, second, owners.find(i => i !== first && i !== second)];
+    const run = factory => {
+      const received = [], d = factory();
+      const tokens = owners.map(owner => d.start(owner, () => received.push(owner)));
+      const accepted = order.map(i => d.deliver(tokens[i], 7));
+      return {accepted, received};
+    };
+    const before = run(createBefore);
+    const after = run(createDispatcher);
+    assert.deepEqual(after, {accepted:[true,true,true], received:order});
+    assert.deepEqual(before.accepted, after.accepted);
+    assert.deepEqual(before.received, owners);
+    if (order.some((owner, i) => owner !== i)) assert.notDeepEqual(before.received, order);
+  }
+});
+
 test('continuation construction: rejecting delivery or forcing one-shot loses required behavior', () => {
   const reject = () => ({...createDispatcher(), deliver: () => false});
   const oneShot = () => {

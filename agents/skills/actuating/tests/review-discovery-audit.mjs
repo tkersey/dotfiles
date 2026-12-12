@@ -30,6 +30,11 @@ const boundHash = (value, expected, path) => {
 const boundSubject = (value, expected, path) => {
   if (text(value, path) !== expected) fail(`${path} does not match its subject`);
 };
+function bindReviewedSubject(record, subject, path) {
+  boundSubject(record.subject_id, subject.id, `${path}.subject_id`);
+  boundHash(record.subject_sha256, subject.sha256, `${path}.subject_sha256`);
+  boundHash(record.goal_sha256, subject.goal_sha256, `${path}.goal_sha256`);
+}
 const unique = (set, value, path) => {
   if (set.has(value)) fail(`Duplicate ${path}: ${value}`);
   set.add(value);
@@ -110,8 +115,7 @@ export function auditReviewDiscovery(input) {
   const applicability = new Map();
   if (audit !== null) {
     object(audit, 'audit');
-    boundSubject(audit.subject_id, identity.id, 'audit.subject_id');
-    boundHash(audit.subject_sha256, identity.sha256, 'audit.subject_sha256');
+    bindReviewedSubject(audit, identity, 'audit');
     auditScope = choice(audit.scope, ['bounded', 'unknown'], 'audit.scope');
     auditRef = text(audit.evidence_ref, 'audit.evidence_ref');
     audited = witnesses(audit.witnesses, 'audit.witnesses');
@@ -141,8 +145,7 @@ export function auditReviewDiscovery(input) {
       object(entry, path);
       const attemptId = text(entry.id, `${path}.id`);
       unique(attemptIds, attemptId, 'attempt identity');
-      boundSubject(entry.subject_id, identity.id, `${path}.subject_id`);
-      boundHash(entry.subject_sha256, identity.sha256, `${path}.subject_sha256`);
+      bindReviewedSubject(entry, identity, path);
       const scope = choice(entry.scope, ['changeset', 'file'], `${path}.scope`);
       const focus = scope === 'file' ? text(entry.focus, `${path}.focus`) : entry.focus;
       if (scope === 'changeset' && focus !== null) fail(`${path}.focus must be null for changeset scope`);
@@ -153,12 +156,14 @@ export function auditReviewDiscovery(input) {
         unique(ordinals, standard_ordinal, 'changeset standard ordinal');
       } else if (standard_ordinal !== null) fail(`${path}.standard_ordinal must be null outside changeset standard`);
       const execution = choice(entry.execution, ['complete', 'incomplete'], `${path}.execution`);
+      const verdict = choice(entry.verdict, ['clean', 'findings', 'unavailable'], `${path}.verdict`);
       const credit = choice(entry.credit, ['credit', 'hold'], `${path}.credit`);
       const inquiry = choice(entry.inquiry, ['adequate', 'incomplete', 'unknown'], `${path}.inquiry`);
       const report_ref = text(entry.report_ref, `${path}.report_ref`);
       const findings = witnesses(entry.findings, `${path}.findings`);
       const credit_issues = credit === 'hold' ? [] : [
         ...(execution !== 'complete' ? ['execution_incomplete'] : []),
+        ...(verdict === 'unavailable' ? ['verdict_unavailable'] : []),
         ...(inquiry !== 'adequate' ? [`inquiry_${inquiry}`] : []),
         ...(findings.length ? ['reported_findings'] : [])
       ];
@@ -166,8 +171,8 @@ export function auditReviewDiscovery(input) {
       costs.push(cost(entry.cost, `${path}.cost`));
       const reported_witnesses = ordered(findings.map(item => item.id));
       const outcome = findings.length ? 'findings' : execution === 'incomplete' || inquiry === 'incomplete' ? 'incomplete'
-        : inquiry === 'unknown' ? 'unknown' : credit === 'hold' ? 'held' : 'clean';
-      const result = {id: attemptId, scope, focus, lens, standard_ordinal, execution, credit, credit_issues, inquiry, report_ref, outcome,
+        : inquiry === 'unknown' || verdict === 'unavailable' ? 'unknown' : credit === 'hold' ? 'held' : verdict;
+      const result = {id: attemptId, scope, focus, lens, standard_ordinal, execution, verdict, credit, credit_issues, inquiry, report_ref, outcome,
         credited_clean: outcome === 'clean', reported_witnesses,
         new_to_prior_batches: reported_witnesses.filter(item => !seen.has(item)),
         repeated_from_prior_batches: reported_witnesses.filter(item => seen.has(item))};
