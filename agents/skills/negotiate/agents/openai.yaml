@@ -1,0 +1,6 @@
+interface:
+  display_name: "Negotiate"
+  short_description: "Plan a negotiation, rehearse a call, or answer an offer"
+  default_prompt: "Use $negotiate to assess this exchange, find what could change the deal, and draft my next response."
+policy:
+  allow_implicit_invocation: true
