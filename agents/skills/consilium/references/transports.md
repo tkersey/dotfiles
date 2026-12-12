@@ -451,19 +451,22 @@ interpreting a missing reply. A blank reply alone does not establish an edit den
 For a terminal voting-availability failure, resolve the seat's caller-named fallback
 before marking it `unavailable` or changing quorum. See [fallback resolution](../SKILL.md#availability-and-degraded-quorum).
 
-Use [assignment evidence](../SKILL.md#assignment-evidence) for every attempt.
-While work may be live, keep observing. Once settled, `action` is the specific response
-required by admission or the failure table. A terminal error makes the report unusable
+While work may be live, keep observing the same process, even after a wait or
+notification timeout. Record non-fatal or recoverable JSONL items (including an
+unsupported service-tier warning) separately. They have no effect on settlement,
+seat availability, retries or the assignment result. Classify any terminal
+failure independently of these notices.
+
+For [assignment evidence](../SKILL.md#assignment-evidence) use the actual exit code,
+zero for a successful direct host return and `None` for failed launch without an exit code.
+Apply the same rule to preflight and dispatch failures such as an oversized argument.
+Once settled, use only the response to an admission failure or a failure below as
+`action`. Otherwise set `action = None`. A terminal error makes the report unusable
 even on exit zero. An edit-only hold applies to the denied operation even during serial
 collection with no assigned finding. Retain that restriction until access changes.
 For a validation repair, keep the same writer through permitted transport recovery.
 If it cannot finish, use the [validation stop](../SKILL.md#edits-and-commits) as `action`
 instead of rotating writers or applying the ordinary blocked-result rule.
-
-With no specific response, set `action = None`. Use the actual exit code, zero for a
-successful direct host return and `None` for failed launch without an exit code.
-Apply the same rule to preflight and dispatch failures such as an oversized argument.
-An advisory warning changes neither the exit code nor the required result.
 
 | Evidence | Classification | Action |
 | --- | --- | --- |
@@ -473,5 +476,3 @@ An advisory warning changes neither the exit code nor the required result.
 | Writer's required edit alone was denied, including exit 0 with a blank report | Edit-only permission hold | Apply [writer assignments](../SKILL.md#writer-assignments), including the original-writer limit on a validation retry. |
 | Other exit 0 with a missing, blank, or unusable assignment result, or nonempty `denied_actions` | Permission blocker if `denied_actions` is nonempty, otherwise invalid output | Preserve other valid results. Retry once only if transient. Apply the bound role's outcome rule to its reply. If the required result is unavailable, stop as `HALTED (blocked)`. |
 | Sandbox denial or `permission_denials` blocking a required read | Permission blocker | Not quota. Fix only authorized flags or report the blocker. |
-| Wait or notification timeout while the process may be alive | Not a failure | Keep observing the same process. |
-| Non-fatal or recoverable JSONL `error` / warning item (e.g., unsupported service-tier notice) | Not a failure | Record it; the seat stays active. |

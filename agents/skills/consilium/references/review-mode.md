@@ -208,24 +208,72 @@ ballot = (premise, claim_and_evidence, ballot_format)
 panel_writer = (premise, construction_assignment, report_format)
 common = encode(whole_head)
 
-def on_key(records, reviewer):
-    return [r for r in records if r.key == (common, reviewer)]
+def current(records):
+    return ((e.key[1], e) for e in records if e.key[0] == common)
 
-def standing(responses, reviewer):
-    approved = objecting = False
-    for v in on_key(responses, reviewer):
-        approved = v.verdict == "APPROVE" and not v.held
-        if approved or v.verdict == "REQUEST_CHANGES":
-            objecting = not approved
-    return approved, objecting
+def on_key(records, reviewer):
+    return [e for r, e in current(records) if r == reviewer]
+
+def standings(history, active_seats):
+    votes, lost = {}, {}
+    for reviewer, event in current(history):
+        if event.kind == "vote":
+            approved = event.verdict == "APPROVE" and not event.held
+            prior = reviewer in votes and votes[reviewer][1]
+            objecting = not approved and (prior or event.verdict == "REQUEST_CHANGES")
+            votes[reviewer] = approved, objecting, event.held
+        if reviewer not in votes:
+            continue
+        _, objecting, held = votes[reviewer]
+        if event.kind == "loss":
+            if objecting:
+                lost[reviewer] = event
+        elif not held:
+            lost = {r: e for r, e in lost.items() if r[0] != reviewer[0]}
+    active = {r: votes.get(r) for r in active_seats}
+    occupied = {r[0] for r in active}
+    return active, {r: e for r, e in lost.items() if r[0] not in occupied}
+
+def contested(lost, queries, panel, quorum):
+    rebutted = {r for r, _ in current(queries)}
+    for reviewer, loss in lost.items():
+        if loss.assignment == "rebuttal" or loss.followup_for == "rebuttal":
+            return True
+        spent = reviewer in rebutted
+        if quorum and (not panel or spent):
+            return True
+        if not quorum and not panel and not spent and loss.followup_for == "review":
+            return True
+    return False
 ```
 
-Use `on_key` for all voting history, including holds, recoveries and rebuttal limits.
-Apply `standing` in order to [clean votes and holds](../SKILL.md#assignment-evidence),
-including any initial seed, surviving objection held after cleanup and rebuttal replies.
-Use the decoded verdict under the bound convention. A held approval suspends credit
-and cannot withdraw an objection.
-An active or lost reviewer's **current objection** is the second result.
+Use `on_key` for recovery and rebuttal limits. For `standings` read the original
+round and dispatch evidence in order, including on resume. Use just three events,
+each on its actual `(common, reviewer)` key. The reviewer's first field is the roster slot.
+
+- `select` when an eligible binding takes the slot, including a substitution or rejoin.
+  A rejected alternative never enters this history.
+- `vote` for a [clean vote or hold](../SKILL.md#assignment-evidence), including an
+  initial seed, surviving objection held after cleanup or rebuttal reply. Use the
+  decoded verdict and inspection evidence. A held approval suspends credit and
+  cannot withdraw an objection.
+- `loss` when a selected binding becomes unavailable, even if a fallback takes over.
+  Use that reviewer's own `assignment` type at loss (`rebuttal` for a rebuttal,
+  `None` between assignments), including the attempt that failed during preflight.
+  For an inspection follow-up, `followup_for` names the original pass
+  (`rebuttal` or any other whole-head `review`). Otherwise it is `None`.
+
+The first result gives only active reviewers' `(approved, objecting, held)` or
+`None` for a missing review. The second gives unavailable objectors with their
+own loss evidence. A completed review of either verdict, newly received or
+restored on selection, replaces earlier losses for the slot. Pending and held
+reviews do not. Preserve each binding's own evidence for rejoin.
+
+In [convergence](../SKILL.md#availability-and-degraded-quorum), use `contested`
+on those losses with the actual dispatched rebuttal `queries`, `panel` true
+only for Actuating, and current cross-family `quorum`. Recover missing evidence
+under the binding and inspection rules. If a decision still depends on unknown
+history, report `HALTED (blocked)`.
 Recheck findings independently of this lookup.
 
 Use the following **default severity** as `default_severity` in the acceptance criteria.

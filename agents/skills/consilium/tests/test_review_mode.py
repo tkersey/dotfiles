@@ -1,6 +1,5 @@
 """Source-contract checks for Consilium's review mode and default rubric."""
 
-import json
 from itertools import product
 from pathlib import Path
 from types import SimpleNamespace
@@ -134,11 +133,17 @@ def rules(path, heading, **inputs):
 
 def frozen(subject="C", requirements="mixed", standard="default", replacement=None,
            terms="", guidance="rubric", verdict_format="findings"):
+    def encode(items):
+        if not all(isinstance(v, (str, tuple)) for v in items):
+            raise AssertionError(f"missing assignment input in {items!r}")
+        fields = (encode(v) if isinstance(v, tuple) else v.encode() for v in items)
+        return b"".join(str(len(v)).encode() + b"\n" + v for v in fields)
+
     return rules(REVIEW_MODE, "## Freezing the common premise", subject=subject, requirements=requirements,
                  default_severity=standard, replacement_severity=replacement, caller_terms=terms,
                  guidance=guidance, verdict_format=verdict_format, claim_and_evidence="claim",
                  ballot_format="assessment", construction_assignment="repair", report_format="report",
-                 encode=lambda assignment: json.dumps(assignment, ensure_ascii=False).encode())
+                 encode=encode)
 
 
 class ConsiliumReviewModeTests(unittest.TestCase):
@@ -256,6 +261,17 @@ class ConsiliumReviewModeTests(unittest.TestCase):
                 self.assertEqual(result.whole_head, (basis, guidance, "findings"))
                 self.assertEqual(result.ballot, (basis, "claim", "assessment"))
                 self.assertEqual(result.panel_writer, (basis, "repair", "report"))
+                for assignment in (result.whole_head, result.ballot, result.panel_writer):
+                    self.assertIn((replacement or standard).encode(), result.encode(assignment))
+                    self.assertIn(tolerance.encode(), result.encode(assignment))
+
+    def test_actual_prompt_bytes_survive_freezing(self) -> None:
+        for raw in (REVIEW_RUBRIC.read_bytes(), 'Include "scope"\nΩ\r\n'.encode()):
+            run = frozen(guidance=raw.decode())
+            self.assertIn(raw, run.common)
+            self.assertNotIn(raw, run.encode(run.ballot))
+            self.assertNotIn(raw, run.encode(run.panel_writer))
+            self.assertNotEqual(run.common, frozen(guidance=raw.decode().rstrip()).common)
 
     def test_each_lens_body_keeps_its_investigative_requirements(self) -> None:
         text = read(REVIEW_RUBRIC)
@@ -647,12 +663,11 @@ class ConsiliumReviewModeTests(unittest.TestCase):
     def test_objection_requires_the_same_voter_and_whole_head_input_even_after_loss(self) -> None:
         original = frozen()
         primary, substitute = (1, "primary"), (1, "fallback")
-        objection = SimpleNamespace(key=(original.common, primary), verdict="REQUEST_CHANGES", held=True)
-        reply = SimpleNamespace(key=objection.key, verdict="APPROVE", held=True)
+        objection = SimpleNamespace(kind="vote", key=(original.common, primary), verdict="REQUEST_CHANGES", held=True)
+        reply = SimpleNamespace(kind="vote", key=objection.key, verdict="APPROVE", held=True)
+        approved = SimpleNamespace(kind="vote", key=reply.key, verdict="APPROVE", held=False)
+        loss = SimpleNamespace(kind="loss", key=objection.key, assignment="rebuttal", followup_for=None)
         votes = [objection, reply]
-        self.assertEqual(original.standing(votes, primary), (False, True))
-        self.assertEqual(original.standing(votes, substitute), (False, False))
-        actions = table_rows(section(read(SKILL_MD), "## Standalone convergence"))[2:]
         for current, binding, retained in (
             (frozen(), primary, True), (original, substitute, False),
             (frozen(guidance="rubric + focus"), primary, False),
@@ -662,20 +677,80 @@ class ConsiliumReviewModeTests(unittest.TestCase):
             (frozen(requirements="new proof"), primary, False),
         ):
             self.assertEqual(current.on_key(votes, binding), votes if retained else [])
-            for approved in (False, True):
-                facts = {"All active seats approved" if approved else "Missing verdict"}
-                if current.standing(votes, binding)[1]:
+            active, lost = current.standings(votes + [loss], [binding])
+            self.assertEqual(active[binding], (False, True, True) if retained else None)
+            self.assertEqual(lost, {})
+            _, absent = current.standings(votes + [loss], [])
+            self.assertEqual(absent, {primary: loss} if current.common == original.common else {})
+        for sequence, status in (([approved, reply], (False, False, True)),
+                                 (votes + [approved], (True, False, False)),
+                                 ([approved, objection], (False, True, True))):
+            self.assertEqual(original.standings(sequence, [primary]), ({primary: status}, {}))
+        self.assertEqual(frozen(verdict_format="JSON").standings(votes + [approved], [primary]),
+                         ({primary: None}, {}))
+
+    def test_slot_loss_uses_reviews_and_actual_loss_phases(self) -> None:
+        run = frozen()
+        a, b, c, d = (1, "primary"), (1, "fallback"), (2, "primary"), (3, "primary")
+        approve, objection = "APPROVE", "REQUEST_CHANGES"
+        actions = table_rows(section(read(SKILL_MD), "## Standalone convergence"))[2:]
+
+        def event(r, kind, verdict=None, held=False, source=run, assignment=None, followup_for=None):
+            return SimpleNamespace(kind=kind, key=(source.common, r), verdict=verdict, held=held,
+                                   assignment=assignment, followup_for=followup_for)
+
+        peers = [event(c, "vote", approve), event(d, "vote", approve)]
+        lost_a = event(a, "loss", assignment="rebuttal")
+        original = [event(a, "select"), event(a, "vote", objection), lost_a]
+        pending = original + [event(b, "select")]
+        active, lost = run.standings(peers + pending, [b, c, d])
+        self.assertEqual((active[b], lost), (None, {}))
+        held = event(b, "vote", approve, True)
+        unfinished = event(b, "vote", objection, True)
+        complete = event(b, "vote", approve)
+        opposed = event(b, "vote", objection)
+        stale = event(b, "vote", approve, source=frozen(guidance="other"))
+        failed = event(b, "loss", assignment="review")
+        partial = event(b, "loss", assignment="inspection", followup_for="review")
+        between = event(b, "loss")
+        recovery = event(b, "loss", assignment="inspection", followup_for="rebuttal")
+        for returns, loss, expected, panel in (
+            ([], failed, {a: lost_a}, True),
+            ([stale], failed, {a: lost_a}, True),
+            ([held], partial, {a: lost_a}, True),
+            ([unfinished], partial, {a: lost_a, b: partial}, True),
+            ([unfinished, held], partial, {a: lost_a, b: partial}, True),
+            ([complete], between, {}, False),
+            ([held, complete], between, {}, False),
+            ([complete, held], partial, {}, False),
+            ([opposed], between, {b: between}, False),
+            ([opposed, held], recovery, {b: recovery}, True),
+        ):
+            history = pending + returns + [loss]
+            for others in (peers, peers[:1]):
+                active, lost = run.standings(history + others, [c, d])
+                self.assertEqual(lost, expected)
+                self.assertEqual(active, {c: (True, False, False), d: (True, False, False) if others == peers else None})
+                queries = [event(a, "rebuttal")]
+                self.assertEqual(run.contested(lost, queries, True, True), panel)
+                facts = {"All active seats approved" if all(active.values()) else "Missing verdict"}
+                if run.contested(lost, queries, False, True):
                     facts.add("Unavailable objector")
-                expected = ["Converge"] * 2 if approved else ["Collect missing reviews", "Next missing seat"]
-                if retained:
-                    expected = ["`STOPPED (oscillation / policy-split)`"] * 2
-                self.assertEqual(next(row[1:] for row in actions if row[0] in facts), expected)
-        approval = SimpleNamespace(key=reply.key, verdict="APPROVE", held=False)
-        self.assertEqual(original.standing([approval, reply], primary), (False, False))
-        votes.append(approval)
-        self.assertEqual(original.standing(votes, primary), (True, False))
-        self.assertEqual(frozen(verdict_format="JSON").standing(votes, primary), (False, False))
-        self.assertEqual(original.standing([approval, objection], primary), (False, True))
+                normal = ["Converge"] * 2 if others == peers else ["Collect missing reviews", "Next missing seat"]
+                self.assertEqual(next(row[1:] for row in actions if row[0] in facts),
+                                 ["`STOPPED (oscillation / policy-split)`"] * 2 if expected else normal)
+            rejoin = history + [event(a, "select")]
+            restored, lost = run.standings(rejoin, [a, c, d])
+            self.assertEqual((restored[a], lost), ((False, True, False), {}))
+            later = event(a, "loss")
+            again = rejoin + [later]
+            self.assertEqual(run.standings(again, [c, d])[1], {a: later})
+            if returns == [complete]:
+                again += [event(b, "select"), failed]
+                self.assertEqual(run.standings(again, [c, d])[1], {})
+        self.assertEqual(run.standings(original + peers, [c, d])[1], {a: lost_a})
+        second_loss = pending + [unfinished, between, event(b, "select"), partial]
+        self.assertEqual(run.standings(second_loss, [c, d])[1], {a: lost_a, b: partial})
 
     def test_clean_votes_replace_only_their_own_key(self) -> None:
         skill = read(SKILL_MD)
@@ -806,6 +881,36 @@ class ConsiliumReviewModeTests(unittest.TestCase):
             self.assertEqual(vote, report if returned == "C" and role == "vote" else None)
             self.assertEqual(declines, {"X"} if report and opportunity and grant and survives else set())
 
+    def test_advisories_never_replace_a_settled_outcome(self) -> None:
+        effects = rules(SKILL_MD, "## Assignment evidence").consequences
+        failure = section(read(TRANSPORTS), "## Failure classification")
+        rows = table_rows(failure)[2:]
+        actions = {evidence: action for evidence, _, action in rows}
+        warning = "unsupported service-tier"
+        for role, report, credited in (("vote", "APPROVE", "APPROVE"), ("vote", [], []),
+                                       ("writer", "declined", None), ("ballot", "reject", None)):
+            for cause, code, expected in (
+                (None, 0, None), (None, 1, "HALTED (blocked)"), (None, None, "HALTED (blocked)"),
+                ("crash", 0, "Retry once"), ("quota`", 1, "Resolve fallback immediately"),
+                ("required edit alone", 0, "Apply [writer assignments]"),
+            ):
+                for items in ([cause], [warning, cause], [cause, warning, warning]):
+                    matches = [action for item in items if item for key, action in actions.items() if item in key]
+                    result = effects(code, next(iter(matches), None), role, report, "C", "C", {"X"}, {"X"}, set(), {"X"})
+                    if expected is None:
+                        self.assertEqual(result, (None, credited, set() if role == "ballot" else {"X"}))
+                    else:
+                        self.assertIn(expected, result[0])
+                        self.assertEqual(result[1:], (None, set()))
+                    self.assertEqual(len(matches), int(cause is not None))
+        for evidence, classification, _ in rows:
+            self.assertNotIn("Not a failure", classification)
+            self.assertNotRegex(evidence.lower(), r"warning|non-fatal|advisory|service-tier|notification timeout")
+        text = normalize(failure)
+        self.assertIn("Record non-fatal or recoverable JSONL items", text)
+        self.assertIn("While work may be live, keep observing the same process", text)
+        self.assertIn("Otherwise set `action = None`", text)
+
     def test_terminal_failure_cannot_be_scheduled_as_missing(self) -> None:
         effects = rules(SKILL_MD, "## Assignment evidence").consequences
         failure = section(read(TRANSPORTS), "## Failure classification")
@@ -882,24 +987,36 @@ class ConsiliumReviewModeTests(unittest.TestCase):
         availability = section(skill, "## Availability and degraded quorum")
         rule = normalize(bullet(availability, "Unavailable objector:"))
         for clause in (
-            "for a slot left unavailable after fallback, use only the last selected reviewer's "
-            "[current objection](references/review-mode.md#freezing-the-common-premise)",
-            "A rejected fallback never replaced it. Preserve held and complete objections for rejoin.",
-            "Use the phase of that reviewer's loss, even on resume or another seat's rebuttal.",
-            "Without quorum report `HALTED (insufficient quorum)` unless any applicable row requires "
-            "`STOPPED (oscillation / policy-split)`",
+            "for slots left unavailable after fallback use [`standings`](references/review-mode.md#freezing-the-common-premise)",
+            "[`contested`](references/review-mode.md#freezing-the-common-premise) to decide whether a loss counts",
+            "Without quorum report `STOPPED (oscillation / policy-split)` for a contested loss "
+            "and `HALTED (insufficient quorum)` otherwise.",
         ):
             self.assertIn(clause, rule, f"unavailable-objector rule lost: {clause}")
 
-        rows = table_rows(availability)
-        self.assertEqual(rows[0], ["Objector's loss", "Panel with quorum", "Standalone without quorum", "Panel without quorum"])
-        active, unresolved = "Use active votes", "unresolved after rebuttal"
-        self.assertCountEqual(rows[2:], [
-            ["Before rebuttal outside recovery", active, "HALTED", "HALTED"],
-            ["Pre-rebuttal inspection recovery", active, "STOPPED", "HALTED"],
-            ["Rebuttal or its inspection recovery", unresolved, "STOPPED", "STOPPED"],
-            ["After completed rebuttal", unresolved, "HALTED", "HALTED"],
-        ])
+        run = frozen()
+        reviewer, peer = (1, "primary"), (2, "primary")
+        key = (run.common, reviewer)
+        query = SimpleNamespace(key=key)
+        unrelated = [SimpleNamespace(key=(run.common, peer)),
+                     SimpleNamespace(key=(frozen(terms="other").common, reviewer))]
+        objection = SimpleNamespace(kind="vote", key=key, held=False, verdict="REQUEST_CHANGES")
+        for assignment, followup, queries, expected in (
+            (None, None, unrelated, (False, False, False)),
+            ("inspection", "review", unrelated, (False, True, False)),
+            ("rebuttal", None, [], (True, True, True)),
+            ("inspection", "rebuttal", [query], (True, True, True)),
+            (None, None, [query], (True, False, False)),
+        ):
+            loss = SimpleNamespace(kind="loss", key=key, assignment=assignment, followup_for=followup)
+            _, lost = run.standings([objection, loss], [])
+            self.assertTrue(run.contested(lost, queries, False, True))
+            actual = tuple(run.contested(lost, queries, panel, quorum)
+                           for panel, quorum in ((True, True), (False, False), (True, False)))
+            self.assertEqual(actual, expected)
+        peer_loss = SimpleNamespace(kind="loss", key=(run.common, peer), assignment=None, followup_for=None)
+        later = SimpleNamespace(kind="loss", key=key, assignment=None, followup_for=None)
+        self.assertTrue(run.contested({peer: peer_loss, reviewer: later}, iter([query]), True, True))
 
         seats = normalize(section(skill, "## Seats, state, and convergence"))
         self.assertIn(
@@ -928,21 +1045,21 @@ class ConsiliumReviewModeTests(unittest.TestCase):
         self.assertIn("All configured assessments remain required", panel)
         self.assertIn("Open liabilities of either severity take precedence", panel)
         self.assertIn(
-            "Apply the [unavailable objector table](#availability-and-degraded-quorum) before active votes. "
-            "Any unresolved result sets the review status to unresolved after rebuttal.",
+            "Apply the [unavailable objector rule](#availability-and-degraded-quorum) before active votes. "
+            "A contested loss sets the review status to unresolved after rebuttal.",
             panel,
         )
-        self.assertIn("A maintained or ambiguous reply is unresolved, including after later loss without substitution", panel)
+        self.assertIn("A maintained or ambiguous reply is unresolved, including after loss without a completed replacement review", panel)
         self.assertIn("Preserve held and complete objections for rejoin", rule)
         actions = table_rows(panel_body)[2:]
-        for phase, effect, _, _ in rows[2:]:
-            status = "all approved" if effect == active else effect
+        for conflict in (True, False):
+            status = "unresolved after rebuttal" if conflict else "all approved"
             for liability in ("yes", "no"):
-                with self.subTest(phase=phase, liability=liability):
+                with self.subTest(conflict=conflict, liability=liability):
                     matches = [action for opened, capacity, review, action in actions
                                if opened == liability and capacity in ("any", "eligible writer")
                                and review in ("any", status)]
-                    expected = "CONVERGED" if phase.startswith(("Before", "Pre-")) else "STOPPED (oscillation / policy-split)"
+                    expected = "STOPPED (oscillation / policy-split)" if conflict else "CONVERGED"
                     self.assertEqual(matches, ["Assign repair" if liability == "yes" else expected])
         self.assertIn(
             "an unavailable objector triggered the [unavailable-objector rule](#availability-and-degraded-quorum)",

@@ -130,10 +130,10 @@ directly or through a fresh subagent or CLI. A host seat on the panel requires a
 
 At entry, on resume and after every return or change of binding, use the original dispatches,
 results, limits and Git evidence. Settle [outstanding work](#shared-loop-rules) before acting.
-Derive votes and objections by [verdict key](references/review-mode.md#freezing-the-common-premise),
+Derive votes and objections with [`standings`](references/review-mode.md#freezing-the-common-premise),
 including for unavailable reviewers. Never restore a tally independently of its evidence.
 
-- `active_seats` selects the available reviewer binding for each slot after
+- `active_seats` contains one eligible reviewer binding per available slot after
   [fallback resolution](#availability-and-degraded-quorum). Use the same family-uniqueness check
   against the other active voters before restoring that seat on rejoin. A colliding return
   stays unavailable. `active_families` are the distinct model families across `active_seats`.
@@ -172,8 +172,8 @@ within bound permissions and resources. Exhausted recovery on an active key mean
 
 Finish recovery and fold all findings, including recovery and rebuttal evidence.
 All configured assessments remain required. Open liabilities of either severity take precedence.
-Apply the [unavailable objector table](#availability-and-degraded-quorum) before active votes.
-Any unresolved result sets the review status to unresolved after rebuttal.
+Apply the [unavailable objector rule](#availability-and-degraded-quorum) before active votes.
+A contested loss sets the review status to unresolved after rebuttal.
 Otherwise use active current keys. A missing review takes priority. An objection counts as returned.
 
 | Open liabilities | Repair capacity | Review status | Action |
@@ -201,7 +201,7 @@ Re-enter the table after either a commit or a no-change return.
 
 Under either schedule, each objecting seat gets at most one rebuttal on its verdict key.
 Fold its full reply before using the table again.
-A maintained or ambiguous reply is unresolved, including after later loss without substitution.
+A maintained or ambiguous reply is unresolved, including after loss without a completed replacement review.
 Among complete active reviews, unresolved objections take priority over those awaiting rebuttal.
 
 Every counted whole-head vote requires a fresh, independent read-only review of that head, including
@@ -301,8 +301,8 @@ neither spend a rebuttal nor grant or withdraw whole-head approval.
 ## Assignment evidence
 
 Preserve every finding with its original subject, even on failure. Settle every attempt before
-scheduling. Take `action` from [transport](references/transports.md#failure-classification) and
-admission. Restore `C` after a failed edit. Complete required transport retries before deciding
+scheduling. Use `action` only for failures under [transport](references/transports.md#failure-classification)
+or admission. Restore `C` after a failed edit. Complete required transport retries before deciding
 the assignment's outcome. Keep the original limits. Only the same writer can retry a validation
 repair on the exact failed input after admission. If unavailable, apply the validation stop.
 
@@ -511,21 +511,15 @@ Classify failures per [transports](references/transports.md#failure-classificati
   [key](#freeze-kickoff-parameters). Without a matching review it is pending even on the same model.
 - **Degraded quorum:** record `(seat, reason, round, last_reviewed_sha)` and disclose the loss
   immediately. With surviving cross-family quorum, continue under the selected campaign's rules.
-- **Unavailable objector:** for a slot left unavailable after fallback, use only the last selected
-  reviewer's [current objection](references/review-mode.md#freezing-the-common-premise). A rejected
-  fallback never replaced it. Preserve held and complete objections for rejoin.
-  [Review-only runs](#review-only-run) have their own rule. In convergence, apply the table below.
-  Use the phase of that reviewer's loss, even on resume or another seat's rebuttal. With quorum use the
-  [standalone decision](#standalone-convergence) or the [panel decision](#actuating-panel).
-  Without quorum report `HALTED (insufficient quorum)` unless any applicable row requires
-  `STOPPED (oscillation / policy-split)`.
-
-| Objector's loss | Panel with quorum | Standalone without quorum | Panel without quorum |
-| --- | --- | --- | --- |
-| Before rebuttal outside recovery | Use active votes | HALTED | HALTED |
-| Pre-rebuttal inspection recovery | Use active votes | STOPPED | HALTED |
-| Rebuttal or its inspection recovery | unresolved after rebuttal | STOPPED | STOPPED |
-| After completed rebuttal | unresolved after rebuttal | HALTED | HALTED |
+- **Unavailable objector:** for slots left unavailable after fallback use
+  [`standings`](references/review-mode.md#freezing-the-common-premise).
+  Preserve held and complete objections for rejoin.
+  [Review-only runs](#review-only-run) have their own rule. In convergence use
+  [`contested`](references/review-mode.md#freezing-the-common-premise) to decide
+  whether a loss counts, including on resume. With quorum apply that result in the
+  [standalone decision](#standalone-convergence) or [panel decision](#actuating-panel).
+  Without quorum report `STOPPED (oscillation / policy-split)` for a contested loss
+  and `HALTED (insufficient quorum)` otherwise.
 
 ## Stopping conditions
 
