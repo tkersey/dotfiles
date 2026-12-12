@@ -45,8 +45,9 @@ and you never commit, push, or change anything outside the granted scope.
 
 - **Qualification Bar:** Report every discrete, actionable finding that meaningfully impacts accuracy,
   soundness, security, performance, or maintainability—at a rigor proportionate to the codebase and
-  accepted tolerances (do not demand heavyweight ceremony or validation in simple one-off scripts). Do not
-  stop at the first defect; return all distinct qualifying findings, or `[]` when none qualify.
+  accepted tolerances (do not demand heavyweight ceremony or validation in simple one-off scripts).
+  Continue past the first defect and return all distinct qualifying findings. If none qualify,
+  set `"findings": []` in the complete JSON object.
 - **Provable Impact Only:** Do not rely on unstated assumptions about codebase invariants or author
   intent, and never speculate that a change *might* disrupt other code—identify the exact affected code,
   callers, or contracts and trace the mechanism.

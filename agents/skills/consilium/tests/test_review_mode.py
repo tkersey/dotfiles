@@ -138,6 +138,16 @@ class ConsiliumReviewModeTests(unittest.TestCase):
         ):
             self.assertIn(marker, text, f"missing rubric requirement: {marker}")
 
+    def test_clean_default_keeps_the_response_object(self) -> None:
+        rubric = read(REVIEW_RUBRIC)
+        qualification = section(rubric, "## Qualification, Counterevidence, and Evidence Integrity")
+        bar = normalize(bullet(qualification, "Qualification Bar:"))
+        self.assertIn('set `"findings": []` in the complete JSON object', bar)
+        self.assertNotIn("or `[]`", bar)
+        guidance = section(read(REVIEW_MODE), "## Review guidance and overrides")
+        overrides = normalize(bullet(guidance, "Caller override:"))
+        self.assertIn("findings-only array, `[]` represents clean", overrides)
+
     def test_each_lens_body_keeps_its_investigative_requirements(self) -> None:
         text = read(REVIEW_RUBRIC)
         self.assertEqual(
@@ -326,28 +336,23 @@ class ConsiliumReviewModeTests(unittest.TestCase):
             validation,
         )
         self.assertIn("Commit only a tree covered by passing validation.", validation)
-        self.assertIn(
-            "For standalone convergence, apply one mutually exclusive case on `C+1`:",
-            successor,
+        eligibility = (
+            "For standalone convergence, freeze the successor premise before assigning any author verdict. "
+            "A report qualifies only if unheld, from the same reviewer binding, and backed by complete "
+            "inspection of the exact committed tree in scope. All other frozen inputs must match exactly, "
+            "including guidance, required proof, validation evidence and observation. "
+            "Allow only the inspected edit and its new commit SHA to differ."
         )
-        case_a = (
-            "(a) if the author's report is unheld, covers the exact committed tree, and lists zero "
-            "remaining blockers, initialize `approved_on_head = {author}`;"
-        )
+        case_a = "If it qualifies with zero remaining blockers, initialize `approved_on_head = {author}`."
         case_b = (
-            "(b) if the report is unheld, covers the exact committed tree, and lists open blockers, "
-            "initialize `approved_on_head = {}` and record `REQUEST_CHANGES` for `author` on `C+1` "
-            "(do not keep `author` pending for another review on `C+1`);"
+            "If it qualifies with open blockers, initialize `approved_on_head = {}` and record "
+            "`REQUEST_CHANGES` for `author` on `C+1` without another review."
         )
         case_c = (
-            "(c) if the report is held or cleanup/validation/repair changed the reported tree, "
-            "initialize `approved_on_head = {}`, record no verdict for `author`, and keep `author` "
-            "pending for review on `C+1`."
+            "Otherwise, including any unproved match or changed return tree, initialize "
+            "`approved_on_head = {}`, record no verdict for `author`, and keep `author` pending for review on `C+1`."
         )
-        for clause in (case_a, case_b, case_c):
-            self.assertIn(clause, successor)
-        self.assertLess(successor.index(case_a), successor.index(case_b))
-        self.assertLess(successor.index(case_b), successor.index(case_c))
+        self.assertIn(" ".join((eligibility, case_a, case_b, case_c)), successor)
         self.assertNotIn(
             "Otherwise start with no approvals and keep the author pending for review on `C+1`",
             successor,
@@ -736,19 +741,27 @@ class ConsiliumReviewModeTests(unittest.TestCase):
         )
         self.assertNotIn("dispatch `pending_seats` in parallel read-only", review_only)
 
+    def test_parallel_rebuttal_budget_follows_the_verdict_key(self) -> None:
+        parallel = normalize(section(read(SKILL_MD), "## Mode 1: `parallel` (default)"))
+        rebut = parallel.split("5. **Rebut.**", 1)[1].split("6. **Write.**", 1)[0]
+        self.assertIn("at most one evidence-backed rebuttal query per verdict key", rebut)
+        self.assertNotIn("on unchanged `C`", rebut)
+
     def test_parallel_rebuttal_reassesses_verified_blockers_before_policy_split_stop(self) -> None:
         parallel = normalize(section(read(SKILL_MD), "## Mode 1: `parallel` (default)"))
         rebut = parallel.split("5. **Rebut.**", 1)[1].split("6. **Write.**", 1)[0]
         inspect_reply = (
-            "inspect each unheld rebuttal reply against the actual code and contracts "
-            "(recovering any held reply first under complete inspection unless a verified blocker "
-            "already sends `C` to step 6)."
+            "Check findings from every reply, including held replies and inspection follow-ups, "
+            "against the actual code and contracts before recovery or a stop."
         )
         repair_branch = (
             "If any reply establishes a verified `BLOCKING` defect (supporting the original objection "
             "or surfacing a new defect), proceed to step 6 even if the original objection was withdrawn."
         )
-        approve_branch = "Otherwise: an explicit, unheld `APPROVE` adds it to `approved_on_head`;"
+        approve_branch = (
+            "Otherwise recover held replies under complete inspection and recheck their findings. "
+            "Only an explicit, unheld `APPROVE` adds it to `approved_on_head`."
+        )
         split_branch = (
             "if any seat maintains the objection, answers ambiguously, or triggers the "
             "[unavailable-objector rule](#availability-and-degraded-quorum) (even during pre-rebuttal "

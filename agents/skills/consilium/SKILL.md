@@ -333,7 +333,8 @@ neither spend a rebuttal nor grant or withdraw whole-head approval.
 - **Complete inspection:** in standalone runs, review-only included (see
   [complete inspection](references/review-mode.md#complete-inspection)), hold any `APPROVE` or
   `REQUEST_CHANGES` whose `overall_explanation` or session evidence shows incomplete inspection of
-  the required scope, and preserve its findings. Never add a held vote to `approved_on_head`, and
+  the required scope, and preserve its findings. Check them on their actual subject before deciding
+  on recovery, repair or a stop. Never add a held vote to `approved_on_head`, and
   while any active seat's (`active_seats`) vote is held, never report `REVIEWED (read-only)` or
   `CONVERGED`. If a held seat becomes `unavailable` or is substituted under
   [availability rules](#availability-and-degraded-quorum), retain its partial findings and hold on
@@ -381,14 +382,15 @@ neither spend a rebuttal nor grant or withdraw whole-head approval.
   3. Commit `C+1` with round and author-model attribution, carrying forward open findings. For an
      [Actuating panel](#actuating-panel), every seat starts pending on the successor; writer
      output is evidence for adjudication and consumes no review verdict. For standalone
-     convergence, apply one mutually exclusive case on `C+1`: (a) if the author's report is unheld,
-     covers the exact committed tree, and lists zero remaining blockers, initialize
-     `approved_on_head = {author}`; (b) if the report is unheld, covers the exact committed tree,
-     and lists open blockers, initialize `approved_on_head = {}` and record `REQUEST_CHANGES` for
-     `author` on `C+1` (do not keep `author` pending for another review on `C+1`); (c) if the
-     report is held or cleanup/validation/repair changed the reported tree, initialize
-     `approved_on_head = {}`, record no verdict for `author`, and keep `author` pending for review
-     on `C+1`.
+     convergence, freeze the successor premise before assigning any author verdict. A report qualifies
+     only if unheld, from the same reviewer binding, and backed by complete inspection of the exact
+     committed tree in scope. All other frozen inputs must match exactly, including guidance, required
+     proof, validation evidence and observation. Allow only the inspected edit and its new commit SHA
+     to differ. If it qualifies with zero remaining blockers, initialize
+     `approved_on_head = {author}`. If it qualifies with open blockers, initialize `approved_on_head = {}`
+     and record `REQUEST_CHANGES` for `author` on `C+1` without another review. Otherwise, including any
+     unproved match or changed return tree, initialize `approved_on_head = {}`, record no verdict for
+     `author`, and keep `author` pending for review on `C+1`.
 - **Standalone declined edit:** a seat has declined a blocker once it had edit access and left it
   unresolved after any commit-path discard, whether the blocker was handed to it or its own. Retain
   the blockers and use [writer assignments](#writer-assignments) for the next dispatch or stop.
@@ -443,12 +445,12 @@ enters steps 1–3 only when its decision selects collection, then returns to th
    positives and policy preferences. Stop if converged.
 5. **Rebut.** Never silently overrule an objecting seat. If no verified blocker remains but a seat
    still holds `REQUEST_CHANGES`, send it (once unheld) at most one evidence-backed rebuttal query
-   on unchanged `C`, then inspect each unheld rebuttal reply against the actual code and contracts
-   (recovering any held reply first under complete inspection unless a verified blocker already
-   sends `C` to step 6). If any reply establishes a verified `BLOCKING` defect (supporting the
-   original objection or surfacing a new defect), proceed to step 6 even if the original objection
-   was withdrawn. Otherwise: an explicit, unheld `APPROVE` adds it to `approved_on_head`; if any
-   seat maintains the objection, answers ambiguously, or triggers the
+   per verdict key. Check findings from every reply, including held replies and inspection follow-ups,
+   against the actual code and contracts before recovery or a stop. If any reply establishes a verified
+   `BLOCKING` defect (supporting the original objection or surfacing a new defect), proceed to step 6
+   even if the original objection was withdrawn. Otherwise recover held replies under complete
+   inspection and recheck their findings. Only an explicit, unheld `APPROVE` adds it to `approved_on_head`.
+   With no verified blocker, if any seat maintains the objection, answers ambiguously, or triggers the
    [unavailable-objector rule](#availability-and-degraded-quorum) (even during pre-rebuttal or
    rebuttal inspection recovery), preserve the objection and stop as
    `STOPPED (oscillation / policy-split)`. Recheck convergence after rebuttals.
