@@ -43,6 +43,8 @@ LENS_BODY_REQUIREMENTS = {
         "Duplicate semantic owners",
         "unknown ownership is uncertainty, not deletion authority",
         "**independent test or verification oracles**",
+        "Checking the same law alone cannot establish redundancy",
+        "preserve every distinct observation, trust assumption, and failure check",
     ),
     "### 5. Fresh-Eyes & Blunder Avoidance": (
         FRESH_EYES_DOCTRINE,
@@ -147,6 +149,26 @@ class ConsiliumReviewModeTests(unittest.TestCase):
         guidance = section(read(REVIEW_MODE), "## Review guidance and overrides")
         overrides = normalize(bullet(guidance, "Caller override:"))
         self.assertIn("findings-only array, `[]` represents clean", overrides)
+
+    def test_commit_log_is_part_of_both_assignments_even_for_an_empty_diff(self) -> None:
+        scope = normalize(bullet(section(read(REVIEW_RUBRIC), "## Scope, Goal Alignment, and Repository Rules"), "Review Scope:"))
+        self.assertIn("In both scopes inspect the commit log for `base_sha..C`, even for an empty diff", scope)
+        freeze = normalize(section(read(REVIEW_MODE), "## Freezing the common premise"))
+        self.assertIn("require commit-log inspection in both scopes, including under overrides", freeze)
+        self.assertIn("including the commit log", normalize(section(read(REVIEW_MODE), "## Complete inspection")))
+
+    def test_edit_assignment_retains_resolved_defects_outside_the_vote(self) -> None:
+        guidance = section(read(REVIEW_MODE), "## Review guidance and overrides")
+        override = normalize(bullet(guidance, "Caller override:"))
+        self.assertIn("At kickoff for standalone convergence, bind where the writer reports resolved defects", override)
+        self.assertIn("A findings-only array alone cannot carry this evidence", override)
+        self.assertIn("If no authorized format can carry both, resolve the conflict before dispatch", override)
+        edit = normalize(bullet(guidance, "Standalone edit passes:"))
+        self.assertIn("including validation repairs", edit)
+        self.assertIn("identify each resolved defect, its location, evidence and fix separately from remaining findings", edit)
+        shared = section(read(SKILL_MD), "## Shared loop rules")
+        self.assertIn("including writer-resolved defects from every pass", normalize(bullet(shared, "Standalone findings:")))
+        self.assertIn("on either `C` or `C+1`", normalize(bullet(shared, "Standalone declined edit:")))
 
     def test_each_lens_body_keeps_its_investigative_requirements(self) -> None:
         text = read(REVIEW_RUBRIC)
@@ -401,8 +423,8 @@ class ConsiliumReviewModeTests(unittest.TestCase):
             "convergence against the remaining `active_seats` (preserving degraded-quorum and fallback "
             "convergence when no verified blocker is open, subject to the unavailable-objector rule "
             "there). Incomplete inspection alone never removes a seat from quorum.",
-            "Unless the commit path moved the head or a verified blocker on `C` advances an "
-            "edit-authorized run to repair for `C+1`, give that active seat a caller-neutral same-key "
+            "With quorum on unchanged `C`, defer outstanding recovery only for an executable repair. "
+            "Give each recoverable active hold a caller-neutral same-key "
             "read-only follow-up (no Actuating `review-credit-admission` dependency)",
             "deliver the frozen premise unchanged and name the omission separately.",
             "Resume its isolated session when read-only context and prior observations survive; "
@@ -413,7 +435,8 @@ class ConsiliumReviewModeTests(unittest.TestCase):
             "crediting its reply, require evidence that the deciding session inspected the omitted "
             "change together with the earlier evidence it affects and reassessed its whole-head verdict.",
             "If an active seat still lacks required inspection after recovery, mark recovery exhausted. "
-            "Review-only halts as `HALTED (blocked)`. Otherwise apply [standalone convergence](#standalone-convergence).",
+            "In review-only, finish other due follow-ups before halting as `HALTED (blocked)`. "
+            "Otherwise apply [standalone convergence](#standalone-convergence).",
         ):
             self.assertIn(clause, hold, f"standalone inspection hold lost: {clause}")
         self.assertNotIn("(#actuating-panel)", hold)
@@ -471,7 +494,10 @@ class ConsiliumReviewModeTests(unittest.TestCase):
         exhausted, halt = "Required recovery exhausted", "`HALTED (blocked)`"
         recover = "Recover same key"
         split = "`STOPPED (oscillation / policy-split)`"
-        blocker, held, missing = "Verified blocker open", "Held vote or reply", "Missing verdict"
+        blocker, held, missing = "Executable repair", "Recoverable hold", "Missing verdict"
+        no_writer = "Verified blocker without executable repair"
+        self.assertIn("An executable repair requires a verified open blocker and an eligible writer", normalize(decision))
+        self.assertIn("A recoverable hold is an active held vote or reply with a follow-up still due", normalize(decision))
         spent, objection = "Unresolved after rebuttal", "Outstanding objection"
         unreplaced = "Unreplaced objection"
         for facts, actions in (
@@ -481,7 +507,13 @@ class ConsiliumReviewModeTests(unittest.TestCase):
             ({blocker, spent, objection}, [repair, repair]),
             ({blocker, unreplaced}, [repair, repair]),
             ({unreplaced, "All active seats approved"}, [split, split]),
-            ({exhausted, held, missing}, [halt, halt]),
+            ({unreplaced, held}, [recover, recover]),
+            ({unreplaced, held, spent}, [recover, recover]),
+            ({exhausted, held, missing}, [recover, recover]),
+            ({exhausted, missing}, [halt, halt]),
+            ({unreplaced, exhausted}, [split, split]),
+            ({no_writer, held}, [recover, recover]),
+            ({no_writer, unreplaced}, ["Apply repair stop", "Apply repair stop"]),
             ({blocker, "All active seats approved"}, [repair, repair]),
             ({held, objection}, [recover, recover]),
             ({held, missing, spent, objection}, [recover, recover]),
@@ -599,8 +631,8 @@ class ConsiliumReviewModeTests(unittest.TestCase):
         self.assertLess(commit.index(validate), commit.index(successor))
         declined = normalize(bullet(shared, "Standalone declined edit:"))
         self.assertIn(
-            "a seat has declined a blocker once it had edit access and left it unresolved after any "
-            "commit-path discard, whether the blocker was handed to it or its own.",
+            "a seat has declined a blocker once it had edit access and left it unresolved on either "
+            "`C` or `C+1`, including after any discard, whether assigned or its own.",
             declined,
         )
         self.assertIn(
@@ -699,11 +731,11 @@ class ConsiliumReviewModeTests(unittest.TestCase):
             "preserving findings and resume step."
         )
         for clause in (
-            "in a convergence run where no verified blocker sends `C` to repair",
-            "a seat left `unavailable` after fallback resolution before an explicit, unheld `APPROVE` "
-            "withdraws its `REQUEST_CHANGES` keeps its objection in the phases scoped below: stop as "
-            "`STOPPED (oscillation / policy-split)`, overriding degraded-quorum `CONVERGED` and "
-            "`HALTED (insufficient quorum)`.",
+            "An unavailable slot after fallback retains an unwithdrawn `REQUEST_CHANGES` on the same frozen premise.",
+            "With quorum, decide only through [standalone convergence](#standalone-convergence) or "
+            "the [Actuating panel](#actuating-panel).",
+            "Without quorum, an unavailable objector overrides `HALTED (insufficient quorum)` with "
+            "`STOPPED (oscillation / policy-split)` only in the following phases.",
             "For standalone convergence, the insufficient-quorum override covers pre-rebuttal "
             "inspection recovery, rebuttal and rebuttal inspection recovery only.",
             panel_scope,
@@ -725,8 +757,7 @@ class ConsiliumReviewModeTests(unittest.TestCase):
         decision = normalize(section(skill, "## Standalone convergence"))
         self.assertIn(
             "With quorum, an unreplaced objection counts in every phase, including resume. "
-            "This means an unavailable slot after fallback with an unwithdrawn `REQUEST_CHANGES` on the "
-            "same frozen premise. A replacement uses only its own key.",
+            "A replacement uses only its own key.",
             decision,
         )
         parallel = normalize(section(skill, "## Mode 1: `parallel` (default)"))
@@ -745,7 +776,8 @@ class ConsiliumReviewModeTests(unittest.TestCase):
         panel = normalize(panel_body)
         self.assertIn(
             "An [unavailable objector](#availability-and-degraded-quorum) during rebuttal (including "
-            "rebuttal inspection recovery) retains Consilium's policy-split outcome.",
+            "rebuttal inspection recovery) sets the review status to unresolved after rebuttal before "
+            "considering active votes. Open liabilities of either severity still take precedence.",
             panel,
         )
         self.assertNotIn(
@@ -1037,6 +1069,11 @@ class ConsiliumReviewModeTests(unittest.TestCase):
             "Deliver the identical common bytes to every voting seat",
         ):
             self.assertNotIn(overly_broad, normalized_mode)
+        closeout = normalize(section(read(ACTUATING_CLOSEOUT), "## Consilium review"))
+        self.assertIn("Only whole-head voting passes receive the common bytes", closeout)
+        self.assertIn("Ballots and panel writers receive the frozen subject and premise", closeout)
+        for unscoped in ("give every reviewer", "Deliver the same bytes to every seat"):
+            self.assertNotIn(unscoped, closeout)
 
     # R3-3: caller-invoked review mode still requires explicit user selection (no implicit workflow default).
     def test_caller_invoked_review_mode_requires_explicit_user_selection(self) -> None:
@@ -1158,13 +1195,13 @@ class ConsiliumReviewModeTests(unittest.TestCase):
         for name, text in (("SKILL.md", read(SKILL_MD)), ("review-mode.md", review_mode)):
             self.assertEqual(active_cap_wording(text), [], f"removed cap wording remained in {name}")
         normalized_mode = normalize(review_mode)
-        self.assertIn(
-            "Convergence has no fixed edit-round cap; it runs until every active seat approves the "
-            "same validated head with no open blocking findings (`CONVERGED`), the seats reach no "
-            "agreement on findings (`STOPPED (oscillation / policy-split)`), or a concrete blocker "
-            "stops the run (`HALTED`).",
-            normalized_mode,
-        )
+        kickoff = normalize(section(review_mode, "## Kickoff inputs"))
+        self.assertIn("Standalone review-only runs one parallel round", kickoff)
+        self.assertIn("Only convergence offers `parallel` (default) or `serial` (opt-in)", kickoff)
+        self.assertIn("Convergence has no fixed edit-round cap", kickoff)
+        for owner in ("standalone-convergence", "actuating-panel", "stopping-conditions"):
+            self.assertIn(f"(../SKILL.md#{owner})", kickoff)
+        self.assertNotIn("until every active seat approves", kickoff)
         self.assertNotIn("until there are no open findings", normalized_mode)
 
 

@@ -116,7 +116,7 @@ function checkWriterAssignments(source) {
 function checkPanelDecisions(source) {
   const rows = source.split('\n').filter(line => line.startsWith('|'))
     .map(line => line.slice(1, -1).split('|').map(cell => cell.trim()));
-  assert.deepEqual(rows[0], ['Open liabilities', 'Repair capacity', 'Active seat votes', 'Action']);
+  assert.deepEqual(rows[0], ['Open liabilities', 'Repair capacity', 'Review status', 'Action']);
   const decisions = rows.slice(2);
   const reached = new Set();
   const repairs = {
@@ -306,7 +306,7 @@ function check(src) {
   // supersession, and convergence sections stay hash-protected in test-composition-contract.sh.
   assert(!src[panelPath].includes('STOPPED (round-cap)') && !src[panelPath].includes('Edit-round cap'),
     'Consilium must converge until no findings or no agreement on findings without an edit-round cap');
-  assert.equal(blob(src['review-closeout.md']), '69955584dcb3bf70b903037f883c4a54cc3b131a');
+  assert.equal(blob(src['review-closeout.md']), 'b66fa91a0e5bde06e963493931a953e8c69adc1a');
   assert.equal(blob(src['references/review-contract.json']), 'c80a218229d3192cd5ec19696e74b6bf75a3b66b');
   for (const route of ['(construction.md#construction-rules)',
     '(construction.md#simulation-first-correctness)',
@@ -382,6 +382,7 @@ const mutations = [
   ['serial panel loses rebuttal', '../consilium/SKILL.md', 'Under either schedule, each objecting seat', 'Only under parallel scheduling, each objecting seat'],
   ['Ship credits the final reply in isolation', '../ship/existing-publication.md', 'each CLI session or', 'only the final CLI session or'],
   ['unanimous approvals bypass an admitted repair', '../consilium/SKILL.md', '| yes | eligible writer | any | Assign repair |', '| yes | eligible writer | all approved | CONVERGED |'],
+  ['lost rebutting objector bypasses an admitted repair', '../consilium/SKILL.md', '| no | any | unresolved after rebuttal |', '| any | any | unresolved after rebuttal |'],
   ['a new finding exhausts its reporter', '../consilium/SKILL.md', 'only for a liability in that assignment', 'also for an unassigned liability'],
   ['native standard requires custom bytes', '../ship/existing-publication.md', 'observation reference in the pre-dispatch context', 'observation reference in the custom prompt'],
   ['different model sessions use different adoption contexts', 'review-closeout.md', 'SHA-256 of those common bytes', 'SHA-256 of the model-specific request'],

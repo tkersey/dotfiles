@@ -72,15 +72,14 @@ Supply and freeze these inputs before Round 1 (see
    caller-owned context digests, required proof and validation evidence, and
    pre-review publication observation (such as a `SHIP-OBSERVATION-v2` record
    and its `publication_observation_ref`, or `null` when absent).
-3. **Authority, governance, and roster:** `review-only` vs. `convergence`;
-   `standalone` vs. `caller-governed panel` (Actuating closeout only);
-   `parallel` *(default)* vs. `serial` *(opt-in)*; required validation
-   commands; and any explicit seat, effort, or fallback overrides (defaulting to
-   Consilium's Fable, Astra, and Carbon roster at `xhigh`/`high`). Convergence
-   has no fixed edit-round cap; it runs until every active seat approves the
-   same validated head with no open blocking findings (`CONVERGED`), the seats
-   reach no agreement on findings (`STOPPED (oscillation / policy-split)`), or
-   a concrete blocker stops the run (`HALTED`).
+3. **Authority, governance, and roster:** Standalone review-only runs one parallel round.
+   Only convergence offers `parallel` (default) or `serial` (opt-in). Resolve incompatible
+   requests before dispatch. Convergence has no fixed edit-round cap. Use the selected
+   [standalone decision](../SKILL.md#standalone-convergence) or
+   [Actuating panel](../SKILL.md#actuating-panel) to determine the
+   [stopping status](../SKILL.md#stopping-conditions). Bind required validation commands
+   and any seat, effort or fallback overrides under the
+   [kickoff rules](../SKILL.md#freeze-kickoff-parameters).
 4. **Review guidance:** default [review-rubric.md](review-rubric.md) (with
    optional appended focus) or a caller-supplied replacement prompt and bound
    whole-head output convention for whole-head voting passes.
@@ -113,6 +112,12 @@ assignments keep their own:
     non-blocking in its body, and the verdict is `REQUEST_CHANGES` exactly when
     the array contains a blocking finding.
   - Preserve every finding, including non-blocking ones.
+  - At kickoff for standalone convergence, bind where the writer reports resolved defects
+    as well as how it votes. A findings-only array alone cannot carry this evidence.
+    Keep the requested verdict format if an authorized companion report can carry the
+    edit evidence in the same return. If no authorized format can carry both, resolve
+    the conflict before dispatch with the caller. Read-only votes, including panel votes,
+    need no edit report.
   - If a caller's format cannot distinguish `APPROVE` vs. `REQUEST_CHANGES` or
     `BLOCKING` vs. `NON-BLOCKING`, surface the conflict at kickoff and ask which
     constraint to change rather than dropping required distinctions.
@@ -137,8 +142,13 @@ assignments keep their own:
   severity rules, and verdict discipline, and edits only for substantive
   blockers. After editing, its `findings[]` and `verdict` report only the
   blockers still unresolved, plus any remaining `NON-BLOCKING` notes, bound to
-  the exact tree at return before scope cleanup, validation, or repair. The
-  normative [commit path](../SKILL.md#shared-loop-rules),
+  the exact tree at return before scope cleanup, validation, or repair.
+  On every edit return, including validation repairs, identify each resolved defect,
+  its location, evidence and fix separately from remaining findings. Use
+  `overall_explanation` by default or the bound equivalent under an override.
+  Check this account against each returned tree before accepting the result.
+  Missing required evidence makes the [assignment result unusable](transports.md#failure-classification).
+  The normative [commit path](../SKILL.md#shared-loop-rules),
   [writer assignments](../SKILL.md#writer-assignments), and
   [`serial` pass admission](../SKILL.md#mode-2-serial-opt-in) own scope
   cleanup, post-validation rechecks, three-way author credit on `C+1`, and
@@ -155,7 +165,8 @@ caller-governed runs alike. Include:
 
 - review policy/mode (`consilium`), repository, `base_sha`, and `head_sha`;
 - complete patch or `whole-file` scope, selected file paths, and immutable
-  external input identities;
+  external input identities. Explicitly require commit-log inspection in both
+  scopes, including under overrides, from `base_sha` (exclusive) through `C`;
 - full premise (`goal_type`, acceptance criteria, allowed scope) plus any
   caller-bound Goal and contract digests, required proof and validation
   evidence, and pre-review publication observation and
@@ -200,7 +211,7 @@ one-rebuttal limit survive.
 ## Complete inspection
 
 Never credit a vote whose reviewer did not inspect the complete assigned patch
-or file scope: a summary-only or partial read is held, not credited. Under the
+or file scope, including the commit log. Hold summary-only and partial reads. Under the
 default rubric a seat discloses unread scope and evidence limitations in
 `overall_explanation` and still returns `APPROVE` when it established no
 `BLOCKING` defect (and a prior result alone—`[]` under a findings-only

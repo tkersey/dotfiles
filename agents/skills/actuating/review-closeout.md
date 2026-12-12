@@ -18,8 +18,9 @@ for the Fable, Astra, and Carbon roster, effort, overrides, and availability.
 Use its [Actuating panel rules](../consilium/SKILL.md#actuating-panel) for
 voting, scheduling, rebuttal, quorum, and selection of a separate writer.
 
-Apply [Consilium's review guidance and override rules](../consilium/references/review-mode.md#review-guidance-and-overrides):
-give every reviewer the exact UTF-8 bytes of Consilium's amalgamated
+For whole-head voting passes apply
+[Consilium's review guidance and override rules](../consilium/references/review-mode.md#review-guidance-and-overrides).
+Use the exact UTF-8 bytes of Consilium's amalgamated
 [review rubric](../consilium/references/review-rubric.md) and its native JSON
 output schema by default, appending any requested focus without modifying the
 rubric bytes. A caller's replacement prompt takes its place when supplied, with
@@ -34,14 +35,16 @@ and validation evidence, delivered instructions and output convention. For
 `adopt-existing`, include the exact [Ship observation](../ship/existing-publication.md#existing-publication-observation)
 and its `publication_observation_ref`. Use null for that reference otherwise.
 The panel's `review_context_digest` is SHA-256 of those common bytes, excluding
-the digest itself. Deliver the same bytes to every seat. Bind each actual
-dispatch and original result to that context and the seat's resolved family, model
+the digest itself. Only whole-head voting passes receive the common bytes.
+Ballots and panel writers receive the frozen subject and premise with their
+own instructions and response format, excluding voting guidance and schema.
+Bind each actual dispatch and original result to that context and the seat's resolved family, model
 and effort. A change to the common bytes invalidates every dependent vote.
 A seat substitution changes that seat's key. Late results and changes in
 availability leave the frozen input intact.
 
 Open each review round only on a locally proved, reviewable head. Require evidence that each
-reviewing seat inspected the complete patch. Before Review Fold admits a finding,
+reviewing seat inspected the complete patch and commit log. Before Review Fold admits a finding,
 apply the panel's [per-finding majority](../consilium/SKILL.md#actuating-finding-cross-review).
 Review Fold owns admission on that head and the [panel decision](../consilium/SKILL.md#actuating-panel)
 consumes its open liabilities. Give the writer the resulting

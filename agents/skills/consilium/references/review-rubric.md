@@ -17,6 +17,8 @@ and you never commit, push, or change anything outside the granted scope.
 ## Scope, Goal Alignment, and Repository Rules
 
 - **Review Scope:**
+  In both scopes inspect the commit log for `base_sha..C`, even for an empty diff.
+  The log is empty when `base_sha == C`.
   - `base_sha..C` (diff scope): Audit the complete diff and all causally connected callers, callees,
     types, and contracts. Flag defects introduced, exposed, or relied upon by the change; do not flag
     unrelated pre-existing bugs. Anchor `code_location` on the diff (or exact changed/implicated lines).
@@ -129,9 +131,11 @@ where it can diverge, rather than assuming a representation already made them un
 - **Distinctions & Severity:** Syntactic repetition and raw line count are not redundant authority, and
   unknown ownership is uncertainty, not deletion authority. Distinguish competing production owners from
   derived caches, trust-boundary guards, compatibility or migration adapters with retirement conditions,
-  observability, and **independent test or verification oracles** (a test reusing a defective producer
-  helper may be vacuous, whereas a separate reference oracle checking the same law is essential and never
-  redundant). Mark findings `BLOCKING` only on a concrete disagreement, falsified claim, or violated
+  observability, and **independent test or verification oracles**. A test reusing a defective producer
+  helper may be vacuous. Checking the same law alone cannot establish redundancy. When comparing
+  independent checks, preserve every distinct observation, trust assumption, and failure check.
+  Allow consolidation when the remaining evidence demonstrably covers all of them.
+  Mark findings `BLOCKING` only on a concrete disagreement, falsified claim, or violated
   accepted ownership/structural requirement (which need not invent a runtime failure); keep grounded
   reductions without an obligation violation `NON-BLOCKING`. State the maintained truth, roles,
   obligation, countercase check, and any distinct role that must survive.
@@ -187,8 +191,9 @@ observations, compatibility, effects, and resource constraints:
 - **Post-Edit Reporting:** On a pass with granted edit authority, report the subject as you leave it.
   `findings` and `verdict` cover only `BLOCKING` defects still unresolved after your edits (declined,
   outside the granted scope, or introduced by an edit) plus every remaining `NON-BLOCKING` note. Omit each
-  defect your own edits resolved from `findings`, and summarize those edits and the defects they resolved
-  in `overall_explanation`. A pass that leaves the tree untouched reports exactly as a read-only review.
+  defect your own edits resolved from `findings`. Identify each resolved defect, its location, evidence
+  and fix in `overall_explanation` so it can be rechecked after validation or cleanup.
+  A pass that leaves the tree untouched reports exactly as a read-only review.
 - **Inline Comment Craft:**
   - Keep `body` concise—typically **one paragraph** without mid-prose line breaks, written in a clear,
     matter-of-fact tone immediately graspable without close reading (no flattery such as "Great job..." or
