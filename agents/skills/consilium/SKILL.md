@@ -12,8 +12,7 @@ description: >-
 
 # Consilium
 
-The host orchestrates independent cross-family review of one validated commit. It may hold one
-voting seat or dispatch all seats externally through their native CLIs (`claude`, `codex`, `agy`).
+The host orchestrates independent cross-family review and may hold one voting seat.
 
 ## Invocation and authority
 
@@ -338,8 +337,8 @@ neither spend a rebuttal nor grant or withdraw whole-head approval.
   the original read boundary. Before finishing review-only, tallying approval, or sending a
   `parallel` rebuttal or crediting its reply, require evidence that the deciding session inspected
   the omitted change together with the earlier evidence it affects and reassessed its whole-head
-  verdict. If an active seat's required inspection remains incomplete after recovery, stop as
-  `HALTED (blocked)`.
+  verdict. If an active seat still lacks required inspection after recovery, mark recovery exhausted.
+  Review-only halts as `HALTED (blocked)`. Otherwise apply [standalone convergence](#standalone-convergence).
 - **One review verdict per seat per verdict key.** On an unchanged key, contact a seat again only
   for an action authorized by the bound [Actuating panel](#actuating-panel) or standalone mode, or
   by the shared inspection, validation, breach, and transport recovery rules. Each action retains
@@ -419,14 +418,21 @@ rebuttals or edits.
 
 ## Standalone convergence
 
-After each admitted round or pass, including recovery, check all findings against code and contracts.
-Apply availability and quorum rules, then use the first matching row with all verified blockers
-and only active current-key votes. Refuting a blocker neither withdraws an objection nor restores
-a spent rebuttal. Recovery completes the same review or reply.
+In both schedules, the latest admitted vote on clean `C`, including an untouched writer's, replaces
+only that key's vote. Derive `approved_on_head` from current unheld approvals only. A new response
+must cover any outstanding inspection gaps, and a hold or `REQUEST_CHANGES` removes prior approval.
+Only explicit unheld approval withdraws an objection. Discarded edits and edit-only denials preserve
+prior clean votes and holds. Without a prior vote, hold any surviving post-edit objection for evidence
+on clean `C`. Refuting a blocker neither withdraws an objection nor restores a spent rebuttal.
+
+On every admitted head, at resume and after each round, pass, recovery or substitution, recheck
+findings and apply availability and quorum rules. Use the first matching row with all verified
+blockers and active keys. Recovery completes the same review or reply within its original limits.
 
 | Current evidence | Parallel | Serial |
 | --- | --- | --- |
 | Verified blocker open | Select writer | Select writer |
+| Required recovery exhausted | `HALTED (blocked)` | `HALTED (blocked)` |
 | Held vote or reply | Recover same key | Recover same key |
 | Missing verdict | Step 2 | Next missing seat |
 | Unresolved after rebuttal | `STOPPED (oscillation / policy-split)` | Inapplicable |
@@ -438,28 +444,23 @@ a spent rebuttal. Recovery completes the same review or reply.
 An [Actuating panel](#actuating-panel) uses only steps 1–3 for collection, then returns to its decision.
 
 1. **Admit `C`.** Run the admission check; required validation must pass on exact `C`, else stop as
-   `HALTED (validation-failed)` before any dispatch.
+   `HALTED (validation-failed)`. Only in standalone `parallel` convergence, go to step 4 before
+   dispatch on every head.
 2. **Review.** Dispatch only missing current-key reviews in parallel, read-only, including the host seat.
 3. **Admit the round.** Wait for all attempts, rerun admission and validate every verdict.
-4. **Tally.** Add each `APPROVE` not held for inspection to `approved_on_head` once per key. Apply
-   [standalone convergence](#standalone-convergence). Select writers in step 6.
-5. **Rebut.** Never silently overrule an objecting seat. If no verified blocker remains but a seat
-   still holds `REQUEST_CHANGES`, send it (once unheld) at most one evidence-backed rebuttal query
-   per verdict key. Check findings from every reply, including held replies and inspection follow-ups,
-   against the actual code and contracts before recovery or a stop. If any reply establishes a verified
-   `BLOCKING` defect (supporting the original objection or surfacing a new defect), proceed to step 6
-   even if the original objection was withdrawn. Otherwise recover held replies under complete
-   inspection and recheck their findings. Only an explicit, unheld `APPROVE` adds it to `approved_on_head`.
-   With no verified blocker, if any seat maintains the objection, answers ambiguously, or triggers the
-   [unavailable-objector rule](#availability-and-degraded-quorum) (even during pre-rebuttal or
-   rebuttal inspection recovery), preserve the objection and stop as
-   `STOPPED (oscillation / policy-split)`. Recheck convergence after rebuttals.
+4. **Tally.** Apply [standalone convergence](#standalone-convergence). Select writers in step 6.
+5. **Rebut.** Never silently overrule an objecting seat. Send each unheld objector at most one
+   evidence-backed rebuttal query per verdict key. Check findings from every reply, including held
+   replies and inspection follow-ups, against the actual code and contracts before recovery or a stop.
+   Keep verified defects even if the original objection was withdrawn. Only an explicit, unheld
+   `APPROVE` adds it to `approved_on_head`. On a spent key a maintained or ambiguous objection is
+   unresolved after rebuttal. Return to step 4, including for [unavailable objectors](#availability-and-degraded-quorum)
+   during pre-rebuttal or rebuttal inspection recovery.
 6. **Write.** With verified blockers open, apply the oscillation check and rotate among the
    [eligible writer assignments](#writer-assignments), preferring a reviewer other than `C`'s
    author. Give the **single writer** the explicit in-scope edit grant and its assigned blockers on
    `C`, and label any contested items. Use the same rule to stop when no assignment is executable.
-7. **Commit.** For a clean writer return, apply the declined-edit rule, preserve prior votes and
-   return to step 4.
+7. **Commit.** For a clean writer return, apply the declined-edit rule and return to step 4.
    For edits, take the commit path: loop to step 1 on `C+1` only when it commits an in-scope change;
    if it discards every edit back to clean `C`, credit no approval and treat the return as clean.
 
@@ -476,10 +477,8 @@ For standalone convergence, one seat at a time reviews and may edit directly. An
    seat edits **only for substantive issues** or leaves the tree clean. When collecting a missing
    review, use read-only access if the edit role is held or step 4 requires a read-only re-review.
 4. **Admit the pass** once `S`'s process has exited:
-   - **Clean + unheld `APPROVE`:** add `S` to `approved_on_head`; if `S` had edit access while open
-     blockers remained, apply the declined-edit rule via [writer assignments](#writer-assignments);
-     stop if converged. For a clean held `APPROVE`, record any decline immediately from `S`'s edit
-     grant and unchanged tree. Hold only approval credit until [complete-inspection](#shared-loop-rules) recovery.
+   - **Clean approval:** Apply the declined-edit rule immediately with edit access, even if held.
+     Credit only an unheld vote under [standalone convergence](#standalone-convergence).
    - **Modified files:** take the commit path (after a read-only pass this is a read-only breach
      instead) and continue from step 1 on `C+1` only when it commits an in-scope change. If it
      discards every edit back to clean `C`, credit no approval from the discarded pass, drop

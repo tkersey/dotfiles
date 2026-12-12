@@ -211,7 +211,8 @@ mode, not only to caller-governed panels:
 
 - **Standalone runs (review-only, `parallel`, and `serial`):** follow the
   normative rules in [Shared loop rules](../SKILL.md#shared-loop-rules),
-  [Review-only run](../SKILL.md#review-only-run), and
+  [Review-only run](../SKILL.md#review-only-run),
+  [Standalone convergence](../SKILL.md#standalone-convergence), and
   [Availability and degraded quorum](../SKILL.md#availability-and-degraded-quorum)
   for holding incomplete `APPROVE` or `REQUEST_CHANGES` votes, running
   caller-neutral same-key read-only follow-ups without pooling partial reads
