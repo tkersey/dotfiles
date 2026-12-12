@@ -6,10 +6,17 @@ structure. For worked renditions, read [architecture-renditions.md](architecture
 
 ## Selection and combination
 
-Start with the artifact, the user's representational goal, and any unresolved
-question. Explore useful representations before requiring a finished technical
-translation; the exploration may expose the hypothesis. Validate the resulting
-claim, not the mere act of imagining a model.
+What should the listener be able to do with the scene? Choose a sensation
+that lets them notice the relevant relationship. They might trace who sets
+a shape, feel when a catch releases, or hear one voice sustained through a
+changing chord. The operation may suggest a question before you know the
+technical explanation. Check the answer against the artifact.
+
+When a picture could mislead, try a nearby case. Would reversing a dependency
+leave the very feature meant to show its direction unchanged? Would a gap in
+logging sound like a measured pause? Change the feature or expose the missing
+observation. Keep imagined alternatives visibly conditional. The reader need
+only see the variations that help.
 
 Usually present one or two coherent modalities. Add another for an independent
 dimension or an interaction between dimensions, including two views of the same
@@ -28,10 +35,10 @@ These are affordances, not an ontology. Derive each correspondence from the
 artifact and accepted vocabulary. A different artifact can warrant a different
 mapping; do not change axes midway through a comparison.
 
-Two modalities may expose an interaction. A dependency graph can appear spatially
-separated while traces show a shared rhythm: structural separation and temporal
-coordination are different dimensions of the same failure question. Neither
-view proves why the coordination occurs.
+Two modalities may expose an interaction. A graph can place workers in
+separate rooms while worker-tagged traces put their steps in the same time
+buckets. A combined trace gives the hallway's pulse. It may leave the
+individual voices indistinguishable. Neither view establishes the cause.
 
 ## Accountability by use
 

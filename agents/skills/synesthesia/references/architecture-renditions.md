@@ -1,68 +1,100 @@
 # Architecture-to-senses examples
 
-These are invented, stipulated architectures—not observations of a user's code.
-Use them to see the operation, not as a stock metaphor dictionary. Preserve a
-user's requested sensory richness and adapt the representation to the artifact.
+These systems are invented. Adapt the images to the evidence and to the
+experience the user wants. Each example gives the reader a different way
+to explore a relationship.
 
-## Ports and adapters: an explanatory rendition
+## Ports and adapters · Which side sets the shape?
 
-**Given:** domain logic calls explicit ports; adapters implement those ports for
-external systems. The dependency rule excludes direct infrastructure imports
-from the domain. No timings, security isolation, or failure rates are supplied.
+The domain declares a port and calls through it. An external adapter implements
+that port. The domain cannot import infrastructure directly.
 
-**Rendition:** The domain is a resonant chamber with a few deliberately shaped
-openings. Outside it, machinery clatters in different materials and tempos; each
-adapter meets an opening with the right fitting. Inside, the architecture has a
-recognizable acoustic shape even when the machinery outside changes. At a port,
-your hand meets a defined edge rather than an exposed bundle of moving parts.
+> Stand inside a resonant chamber. Each opening has a brass template cut on
+> the inside. Outside, machinery clatters in different tempos. Run a finger
+> around the edge of an opening. Whatever machine stands there, its fitting
+> must meet that contour. A call rings outward through the opening.
 
-**Translation:** The chamber is the domain dependency boundary, the openings are
-ports, and the fittings are adapters. Spatial separation expresses dependency
-direction; the recurring acoustic shape expresses a stable domain-facing
-contract; the tactile edge expresses a deliberate interaction surface.
+The chamber marks the domain boundary. The inside template shows who defines
+the interface. Change the contour and the adapter must accommodate it.
+The call travels outward while the adapter depends on a declaration owned by
+the domain. A wall alone would look the same with that dependency reversed.
 
-**Limit:** This is not a claim of process isolation, interchangeable behavior in
-all circumstances, or immunity to external failures. A dependency boundary can
-still carry latency, errors, or leaked infrastructure semantics through a port.
-No defect or refactor is required for this explanation to be useful.
+If all you know is that the domain cannot import infrastructure, leave port
+ownership open. A shared package could declare the interface. The chamber
+promises neither process isolation nor interchangeable behavior, and the sound
+says nothing about measured latency or immunity to outside failures.
 
-## Synchronous pipeline and event fan-out: a fair comparison
+## Pipeline and fan-out · What releases your hand?
 
-**Given:** A performs three stages in request order and returns after completion.
-B publishes an event; independent subscribers handle it, and acknowledgment means
-publication rather than completion of every subscriber. Subscriber order and
-end-to-end latency are unspecified.
+A runs three stages in order and returns success only after all three complete.
+B acknowledges publication. Independent subscribers consume the event without
+feeding back into publication. Subscriber order and timing are unspecified.
 
-**Rendition:** A feels like three linked gates: each click admits you to the next,
-and the final release has a definite position. B feels like striking a bell in
-a room with several listening alcoves: the initiating gesture is singular, but
-its consequences unfold along different paths beyond your hand.
+> Press the same sprung key on each machine. In A you feel three catches
+> release in succession. Hold the last catch still and the key stays down.
+> In B you feel the publication latch give. The key is free to rise even
+> while a subscriber's wheel stands still.
 
-**Shared axes:** The gates and alcoves express dependency shape; clicks and
-responses express completion boundaries. A makes completion feel contiguous;
-B separates publication from downstream completion. Neither “clean clicks” nor
-“resonance” makes an alternative intrinsically superior.
+The release is the caller's success acknowledgment. Imagine successful
+publication with a stalled subscriber. B permits acknowledgment in that case.
+A cannot signal success with its final stage unfinished. A subscriber could
+also finish before B's acknowledgment arrives. Neither key tells you which
+system is faster or more reliable.
 
-**Limit and implication:** Do not infer that B is faster, reliable, unordered, or
-synchronized merely from the sound image. Choose using the required completion
-contract, failure handling, observability, and measured workload—not the more
-attractive rendition.
+If callers require proof that all work finished, publication alone leaves
+that obligation open. Compare latency at the same completion point under
+comparable workloads. The pleasing click of a key earns no preference.
 
-## Separate services, shared rhythm: a diagnostic hypothesis
+## Periodic bursts · Which voices can you place?
 
-**Given:** a dependency graph shows separate workers; timestamps show periodic
-bursts. Average throughput alone does not establish spare capacity during bursts.
+A graph shows two separate workers. A combined log reports counts in equal
+time buckets, without worker IDs or within-bucket ordering.
 
-**Rendition:** The workers occupy separate rooms, yet their footsteps repeatedly
-land on the same beat. The architectural space is separated; the activity is not
-uniformly spread through time.
+> Outside the closed doors you hear a double knock, a rest, a double knock.
+> The hallway carries the rhythm beautifully. It gives you no direction.
+> Open the doors and you might hear both rooms contributing to each burst,
+> or one room taking an entire turn.
 
-**Hypothesis, not finding:** aligned retry schedules might concentrate arrivals.
-A shared scheduler, upstream batching, or periodic external work might also fit.
-The rhythmic view suggests inspecting phase alignment before assuming sustained
-capacity exhaustion.
+Two possible assignments produce the same pulse.
 
-**Discriminator:** inspect retry timing and upstream scheduling; in an authorized
-controlled experiment, vary phase alignment while holding total offered work
-comparable and measure burst concentration. Periodicity by itself does not prove
-retry synchronization. The performance owner executes and judges the experiment.
+```text
+Combined     2 0 2 0 2 0
+
+Shared       1 0 1 0 1 0    worker A
+             1 0 1 0 1 0    worker B
+
+Alternating  2 0 0 0 2 0    worker A
+             0 0 2 0 0 0    worker B
+```
+
+The doors hide attribution. Check worker-tagged records or a constraint that
+settles it. If each worker can produce at most one event per bucket and these
+are the only sources, both must contribute to each burst. Sharing a bucket
+still leaves exact timing and cause open.
+
+If finer traces show alignment, consider retries, shared scheduling and
+upstream batching. Compare attempt numbers and preceding failures with
+ingress times. Bursts made entirely of first attempts rule out retries as
+those arrivals. An authorized phase change at comparable offered work can
+test the effect of alignment without identifying its original cause. The
+performance owner runs and evaluates any experiment.
+
+## Queue progress · Which note keeps sounding?
+
+Two jobs wait. At each beat one leaves and a new one joins. Snapshots after
+each beat always show two waiting jobs. We have counts and no job IDs.
+
+> Hold a piano key for each waiting job. Release its key when it leaves.
+> Each beat replaces one note. Stop counting the notes. Listen for a voice
+> that might be holding steady beneath every change.
+
+In one possible score, the oldest job leaves each time. Both original notes
+end within two beats. In another, the newest job always leaves. The oldest
+note can sound for arbitrarily many beats. Both scores fit the same depth,
+arrival rate and departure rate.
+
+Following a voice suggests inspecting **the age of the oldest pending job**.
+Completed-job latencies can omit the very job in question. Track identities
+across departures to distinguish the two policies. The count trace alone
+cannot tell us which score played. A long finite wait cannot establish
+permanent starvation.
