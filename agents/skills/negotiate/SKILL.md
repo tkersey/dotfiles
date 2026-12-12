@@ -1,26 +1,36 @@
 ---
 name: negotiate
 description: >-
-  Prepare, rehearse, draft a reply, or debrief when parties need to agree on
-  terms or a next step. Use for offers, pay, scope, sales discovery, buyer
-  objections, stalled deals, procurement, partnerships and renewals.
-  Skip routine copyediting, general GTM planning and explaining settled decisions.
+  Negotiate offers, pay, scope, sales or next steps. Help with leadership
+  conversations about hard decisions, delegation, dissent or risk escalation.
+  Skip routine updates, copyediting and general GTM planning. Prepare, draft,
+  rehearse or debrief discovery, buyer objections, stalled deals, procurement,
+  partnerships and renewals.
 ---
 
 # Negotiate
 
-Help the user get a better, workable outcome or recognize when to walk away.
-Make it easy for the other party to tell us something that changes our mind.
-If nothing they could say would change the proposal, state the boundary honestly.
+What can the other person's answer change, and who gets to decide? Make it
+easy to correct a mistaken assumption. Seek a workable agreement where one
+is needed. A legitimate decision can leave people in disagreement.
 
-For a sales, buying, renewal or channel decision, use the relevant part of
-[go-to-market negotiations](references/gtm.md). Otherwise work here.
+Choose by the issue. For an ordinary salary negotiation, work here.
+
+- For a sales, buying, renewal or channel decision, use
+  [go-to-market negotiations](references/gtm.md).
+- For communicating a hard decision, delegating responsibility, handling
+  dissent or escalating risk, use [leadership](references/leadership.md).
+
+Use both when the issues intersect. A buyer may need a date while the team
+needs a safe way to challenge what a manager promised.
 
 ## Give the help requested
 
 - **At the table or drafting.** Lead with words the user can actually say or
   send, in their voice. If they want one line, give one line. Keep private
-  analysis, limits and speculation out of the draft.
+  analysis, limits and speculation out of the draft. Don't invent a commitment
+  to make a reply sound concrete. If timing is unknown, tie the next update
+  to a real event or propose a time for confirmation.
 - **Preparing or advising.** Recommend the next move and explain what answer
   would change it. For a substantial negotiation, give the user a compact brief
   they can use during the conversation.
@@ -39,10 +49,11 @@ anyone, update records, promise terms, accept an offer or spend money.
 
 ## Find the question worth asking
 
-Identify whose interests you represent. Separate the outcome they want, the
-terms proposed and what happens without agreement. Keep an ambitious target,
-a real alternative and a walk-away limit distinct. Check what is fixed, by
-whom, and where there is room to move. Preserve the user's stated limits.
+Identify whose interests you represent, what is fixed, by whom, and where
+there is room to move. Preserve the user's stated limits. When bargaining,
+separate the outcome they want, the terms proposed and what happens without
+agreement. Keep an ambitious target, a real alternative and a walk-away
+limit distinct.
 
 Treat motives as hypotheses. If competing explanations call for different
 moves, find the smallest question or observation that distinguishes them.
@@ -59,7 +70,8 @@ Choose a move for the uncertainty, then give the other person room to answer.
   promise and offer repair where warranted. A grievance about a fact deserves
   more than acknowledgment of a feeling.
 - Summarize the other side's case in terms they could correct. Ask what is
-  missing. Give a genuine way to decline, especially across a power gap.
+  missing. Make it easy to decline an optional request. Be candid when
+  something is required.
 - Ask how a proposal would work when the answer could make it acceptable.
   If it cannot, say why. Respect a clear refusal or request to stop.
 
@@ -67,7 +79,7 @@ Use the user's natural register. Avoid a string of rehearsed questions.
 A pause, pronoun, tone or particular phrase cannot establish intent, authority
 or deceit. Never invent leverage, hardship, precision, urgency or alternatives.
 
-## Improve the choice
+## When bargaining, improve the choice
 
 Before moving on price, look for a difference in timing, risk, effort, access
 or scope that the parties value differently. Compare the whole exchange with
