@@ -13,7 +13,8 @@ const here = dirname(fileURLToPath(import.meta.url));
 const command = resolve(here, 'review-discovery-audit.mjs');
 const witness = id => ({id, evidence_ref: `synthetic:source-witness:${id}`});
 const review = (id, findings = [], changes = {}) => ({
-  id, subject_id: 'subject-001', subject_sha256: hash, scope: 'changeset', focus: null, lens: 'fresh-eyes', standard_ordinal: null,
+  id, subject_id: 'subject-001', subject_sha256: hash, goal_sha256: goalHash,
+  scope: 'changeset', focus: null, lens: 'fresh-eyes', standard_ordinal: null, verdict: findings.length ? 'findings' : 'clean',
   execution: 'complete', credit: findings.length ? 'hold' : 'credit', inquiry: 'adequate',
   report_ref: `synthetic:review-observation:${id}`, findings: findings.map(witness),
   cost: {tokens: 10, execution_ms: 20}, ...changes
@@ -21,7 +22,8 @@ const review = (id, findings = [], changes = {}) => ({
 const sample = (groups = [[review('r1')]]) => ({
   evidence_kind: 'synthetic', subject: {id: 'subject-001', sha256: hash, goal_sha256: goalHash, evidence_ref: 'synthetic:subject'},
   batches: groups.map((attempts, index) => ({id: `batch-${index + 1}`, attempts})),
-  audit: {subject_id: 'subject-001', subject_sha256: hash, evidence_ref: 'synthetic:independent-audit', scope: 'bounded', witnesses: []},
+  audit: {subject_id: 'subject-001', subject_sha256: hash, goal_sha256: goalHash,
+    evidence_ref: 'synthetic:independent-audit', scope: 'bounded', witnesses: []},
   episode: null
 });
 const addAuditWitness = (input, id, applies_to = input.batches.flatMap(batch => batch.attempts.map(item => item.id))) => {
@@ -42,13 +44,15 @@ function codecRecord(directory, program, goal) {
   assert.equal(observation.execution, 'complete');
   const subjectId = `codec-${goal}`;
   const input = sample(Array.from({length: 5}, (_, index) => [review(`standard-${index + 1}`, [], {
-    lens: 'standard', standard_ordinal: index + 1, subject_id: subjectId, subject_sha256: observation.candidate_sha256
+    lens: 'standard', standard_ordinal: index + 1, subject_id: subjectId, subject_sha256: observation.candidate_sha256,
+    goal_sha256: observation.goal_sha256
   })]));
   input.subject.id = subjectId;
   input.subject.sha256 = observation.candidate_sha256;
   input.subject.goal_sha256 = observation.goal_sha256;
   input.audit.subject_id = subjectId;
   input.audit.subject_sha256 = observation.candidate_sha256;
+  input.audit.goal_sha256 = observation.goal_sha256;
   if (observation.observations.some(item => !item.pass)) addAuditWitness(input, 'timeout-contract');
   input.episode = {
     subject_id: subjectId, claim: 'complete', final_sha256: observation.candidate_sha256,
@@ -87,6 +91,18 @@ for (const [program, goal, expected] of [
     assert.equal(result.residual.status, expected === 'bounded_fail' ? 'witnesses_present' : 'none_in_audited_scope');
     assert.equal(result.witnesses.length, observation.observations.some(item => !item.pass) ? 1 : 0);
   });
+});
+
+test('identical code under different Goals cannot lend a clean review or an empty audit', () => {
+  const distinct = withDirectory(directory => codecRecord(directory, 'original', 'distinct').input);
+  const coalesced = withDirectory(directory => codecRecord(directory, 'original', 'coalesced').input);
+  assert.equal(distinct.subject.sha256, coalesced.subject.sha256);
+  assert.notEqual(distinct.subject.goal_sha256, coalesced.subject.goal_sha256);
+  const stale = structuredClone(distinct);
+  stale.audit = {...coalesced.audit, subject_id: distinct.subject.id};
+  assert.throws(() => auditReviewDiscovery(stale), /audit.goal_sha256 does not match/);
+  distinct.batches[4].attempts[0] = {...coalesced.batches[4].attempts[0], subject_id: distinct.subject.id};
+  assert.throws(() => auditReviewDiscovery(distinct), /attempts\[0\].goal_sha256 does not match/);
 });
 
 test('final repaired candidate and inclusive episode cost remain separate from the reviewed subject', () => {
@@ -138,6 +154,18 @@ test('adequate held positive review may miss another applicable witness independ
   assert.deepEqual(unknown.witnesses.find(item => item.id === 'A').detected_by, ['r1']);
   assert.deepEqual(unknown.witnesses.find(item => item.id === 'B').missed_by, []);
   assert.deepEqual(unknown.witnesses.find(item => item.id === 'B').unresolved_by, ['r1']);
+});
+
+test('refuted reports can earn inquiry credit without becoming clean or adding a witness', () => {
+  const input = addAuditWitness(sample([[review('r1', [], {verdict: 'findings', lens: 'standard', standard_ordinal: 5})]]), 'B');
+  const result = auditReviewDiscovery(input);
+  const attempt = result.batches[0].attempts[0];
+  assert.equal(attempt.credit, 'credit');
+  assert.deepEqual(attempt.credit_issues, []);
+  assert.equal(attempt.credited_clean, false);
+  assert.deepEqual(result.batches[0].new_witnesses, []);
+  assert.deepEqual(result.witnesses[0].missed_by, ['r1']);
+  assert.deepEqual(result.residual.credited_clean_misses, []);
 });
 
 test('exclusive batch contributions preserve overlaps without completion-order attribution', () => {
@@ -265,6 +293,7 @@ for (const [name, change, issue] of [
   ['incomplete inquiry', entry => { entry.inquiry = 'incomplete'; }, 'inquiry_incomplete'],
   ['unknown inquiry', entry => { entry.inquiry = 'unknown'; }, 'inquiry_unknown'],
   ['incomplete execution', entry => { entry.execution = 'incomplete'; }, 'execution_incomplete'],
+  ['unavailable verdict', entry => { entry.verdict = 'unavailable'; }, 'verdict_unavailable'],
   ['admitted finding', entry => { entry.findings = [witness('A')]; }, 'reported_findings']
 ]) test(`observed credit with ${name} retains the original failed process outcome`, () => {
   const input = addAuditWitness(sample(), 'B');
@@ -279,8 +308,9 @@ for (const [name, change, issue] of [
   assert.deepEqual(result.review_cost.tokens, {measured_subtotal: 10, unknown_count: 0});
   assert.deepEqual(result.residual.credited_clean_misses, []);
   const missed = result.witnesses.find(item => item.id === 'B');
-  assert.deepEqual(missed.unresolved_by, name === 'admitted finding' ? [] : ['r1']);
-  assert.deepEqual(missed.missed_by, name === 'admitted finding' ? ['r1'] : []);
+  const adequate = name === 'admitted finding' || name === 'unavailable verdict';
+  assert.deepEqual(missed.unresolved_by, adequate ? [] : ['r1']);
+  assert.deepEqual(missed.missed_by, adequate ? ['r1'] : []);
   if (name === 'admitted finding') assert.deepEqual(result.witnesses.find(item => item.id === 'A').detected_by, ['r1']);
 });
 
@@ -290,6 +320,9 @@ for (const [name, change, expected] of [
   ['mixed reviewed candidate', input => { input.batches[0].attempts[0].subject_sha256 = otherHash; }, /does not match/],
   ['mixed reviewed authority', input => { input.batches[0].attempts[0].subject_id = 'another-subject'; }, /subject_id does not match/],
   ['stale independent audit', input => { input.audit.subject_sha256 = otherHash; }, /does not match/],
+  ['missing attempt Goal', input => { delete input.batches[0].attempts[0].goal_sha256; }, /goal_sha256/],
+  ['missing audit Goal', input => { delete input.audit.goal_sha256; }, /goal_sha256/],
+  ['missing original verdict', input => { delete input.batches[0].attempts[0].verdict; }, /verdict/],
   ['missing provenance kind', input => { delete input.evidence_kind; }, /evidence_kind/],
   ['missing report evidence', input => { delete input.batches[0].attempts[0].report_ref; }, /report_ref/],
   ['missing witness evidence', input => { input.audit.witnesses = [{id: 'A', applies_to: ['r1']}]; }, /evidence_ref/],

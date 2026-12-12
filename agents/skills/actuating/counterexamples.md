@@ -198,9 +198,12 @@ reviewable or is published:
 1. Re-inject the defect: run the simulator's pinned seeds and traces and a fresh
    sweep on the defective predecessor, or on an isolated copy with only that defect
    restored. A simulator-found defect's own failing seed already does this.
-2. If the simulator misses it, first extend the generator so generated runs reach
-   the defect's family, or the oracle so it observes the violated law, then
-   re-inject again. A scripted replay of the reported trace is not an extension.
+2. If the simulator misses it, establish whether generated runs reached the
+   deciding combination, order or timing and whether the independent oracle
+   distinguished the wrong observation. Extend the generator to reach the
+   missed family or the oracle to detect the violation, or both as needed,
+   then re-inject. Producing each event kind separately cannot establish that
+   combination. A scripted replay of the reported trace is not an extension.
 3. Pin a seed, with its trace, that fails on the defective version and passes with
    the fix.
 
@@ -212,9 +215,13 @@ defect whose wrong observation is not behavior of the running software, such as
 one in its build, packaging, or documentation, uses the ordinary control alone;
 state that classification. A false alarm, or a defect in the simulator, a law, a
 fake, or an oracle, is an [oracle correction](#observe-and-adjudicate) with its own
-independent evidence, never a weakened law. Pure libraries apply the same steps
-with their property tests' generators, and one-shot tools with their effect-seam
-fault injection, in place of the simulator.
+independent evidence, never a weakened law. For sequence defects in stateful or
+concurrent software, calibrate the property generator as well as the simulator
+using the [combined run](construction.md#simulation-first-correctness) or
+separate runs. Pure libraries apply the same steps with property generators
+in place of the simulator. One-shot tools apply the steps with effect-seam
+fault injection, using property generators to reach defects in pure logic
+and retaining fault injection at every seam.
 
 When the simulator cannot be extended to express an in-scope defect, report the
 obstruction and apply the ordinary control to the fix. The affected law's

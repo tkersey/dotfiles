@@ -65,7 +65,7 @@ notification_condition = "always"
 status_line_use_colors = true
 
 [tui.presets.1]
-input = "/model gpt-6.2-astra --reasoning=high --speed=standard"
+input = "/model gpt-6.3-astra --reasoning=xhigh --speed=standard"
 label = "astra"
 
 [tui.presets.2]

@@ -45,6 +45,12 @@ An unqualified review, inspect, audit, classify, or analyze request selects
 publish, grant closure credit, or claim completion. Mutation requires explicit
 implement, fix, resolve, address, or closeout intent.
 
+For analysis, `corpus_write_authorized: false` forbids new semantic captures.
+When projecting existing evidence, Ledger first reads custody and can automatically
+prepare or restore it only when its typed result calls for it. Explicit file or
+custody-maintenance prohibitions still govern. If blocked, report the evidence
+gap and continue independent analysis. See [admission](counterexamples.md#observe-and-adjudicate).
+
 `implement` begins from the accepted Goal and exact Git state. It dispatches no
 review and requires no review receipt, counterexample, or initial falsification
 wave. Existing owner evidence may inform it without a fresh review campaign.

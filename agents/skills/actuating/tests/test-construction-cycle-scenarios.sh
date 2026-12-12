@@ -12,6 +12,17 @@ const lenses = policy.required_lenses.map(x => x.name);
 assert.equal(fixture.schema, 'actuating-construction-cycle-scenarios/v6');
 assert.equal(new Set(fixture.scenarios.map(x => x.id)).size, fixture.scenarios.length);
 
+const semantic = r => ['clean', 'findings'].includes(r.verdict);
+const credited = r => semantic(r) && r.credit_disposition === 'credit';
+function standardStreak(receipts) {
+  let count = 0;
+  for (const r of receipts) {
+    if (r.scope !== 'changeset' || r.lens !== 'standard' || !credited(r)) continue;
+    count = r.verdict === 'clean' && !r.findings?.length ? count + 1 : 0;
+  }
+  return count;
+}
+
 // Test-only reference model of receipt barriers. It neither runs CAS nor grants
 // authority to an agent. Unlike the removed fixture, it has no theorem-equality
 // or direct-gate input that can exempt a candidate from proof. These traces assume
@@ -27,8 +38,6 @@ function observe(i) {
     [lens, {scope:'changeset', lens, role, focus:null}]));
   i.focused_files.forEach((focus, n) => policy.required_lenses.forEach(({name:lens, role}) =>
     initialSlots.set(`focused-file-${n}-${lens}`, {scope:'file', lens, role, focus})));
-  const semantic = r => ['clean', 'findings'].includes(r.verdict);
-  const credited = r => semantic(r) && r.credit_disposition === 'credit';
   const material = r => r.findings?.some(f => f.authority === 'entailed' && f.applicability === 'current');
   const screen = i.pre_epoch_screen;
   // Screens run only before the closeout's first epoch, at most the policy maximum.
@@ -111,10 +120,7 @@ function observe(i) {
   // Adjudication cannot turn a non-clean owner verdict into clean credit.
   // Verdictless transport attempts are not semantic outcomes; recovery stays
   // in the existing barrier. Count the ordered semantic suffix, not totals.
-  let cleanStandards = 0;
-  for (const r of i.receipts) if (r.scope === 'changeset' && r.lens === 'standard' && semantic(r))
-    cleanStandards = r.verdict === 'clean' ? cleanStandards + Number(credited(r)) : 0;
-  if (invalidated) cleanStandards = 0;
+  const cleanStandards = invalidated ? 0 : standardStreak(i.receipts);
   const missing = [...initialSlots.keys()].filter(slot => !semantic(slots.get(slot)?.at(-1) ?? {}));
   const attemptsKnown = Array.isArray(i.attempts) &&
     new Set(i.attempts.map(a => a.id)).size === i.attempts.length &&
@@ -370,6 +376,19 @@ const focusedClean = [...focusedInitial, ...[1,2,3,4].map(n => confirmation(n))]
 assert.equal(focusedInitial.length, 24);
 assert.equal(focusedClean.length, 28);
 assert.equal(evaluateFiles(focusedClean).complete, true);
+const fourCleans = focusedClean.slice(0, -1);
+const fifthReport = confirmation(4, 'findings', 'entailed');
+const pendingFifth = [...fourCleans, {...fifthReport, findings:[{disposition:'unresolved'}], credit_disposition:'hold'}];
+assert.equal(standardStreak(pendingFifth), 4);
+assert.throws(() => evaluateFiles([...pendingFifth, confirmation(5)]), /confirmation before review credit/);
+const refuted = [{authority:'entailed', applicability:'non-current', disposition:'rejected'}];
+for (const fifth of [{...fifthReport, findings:refuted}, {...confirmation(4), findings:refuted}]) {
+  const resolved = [...fourCleans, fifth];
+  assert.equal(standardStreak(resolved), 0);
+  const nextFour = [...resolved, ...[5,6,7,8].map(n => confirmation(n))];
+  assert.equal(evaluateFiles(nextFour).complete, false);
+  assert.equal(evaluateFiles([...nextFour, confirmation(9)]).complete, true);
+}
 for (let count = 0; count < 4; count++)
   assert.equal(evaluateFiles([...focusedInitial, ...Array.from({length:count}, (_, n) => confirmation(n+1))]).complete,
     false, `file standards cannot replace whole-changeset confirmation ${count+1}`);

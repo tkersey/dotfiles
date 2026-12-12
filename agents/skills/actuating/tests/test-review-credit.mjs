@@ -458,6 +458,11 @@ addClaude('credit-47', {...claudeReferenceEvidence,
   {limitation_disposition:'unresolved', original_check_status:'blocked'},
   'A matching patch cannot discharge another failed required read or its dependent reasoning. Retain the denial as blocked and the compound diff status as unknown; hold without resetting prior valid credit.');
 
+addClaude('credit-48', {readback:claudeFindingReadback,
+    review_fold:'The accepted requirement forbids storing invalid input. The bound guard returns before the only store on every invalid input. Independent inspection and an invalid-input trace confirm no write. The sole allegation is refuted, the assigned inquiry is adequate and nothing remains unresolved.'},
+  {credit_disposition:'credit', standard_count_after:0, auxiliary_count_after:5},
+  'Credit the completed inquiry once. Preserve the findings verdict and unrelated credits. The unchanged candidate needs five fresh serial changeset standard cleans without a repair or another initial wave.');
+
 const fields = {
   credit_disposition:'credit | hold', limitation_disposition:'recovered | covered | not-required | unresolved | null',
   standard_count_after:'integer', auxiliary_count_after:'integer', public_review_complete:'boolean',
