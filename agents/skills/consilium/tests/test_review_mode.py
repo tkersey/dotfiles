@@ -400,9 +400,7 @@ class ConsiliumReviewModeTests(unittest.TestCase):
             "hold on its original reviewer key for possible rejoin, and evaluate completion and "
             "convergence against the remaining `active_seats` (preserving degraded-quorum and fallback "
             "convergence when no verified blocker is open, subject to the unavailable-objector rule "
-            "there: an objector that drops during pre-rebuttal or rebuttal inspection recovery still "
-            "stops a convergence run as `STOPPED (oscillation / policy-split)`; "
-            "incomplete inspection alone never removes a seat from quorum).",
+            "there). Incomplete inspection alone never removes a seat from quorum.",
             "Unless the commit path moved the head or a verified blocker on `C` advances an "
             "edit-authorized run to repair for `C+1`, give that active seat a caller-neutral same-key "
             "read-only follow-up (no Actuating `review-credit-admission` dependency)",
@@ -446,6 +444,16 @@ class ConsiliumReviewModeTests(unittest.TestCase):
         )
         self.assertIn("Apply declines only to the same unresolved blocker and reviewer binding.", decision)
 
+    def test_standalone_decisions_wait_for_all_dispatched_attempts(self) -> None:
+        shared = section(read(SKILL_MD), "## Shared loop rules")
+        self.assertIn(
+            "In standalone runs, including on resume, wait for every dispatched attempt to exit, "
+            "including rebuttals and recovery. Apply admission and breach rules and account for all "
+            "results and failures before writer selection, parent worktree changes or a terminal decision. "
+            "Run each edit pass alone.",
+            normalize(bullet(shared, "Outstanding work:")),
+        )
+
     def test_standalone_convergence_after_rechecking_findings(self) -> None:
         skill = read(SKILL_MD)
         decision = section(skill, "## Standalone convergence")
@@ -465,11 +473,14 @@ class ConsiliumReviewModeTests(unittest.TestCase):
         split = "`STOPPED (oscillation / policy-split)`"
         blocker, held, missing = "Verified blocker open", "Held vote or reply", "Missing verdict"
         spent, objection = "Unresolved after rebuttal", "Outstanding objection"
+        unreplaced = "Unreplaced objection"
         for facts, actions in (
             ({blocker, held, missing, objection}, [repair, repair]),
             ({blocker, missing}, [repair, repair]),
             ({blocker, exhausted, held}, [repair, repair]),
             ({blocker, spent, objection}, [repair, repair]),
+            ({blocker, unreplaced}, [repair, repair]),
+            ({unreplaced, "All active seats approved"}, [split, split]),
             ({exhausted, held, missing}, [halt, halt]),
             ({blocker, "All active seats approved"}, [repair, repair]),
             ({held, objection}, [recover, recover]),
@@ -693,9 +704,8 @@ class ConsiliumReviewModeTests(unittest.TestCase):
             "withdraws its `REQUEST_CHANGES` keeps its objection in the phases scoped below: stop as "
             "`STOPPED (oscillation / policy-split)`, overriding degraded-quorum `CONVERGED` and "
             "`HALTED (insufficient quorum)`.",
-            "Standalone convergence covers pre-rebuttal inspection recovery, rebuttal, and rebuttal "
-            "inspection recovery, so degraded-quorum `CONVERGED` never silently overrules an "
-            "unwithdrawn `REQUEST_CHANGES`.",
+            "For standalone convergence, the insufficient-quorum override covers pre-rebuttal "
+            "inspection recovery, rebuttal and rebuttal inspection recovery only.",
             panel_scope,
         ):
             self.assertIn(clause, rule, f"unavailable-objector rule lost: {clause}")
@@ -712,12 +722,12 @@ class ConsiliumReviewModeTests(unittest.TestCase):
             "[unavailable-objector rule](#availability-and-degraded-quorum).",
             seats,
         )
-        hold = normalize(bullet(section(skill, "## Shared loop rules"), "Complete inspection:"))
+        decision = normalize(section(skill, "## Standalone convergence"))
         self.assertIn(
-            "subject to the unavailable-objector rule there: an objector that drops during "
-            "pre-rebuttal or rebuttal inspection recovery still stops a convergence run as "
-            "`STOPPED (oscillation / policy-split)`",
-            hold,
+            "With quorum, an unreplaced objection counts in every phase, including resume. "
+            "This means an unavailable slot after fallback with an unwithdrawn `REQUEST_CHANGES` on the "
+            "same frozen premise. A replacement uses only its own key.",
+            decision,
         )
         parallel = normalize(section(skill, "## Mode 1: `parallel` (default)"))
         rebut = parallel.split("5. **Rebut.**", 1)[1].split("6. **Write.**", 1)[0]

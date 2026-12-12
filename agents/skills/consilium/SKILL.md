@@ -47,25 +47,20 @@ model discovery; use that absolute path wherever a CLI is named from inventory t
 
 Establish these before Round 1:
 1. **Subject:** repository, remote, base ref and immutable `base_sha`, head branch and initial
-   `head_sha`; verify `git merge-base --is-ancestor <base_sha> <head_sha>`. For a standalone
-   Git-backed document or multi-file gist whose root commit already holds draft 1, set `base_sha`
-   to an ancestor commit — or, when `C` is itself the root commit, to `C` (`base_sha == C`, empty
-   history; never the empty-tree object, which fails the ancestry check) — set `scope: whole-file`
-   in every whole-head voting pass prompt so reviewers audit every selected file in full at `C`
-   with `base_sha..C` supplying history, and list the immutable identities of any read-only
-   external reference paths or orchestrator-frozen API snapshots.
+   `head_sha`. Verify `git merge-base --is-ancestor <base_sha> <head_sha>`. For standalone documents
+   and multi-file gists starting in the root commit, use an ancestor or, at the root, `base_sha == C`
+   (empty history, never the empty tree). In those cases set `scope: whole-file` in every voting prompt to audit
+   selected files in full at `C` with history `base_sha..C`. Identify external read-only references
+   and frozen API snapshots by immutable revision or digest.
 2. **Premise:** the substantive goal, its acceptance criteria, the allowed file scope (default:
    files in the PR/task), and `goal_type` — `preservation` (keep existing semantic/behavioral
    obligations intact), `policy-change` (judge against the stated goal, not divergence from base),
    or `mixed` (name which contracts stay frozen and which behavior changes).
 3. **Mode:** `parallel` *(default)* or `serial` *(opt-in)*.
 4. **Seats (`2` or `3`, default `3`):** ordered `(cli, family, model, effort)` list with distinct
-   voting model families (and optional explicit per-seat fallback carrying its own `family`). Bind
-   the family to the resolved model across aliases, versions and CLI transports. Unless explicitly
-   overridden by the caller at kickoff, the **default voting roster** selects the **latest
-   available release** of these three model lines—never substituting another line (e.g. Opus for
-   Fable or Neon for Carbon) from a disk default without an explicit caller override or
-   caller-named fallback:
+   voting model families and optional caller-named per-seat fallbacks with their own `family`. Bind family
+   to the resolved model across aliases, versions and CLIs. The **default voting roster** uses the latest available
+   release of each line. Only an explicit caller override at kickoff or caller-named fallback may change lines.
    - **Anthropic (`claude`):** latest available **Fable** (e.g. `claude-fable-5-2`)
    - **OpenAI (`codex`):** latest available **Astra** (e.g. `gpt-6.2-astra`)
    - **Google (`agy`):** latest available **Carbon** (e.g. `gemini-4-carbon-high`)
@@ -291,6 +286,10 @@ neither spend a rebuttal nor grant or withdraw whole-head approval.
 
 ## Shared loop rules
 
+- **Outstanding work:** In standalone runs, including on resume, wait for every dispatched attempt
+  to exit, including rebuttals and recovery. Apply admission and breach rules and account for all
+  results and failures before writer selection, parent worktree changes or a terminal decision.
+  Run each edit pass alone.
 - **Admission check:** require `git rev-parse HEAD` to equal `C` and `git status --porcelain` to
   be empty before initial dispatch on `C` and after read-only passes. On every authorized-edit
   return, including a clean tree or validation repair, require `HEAD == C`; if it moved, restore
@@ -325,14 +324,12 @@ neither spend a rebuttal nor grant or withdraw whole-head approval.
   [availability rules](#availability-and-degraded-quorum), retain its partial findings and hold on
   its original reviewer key for possible rejoin, and evaluate completion and convergence against
   the remaining `active_seats` (preserving degraded-quorum and fallback convergence when no
-  verified blocker is open, subject to the unavailable-objector rule there: an objector that drops
-  during pre-rebuttal or rebuttal inspection recovery still stops a convergence run as
-  `STOPPED (oscillation / policy-split)`; incomplete inspection alone never removes a seat from
-  quorum). Unless the commit path moved the head or a verified blocker on `C` advances an
-  edit-authorized run to repair for `C+1`, give that active seat a caller-neutral same-key read-only
-  follow-up (no Actuating `review-credit-admission` dependency): deliver the frozen premise
-  unchanged and name the omission separately. Resume its isolated session when read-only context
-  and prior observations survive; otherwise give a fresh isolated session its own prior result
+  verified blocker is open, subject to the unavailable-objector rule there). Incomplete inspection
+  alone never removes a seat from quorum. Unless the commit path moved the head or a verified
+  blocker on `C` advances an edit-authorized run to repair for `C+1`, give that active seat a
+  caller-neutral same-key read-only follow-up (no Actuating `review-credit-admission` dependency):
+  deliver the frozen premise unchanged and name the omission separately. Resume its isolated
+  session when read-only context and prior observations survive; otherwise give a fresh isolated session its own prior result
   separately and have it reread the relevant frozen source, or supply those bytes inline, within
   the original read boundary. Before finishing review-only, tallying approval, or sending a
   `parallel` rebuttal or crediting its reply, require evidence that the deciding session inspected
@@ -425,13 +422,16 @@ Only explicit unheld approval withdraws an objection. Discarded edits and edit-o
 prior clean votes and holds. Without a prior vote, hold any surviving post-edit objection for evidence
 on clean `C`. Refuting a blocker neither withdraws an objection nor restores a spent rebuttal.
 
-On every admitted head, at resume and after each round, pass, recovery or substitution, recheck
-findings and apply availability and quorum rules. Use the first matching row with all verified
-blockers and active keys. Recovery completes the same review or reply within its original limits.
+On each admitted head, at resume and after returns or substitutions, settle [outstanding work](#shared-loop-rules),
+recheck findings and apply availability and quorum rules. Use the first matching row with all verified
+blockers and active keys. With quorum, an unreplaced objection counts in every phase, including resume.
+This means an unavailable slot after fallback with an unwithdrawn `REQUEST_CHANGES` on the same frozen
+premise. A replacement uses only its own key. Recovery completes the same review or reply within its original limits.
 
 | Current evidence | Parallel | Serial |
 | --- | --- | --- |
 | Verified blocker open | Select writer | Select writer |
+| Unreplaced objection | `STOPPED (oscillation / policy-split)` | `STOPPED (oscillation / policy-split)` |
 | Required recovery exhausted | `HALTED (blocked)` | `HALTED (blocked)` |
 | Held vote or reply | Recover same key | Recover same key |
 | Missing verdict | Step 2 | Next missing seat |
@@ -494,8 +494,7 @@ For standalone convergence, one seat at a time reviews and may edit directly. An
 
 ## Availability and degraded quorum
 
-Classify each seat failure with the table in
-[transports](references/transports.md#failure-classification), then:
+Classify failures per [transports](references/transports.md#failure-classification).
 - **A wait timeout is not a failure:** keep observing the process. Never retry, reset, reassign, or
   mark a seat `unavailable` while its process may still be alive; first confirm it exited, or
   terminate it and confirm exit.
@@ -516,9 +515,10 @@ Classify each seat failure with the table in
   seat left `unavailable` after fallback resolution before an explicit, unheld `APPROVE` withdraws
   its `REQUEST_CHANGES` keeps its objection in the phases scoped below: stop as
   `STOPPED (oscillation / policy-split)`, overriding degraded-quorum `CONVERGED` and
-  `HALTED (insufficient quorum)`. Standalone convergence covers pre-rebuttal inspection recovery,
-  rebuttal, and rebuttal inspection recovery, so degraded-quorum `CONVERGED` never silently
-  overrules an unwithdrawn `REQUEST_CHANGES`. An [Actuating panel](#actuating-panel) covers only
+  `HALTED (insufficient quorum)`. For standalone convergence, the insufficient-quorum override covers
+  pre-rebuttal inspection recovery, rebuttal and rebuttal inspection recovery only.
+  With standalone quorum, use [standalone convergence](#standalone-convergence).
+  An [Actuating panel](#actuating-panel) covers only
   rebuttal (including rebuttal inspection recovery): losing cross-family quorum during pre-rebuttal
   initial inspection recovery, before the panel decides the finding, halts as
   `HALTED (insufficient quorum)`, preserving findings and resume step. Review-only runs never report
