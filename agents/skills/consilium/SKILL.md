@@ -167,10 +167,8 @@ distinct active model families** means `HALTED (insufficient quorum)`, except wh
 **Converged on `C`** only when `len(active_seats) >= 2`, `len(active_families) >= 2`,
 `pending_seats` is empty (`active_seats <= approved_on_head`), no verified `BLOCKING` finding is
 open (including one from a seat that later dropped or an ineligible fallback), and no unwithdrawn
-objection stands on `C` under the [unavailable-objector rule](#availability-and-degraded-quorum). Never test `approved_on_head == active_seats`: a
-seat that approved or authored `C` and then drops must not block convergence (if `C`'s author drops
-after two other seats from distinct families approved `C`, the subset and family tests still hold).
-Only active seats count, so an independent cross-family approval always backs a converged `C`.
+objection stands on `C` under the [unavailable-objector rule](#availability-and-degraded-quorum).
+Use the subset test so a departed approver or author cannot block the remaining quorum.
 
 In standalone **convergence** campaigns, initialize `approved_on_head` to `{author}`
 (author-implied) only when a current active seat authored initial `head_sha` in this task **and**
@@ -181,8 +179,7 @@ preserve any explicit objection and initialize `approved_on_head = {}` (always `
 any pre-existing or partially inspected commit). On rejoin, apply the same family-uniqueness check
 against the other active voters before restoring that seat; a colliding return remains unavailable
 while the family is represented. On resume or eligible rejoin, reuse each prior verdict whose
-verdict key is unchanged and dispatch only the remaining seats (a returning seat upgrades `2/3` to
-`3/3`).
+verdict key is unchanged and dispatch only the remaining seats.
 
 ## Actuating panel
 
@@ -332,9 +329,10 @@ neither spend a rebuttal nor grant or withdraw whole-head approval.
   classify unusable output under [transport failures](references/transports.md#failure-classification).
 - **Complete inspection:** in standalone runs, review-only included (see
   [complete inspection](references/review-mode.md#complete-inspection)), hold any `APPROVE` or
-  `REQUEST_CHANGES` whose `overall_explanation` or session evidence shows incomplete inspection of
-  the required scope, and preserve its findings. Check them on their actual subject before deciding
-  on recovery, repair or a stop. Never add a held vote to `approved_on_head`, and
+  `REQUEST_CHANGES` until the response and available session evidence establish complete inspection
+  on the current verdict key. Treat disclosed gaps and unverified scope alike, up to the whole
+  assignment if coverage is unknown. Preserve and check the findings before deciding on recovery,
+  repair or a stop. Never add a held vote to `approved_on_head`, and
   while any active seat's (`active_seats`) vote is held, never report `REVIEWED (read-only)` or
   `CONVERGED`. If a held seat becomes `unavailable` or is substituted under
   [availability rules](#availability-and-degraded-quorum), retain its partial findings and hold on
@@ -391,6 +389,9 @@ neither spend a rebuttal nor grant or withdraw whole-head approval.
      and record `REQUEST_CHANGES` for `author` on `C+1` without another review. Otherwise, including any
      unproved match or changed return tree, initialize `approved_on_head = {}`, record no verdict for
      `author`, and keep `author` pending for review on `C+1`.
+- **Standalone findings:** Before selecting a writer or stopping, recheck new and carried findings
+  against the resulting tree and current premise, including after cleanup, validation or repair.
+  Preserve the original reports. Apply declines only to the same unresolved blocker and reviewer binding.
 - **Standalone declined edit:** a seat has declined a blocker once it had edit access and left it
   unresolved after any commit-path discard, whether the blocker was handed to it or its own. Retain
   the blockers and use [writer assignments](#writer-assignments) for the next dispatch or stop.

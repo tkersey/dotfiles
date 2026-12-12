@@ -380,8 +380,10 @@ class ConsiliumReviewModeTests(unittest.TestCase):
         hold = normalize(bullet(shared, "Complete inspection:"))
         for clause in (
             "in standalone runs, review-only included",
-            "hold any `APPROVE` or `REQUEST_CHANGES` whose `overall_explanation` or session evidence "
-            "shows incomplete inspection of the required scope, and preserve its findings",
+            "hold any `APPROVE` or `REQUEST_CHANGES` until the response and available session evidence "
+            "establish complete inspection on the current verdict key.",
+            "Treat disclosed gaps and unverified scope alike, up to the whole assignment if coverage "
+            "is unknown. Preserve and check the findings before deciding on recovery, repair or a stop.",
             "Never add a held vote to `approved_on_head`, and while any active seat's (`active_seats`) "
             "vote is held, never report `REVIEWED (read-only)` or `CONVERGED`.",
             "If a held seat becomes `unavailable` or is substituted under "
@@ -420,6 +422,16 @@ class ConsiliumReviewModeTests(unittest.TestCase):
         serial = normalize(section(skill, "## Mode 2: `serial` (opt-in)"))
         self.assertIn("**Clean + unheld `APPROVE`:** add `S` to `approved_on_head`", serial)
         self.assertNotIn("**Clean + `APPROVE`:**", serial)
+
+    def test_standalone_findings_follow_the_resulting_tree(self) -> None:
+        shared = section(read(SKILL_MD), "## Shared loop rules")
+        decision = normalize(bullet(shared, "Standalone findings:"))
+        self.assertIn(
+            "Before selecting a writer or stopping, recheck new and carried findings against "
+            "the resulting tree and current premise, including after cleanup, validation or repair.",
+            decision,
+        )
+        self.assertIn("Apply declines only to the same unresolved blocker and reviewer binding.", decision)
 
     def test_review_mode_and_rubric_support_the_inspection_hold(self) -> None:
         review_mode = read(REVIEW_MODE)
