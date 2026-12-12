@@ -111,7 +111,9 @@ assignments keep their own:
     findings-only array, `[]` represents clean, each finding labels blocking vs.
     non-blocking in its body, and the verdict is `REQUEST_CHANGES` exactly when
     the array contains a blocking finding.
-  - Preserve every finding, including non-blocking ones.
+  - Preserve every finding, including non-blocking ones. Bind a truthful evidence
+    location for findings without a source line, including commit-only defects.
+    Resolve incompatible constraints with the caller before dispatch.
   - At kickoff for standalone convergence, bind where the writer reports resolved defects
     as well as how it votes. A findings-only array alone cannot carry this evidence.
     Keep the requested verdict format if an authorized companion report can carry the
@@ -151,7 +153,7 @@ assignments keep their own:
   The normative [commit path](../SKILL.md#shared-loop-rules),
   [writer assignments](../SKILL.md#writer-assignments), and
   [`serial` pass admission](../SKILL.md#mode-2-serial-opt-in) own scope
-  cleanup, post-validation rechecks, three-way author credit on `C+1`, and
+  cleanup, post-validation rechecks, author review on `C+1`, and
   discarded-edit returns on clean `C`. Every other voting pass carries no edit
   grant and stays strictly read-only: review-only runs, `parallel` review
   rounds, read-only `serial` collection, inspection follow-ups, rebuttals, and
@@ -188,11 +190,14 @@ original result to that frozen context and the seat's resolved binding.
 [Non-verdict assignments](#consilium-review-mode) still receive the frozen
 subject and premise, but neither the review guidance bytes nor the whole-head
 output convention; bind them to their own assignment and response format.
-A caller-defined goal-level severity criterion or tolerance (for example,
-"regressions below 5% are advisory") must therefore be stated in the frozen
-premise's acceptance criteria, or carried with the ballot's counterevidence,
-rather than only in replacement guidance or appended focus, so fresh finding
-cross-reviewers apply the same blocking threshold.
+
+Freeze every caller-defined goal-level severity criterion or tolerance in the
+acceptance criteria before any assignment. Independent findings can count as
+assessments before any ballot. For example, if regressions below 5% are advisory,
+both original reviewers and later cross-reviewers must have that threshold.
+Replacement guidance, appended focus and ballot counterevidence may repeat it.
+Resolve conflicts before dispatch. A changed threshold invalidates dependent
+assessments as well as votes.
 
 Any change to the frozen common bytes (head, guidance, focus, output convention,
 required proof, or observation reference) changes every seat's verdict key and

@@ -21,7 +21,7 @@ and you never commit, push, or change anything outside the granted scope.
   The log is empty when `base_sha == C`.
   - `base_sha..C` (diff scope): Audit the complete diff and all causally connected callers, callees,
     types, and contracts. Flag defects introduced, exposed, or relied upon by the change; do not flag
-    unrelated pre-existing bugs. Anchor `code_location` on the diff (or exact changed/implicated lines).
+    unrelated pre-existing bugs. Locate each finding on the change or its exact implicated evidence.
   - `whole-file` (standalone Git-backed document or full-file audit): Audit every selected file in full
     at `C`, using `base_sha..C` (when non-empty) as historical context.
 - **Goal Type (`goal_type`):**
@@ -34,7 +34,7 @@ and you never commit, push, or change anything outside the granted scope.
     (`AGENTS.override.md`, `AGENTS.md`, then configured fallbacks). Guidance may appear as headings,
     checklists, bullets, tables, or prose without formal IDs; more-specific guidance wins on conflict,
     below explicit caller instructions.
-  - Review independently and deduplicate findings by location and defect/remedy, unioning rule support
+  - Review independently and deduplicate findings by evidence location and defect/remedy, unioning rule support
     when candidates merge, then check every final candidate against applicable rules. A finding is
     rule-supported only when repository guidance materially supplies specific scope, an invariant, a
     remedy, a convention, or verification behavior beyond generic correctness. Do not omit ordinary
@@ -201,7 +201,7 @@ observations, compatibility, effects, and resource constraints:
   - Give the relevant scenario, environment or inputs, any effect on severity, and decisive evidence.
     For a defect, identify the violated obligation or failed premise. For advice, explain the concrete
     benefit without implying a violation.
-  - Keep `line_range` as short as possible (`≤ 5–10` lines) pinpointing the exact subrange, and keep any
+  - Keep any `line_range` as short as possible (`≤ 5–10` lines) pinpointing the exact subrange, and keep any
     code snippet `≤ 3` lines.
   - Use `` ```suggestion `` blocks **only** for minimal concrete replacement code with no commentary
     inside, preserving exact leading whitespace (spaces vs. tabs and count) and never adding or removing
@@ -223,7 +223,7 @@ include any surrounding prose:
       "code_location": {
         "absolute_file_path": "<file path>",
         "line_range": {"start": <int>, "end": <int>}
-      },
+      } | null,
       "body": "<valid Markdown with scenario/inputs, violated obligation or failed premise for defects, concrete benefit for advice, applicable repository rule citation and decisive evidence>"
     }
   ],
@@ -233,6 +233,11 @@ include any surrounding prose:
 }
 ```
 
+- Use the exact implicated file and line range whenever one exists. Only when none exists,
+  set `code_location` to `null` and locate the evidence in `body`. Identify the command or observation
+  and exact subject without disclosing private content. For history, give the commit SHA and affected
+  field or parent relation. For a file without relevant lines, give its path. Distinguish deleted
+  lines at the base from current lines and identify any uncommitted edits at return.
 - `verdict` MUST match `findings` (`"REQUEST_CHANGES"` iff any `"BLOCKING"` finding exists, else
   `"APPROVE"`), and `"NON-BLOCKING"` findings MUST be preserved rather than dropped. After authorized
   edits, both describe only what remains unresolved, per Post-Edit Reporting.

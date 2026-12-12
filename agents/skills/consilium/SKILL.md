@@ -144,9 +144,8 @@ distinct active model families** means `HALTED (insufficient quorum)`, except wh
 
 **Converged on `C`** only when `len(active_seats) >= 2`, `len(active_families) >= 2`,
 `pending_seats` is empty (`active_seats <= approved_on_head`), no verified `BLOCKING` finding is
-open (including one from a seat that later dropped or an ineligible fallback), and no unwithdrawn
-objection stands on `C` under the [unavailable-objector rule](#availability-and-degraded-quorum).
-Use the subset test so a departed approver or author cannot block the remaining quorum.
+open (including one from a seat that later dropped or an ineligible fallback), and the selected
+campaign's decision permits convergence.
 
 In standalone **convergence** campaigns, initialize `approved_on_head` to `{author}`
 (author-implied) only when a current active seat authored initial `head_sha` in this task **and**
@@ -156,8 +155,8 @@ preserve any explicit objection and initialize `approved_on_head = {}` (always `
 [review-only runs](#review-only-run)—never skip a seat on author-implied credit alone—and `{}` for
 any pre-existing or partially inspected commit). On rejoin, apply the same family-uniqueness check
 against the other active voters before restoring that seat; a colliding return remains unavailable
-while the family is represented. On resume or eligible rejoin, reuse each prior verdict whose
-verdict key is unchanged and dispatch only the remaining seats.
+while the family is represented. On resume or eligible rejoin restore each key's current verdict,
+holds and spent attempts. Dispatch only work still due under the selected campaign.
 
 ## Actuating panel
 
@@ -194,11 +193,14 @@ completed review once. Use Actuating's
 bound permissions and resources. If an active seat still lacks required evidence and recovery is
 exhausted, report `HALTED (blocked)`. Incomplete inspection alone never removes a seat from quorum.
 
-Fold findings of either severity, including recovery and rebuttal evidence. An [unavailable objector](#availability-and-degraded-quorum)
-during rebuttal (including rebuttal inspection recovery) sets the review status to unresolved after
-rebuttal before considering active votes. Open liabilities of either severity still take precedence.
+Finish required recovery and fold findings of either severity, including recovery and rebuttal evidence.
+For an [unavailable objector](#availability-and-degraded-quorum), apply the following exception.
+Only loss during that objector's rebuttal (including rebuttal inspection recovery) sets the review
+status to unresolved after rebuttal before considering active votes. Open liabilities of either
+severity still take precedence. A pre-rebuttal loss preserves the held or complete objection for
+rejoin without vetoing degraded convergence. All configured assessments remain required.
 Otherwise derive status from active current keys. Any missing review selects missing status.
-An objection counts as a returned review. Finish required recovery and assessments before deciding.
+An objection counts as a returned review.
 
 | Open liabilities | Repair capacity | Review status | Action |
 | --- | --- | --- | --- |
@@ -357,18 +359,16 @@ neither spend a rebuttal nor grant or withdraw whole-head approval.
      checks. If the failure goes unrepaired or the retry fails, restore `C` and stop as `HALTED (validation-failed)`.
      If validation or a repair modifies files, including generated artifacts, reapply step 1's scope,
      clean-tree, and oscillation checks before step 3. Commit only a tree covered by passing validation.
-  3. Commit `C+1` with round and author-model attribution, carrying forward open findings. For an
-     [Actuating panel](#actuating-panel), every seat starts pending on the successor; writer
-     output is evidence for adjudication and consumes no review verdict. For standalone
-     convergence, freeze the successor premise before assigning any author verdict. A report qualifies
-     only if unheld, from the same reviewer binding, and backed by complete inspection of the exact
-     committed tree in scope. All other frozen inputs must match exactly, including guidance, required
-     proof, validation evidence and observation. Allow only the inspected edit and its new commit SHA
-     to differ. If it qualifies with zero remaining blockers, initialize
-     `approved_on_head = {author}`. If it qualifies with open blockers, initialize `approved_on_head = {}`
-     and record `REQUEST_CHANGES` for `author` on `C+1` without another review. Otherwise, including any
-     unproved match or changed return tree, initialize `approved_on_head = {}`, record no verdict for
-     `author`, and keep `author` pending for review on `C+1`.
+  3. Commit `C+1` with round and author-model attribution, carrying forward open findings.
+     Keep `base_sha` fixed. Freeze `C+1` with every seat pending, including its author.
+     [Panel](#actuating-panel) writer evidence consumes no review verdict. In standalone convergence,
+     obtain an author vote only through a normally due voting pass on the new key, including an
+     untouched writer return. A precommit report alone supplies neither vote.
+     Reuse only that binding's unheld, complete observations of the exact returned tree and prior
+     history if the committed tree and all other inputs match, including scope, guidance, required
+     proof, validation evidence and observation. Supply matching bytes within the read boundary or
+     reread the source. The deciding session must inspect the new log entry together with
+     the affected source and reassess the whole successor before crediting either `APPROVE` or `REQUEST_CHANGES`.
 - **Standalone findings:** Before selecting a writer or stopping, recheck new and carried findings
   against the resulting tree and current premise, including after cleanup, validation or repair.
   Preserve and recheck the original reports, including writer-resolved defects from every pass.
@@ -381,7 +381,8 @@ neither spend a rebuttal nor grant or withdraw whole-head approval.
 
 Form pairs of an active reviewer binding and an open finding it has not declined. A decline belongs to
 the binding that actually received edit access for that finding. For each remaining pair, verify that
-the edit transport can perform the assignment with its required inputs and permissions. A writer-only
+the edit transport can perform the assignment with its required inputs and permissions. Hold any pair
+requiring an unauthorized operation, including rewriting committed history. A writer-only
 hold preserves voting eligibility, earlier votes and declines. If only a required edit was denied
 during a writer pass, preserve the evidence and restore clean `C` after exit. Hold the affected pairs
 until their edit capability changes. Record no decline, even if the writer returned no usable report.
@@ -401,14 +402,22 @@ may retry failed validation.
 
 ## Review-only run
 
-Without edit authority, run exactly one round: admit `C` (`parallel` step 1), start with
-`approved_on_head = {}`, dispatch all `active_seats` lacking an unheld current-key verdict with
-matching complete-inspection evidence on the frozen scope in parallel read-only (never skipping an
-author on author-implied credit alone), wait for every seat, and rerun the admission check. Report
-every seat's verdict and findings. Completion requires surviving cross-family quorum and unheld
-complete inspections for all active seats. A completed round **always** ends as
-`REVIEWED (read-only)` even on unanimous approval; it never reports `CONVERGED` and never launches
-rebuttals or edits.
+Without edit authority, admit `C` (`parallel` step 1) and start with `approved_on_head = {}`.
+On resume settle outstanding attempts first. With quorum run one round in parallel read-only.
+Author-implied credit alone leaves a review missing. For each active key apply the table.
+
+| Review | Action |
+| --- | --- |
+| Missing | Initial review |
+| Held, recovery due | Same-key follow-up only |
+| Held, recovery exhausted | No dispatch |
+| Unheld approval or objection | Reuse without dispatch |
+
+Wait for every seat and rerun admission. Always disclose retained verdicts, findings, and unavailable seats.
+Without cross-family quorum, report `HALTED (insufficient quorum)`. Completion requires surviving
+cross-family quorum and unheld complete inspections for all active seats. A completed round **always**
+ends as `REVIEWED (read-only)`. This mode never launches rebuttals or edits. Never report `CONVERGED`
+and never report `STOPPED (oscillation / policy-split)`.
 
 ## Standalone convergence
 
@@ -500,18 +509,15 @@ Classify failures per [transports](references/transports.md#failure-classificati
   terminate it and confirm exit.
 - **Resolve fallback first.** On terminal quota/cap, missing CLI/auth/model, model/effort/boundary
   mismatch, or exhausted transient retry, try only the caller-named fallback for that seat.
-  Verify its **model family uniqueness** against every other active voting seat (a fallback sharing
-  an already-represented family is ineligible for cross-family voting credit; retain any verified
-  findings it surfaced), plus its model, effort, and required filesystem/hook/MCP boundary for the
-  voting role before dispatch. A hold confined to the edit role follows
-  [writer assignments](#writer-assignments). Mark the seat `unavailable` and recompute quorum
-  (`active_seats` and `active_families`) only if no eligible fallback exists or it also fails
-  terminally. On activation, record the failed primary (reason, round, `last_reviewed_sha`) and
-  substitution in the round table and use the fallback's
-  [reviewer binding](#freeze-kickoff-parameters) for every verdict lookup. If it has no matching
-  review, it is pending even when its model matches the primary. Return to the bound decision with
-  the substitute's own status.
-- **Unavailable objector:** In convergence the following rules apply.
+  Verify its **model family uniqueness** against every other active voting seat. Check its model,
+  effort and voting filesystem/hook/MCP boundary before dispatch. Keep verified findings even from an
+  ineligible fallback. Edit-only holds follow [writer assignments](#writer-assignments).
+  Mark the slot `unavailable` and recompute quorum only if no eligible fallback exists or it too
+  fails terminally. On substitution record the failed primary (reason, round, `last_reviewed_sha`)
+  and replacement in the round table. Return to the decision using only the substitute's own
+  [key](#freeze-kickoff-parameters). Without a matching review it is pending even on the same model.
+- **Unavailable objector:** [Review-only runs](#review-only-run) have their own rule. In convergence,
+  resolve fallback first. Use the phase of that slot's loss, even on resume or another seat's rebuttal.
   An unavailable slot after fallback retains an unwithdrawn `REQUEST_CHANGES` on the same frozen premise.
   With quorum, decide only through [standalone convergence](#standalone-convergence)
   or the [Actuating panel](#actuating-panel). Without quorum, an unavailable objector overrides
@@ -520,14 +526,9 @@ Classify failures per [transports](references/transports.md#failure-classificati
   rebuttal and rebuttal inspection recovery only. An [Actuating panel](#actuating-panel) covers only
   rebuttal (including rebuttal inspection recovery): losing cross-family quorum during pre-rebuttal
   initial inspection recovery, before the panel decides the finding, halts as
-  `HALTED (insufficient quorum)`, preserving findings and resume step. Review-only runs never report
-  `STOPPED (oscillation / policy-split)`. They require at least two active seats across at least two
-  distinct active model families. Without that quorum, report `HALTED (insufficient quorum)`. With it,
-  report `REVIEWED (read-only)` once all active inspections are unheld. In either outcome, disclose
-  retained verdicts, findings, and unavailable seats.
-- **Degraded quorum:** with `>= 2` active seats across `>= 2` distinct model families, record
-  `(seat, reason, round, last_reviewed_sha)`, disclose the degradation immediately, and continue
-  under the convergence rule. Single-seat or single-family review is never Consilium convergence.
+  `HALTED (insufficient quorum)`, preserving findings and resume step.
+- **Degraded quorum:** record `(seat, reason, round, last_reviewed_sha)` and disclose the loss
+  immediately. With surviving cross-family quorum, continue under the selected campaign's rules.
 
 ## Stopping conditions
 

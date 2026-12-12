@@ -153,9 +153,30 @@ class ConsiliumReviewModeTests(unittest.TestCase):
     def test_commit_log_is_part_of_both_assignments_even_for_an_empty_diff(self) -> None:
         scope = normalize(bullet(section(read(REVIEW_RUBRIC), "## Scope, Goal Alignment, and Repository Rules"), "Review Scope:"))
         self.assertIn("In both scopes inspect the commit log for `base_sha..C`, even for an empty diff", scope)
+        self.assertIn("The log is empty when `base_sha == C`", scope)
         freeze = normalize(section(read(REVIEW_MODE), "## Freezing the common premise"))
         self.assertIn("require commit-log inspection in both scopes, including under overrides", freeze)
         self.assertIn("including the commit log", normalize(section(read(REVIEW_MODE), "## Complete inspection")))
+
+    def test_history_only_findings_have_a_truthful_location_even_without_source_lines(self) -> None:
+        rubric = read(REVIEW_RUBRIC)
+        schema = normalize(section(rubric, "## Output Schema"))
+        self.assertIn(
+            '"code_location": { "absolute_file_path": "<file path>", '
+            '"line_range": {"start": <int>, "end": <int>} } | null,',
+            schema,
+        )
+        self.assertIn(
+            "Use the exact implicated file and line range whenever one exists. "
+            "Only when none exists, set `code_location` to `null` and locate the evidence in `body`.",
+            schema,
+        )
+        self.assertIn("commit SHA and affected field or parent relation", schema)
+        self.assertIn("without disclosing private content", schema)
+        self.assertIn("the command or observation and exact subject", schema)
+        self.assertNotIn("Anchor `code_location` on the diff", rubric)
+        override = normalize(bullet(section(read(REVIEW_MODE), "## Review guidance and overrides"), "Caller override:"))
+        self.assertIn("findings without a source line", override)
 
     def test_edit_assignment_retains_resolved_defects_outside_the_vote(self) -> None:
         guidance = section(read(REVIEW_MODE), "## Review guidance and overrides")
@@ -354,7 +375,7 @@ class ConsiliumReviewModeTests(unittest.TestCase):
         self.assertIn("Review assignments are read-only.", normalize(section(skill, "## Actuating panel")))
         self.assertIn("in parallel read-only", normalize(section(skill, "## Review-only run")))
 
-    def test_validation_changes_require_rechecking_and_successor_votes_match_the_reported_tree(self) -> None:
+    def test_validation_changes_require_rechecking_and_successor_votes_require_new_history(self) -> None:
         shared = section(read(SKILL_MD), "## Shared loop rules")
         commit = normalize(bullet(shared, "Commit path"))
         before_validation, validation = commit.split("2. Run required validation.", 1)
@@ -367,27 +388,23 @@ class ConsiliumReviewModeTests(unittest.TestCase):
             validation,
         )
         self.assertIn("Commit only a tree covered by passing validation.", validation)
-        eligibility = (
-            "For standalone convergence, freeze the successor premise before assigning any author verdict. "
-            "A report qualifies only if unheld, from the same reviewer binding, and backed by complete "
-            "inspection of the exact committed tree in scope. All other frozen inputs must match exactly, "
-            "including guidance, required proof, validation evidence and observation. "
-            "Allow only the inspected edit and its new commit SHA to differ."
-        )
-        case_a = "If it qualifies with zero remaining blockers, initialize `approved_on_head = {author}`."
-        case_b = (
-            "If it qualifies with open blockers, initialize `approved_on_head = {}` and record "
-            "`REQUEST_CHANGES` for `author` on `C+1` without another review."
-        )
-        case_c = (
-            "Otherwise, including any unproved match or changed return tree, initialize "
-            "`approved_on_head = {}`, record no verdict for `author`, and keep `author` pending for review on `C+1`."
-        )
-        self.assertIn(" ".join((eligibility, case_a, case_b, case_c)), successor)
-        self.assertNotIn(
-            "Otherwise start with no approvals and keep the author pending for review on `C+1`",
+        self.assertIn("Keep `base_sha` fixed. Freeze `C+1` with every seat pending, including its author.", successor)
+        self.assertNotIn("approved_on_head = {author}", successor)
+        self.assertNotIn("without another review", successor)
+        self.assertIn("only through a normally due voting pass on the new key, including an untouched writer return", successor)
+        self.assertIn(
+            "Reuse only that binding's unheld, complete observations of the exact returned tree and "
+            "prior history if the committed tree and all other inputs match, including scope, guidance, "
+            "required proof, validation evidence and observation.",
             successor,
         )
+        self.assertIn(
+            "The deciding session must inspect the new log entry together with the affected source "
+            "and reassess the whole successor before crediting either `APPROVE` or `REQUEST_CHANGES`.",
+            successor,
+        )
+        self.assertIn("Supply matching bytes within the read boundary or reread the source", successor)
+        self.assertIn("A precommit report alone supplies neither vote", successor)
 
         guidance = section(read(REVIEW_MODE), "## Review guidance and overrides")
         edit_passes = normalize(bullet(guidance, "Standalone edit passes:"))
@@ -750,10 +767,10 @@ class ConsiliumReviewModeTests(unittest.TestCase):
         )
         self.assertIn(
             "no verified `BLOCKING` finding is open (including one from a seat that later dropped or "
-            "an ineligible fallback), and no unwithdrawn objection stands on `C` under the "
-            "[unavailable-objector rule](#availability-and-degraded-quorum).",
+            "an ineligible fallback), and the selected campaign's decision permits convergence.",
             seats,
         )
+        self.assertIn("Use the phase of that slot's loss, even on resume", rule)
         decision = normalize(section(skill, "## Standalone convergence"))
         self.assertIn(
             "With quorum, an unreplaced objection counts in every phase, including resume. "
@@ -775,9 +792,14 @@ class ConsiliumReviewModeTests(unittest.TestCase):
         panel_body = section(skill, "## Actuating panel")
         panel = normalize(panel_body)
         self.assertIn(
-            "An [unavailable objector](#availability-and-degraded-quorum) during rebuttal (including "
-            "rebuttal inspection recovery) sets the review status to unresolved after rebuttal before "
-            "considering active votes. Open liabilities of either severity still take precedence.",
+            "Only loss during that objector's rebuttal (including rebuttal inspection recovery) "
+            "sets the review status to unresolved after rebuttal before considering active votes. "
+            "Open liabilities of either severity still take precedence.",
+            panel,
+        )
+        self.assertIn(
+            "A pre-rebuttal loss preserves the held or complete objection for rejoin without vetoing "
+            "degraded convergence. All configured assessments remain required.",
             panel,
         )
         self.assertNotIn(
@@ -818,19 +840,14 @@ class ConsiliumReviewModeTests(unittest.TestCase):
         skill = read(SKILL_MD)
         availability = section(skill, "## Availability and degraded quorum")
         rule = normalize(bullet(availability, "Unavailable objector:"))
-        review_only = rule.split("Review-only runs ", 1)[1]
+        self.assertIn("[Review-only runs](#review-only-run)", rule)
+        review_only = normalize(section(skill, "## Review-only run"))
         self.assertIn("never report `STOPPED (oscillation / policy-split)`", review_only)
-        self.assertIn(
-            "They require at least two active seats across at least two distinct active model families. "
-            "Without that quorum, report `HALTED (insufficient quorum)`. With it, report "
-            "`REVIEWED (read-only)` once all active inspections are unheld.",
-            review_only,
-        )
-        self.assertIn("In either outcome, disclose retained verdicts, findings, and unavailable seats.", review_only)
-        review_only_section = normalize(section(skill, "## Review-only run"))
+        self.assertIn("Without cross-family quorum, report `HALTED (insufficient quorum)`.", review_only)
+        self.assertIn("Always disclose retained verdicts, findings, and unavailable seats.", review_only)
         self.assertIn(
             "Completion requires surviving cross-family quorum and unheld complete inspections for all active seats.",
-            review_only_section,
+            review_only,
         )
         standalone = normalize(bullet(
             section(read(REVIEW_MODE), "## Complete inspection"),
@@ -858,13 +875,22 @@ class ConsiliumReviewModeTests(unittest.TestCase):
         )
         review_only = normalize(section(skill, "## Review-only run"))
         self.assertIn("start with `approved_on_head = {}`", review_only)
-        self.assertIn(
-            "dispatch all `active_seats` lacking an unheld current-key verdict with matching "
-            "complete-inspection evidence on the frozen scope in parallel read-only "
-            "(never skipping an author on author-implied credit alone)",
-            review_only,
-        )
+        self.assertIn("Author-implied credit alone leaves a review missing", review_only)
         self.assertNotIn("dispatch `pending_seats` in parallel read-only", review_only)
+
+    def test_review_only_resume_finishes_due_work_without_restarting_held_reviews(self) -> None:
+        body = section(read(SKILL_MD), "## Review-only run")
+        self.assertIn("On resume settle outstanding attempts first", normalize(body))
+        self.assertIn("For each active key", body)
+        self.assertNotIn("lacking an unheld current-key verdict", normalize(body))
+        rows = [[cell.strip() for cell in line.strip("|").split("|")]
+                for line in body.splitlines() if line.startswith("|")][2:]
+        self.assertCountEqual(rows, [
+            ["Missing", "Initial review"],
+            ["Held, recovery due", "Same-key follow-up only"],
+            ["Held, recovery exhausted", "No dispatch"],
+            ["Unheld approval or objection", "Reuse without dispatch"],
+        ])
 
     def test_parallel_rebuttal_budget_follows_the_verdict_key(self) -> None:
         parallel = normalize(section(read(SKILL_MD), "## Mode 1: `parallel` (default)"))
@@ -934,15 +960,16 @@ class ConsiliumReviewModeTests(unittest.TestCase):
         )
 
     # R9-3: ballots omit the review guidance bytes, so a caller's severity tolerance rides the premise.
-    def test_caller_severity_tolerances_reach_finding_cross_reviewers(self) -> None:
+    def test_caller_tolerances_reach_direct_assessments_and_ballots_before_they_count(self) -> None:
+        freezing = normalize(section(read(REVIEW_MODE), "## Freezing the common premise"))
         self.assertIn(
-            "A caller-defined goal-level severity criterion or tolerance (for example, "
-            '"regressions below 5% are advisory") must therefore be stated in the frozen premise\'s '
-            "acceptance criteria, or carried with the ballot's counterevidence, rather than only in "
-            "replacement guidance or appended focus, so fresh finding cross-reviewers apply the same "
-            "blocking threshold.",
-            normalize(section(read(REVIEW_MODE), "## Freezing the common premise")),
+            "Freeze every caller-defined goal-level severity criterion or tolerance in the acceptance "
+            "criteria before any assignment.",
+            freezing,
         )
+        self.assertIn("Independent findings can count as assessments before any ballot", freezing)
+        self.assertIn("A changed threshold invalidates dependent assessments as well as votes", freezing)
+        self.assertNotIn("or carried with the ballot's counterevidence", freezing)
 
     # F4 / R4-3: no native diff-review transport inside Consilium.
     def test_transports_forbid_native_diff_review(self) -> None:
