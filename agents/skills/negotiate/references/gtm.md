@@ -17,25 +17,40 @@ for sign-off. “Where did that week go?” If approval consumed six days and th
 product only speeds matching, narrow the value claim or disqualify the deal.
 Use the customer's baseline. Distinguish time saved from cash they can recover.
 
-A useful next step buys information for both sides. Offer to demonstrate the
-difficult case on an agreed sample, with permission, if the result would
-change the decision. If there is no costly problem or reason to change,
-release the prospect from the process.
+Find out what the current arrangement protects and who would do the work
+of switching. “What would you miss if the spreadsheet went away?” If the
+answer is the ability to catch an exception, offer to test whether the new
+process catches it on an agreed sample, with permission. Say where the
+current approach works better. If there's no costly problem or reason to
+change, let the buyer go.
 
 ## Buying group and stalled deals
 
 Trace the decision from a champion's support to money, required reviews,
 signature and adoption. Follow actual authority and objections over titles.
-Give the champion a case they can defend internally, including the cost of
-change, downside, evidence still missing and the specific decision sought.
-Ask who would make the strongest case for keeping things as they are.
+Give the champion a comparison they can use for the specific decision at
+hand. Include the real alternative, cost of change, downside and missing
+evidence. Make the sources and assumptions easy to check. Share only what's
+cleared for that audience. Distinguish another customer's result from a
+forecast for this buyer. Offer to rehearse the strongest internal objection.
+“Why pay you when our own team could do this?”
 
 When a deal goes quiet, compare the most recent buyer action with what was
 supposed to happen. Lost priority, lost influence and an unresolved objection
 require different responses. Offer a useful way to pause, close or redirect.
-Seek a consented introduction if ownership changed. Respect communication
-boundaries. A reply, booked meeting or seller-sent proposal alone adds little
-evidence of purchase intent.
+A reply, booked meeting or seller-sent proposal alone adds little evidence
+of purchase intent.
+
+Honor each part of a reply at its stated scope. A buyer can request a price,
+decline a call and name a successor without inviting contact. Seek a consented
+introduction if ownership changed. If asked to leave someone off an email,
+keep them off without making a broader promise of confidentiality.
+
+Before reopening a lost deal, check the buyer's own reason for declining.
+What changed that could address it? If migration would still erase required
+audit history, a new office opening gives you no reason to pitch it again.
+Distinguish the renewal date from the decision and notice deadlines. Honor
+any limits on when or whether to get back in touch.
 
 ## Pricing, procurement and competitive bids
 
@@ -43,6 +58,12 @@ evidence of purchase intent.
 what else must happen to sign? Check the comparator's scope, units, term,
 service, implementation and exit costs before matching. A procurement target
 can coexist with an unresolved business objection.
+
+When billing units differ, price the same representative workload both ways.
+At $8 per attempt, 125 attempts to complete 100 claims cost as much as $10
+per completed claim. Who counts retries and who pays for errors? If volume
+varies, compare a peak month too. A different unit, included allowance or
+spending cap can change who bears the risk.
 
 At $120,000 for a year, 25% off means $90,000, a $30,000 difference.
 
@@ -66,10 +87,20 @@ that protects that event. Separate deliverables, client inputs, acceptance,
 staffing and exclusions. If a request is already owed, fix delivery. If it is
 new, offer a swap, a date change or a priced addition the parties can approve.
 
-Before granting a free pilot, ask which disputed claim it can settle, who can
-supply the inputs and who will decide afterward. Agree on baseline, meaningful
-threshold, effort cap and decision date. For example, compare review time on
-comparable cases while holding error rates within the buyer's tolerance.
+Before proposing a pilot, work back from the buyer's decision. Use the
+smallest calculation, comparison or sample that could settle it. Skip the
+pilot if no plausible result would change the decision.
+
+If a $60,000 fee must pay for itself entirely through lower contractor bills
+at $150 an hour, the buyer needs to cut 400 billable hours. With ten weeks
+left after a pilot, that's 40 hours a week. A firm limit of 20 hours a week
+rules out payback by the deadline. If 20 is a historical average, check the
+upcoming workload and which hours could actually come off the invoice.
+
+If a pilot could settle a disputed claim, identify who can supply the inputs
+and who will decide afterward. Agree on a baseline, meaningful threshold,
+effort cap and decision date. For example, compare review time on similar
+cases while holding error rates within the buyer's tolerance.
 Specify what happens on failure or inconclusive evidence. A successful test
 may justify a buying decision without obliging a purchase.
 
@@ -79,7 +110,8 @@ Compare promised value with actual usage and outcomes. Separate unused capacity,
 poor onboarding, a missed obligation and a changed budget. If a client bought
 100 seats and uses 40, find out who needs the rest and what prevents use.
 A smaller renewal can be better for both sides than discounting 60 idle seats.
-A proposed expansion needs its own evidence of demand.
+If usage is disputed, reconcile it and protect continuity of service. Correct
+errors unconditionally. Expansion needs its own evidence of demand.
 
 Carry promises and unresolved conditions into delivery. Verify the people
 responsible have capacity and agree to the measures, timing and recovery plan.

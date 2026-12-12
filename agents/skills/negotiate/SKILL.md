@@ -14,10 +14,11 @@ What can the other person's answer change, and who gets to decide? Make it
 easy to correct a mistaken assumption. Seek a workable agreement where one
 is needed. A legitimate decision can leave people in disagreement.
 
-Choose by the issue. For an ordinary salary negotiation, work here.
+Choose by the issue. For ordinary salary negotiations, personal purchases
+and home lease renewals, work here.
 
-- For a sales, buying, renewal or channel decision, use
-  [go-to-market negotiations](references/gtm.md).
+- For business decisions about sales, purchasing, renewals or channel
+  partnerships, use [go-to-market negotiations](references/gtm.md).
 - For communicating a hard decision, delegating responsibility, handling
   dissent or escalating risk, use [leadership](references/leadership.md).
 
