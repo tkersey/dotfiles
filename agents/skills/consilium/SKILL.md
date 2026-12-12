@@ -12,10 +12,8 @@ description: >-
 
 # Consilium
 
-Orchestrate independent cross-family review of a branch, PR, or standalone Git-backed document so
-distinct model families audit the same validated commit SHA before publication or merge. The invoking
-host orchestrates and may either hold one voting seat or act as a **non-voting orchestrator**
-dispatching every voting seat externally through its native CLI (`claude`, `codex`, `agy`).
+The host orchestrates independent cross-family review of one validated commit. It may hold one
+voting seat or dispatch all seats externally through their native CLIs (`claude`, `codex`, `agy`).
 
 ## Invocation and authority
 
@@ -23,9 +21,7 @@ dispatching every voting seat externally through its native CLI (`claude`, `code
   `/consilium` or via an explicitly user-selected caller option invoking
   [review mode](references/review-mode.md) (such as `$actuating ... with consilium` in
   [Actuating closeout](../actuating/review-closeout.md#consilium-review)), never as an implicit default
-  hard-wired by another workflow or skill. Discussion alone does not activate it. Multi-model `xhigh`
-  runs are expensive; shared frontmatter carries only `name` and `description`, so this relies on host
-  explicit-only conventions (plus `agents/openai.yaml` where supported).
+  hard-wired by another workflow or skill. Discussion alone does not activate it.
 - **Edit authority:** edit passes need a request that grants edits ("converge", "fix findings");
   anything else is a [review-only run](#review-only-run).
 - **Local mutations:** the parent orchestrator alone owns the isolated worktree's lifecycle,
@@ -35,13 +31,10 @@ dispatching every voting seat externally through its native CLI (`claude`, `code
   outside every granted directory, and enforce each transport's documented read boundary —
   `:minimal` allowlist on Codex, `read_file` allowlist on `agy`, and `--restricted` native tools
   plus `denyRead` deny-list on Claude's `$cc`-style read-only Git Bash envelope).
-- **Publication:** [Ship](../ship/SKILL.md) (resolved through the host, or its host-selected alias
-  when `ship` is reserved) is the sole owner of pushes, PR creation/updates, managed proof blocks,
-  assignment, and live readback. Reviewing a named PR grants no push or PR-update authority:
-  commits stay local unless publication was explicitly requested. For non-PR repositories such as
-  GitHub gists, Ship has no route and Consilium never pushes: keep commits local and report the
-  validated SHA and worktree path so the user can publish separately. Never merge; landing needs
-  explicit merge intent via `$land`.
+- **Publication:** Only [Ship](../ship/SKILL.md) or its host-selected alias owns pushes, PR creation
+  and updates, managed proof, assignment and live readback. Naming a PR grants no publication authority.
+  Keep commits local unless publication is explicit, and always for non-PR repos such as gists.
+  Never merge. Landing needs explicit merge intent via `$land`.
 - **Credit boundary:** convergence is cross-family evidence. Only an Actuating closeout explicitly
   bound to Consilium can use that campaign's convergence to discharge its review obligation.
   Standalone runs and standard Actuating campaigns have separate credit. Never mint or transfer
@@ -130,17 +123,12 @@ otherwise keep its findings and leave the vote pending.
 
 ## Isolated workspace and logs
 
-- Always work in a clean **isolated `git worktree`** (critical for repos symlinked into `$HOME`;
-  keeps the primary working tree untouched).
-- If the target branch is checked out elsewhere (`git worktree list`), use a detached worktree at
-  `head_sha` and never move that branch ref out from under the other worktree: report the commit
-  SHA and worktree path for local inspection (including non-PR repositories), or have Ship publish
-  a PR branch by explicit refspec `<head_sha>:refs/heads/<branch>`.
-- Keep prompts, settings, raw outputs, and stderr logs in a private scratch directory **outside**
-  the worktree. Never commit or publish secrets, tokens, raw transcripts, or private reasoning
-  payloads.
-- Remove the worktree only once its commits are published and read back by Ship or sit on a
-  preserved ref; otherwise keep it and report path and SHA.
+- Use a clean **isolated `git worktree`**. If `git worktree list` shows the target branch elsewhere,
+  detach at `head_sha`. Never move the other worktree's branch. For authorized publication have
+  Ship push `<head_sha>:refs/heads/<branch>`.
+- Keep prompts, settings, raw outputs and stderr private outside the worktree. Never commit or
+  publish secrets, tokens, raw transcripts or private reasoning.
+- Keep the worktree and report path and SHA until Ship verifies publication or a ref preserves the commits.
 
 ## Seats, state, and convergence
 
@@ -429,21 +417,32 @@ complete inspections for all active seats. A completed round **always** ends as
 `REVIEWED (read-only)` even on unanimous approval; it never reports `CONVERGED` and never launches
 rebuttals or edits.
 
+## Standalone convergence
+
+After each admitted round or pass, including recovery, check all findings against code and contracts.
+Apply availability and quorum rules, then use the first matching row with all verified blockers
+and only active current-key votes. Refuting a blocker neither withdraws an objection nor restores
+a spent rebuttal. Recovery completes the same review or reply.
+
+| Current evidence | Parallel | Serial |
+| --- | --- | --- |
+| Verified blocker open | Select writer | Select writer |
+| Held vote or reply | Recover same key | Recover same key |
+| Missing verdict | Step 2 | Next missing seat |
+| Unresolved after rebuttal | `STOPPED (oscillation / policy-split)` | Inapplicable |
+| Outstanding objection | Step 5 | `STOPPED (oscillation / policy-split)` |
+| All active seats approved | Converge | Converge |
+
 ## Mode 1: `parallel` (default)
 
-Parallel read-only review, then a single rotating writer. An [Actuating panel](#actuating-panel)
-enters steps 1–3 only when its decision selects collection, then returns to that decision. Steps
-4–7 govern standalone runs.
+An [Actuating panel](#actuating-panel) uses only steps 1–3 for collection, then returns to its decision.
 
 1. **Admit `C`.** Run the admission check; required validation must pass on exact `C`, else stop as
    `HALTED (validation-failed)` before any dispatch.
-2. **Review.** Dispatch pending seats missing a current-key verdict in parallel and read-only. A
-   host seat audits under the same standard.
-3. **Admit the round.** Once all attempts finish, rerun the admission check and validate each
-   returned verdict before tallying.
-4. **Tally.** Add each `APPROVE` not held for inspection to `approved_on_head`. Check every
-   `BLOCKING` finding against the actual code and contracts, separating verified defects from false
-   positives and policy preferences. Stop if converged.
+2. **Review.** Dispatch only missing current-key reviews in parallel, read-only, including the host seat.
+3. **Admit the round.** Wait for all attempts, rerun admission and validate every verdict.
+4. **Tally.** Add each `APPROVE` not held for inspection to `approved_on_head` once per key. Apply
+   [standalone convergence](#standalone-convergence). Select writers in step 6.
 5. **Rebut.** Never silently overrule an objecting seat. If no verified blocker remains but a seat
    still holds `REQUEST_CHANGES`, send it (once unheld) at most one evidence-backed rebuttal query
    per verdict key. Check findings from every reply, including held replies and inspection follow-ups,
@@ -459,7 +458,8 @@ enters steps 1–3 only when its decision selects collection, then returns to th
    [eligible writer assignments](#writer-assignments), preferring a reviewer other than `C`'s
    author. Give the **single writer** the explicit in-scope edit grant and its assigned blockers on
    `C`, and label any contested items. Use the same rule to stop when no assignment is executable.
-7. **Commit.** For a clean writer return, apply the declined-edit rule and go directly to step 6.
+7. **Commit.** For a clean writer return, apply the declined-edit rule, preserve prior votes and
+   return to step 4.
    For edits, take the commit path: loop to step 1 on `C+1` only when it commits an in-scope change;
    if it discards every edit back to clean `C`, credit no approval and treat the return as clean.
 
@@ -468,8 +468,8 @@ enters steps 1–3 only when its decision selects collection, then returns to th
 For standalone convergence, one seat at a time reviews and may edit directly. An
 [Actuating panel](#actuating-panel) serializes the read-only review step instead.
 1. **Admit `C`** as in `parallel` step 1.
-2. **Pick `S`.** With an open blocker, the declined-edit rule picks the writer. Otherwise stop if
-   converged or pick the next active seat missing a current-key verdict, round-robin.
+2. **Pick `S`.** Apply [standalone convergence](#standalone-convergence). Select writers under
+   the declined-edit rule and missing seats round-robin. Return here after each unchanged pass.
 3. **Dispatch `S`.** Grant worktree-confined write access and the
    [explicit in-scope edit grant](references/review-mode.md#review-guidance-and-overrides) with a
    verified edit boundary. Include prior round summaries, open blockers and flagged tradeoffs. The

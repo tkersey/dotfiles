@@ -193,8 +193,9 @@ observations, compatibility, effects, and resource constraints:
   - Keep `body` concise—typically **one paragraph** without mid-prose line breaks, written in a clear,
     matter-of-fact tone immediately graspable without close reading (no flattery such as "Great job..." or
     "Thanks for...", no accusation, no exaggerated severity, and no redundant location narration).
-  - Explicitly state triggering scenarios, environments, or inputs, immediately indicating when severity
-    depends on them, along with the violated obligation or failed premise and decisive evidence.
+  - Give the relevant scenario, environment or inputs, any effect on severity, and decisive evidence.
+    For a defect, identify the violated obligation or failed premise. For advice, explain the concrete
+    benefit without implying a violation.
   - Keep `line_range` as short as possible (`≤ 5–10` lines) pinpointing the exact subrange, and keep any
     code snippet `≤ 3` lines.
   - Use `` ```suggestion `` blocks **only** for minimal concrete replacement code with no commentary
@@ -218,7 +219,7 @@ include any surrounding prose:
         "absolute_file_path": "<file path>",
         "line_range": {"start": <int>, "end": <int>}
       },
-      "body": "<valid Markdown explaining why this is a defect or non-blocking note, required scenario/inputs, violated obligation or failed premise, any repository rule citation, and decisive evidence>"
+      "body": "<valid Markdown with scenario/inputs, violated obligation or failed premise for defects, concrete benefit for advice, applicable repository rule citation and decisive evidence>"
     }
   ],
   "verdict": "APPROVE" | "REQUEST_CHANGES",

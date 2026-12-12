@@ -168,6 +168,15 @@ class ConsiliumReviewModeTests(unittest.TestCase):
         for leaked in ("Actuating", "Review Fold", "Codex", "overall_correctness"):
             self.assertNotIn(leaked, text, f"caller-specific term leaked into rubric: {leaked}")
 
+    def test_finding_body_evidence_depends_on_the_claim(self) -> None:
+        rubric = read(REVIEW_RUBRIC)
+        severity = section(rubric, "## Severity, Priority, Verdict, and Comment Discipline")
+        comments = normalize(bullet(severity, "Inline Comment Craft:"))
+        self.assertIn("For a defect, identify the violated obligation or failed premise.", comments)
+        self.assertIn("For advice, explain the concrete benefit without implying a violation.", comments)
+        (body,) = [line for line in section(rubric, "## Output Schema").splitlines() if '"body":' in line]
+        self.assertIn("violated obligation or failed premise for defects, concrete benefit for advice", body)
+
     def test_review_mode_binds_defaults_overrides_and_freezing(self) -> None:
         normalized = normalize(read(REVIEW_MODE))
         for marker in (
@@ -433,6 +442,39 @@ class ConsiliumReviewModeTests(unittest.TestCase):
         )
         self.assertIn("Apply declines only to the same unresolved blocker and reviewer binding.", decision)
 
+    def test_standalone_convergence_after_rechecking_findings(self) -> None:
+        skill = read(SKILL_MD)
+        decision = section(skill, "## Standalone convergence")
+        self.assertIn("first matching row", decision)
+        self.assertIn("Refuting a blocker neither withdraws an objection nor restores a spent rebuttal.",
+                      normalize(decision))
+        rows = [
+            [cell.strip() for cell in line.strip("|").split("|")]
+            for line in decision.splitlines() if line.startswith("|")
+        ]
+        self.assertEqual(rows[0][1:], ["Parallel", "Serial"])
+        repair = "Select writer"
+        recover = "Recover same key"
+        split = "`STOPPED (oscillation / policy-split)`"
+        blocker, held, missing = "Verified blocker open", "Held vote or reply", "Missing verdict"
+        spent, objection = "Unresolved after rebuttal", "Outstanding objection"
+        for facts, actions in (
+            ({blocker, held, missing, objection}, [repair, repair]),
+            ({blocker, "All active seats approved"}, [repair, repair]),
+            ({held, objection}, [recover, recover]),
+            ({held, missing, spent, objection}, [recover, recover]),
+            ({missing, objection}, ["Step 2", "Next missing seat"]),
+            ({spent, objection}, [split, "Inapplicable"]),
+            ({objection}, ["Step 5", split]),
+            ({"All active seats approved"}, ["Converge", "Converge"]),
+        ):
+            with self.subTest(facts=facts):
+                self.assertEqual(next((row[1:] for row in rows[2:] if row[0] in facts), None), actions)
+        parallel = normalize(section(skill, "## Mode 1: `parallel` (default)"))
+        serial = normalize(section(skill, "## Mode 2: `serial` (opt-in)"))
+        self.assertIn("[standalone convergence](#standalone-convergence)", parallel.split("5. **Rebut.**")[0])
+        self.assertIn("[standalone convergence](#standalone-convergence)", serial.split("3. **Dispatch")[0])
+
     def test_review_mode_and_rubric_support_the_inspection_hold(self) -> None:
         review_mode = read(REVIEW_MODE)
         body = section(review_mode, "## Complete inspection")
@@ -530,9 +572,10 @@ class ConsiliumReviewModeTests(unittest.TestCase):
         parallel = normalize(section(skill, "## Mode 1: `parallel` (default)"))
         commit_step = parallel.split("7. **Commit.**", 1)[1]
         self.assertIn(
-            "For a clean writer return, apply the declined-edit rule and go directly to step 6.",
+            "For a clean writer return, apply the declined-edit rule, preserve prior votes and return to step 4.",
             commit_step,
         )
+        self.assertNotIn("go directly to step 6", commit_step)
         self.assertIn(
             "For edits, take the commit path: loop to step 1 on `C+1` only when it commits an "
             "in-scope change; if it discards every edit back to clean `C`, credit no approval and "
