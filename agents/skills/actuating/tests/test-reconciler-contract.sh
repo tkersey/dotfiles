@@ -25,10 +25,10 @@ const json = p => JSON.parse(text(p));
 const c = json('references/review-contract.json');
 const d = json('references/decision-contract.json').skill_decision_contract;
 const names = ['standard','soundness-skeptic','footgun-finder','invariant-ace','complexity-mitigator','fresh-eyes'];
-assert.equal(c.schema, 'actuating-review-contract/v24');
-assert.equal(c.contract_id, 'actuating-review-contract-v42');
+assert.equal(c.schema, 'actuating-review-contract/v25');
+assert.equal(c.contract_id, 'actuating-review-contract-v43');
 assert.equal(d.contract_version, 'SKDC-v1');
-assert.equal(d.skill.source_fingerprint, 'actuating-construction-core-v64');
+assert.equal(d.skill.source_fingerprint, 'actuating-construction-core-v65');
 const closeout = c.closeout_review;
 assert.equal(closeout.default_policy, 'standard');
 assert.equal(closeout.consilium.explicit_selection, 'review-closeout with consilium');
@@ -168,9 +168,14 @@ assert.equal(c.review_scheduling.modes['parallel-reviews'].non_cancelling, true)
 assert.equal(c.review_scheduling.modes['parallel-reviews'].all_launched_semantic_outcomes_before_cut_unless_superseded, true);
 assert.equal(c.review_scheduling.modes['serial-reviews'].continue_remaining_initial_requests_unless_superseded, true);
 assert.equal(c.review_scheduling.modes['serial-reviews'].post_invalidation_requests_are_evidence_only, true);
+assert.equal(c.candidate_lifecycle.review_entry_and_confirmation_require, 'reviewable');
+assert.equal(c.candidate_lifecycle.invalidated_initial_work, 'continue-for-evidence-only-unless-superseded');
 assert.deepEqual(c.standard_convergence, {
   scope:'changeset',
   required_consecutive_clean_attempts:5, initial_standard_counts:true,
+  clean_requires_credit_and_no_findings_including_supplements:true,
+  pending_adjudication_preserves_streak_unless_invalidated:true,
+  credited_refuted_findings_reset_streak_only:true,
   later_attempts_serial:true, findings_reset_streak:true,
   selected_execution_mode_required:true,distinct_contexts_required:true
 });

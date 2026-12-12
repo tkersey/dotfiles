@@ -90,16 +90,24 @@ premise, transfer it to callers, or reject required-valid behavior to avoid it.
 
 Prefer constructions that make required relationships consequences of permitted
 operations over ones that repeatedly ask callers to reconstruct them. When a
-stable obligation repeatedly consumes independent interpretation or verification,
-consider realizing its deciding relationship at the existing authoritative
-boundary so subsequent admissible uses inherit the guarantee. Compare with a
-sufficient local correction; account for construction and maintenance costs,
-required-valid behavior, and residual proof. Retire an independent decision
-only when its required consequence follows from the established construction.
-Do not generalize merely to accumulate a reusable artifact or transfer
-exact-subject verification or review credit. When the
-relationship composes judgments, derive what each required condition can decide
-from admitted evidence and its actual applicability, identity, and lifetime
+stable obligation repeatedly needs interpretation or verification, consider
+enforcing it at the existing owner so subsequent uses inherit it. Retire a
+decision only when its consequence follows from that construction. Compare
+with an adequate local correction, including construction and maintenance cost,
+required-valid behavior and residual proof. Reuse alone does not justify generalization.
+
+When a failure escapes an earlier repair or check, choose the successor from
+the reason it escaped. Did a permitted path bypass the owner, did the owner
+conflate cases, did generation miss their combination, or did the observer lose
+the difference? Repair each demonstrated gap where it arises. If coverage
+remains uncertain, use a source-permitted variation beyond the report where
+one exists. Vary the deciding premise against a nearby valid case. Show why
+the same change handles both and preserves earlier guarantees. Reuse decisive
+native evidence. A replay alone establishes only the example, and no argument
+transfers exact-subject verification or review credit.
+
+When the relationship composes judgments, derive what each required condition
+can decide from admitted evidence and its actual applicability, identity, and lifetime
 dependencies. Distinguish prerequisites for using that evidence from other
 conditions required for the enclosing result. Make the relationship explicit in
 the native code: preserve independently decidable conditions and combine them
@@ -330,7 +338,11 @@ with no trace-dependent law, such as a string helper or an in-memory deque insid
 a daemon, keeps its ordinary tests, with property tests for its sequence laws, and
 runs in the simulator as real code; an in-memory module with one, such as an index
 or cache that must agree with its source across restarts or interleaved writers,
-has that law checked there. Seams the simulator
+has that law checked there. For a confirmed sequence defect inside stateful
+software, [re-injection](counterexamples.md#re-inject-confirmed-defects) still
+requires the simulator. Its seed can drive the property generator through the
+real module's admitted inputs and check the sequence law there. One run can
+serve both obligations when it satisfies both. Seams the simulator
 needs are part of the construction; a seam outside the authorized path scope is a
 [source-binding](#source-binding) blocker, not license to broaden that scope. The
 simulator drives the real code, so it is not the optional

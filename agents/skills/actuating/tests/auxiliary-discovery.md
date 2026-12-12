@@ -160,13 +160,18 @@ inquiry-adequacy and credit dispositions, report reference, independently admitt
 witness IDs and their evidence references, and measured or unknown costs. The
 audit binds the same subject, its evidence reference, declared scope, observed
 present witnesses, and their established assignment applicability. See the executable
-test inputs for the exact field names. Bind the accepted Goal as part of the
-subject identity: identical program bytes under different requirements are
-different subjects. Every attempt, audit, and episode must retain that identity;
-a later episode candidate can have different bytes under the same task authority.
-The codec assessor emits its accepted Goal digest at assessment time; the summary
-compares that originating digest with the subject's to reject accidental joins of
-identical code assessed under different Goals.
+test inputs for the exact field names. Each attempt and audit must supply its
+own `subject_id`, `subject_sha256` and `goal_sha256` from the originating evidence.
+The episode assessment binds the same Goal and its own final candidate bytes.
+Recover missing bindings from source evidence before importing older records.
+
+Retain original and supplemental reports under `report_ref`. Set `verdict` to
+`findings` if either reports findings, `clean` for a clean result throughout,
+or `unavailable` if no verdict is established. Record independently admitted
+witnesses in `findings`. Refuting every allegation can leave an adequate credited
+inquiry with zero witnesses and a findings verdict. Only an explicit clean verdict
+can contribute to `credited_clean`. Preserve partial discoveries in all cases.
+
 References and matching hashes are caller-supplied bindings, not proof that the
 artifacts were observed or the judgments correct. Resolve that evidence before
 using a summary in an efficacy claim. Keep these inputs in existing evaluation

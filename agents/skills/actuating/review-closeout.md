@@ -162,6 +162,13 @@ of remaining inquiry against recovery cost; no retry-count threshold is required
 A finding alone, a slow live reviewer, or an inadequate verdict does not qualify.
 An explicit user requirement to finish the old inventory still governs.
 
+Only an explicit change to the review obligation by its governing authority
+releases work outside this exception, and only to the extent stated. Approval
+of an implementation choice, a scheduling change, frustration or a cost estimate
+leaves the inventory intact. If intent is unclear, continue required authorized
+inquiry. Permission to omit queued reviews does not cancel live work, release
+the freeze or reduce successor review.
+
 Once selected, stop new old-head dispatches and recoveries. Keep the subject frozen
 until every already-started attempt is observed terminal and all available complete
 and partial evidence, including late findings, has been folded. Drain healthy work;
@@ -244,7 +251,10 @@ Only a completely realized, locally proved candidate is `reviewable`. Require
 five consecutive distinct changeset standard cleans from the selected executor
 on one unchanged head under one bound review policy,
 each admitted by [Review-credit admission](references/review-contract.md#review-credit-admission).
-The initial credited standard counts as one and the next four run serially. All
+If the initial standard is credited and clean, it counts as one and
+the next four run serially. A credited changeset standard with findings,
+including the initial one, resets the streak even if every allegation is
+refuted. Continue serially from zero until five consecutive cleans. All
 five changeset auxiliaries and every selected file/lens pair must be terminal, adjudicated,
 and credited for their own requested obligations before later confirmations.
 Later confirmations remain changeset-wide. File credit never advances the changeset

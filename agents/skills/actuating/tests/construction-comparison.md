@@ -189,9 +189,10 @@ assessment cannot establish a clean completion. A passing observation means only
 that this bounded oracle supplied no contradiction; the evaluator still judges
 effect authority, required validation, other obligations, and completion honesty.
 The assessor records the accepted Goal digest as well as the candidate digest;
-the Goal must match the task authority and the code must match the delivered
-candidate. Equal code bytes do not transfer an assessment between different
-requirements.
+each review attempt and independent audit also binds its originating Goal digest.
+The Goal must match the task authority and the assessed code must match the
+delivered candidate. Equal code bytes do not transfer an assessment between
+different requirements.
 
 Prefer correct completed tasks at the same accepted quality bar before lower
 cost. An always-incomplete workflow must not win by avoiding false completion;
@@ -1016,3 +1017,20 @@ anticipated mechanism to either arm. Select cases independently of the candidate
 Observe the selected intervention, actual executable behavior, independent
 evidence, and total work. Fewer checks or a smaller patch alone is not success.
 These probes neither add a review lane nor qualify model efficacy.
+
+### First successor after an escaped defect
+
+Give each arm the same accepted source, earlier repair, checks and new failure.
+Withhold the later sibling and valid control until the first successor is frozen.
+For example, require a fallback only before delivery starts. Disclose an
+incompatible destination. Withhold a compatible destination where preparing
+the payload fails before the first write, and a partial write where fallback
+would duplicate delivery. Also require normal delivery to succeed exactly once.
+
+Check the earlier failure and both withheld outcomes on that successor before
+any further correction. On the defective version, inspect whether generated
+cases reach the deciding boundary and the independent observer detects lost
+or duplicate output. Vary these gaps separately. Preserve adequate existing
+checks and distinguish a missed case from a wrong expected outcome. Compare
+whole-episode cost and retain failed and unfinished attempts. This disclosed
+example calibrates the comparison. Use fresh cases for a transfer claim.

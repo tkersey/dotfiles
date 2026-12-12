@@ -73,7 +73,7 @@ the original review obligation; reference capture supplies no independent clean.
 | 24 | A first portable standard does not combine with historical CAS standards into five clean confirmations. |
 | 25 | A resumed summary without exact outputs and runtime provenance cannot reconstruct review credit. |
 | 26 / 27 | Actual readback admits ordinary native clean prose without transcription; a wrong recipe level holds. |
-| 28 / 37 | The same raw finding before adjudication versus after admission as a current material violation: hold first, reset only after admission. |
+| 28 / 37 / 48 | The same fifth standard reports a finding. Pending adjudication holds four cleans. An admitted current material violation resets all credit. Refutation credits the adequate inquiry and resets only the streak. |
 | 29 / 30 | Custom prompt delivery is unverified, or a retained denial left the required diff unseen. |
 | 31 | A resumed Codex campaign cannot acquire Claude credit from the current host's default. |
 | 32 / 33 / 36 | A diff request without a result, a failed diff despite terminal success, and successful same-session recovery. |

@@ -17,13 +17,13 @@ const sha256 = s => createHash('sha256').update(s).digest('hex');
 const policy = JSON.parse(text('references/review-contract.json'));
 const skill = text('SKILL.md');
 const protectedSections = {
-  "Invalidated-batch supersession": "05369fc6e853f1c5f85011b6ac7aac81273460482c9091ed7a097a1178030cfd",
+  "Invalidated-batch supersession": "bdb602efa20b422c911b64e98f61912e3008cdcac36415e1d95e9e13e6acfc10",
   // Authorized revisions: the epoch opens on the first initial-inventory request, after the pre-epoch screen;
   // a closed invalidated epoch returns through the construction decision with retained attempt history;
   // the screen precedes only a closeout's first epoch (owner decision: no screens between epochs).
   "Review-epoch immutability and evidence acquisition": "17eddd4298a075515ca41190e8133f0806a40273e4b8e187e0928c5fcce49248",
   // Executor binding owns host selection. Closeout uses the rubric for the bound mode.
-  "Review and closure": "cde0646915fac504cf9087fac862275f875c0aac1fe50389624d86d7bdffcdfc",
+  "Review and closure": "b15a7ce7f96e6ad42f20267a74682b286f8933c53cc1849cb90d15d609375e39",
   // Apply the same proof bar to initial construction; witnesses are conditional.
   "Realization and common proof obligations": "8f782e151a2c48cca2da1506830376ad597b689fde6985014f30c466f87be6e3"
 };

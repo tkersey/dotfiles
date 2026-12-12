@@ -69,6 +69,8 @@ function check(src) {
     'neither repetition nor a preferred design supplies that authority',
     'An observation gap calls for evidence recovery, not an assumed construction defect',
     'recovery can justify continuing the unchanged candidate',
+    'Repair each demonstrated gap where it arises',
+    'Show why the same change handles both and preserves earlier guarantees',
     'No alternatives quota, comparison packet, or new stage is required'
   ]) assert(core.includes(rule),`lost construction-decision boundary: ${rule}`);
   for(const rule of [
@@ -189,6 +191,8 @@ function check(src) {
   const reinjection=normalized(section(counter,'Re-inject confirmed defects'));
   for(const rule of ['Before a head carrying its fix becomes reviewable or is published',
     'A scripted replay of the reported trace is not an extension',
+    'Producing each event kind separately cannot establish that combination',
+    'calibrate the property generator as well as the simulator',
     'Pin a seed, with its trace, that fails on the defective version and passes with the fix',
     "A catch must come from a law or oracle exposing the defect's wrong observation",
     'so re-inject outside an open review epoch',
@@ -263,13 +267,13 @@ function check(src) {
     'invalidated_final_screen_requires_successor_before_epoch',
     'final_screen_unresolved_findings_fold_with_epoch'])
     assert.equal(screenPolicy[key],true,key);
-  assert.equal(policy.contract_id,'actuating-review-contract-v42');
+  assert.equal(policy.contract_id,'actuating-review-contract-v43');
   assert.equal(policy.construction_selection.reasoning_sequence_required,false);
   assert.equal(policy.construction_selection.metanoetic_before_universalist_when_triggered,false);
   assert.equal(policy.universalist_compilation.nomination_result_required,false);
   assert.equal(policy.universalist_compilation.nomination_is_executed_proof,false);
   assert.equal(policy.efficacy.policy_unit_tests_prove_model_efficacy,false);
-  assert.equal(contract.skill.source_fingerprint,'actuating-construction-core-v64');
+  assert.equal(contract.skill.source_fingerprint,'actuating-construction-core-v65');
   const clauses=Object.fromEntries(contract.clauses.map(c=>[c.clause_id,c]));
   assert(clauses['ACT-IMPLEMENT-ENTRY-001'].success_signals.some(s=>s.includes('without a fixed reasoning sequence')));
   const initial=clauses['ACT-IMPLEMENT-ENTRY-001'];
@@ -468,6 +472,8 @@ const mutations=[
   ['construction rules promoted to requirements',swap('construction.md','They are construction means, not source requirements','They are source requirements')],
   ['fix lands before re-injection',swap('counterexamples.md','Before a head carrying its fix becomes reviewable or is published','After a head carrying its fix is published')],
   ['scripted replay accepted',swap('counterexamples.md','A scripted replay of the reported trace is not an extension.','')],
+  ['event inventory substituted for composition',swap('counterexamples.md','Producing each event kind separately cannot establish that combination','Producing each event kind suffices')],
+  ['sequence defect bypasses simulation',swap('counterexamples.md','calibrate the property generator as well as the simulator','use the property generator alone')],
   ['outside scope widened',swap('counterexamples.md','Only a defect whose wrong observation is not behavior of the running software','Any defect the current simulator does not reach')],
   ['second re-injection fallback',append('counterexamples.md','\nOnly the user can waive this control.\n')],
   ['plateau check optional',swap('recurrence.md','includes simulator coverage','optionally includes simulator coverage')],
