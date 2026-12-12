@@ -1,5 +1,6 @@
 """Source-contract checks for Consilium's review mode and default rubric."""
 
+import json
 from itertools import product
 from pathlib import Path
 from types import SimpleNamespace
@@ -131,6 +132,15 @@ def rules(path, heading, **inputs):
     return SimpleNamespace(**{k: v for k, v in inputs.items() if not k.startswith("_")})
 
 
+def frozen(subject="C", requirements="mixed", standard="default", replacement=None,
+           terms="", guidance="rubric", verdict_format="findings"):
+    return rules(REVIEW_MODE, "## Freezing the common premise", subject=subject, requirements=requirements,
+                 default_severity=standard, replacement_severity=replacement, caller_terms=terms,
+                 guidance=guidance, verdict_format=verdict_format, claim_and_evidence="claim",
+                 ballot_format="assessment", construction_assignment="repair", report_format="report",
+                 encode=lambda assignment: json.dumps(assignment, ensure_ascii=False).encode())
+
+
 class ConsiliumReviewModeTests(unittest.TestCase):
     def test_rubric_amalgamates_standard_and_all_five_angles(self) -> None:
         text = read(REVIEW_RUBRIC)
@@ -241,10 +251,7 @@ class ConsiliumReviewModeTests(unittest.TestCase):
             (None, "regulatory failures only"), ("", "below 5% advisory"), ("rubric", "caller prompt")
         ):
             with self.subTest(replacement=replacement, tolerance=tolerance, guidance=guidance):
-                result = rules(REVIEW_MODE, heading, subject="C", requirements="mixed", default_severity=standard,
-                               replacement_severity=replacement, caller_terms=tolerance,
-                               guidance=guidance, verdict_format="findings", claim_and_evidence="claim",
-                               ballot_format="assessment", construction_assignment="repair", report_format="report")
+                result = frozen(standard=standard, replacement=replacement, terms=tolerance, guidance=guidance)
                 basis = ("C", "mixed", replacement or standard, tolerance)
                 self.assertEqual(result.whole_head, (basis, guidance, "findings"))
                 self.assertEqual(result.ballot, (basis, "claim", "assessment"))
@@ -338,16 +345,17 @@ class ConsiliumReviewModeTests(unittest.TestCase):
         verdict_key = kickoff.split("Every whole-head voting pass prompt states `base_sha`", 1)[1].split(
             "Identify the reviewer at kickoff or substitution:", 1
         )[0]
-        self.assertIn(
-            "the full premise (including any caller-bound digests, required proof and validation "
-            "evidence, and pre-review publication observation)",
-            verdict_key,
-        )
-        self.assertIn(
-            "frozen as the run's common bytes per "
-            "[freezing the common premise](references/review-mode.md#freezing-the-common-premise).",
-            verdict_key,
-        )
+        self.assertIn("and `C` and carries the complete frozen input specified there", verdict_key)
+        self.assertIn("[one frozen input](references/review-mode.md#freezing-the-common-premise)", kickoff)
+        for part in (
+            "repository, `base_sha`, and current `head_sha = C`",
+            "selected file paths, and immutable external input identities",
+            "full premise (`goal_type`, acceptance criteria, allowed scope) plus any caller-bound Goal "
+            "and contract digests, required proof and validation evidence, and pre-review publication observation",
+            "exact delivered review guidance bytes",
+            "plus any appended focus) and the bound output convention",
+        ):
+            self.assertIn(part, freezing)
         self.assertIn(
             "Combine those frozen common bytes with the selected reviewer to form the **verdict key**.",
             verdict_key,
@@ -493,7 +501,7 @@ class ConsiliumReviewModeTests(unittest.TestCase):
             "Treat disclosed gaps and unverified scope alike, up to the whole assignment if coverage is unknown",
             "Incomplete inspection alone never removes a seat from quorum",
             "For each due active hold give that same seat a read-only follow-up on its original key",
-            "Deliver the frozen premise unchanged and name the omission separately",
+            "Deliver the frozen common bytes unchanged and name the omission separately",
             "Standalone recovery is caller-neutral and uses no Actuating credit rules",
         ):
             self.assertIn(clause, hold)
@@ -600,21 +608,74 @@ class ConsiliumReviewModeTests(unittest.TestCase):
     def test_reversal_uses_the_campaign_commits_and_the_net_proposal(self) -> None:
         reversal = rules(SKILL_MD, "## Edits and commits").reversals
 
-        def changes(a, b):
-            return ((i, x, y) for i, (x, y) in enumerate(zip(a, b)) if x != y)
+        kickoff = SimpleNamespace(head_sha="H0")
+        draft = SimpleNamespace(commit=None, returned="draft")
+        first, second = (SimpleNamespace(commit=h) for h in ("H1", "H2"))
+        parents = {"H1": "H0", "H2": "H1", "foreign": "H0"}
+        states = {"H0": "00", "draft": "11", "H1": "10", "H2": "11", "proposal": "01"}
 
-        def undoes(old, new):
-            return old == (new[0], new[2], new[1])
+        def probe(rounds, C):
+            def changes(a, b):
+                return ((i, x, y) for i, (x, y) in enumerate(zip(states[a], states[b])) if x != y)
 
-        draft = SimpleNamespace(commit=None, returned="11")
-        self.assertEqual(reversal("00", [draft], "01", changes, undoes), [])
-        self.assertEqual(reversal("11", [SimpleNamespace(commit="00"), draft], "01", changes, undoes),
-                         [((1, "1", "0"), (1, "0", "1"))])
+            def undoes(old, new):
+                return old == (new[0], new[2], new[1])
+
+            return reversal(kickoff, rounds, C, "proposal", parents.get, changes, undoes)
+
+        self.assertEqual(probe([draft], "H0"), [])
+        self.assertEqual(probe([first], "H1"), [((0, "0", "1"), (0, "1", "0"))])
+        self.assertEqual(probe([first, draft], "H1"), [((0, "0", "1"), (0, "1", "0"))])
+        self.assertEqual(probe([first, draft, second], "H2"), [((0, "0", "1"), (0, "1", "0"))])
+        for incomplete in ([], [first], [second], [second, first], [first, first, second],
+                           [SimpleNamespace(commit="foreign"), second], [SimpleNamespace(commit="unknown")]):
+            self.assertIsNone(probe(incomplete, "H2"))
         for a, b, c, candidate in product(("00", "01", "10", "11"), repeat=4):
-            rounds = [SimpleNamespace(commit=b), draft, SimpleNamespace(commit=c)]
+            states.update(H0=a, H1=b, H2=c, proposal=candidate)
             expected = {i for i in range(2) if candidate[i] != c[i] and (a[i] != b[i] or b[i] != c[i])}
-            found = reversal(a, rounds, candidate, changes, undoes)
+            found = probe([first, draft, second], "H2")
             self.assertEqual({new[0] for _, new in found}, expected, (a, b, c, candidate))
+
+    def test_kickoff_does_not_move_with_review_or_publication(self) -> None:
+        skill = normalize(read(SKILL_MD))
+        for clause in ("Keep `kickoff.head_sha` immutable", "chain from `kickoff.head_sha` through `C`",
+                       "before authorizing any edit or commit. If that fails, report `HALTED (blocked)`",
+                       "Ship push the final validated `C` as `<C>:refs/heads/<branch>`"):
+            self.assertIn(clause, skill)
+        self.assertIn("current `head_sha = C`", normalize(section(read(REVIEW_MODE), "## Freezing the common premise")))
+
+    def test_objection_requires_the_same_voter_and_whole_head_input_even_after_loss(self) -> None:
+        original = frozen()
+        primary, substitute = (1, "primary"), (1, "fallback")
+        objection = SimpleNamespace(key=(original.common, primary), verdict="REQUEST_CHANGES", held=True)
+        reply = SimpleNamespace(key=objection.key, verdict="APPROVE", held=True)
+        votes = [objection, reply]
+        self.assertEqual(original.standing(votes, primary), (False, True))
+        self.assertEqual(original.standing(votes, substitute), (False, False))
+        actions = table_rows(section(read(SKILL_MD), "## Standalone convergence"))[2:]
+        for current, binding, retained in (
+            (frozen(), primary, True), (original, substitute, False),
+            (frozen(guidance="rubric + focus"), primary, False),
+            (frozen(verdict_format="JSON"), primary, False),
+            (frozen(terms="tolerance"), primary, False),
+            (frozen(subject="successor"), primary, False),
+            (frozen(requirements="new proof"), primary, False),
+        ):
+            self.assertEqual(current.on_key(votes, binding), votes if retained else [])
+            for approved in (False, True):
+                facts = {"All active seats approved" if approved else "Missing verdict"}
+                if current.standing(votes, binding)[1]:
+                    facts.add("Unavailable objector")
+                expected = ["Converge"] * 2 if approved else ["Collect missing reviews", "Next missing seat"]
+                if retained:
+                    expected = ["`STOPPED (oscillation / policy-split)`"] * 2
+                self.assertEqual(next(row[1:] for row in actions if row[0] in facts), expected)
+        approval = SimpleNamespace(key=reply.key, verdict="APPROVE", held=False)
+        self.assertEqual(original.standing([approval, reply], primary), (False, False))
+        votes.append(approval)
+        self.assertEqual(original.standing(votes, primary), (True, False))
+        self.assertEqual(frozen(verdict_format="JSON").standing(votes, primary), (False, False))
+        self.assertEqual(original.standing([approval, objection], primary), (False, True))
 
     def test_clean_votes_replace_only_their_own_key(self) -> None:
         skill = read(SKILL_MD)
@@ -739,10 +800,38 @@ class ConsiliumReviewModeTests(unittest.TestCase):
             found = {"X"} if own else set()
             access = {"X"} if grant else set()
             remaining = {"X", "unrelated"} if survives else {"unrelated"}
-            vote, declines = effects(0, None, role, report, "C", returned, access, given, found, remaining)
+            action, vote, declines = effects(0, None, role, report, "C", returned, access, given, found, remaining)
+            self.assertEqual(action, None if report is not None else "HALTED (blocked)")
             opportunity = (role == "vote" and (own or assigned)) or (role == "writer" and assigned)
             self.assertEqual(vote, report if returned == "C" and role == "vote" else None)
             self.assertEqual(declines, {"X"} if report and opportunity and grant and survives else set())
+
+    def test_terminal_failure_cannot_be_scheduled_as_missing(self) -> None:
+        effects = rules(SKILL_MD, "## Assignment evidence").consequences
+        failure = section(read(TRANSPORTS), "## Failure classification")
+        self.assertIn("`None` for failed launch without an exit code", normalize(failure))
+        self.assertIn("If it cannot finish, use the [validation stop](../SKILL.md#edits-and-commits) as `action`",
+                      normalize(failure))
+        self.assertIn("An edit-only hold applies to the denied operation even during serial collection "
+                      "with no assigned finding", normalize(failure))
+        self.assertIn("Follow any returned action before using campaign decisions, including on resume",
+                      normalize(section(read(SKILL_MD), "## Assignment evidence")))
+        self.assertIn("A blocked assignment stays blocked until its cause changes", normalize(read(SKILL_MD)))
+        rows = table_rows(failure)[2:]
+        for role, code, report in product(("vote", "writer", "ballot"), (None, 1, 126, 137), (None, "partial")):
+            result = effects(code, None, role, report, "C", "C", {"X"}, {"X"}, set(), {"X"})
+            self.assertEqual(result, ("HALTED (blocked)", None, set()))
+        for cause, response in (("crash", "Retry once"), ("quota`", "Resolve fallback immediately"),
+                                ("required edit alone", "Apply [writer assignments]")):
+            action, = [action for evidence, _, action in rows if cause in evidence]
+            self.assertIn(response, action)
+            for code in (None, 0, 126):
+                self.assertEqual(effects(code, action, "writer", None, "C", "C", {"X"}, {"X"}, set(), {"X"}),
+                                 (action, None, set()))
+        stop = "HALTED (validation-failed)"
+        self.assertEqual(effects(126, stop, "writer", None, "C", "edited", {"X"}, {"X"}, set(), {"X"}),
+                         (stop, None, set()))
+        self.assertEqual(effects(0, None, "vote", [], "C", "C", set(), set(), set(), set()), (None, [], set()))
 
     def test_failed_attempt_and_completed_discard_do_not_exhaust_the_same_writer(self) -> None:
         skill = read(SKILL_MD)
@@ -758,8 +847,9 @@ class ConsiliumReviewModeTests(unittest.TestCase):
             for code, failure, report in [(1, None, "partial"), (0, transient[1], "partial"),
                                           (0, "denied", "partial"), (0, None, None)]:
                 self.assertEqual(effects(code, failure, role, report, "C", "edited", {"X"}, {"X"}, set(), {"X"}),
-                                 (None, set()))
-            vote, declined = effects(0, None, role, "usable", "C", "edited", {"X"}, {"X"}, set(), {"X"})
+                                 (failure or "HALTED (blocked)", None, set()))
+            action, vote, declined = effects(0, None, role, "usable", "C", "edited", {"X"}, {"X"}, set(), {"X"})
+            self.assertIsNone(action)
             self.assertIsNone(vote)
             self.assertEqual(declined, {"X"})
             for peer_access, expected in (("declined", "writers exhausted"), ("held", "edit access held"),
@@ -792,8 +882,10 @@ class ConsiliumReviewModeTests(unittest.TestCase):
         availability = section(skill, "## Availability and degraded quorum")
         rule = normalize(bullet(availability, "Unavailable objector:"))
         for clause in (
-            "only a slot left unavailable after fallback with an unwithdrawn `REQUEST_CHANGES` on the same frozen premise",
-            "Use the phase of that slot's loss, even on resume or another seat's rebuttal.",
+            "for a slot left unavailable after fallback, use only the last selected reviewer's "
+            "[current objection](references/review-mode.md#freezing-the-common-premise)",
+            "A rejected fallback never replaced it. Preserve held and complete objections for rejoin.",
+            "Use the phase of that reviewer's loss, even on resume or another seat's rebuttal.",
             "Without quorum report `HALTED (insufficient quorum)` unless any applicable row requires "
             "`STOPPED (oscillation / policy-split)`",
         ):
@@ -907,7 +999,7 @@ class ConsiliumReviewModeTests(unittest.TestCase):
         seats = normalize(section(skill, "## Seats, state, and convergence"))
         self.assertIn(
             "Only standalone convergence permits one initial author-implied approval. Seed it only for "
-            "the active binding that authored `head_sha` in this task with matching complete inspection of "
+            "the active binding that authored `kickoff.head_sha` in this task with matching complete inspection of "
             "the entire frozen subject and history, zero remaining blockers and no explicit objection. "
             "Treat that seed as a clean approval on its original key. "
             "Pre-existing heads, review-only runs, panels and successors start without implied credit.", seats,

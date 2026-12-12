@@ -46,8 +46,9 @@ model discovery; use that absolute path wherever a CLI is named from inventory t
 
 Establish these before Round 1:
 1. **Subject:** repository, remote, base ref and immutable `base_sha`, head branch and initial
-   `head_sha`. Verify `git merge-base --is-ancestor <base_sha> <head_sha>`. For standalone documents
-   and multi-file gists starting in the root commit, use an ancestor or, at the root, `base_sha == C`
+   `head_sha`. Verify `git merge-base --is-ancestor <base_sha> <head_sha>`. Keep `kickoff.head_sha`
+   immutable. The current commit `C` starts there. For standalone documents and multi-file gists
+   starting in the root commit, use an ancestor or, at the root, `base_sha == C`
    (empty history, never the empty tree). In those cases set `scope: whole-file` in every voting prompt to audit
    selected files in full at `C` with history `base_sha..C`. Identify external read-only references
    and frozen API snapshots by immutable revision or digest.
@@ -91,17 +92,10 @@ Establish these before Round 1:
    allowed file scope) but use their own assignment-specific instructions and response formats
    instead of the whole-head rubric.
 
-Build each assignment from the [same premise](references/review-mode.md#freezing-the-common-premise),
-including the effective severity standard and caller terms. Preserve that premise on recovery.
-Every whole-head voting pass prompt states `base_sha`, the reviewed commit `C`, the review scope
-(`base_sha..C` or `whole-file`, both including the commit log), selected paths, immutable identities (commit SHA,
-revision ID, or content digest) of any required external inputs, the full premise (including any
-caller-bound digests, required proof and validation evidence, and pre-review publication
-observation), the delivered review guidance (and any focus), and the bound whole-head output
-convention, frozen as the run's common bytes per
-[freezing the common premise](references/review-mode.md#freezing-the-common-premise). Combine those
-frozen common bytes with the selected reviewer to form the **verdict key**. Identify the reviewer at
-kickoff or substitution:
+Build assignments from [one frozen input](references/review-mode.md#freezing-the-common-premise).
+Every whole-head voting pass prompt states `base_sha` and `C` and carries the complete frozen input
+specified there. Combine those frozen common bytes with the selected reviewer to form the **verdict key**.
+Identify the reviewer at kickoff or substitution:
 
 ```text
 reviewer = (roster_slot, alternative, transport, family, model, effort)
@@ -120,8 +114,8 @@ otherwise keep its findings and leave the vote pending.
 ## Isolated workspace and logs
 
 - Use a clean **isolated `git worktree`**. If `git worktree list` shows the target branch elsewhere,
-  detach at `head_sha`. Never move the other worktree's branch. For authorized publication have
-  Ship push `<head_sha>:refs/heads/<branch>`.
+  detach at `C`. Never move the other worktree's branch. For authorized publication
+  have Ship push the final validated `C` as `<C>:refs/heads/<branch>`.
 - Keep prompts, settings, raw outputs and stderr private outside the worktree. Never commit or
   publish secrets, tokens, raw transcripts or private reasoning.
 - Keep the worktree and report path and SHA until Ship verifies publication or a ref preserves the commits.
@@ -136,7 +130,8 @@ directly or through a fresh subagent or CLI. A host seat on the panel requires a
 
 At entry, on resume and after every return or change of binding, use the original dispatches,
 results, limits and Git evidence. Settle [outstanding work](#shared-loop-rules) before acting.
-Recompute these views. Never restore a tally independently of its evidence.
+Derive votes and objections by [verdict key](references/review-mode.md#freezing-the-common-premise),
+including for unavailable reviewers. Never restore a tally independently of its evidence.
 
 - `active_seats` selects the available reviewer binding for each slot after
   [fallback resolution](#availability-and-degraded-quorum). Use the same family-uniqueness check
@@ -150,16 +145,14 @@ Recompute these views. Never restore a tally independently of its evidence.
   A hold or objection removes approval. Only explicit unheld approval withdraws an objection.
   Retain inactive keys' evidence for eligible rejoin. Never transfer it to a substitute.
 - Only standalone convergence permits one initial author-implied approval. Seed it only for
-  the active binding that authored `head_sha` in this task with matching complete inspection of
+  the active binding that authored `kickoff.head_sha` in this task with matching complete inspection of
   the entire frozen subject and history, zero remaining blockers and no explicit objection.
   Treat that seed as a clean approval on its original key.
   Pre-existing heads, review-only runs, panels and successors start without implied credit.
 
-With quorum, apply the selected decision on validated `C`. [Review-only](#review-only-run)
-reports the reviews. [Standalone convergence](#standalone-convergence) requires every active key
-approved and no verified blocker, including from dropped or ineligible seats.
-The [Actuating panel](#actuating-panel) also requires every admitted liability resolved.
-In either case only the decision can declare convergence.
+On validated `C` only the selected [standalone](#standalone-convergence) or [panel](#actuating-panel)
+decision can declare convergence. It requires every active key approved and no verified blocker,
+including from dropped or ineligible seats. Panels also require every admitted liability resolved.
 
 ## Actuating panel
 
@@ -171,8 +164,8 @@ Use the table between rounds. Enter it only with [cross-family quorum](#seats-st
 Collection requires Actuating's [review-entry proof and applicable re-injection](../actuating/review-closeout.md#consilium-review)
 and any required Ship observation on the exact head. Use [read-only collection](#mode-1-parallel-default) under either schedule.
 Review assignments are read-only. Complete the admitted round before tally or writer dispatch,
-including serial seats still due on its premise. A replacement reviews on its own key.
-If the common premise changes, drain outstanding attempts, preserve findings and return on the new binding.
+including serial seats still due on its frozen input. A replacement reviews on its own key.
+If the common bytes change, drain outstanding attempts, preserve findings and return on the new binding.
 Use [shared inspection recovery](#shared-loop-rules) with Actuating's
 [observation recovery](../actuating/references/review-contract.md#review-credit-admission)
 within bound permissions and resources. Exhausted recovery on an active key means `HALTED (blocked)`.
@@ -291,11 +284,11 @@ neither spend a rebuttal nor grant or withdraw whole-head approval.
   its own authority and limits, including [serial re-review after discard](#mode-2-serial-opt-in).
 - **Complete inspection:** Inspect the original session first. Hold any `APPROVE`, `REQUEST_CHANGES`
   or rebuttal reply unless the response and session evidence establish complete inspection on the
-  current key. Treat disclosed gaps and unverified scope
-  alike, up to the whole assignment if coverage is unknown. Incomplete inspection alone never removes
-  a seat from quorum. Preserve both responses and count the completed review once.
+  current key. Treat disclosed gaps and unverified scope alike, up to the whole assignment if
+  coverage is unknown. Incomplete inspection alone never removes a seat from quorum.
+  Preserve both responses and count the completed review once.
   For each due active hold give that same seat a read-only follow-up on its original key.
-  Deliver the frozen premise unchanged and name the omission separately. Resume its isolated session
+  Deliver the frozen common bytes unchanged and name the omission separately. Resume its isolated session
   only when read-only context survives and the reviewer can still see the relevant earlier observations.
   Otherwise give a fresh isolated session of that seat its own original result separately. Have it
   reread the relevant frozen source or supply those bytes inline within the original read boundary.
@@ -307,30 +300,31 @@ neither spend a rebuttal nor grant or withdraw whole-head approval.
 
 ## Assignment evidence
 
-Classify the exited attempt by [transport](references/transports.md#failure-classification)
-before interpreting its return. Preserve every finding with its original subject, even on failure.
-A failed attempt supplies neither a vote nor a decline. Restore `C` after a failed edit.
-Complete required transport retries before deciding the assignment's outcome. Keep the
-original limits. For validation repair only the same writer can retry, with the exact
-failed input restored after admission. If unavailable, apply the validation stop.
+Preserve every finding with its original subject, even on failure. Settle every attempt before
+scheduling. Take `action` from [transport](references/transports.md#failure-classification) and
+admission. Restore `C` after a failed edit. Complete required transport retries before deciding
+the assignment's outcome. Keep the original limits. Only the same writer can retry a validation
+repair on the exact failed input after admission. If unavailable, apply the validation stop.
 
 Use these definitions in both schedules. Python notation specifies the rules without a runtime
-dependency. `vote` includes standalone writers, `writer` means panel writer. `failure` includes
-transport, permission, identity, admission or assignment failure. `report` is the usable role
-response, even when inspection is incomplete. Compare `C`'s tree with the original returned
-tree before cleanup. `granted` covers only actual edit access for each finding.
+dependency. `vote` includes standalone writers, `writer` means panel writer. `report` is a usable
+role response even when inspection is incomplete, otherwise `None`. Compare `C`'s tree with the
+original returned tree before cleanup. `granted` covers only actual edit access for each finding.
 `assigned` and `own` identify the findings handed to it and those it reported, including fixes.
 `remaining` means those same defects still open after rechecking on `C` or `C+1`.
-Use the original grant and the reports from the entire assignment, including validation repair.
-Treat a successful host return as exit zero. Preserve partial evidence separately.
+Use the original grant and all reports, including validation repair, to decide declines.
+Follow any returned action before using campaign decisions, including on resume.
+A blocked assignment stays blocked until its cause changes. Preserve partial evidence separately.
 
 ```python
-def consequences(exit_code, failure, role, report, C, returned, granted, assigned, own, remaining):
-    if exit_code != 0 or failure or report is None or role not in ("vote", "writer"):
-        return None, set()
+def consequences(exit_code, action, role, report, C, returned, granted, assigned, own, remaining):
+    if action is None and (exit_code != 0 or report is None):
+        action = "HALTED (blocked)"
+    if action is not None or role not in ("vote", "writer"):
+        return action, None, set()
     vote = report if role == "vote" and returned == C else None
     scope = assigned | own if role == "vote" else assigned
-    return vote, granted & scope & remaining
+    return None, vote, granted & scope & remaining
 ```
 
 - **Clean vote.** Only a whole-head pass (`vote`) on clean `C` supplies a vote for its own key.
@@ -354,27 +348,31 @@ def consequences(exit_code, failure, role, report, C, returned, granted, assigne
 ## Edits and commits
 
 Compare each proposed **net** change to changes committed in earlier rounds of this campaign.
-Use Git and round evidence to reconstruct the chain from `head_sha` to `C`.
-Only commits created by this campaign enter the chain. Recover missing history before
-using it to authorize an edit. If that fails, report `HALTED (blocked)`. `changes` compares
+Use only the ordered rounds of this campaign and each commit's actual Git parent. Require the complete
+chain from `kickoff.head_sha` through `C`. Recover missing or inconsistent evidence (`None`),
+including an uncertain parent or attribution, before authorizing any edit or commit.
+If that fails, report `HALTED (blocked)`. `changes` compares
 clauses and design decisions between two subjects. `undoes` requires evidence that the
 proposed change would revert or re-flip the earlier decision, including semantic reversals
 with different wording. Identify both transitions and the commitment reversed.
 A shared file, issue or changed line alone is insufficient.
 
 ```python
-def reversals(initial, rounds, proposal, changes, undoes):
-    heads = [initial] + [r.commit for r in rounds if r.commit is not None]
-    proposed = tuple(changes(heads[-1], proposal))
-    return [(old, new) for a, b in zip(heads, heads[1:])
+def reversals(kickoff, rounds, C, proposal, parent, changes, undoes):
+    commits = [r.commit for r in rounds if r.commit is not None]
+    parents = [parent(h) for h in commits]
+    if parents + [C] != [kickoff.head_sha] + commits:
+        return None
+    proposed = tuple(changes(C, proposal))
+    return [(old, new) for a, b in zip(parents, commits)
             for old in changes(a, b) for new in proposed if undoes(old, new)]
 ```
 
 Check before writer dispatch on the proposed repair and before commit on the actual change.
 Use only known proposals before dispatch. Check emerging changes against the same history.
 A draft, cleanup or validation correction never becomes a prior round.
-A reversal bars all further edits and commits in this campaign,
-including on resume. If found after editing, restore `C` immediately. Preserve the comparison.
+A reversal bars all further edits and commits in this campaign, including on resume.
+If found after editing, restore `C` immediately. Preserve the comparison.
 The panel reports `STOPPED (oscillation / policy-split)`. In standalone convergence return to
 the decision on `C` with oscillation detected, including any due recovery.
 
@@ -509,14 +507,15 @@ Classify failures per [transports](references/transports.md#failure-classificati
   ineligible fallback. Edit-only holds follow [writer assignments](#writer-assignments).
   Mark the slot `unavailable` and recompute quorum only if no eligible fallback exists or it too
   fails terminally. On substitution record the failed primary (reason, round, `last_reviewed_sha`)
-  and replacement in the round table. Return to the decision using only the substitute's own
+  and replacement in the round table. Selection takes effect before review. Use only the substitute's own
   [key](#freeze-kickoff-parameters). Without a matching review it is pending even on the same model.
 - **Degraded quorum:** record `(seat, reason, round, last_reviewed_sha)` and disclose the loss
   immediately. With surviving cross-family quorum, continue under the selected campaign's rules.
-- **Unavailable objector:** only a slot left unavailable after fallback with an unwithdrawn
-  `REQUEST_CHANGES` on the same frozen premise. Preserve held and complete objections for rejoin.
+- **Unavailable objector:** for a slot left unavailable after fallback, use only the last selected
+  reviewer's [current objection](references/review-mode.md#freezing-the-common-premise). A rejected
+  fallback never replaced it. Preserve held and complete objections for rejoin.
   [Review-only runs](#review-only-run) have their own rule. In convergence, apply the table below.
-  Use the phase of that slot's loss, even on resume or another seat's rebuttal. With quorum use the
+  Use the phase of that reviewer's loss, even on resume or another seat's rebuttal. With quorum use the
   [standalone decision](#standalone-convergence) or the [panel decision](#actuating-panel).
   Without quorum report `HALTED (insufficient quorum)` unless any applicable row requires
   `STOPPED (oscillation / policy-split)`.
@@ -550,7 +549,7 @@ Publish PR branches only when explicitly requested, by handing Ship the final va
 facts (verdicts, degraded quorum, unrun evaluations); otherwise (and always for non-PR repositories
 such as gists) report the local commit SHA and worktree path. Report concisely:
 1. Final status line, including each activated fallback (primary → fallback), PR link (if
-   published), `base_sha` → `head_sha`, changed files.
+   published), `base_sha` → final `C`, changed files.
 2. Round table: round, seat (`model:effort`), session/thread ID, mode, commit SHA, duration,
    verdict (marking author-implied approvals), key findings.
 3. Unavailable seats (if any) with exact failure reason and last reviewed SHA.

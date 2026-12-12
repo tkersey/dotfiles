@@ -164,14 +164,16 @@ Before dispatching Round 1—and again for any successor head—freeze the run's
 common whole-head review input once as exact UTF-8 bytes, in standalone and
 caller-governed runs alike. Include:
 
-- review policy/mode (`consilium`), repository, `base_sha`, and `head_sha`;
+- review policy/mode (`consilium`), repository, `base_sha`, and current `head_sha = C`.
+  Keep the [kickoff](#kickoff-inputs) value `kickoff.head_sha` fixed across successors.
 - complete patch or `whole-file` scope, selected file paths, and immutable
   external input identities. Explicitly require commit-log inspection in both
   scopes, including under overrides, from `base_sha` (exclusive) through `C`;
 - full premise (`goal_type`, acceptance criteria, allowed scope) plus any
   caller-bound Goal and contract digests, required proof and validation
   evidence, and pre-review publication observation and
-  `publication_observation_ref` (`null` when absent);
+  `publication_observation_ref` (`null` when absent). Include the substantive goal
+  and any frozen contracts under `mixed`.
 - exact delivered review guidance bytes (default [review-rubric.md](review-rubric.md)
   or caller replacement, plus any appended focus) and the bound output
   convention.
@@ -194,7 +196,9 @@ Build every assignment from one premise. The tuples specify which inputs
 to deliver. The host chooses the encoding once and preserves the frozen bytes.
 `subject` and `requirements` include all the subject, scope and premise
 fields above. `guidance` includes any focus. Each role adds only its own
-instructions and response convention.
+instructions and response convention. Use a lossless UTF-8 encoding (`encode`)
+that preserves the required prompt bytes verbatim. Freeze `common` once per
+input and use the original bytes on resume.
 
 ```python
 standard = default_severity if replacement_severity is None else replacement_severity
@@ -202,7 +206,27 @@ premise = (subject, requirements, standard, caller_terms)
 whole_head = (premise, guidance, verdict_format)
 ballot = (premise, claim_and_evidence, ballot_format)
 panel_writer = (premise, construction_assignment, report_format)
+common = encode(whole_head)
+
+def on_key(records, reviewer):
+    return [r for r in records if r.key == (common, reviewer)]
+
+def standing(responses, reviewer):
+    approved = objecting = False
+    for v in on_key(responses, reviewer):
+        approved = v.verdict == "APPROVE" and not v.held
+        if approved or v.verdict == "REQUEST_CHANGES":
+            objecting = not approved
+    return approved, objecting
 ```
+
+Use `on_key` for all voting history, including holds, recoveries and rebuttal limits.
+Apply `standing` in order to [clean votes and holds](../SKILL.md#assignment-evidence),
+including any initial seed, surviving objection held after cleanup and rebuttal replies.
+Use the decoded verdict under the bound convention. A held approval suspends credit
+and cannot withdraw an objection.
+An active or lost reviewer's **current objection** is the second result.
+Recheck findings independently of this lookup.
 
 Use the following **default severity** as `default_severity` in the acceptance criteria.
 
