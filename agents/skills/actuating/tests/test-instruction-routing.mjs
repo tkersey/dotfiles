@@ -10,6 +10,7 @@ const paths = ['SKILL.md', 'construction.md', 'architecture.md', 'counterexample
   'review-closeout.md', 'references/review-contract.md',
   'references/review-contract.json', 'references/closure.md', 'recurrence.md',
   '../universalist/references/claim-appropriate-proof.md', '../consilium/SKILL.md',
+  '../consilium/references/review-mode.md', '../consilium/references/review-rubric.md',
   '../consilium/references/transports.md', '../ship/existing-publication.md', '../ship/references/ship-record.md', 'tests/construction-comparison.md'];
 const sources = Object.fromEntries(paths.map(path =>
   [path, readFileSync(resolve(root, path), 'utf8')]));
@@ -119,7 +120,6 @@ function checkPanelDecisions(source) {
   const decisions = rows.slice(2);
   const reached = new Set();
   const repairs = {
-    'cap reached': 'STOPPED (round-cap)',
     'eligible writer': 'Assign repair',
     'edit access held': 'HALTED (blocked)',
     'writers exhausted': 'STOPPED (oscillation / policy-split)'
@@ -157,8 +157,27 @@ function check(src) {
   assert(routes.includes('Without that selection a new closeout uses the standard review policy'),
     'ordinary closeout must retain standard review');
   const panelPath = '../consilium/SKILL.md';
+  assert.equal(consilium.review_mode_ref, 'agents/skills/consilium/references/review-mode.md');
+  assert.equal(consilium.default_instructions_ref, 'agents/skills/consilium/references/review-rubric.md');
+  assert.equal(consilium.caller_override_supported, true);
   assert.equal(consilium.panel_rules_ref, 'agents/skills/consilium/SKILL.md#actuating-panel');
   assert(section(src['review-closeout.md'], 'Consilium review').includes('(' + panelPath + '#actuating-panel)'));
+  assert(section(src['review-closeout.md'], 'Consilium review').includes('(../consilium/references/review-mode.md)'));
+  assert(section(src['review-closeout.md'], 'Consilium review').includes('(../consilium/references/review-rubric.md)'));
+  assert(!section(src['review-closeout.md'], 'Consilium review').includes('codex-review-rubric.md'),
+    'Consilium closeout should delegate default review instructions to Consilium');
+  assert(normalized(section(src[panelPath], 'Freeze kickoff parameters')).includes('(references/review-rubric.md)') &&
+    normalized(section(src[panelPath], 'Freeze kickoff parameters')).includes('(references/review-mode.md#review-guidance-and-overrides)'),
+    'Consilium kickoff must bind default review rubric and caller override mode');
+  const reviewMode = normalized(src['../consilium/references/review-mode.md']);
+  assert(reviewMode.includes('(review-rubric.md)') &&
+    reviewMode.includes('a caller may replace the default rubric with custom review guidance') &&
+    reviewMode.includes('SHA-256 of those exact frozen common bytes, excluding the digest itself'),
+    'Consilium review mode must specify default rubric, caller overrides, and premise freezing');
+  const rubric = src['../consilium/references/review-rubric.md'];
+  assert(rubric.includes('"verdict": "APPROVE" | "REQUEST_CHANGES"') &&
+    rubric.includes('"severity": "BLOCKING" | "NON-BLOCKING"'),
+    'Consilium default rubric must define native verdict and severity fields');
   checkReviewerBinding(src[panelPath]);
   checkWriterAssignments(src[panelPath]);
   const panelSource = section(src[panelPath], 'Actuating panel');
@@ -285,8 +304,10 @@ function check(src) {
     assert.equal(hash(section(review, heading)), digest, heading);
   // Pin the authorized construction-return routing and screen-hold basis; the epoch,
   // supersession, and convergence sections stay hash-protected in test-composition-contract.sh.
-  assert.equal(blob(src['review-closeout.md']), 'b9059979bc8092c90af1c833e2cc64a3be99ba2e');
-  assert.equal(blob(src['references/review-contract.json']), 'afbf30c1eedfddd33a41fde493b7ad0a338fe834');
+  assert(!src[panelPath].includes('STOPPED (round-cap)') && !src[panelPath].includes('Edit-round cap'),
+    'Consilium must converge until no findings or no agreement on findings without an edit-round cap');
+  assert.equal(blob(src['review-closeout.md']), '3c112b1c2de7128fc98268c2f834a2c3ff5e3e7f');
+  assert.equal(blob(src['references/review-contract.json']), '6f9ebe48983fee392fc008e5ef1b2b01475135e1');
   for (const route of ['(construction.md#construction-rules)',
     '(construction.md#simulation-first-correctness)',
     '(counterexamples.md#re-inject-confirmed-defects)',
@@ -371,6 +392,10 @@ const mutations = [
   ['adoption requires a particular model', '../ship/existing-publication.md', 'each approving seat of the active quorum', 'the native Codex seat'],
   ['Consilium is selected implicitly', 'SKILL.md', 'Without that selection a new closeout uses the standard review policy', 'Without that selection a new closeout uses Consilium'],
   ['explicit Consilium selection is unreachable', 'SKILL.md', '$actuating review-closeout with consilium', '$actuating review-closeout with something else'],
+  ['Consilium closeout drops review mode', 'review-closeout.md', '(../consilium/references/review-mode.md)', '(../consilium/SKILL.md)'],
+  ['Consilium closeout reverts to Actuating rubric', 'review-closeout.md', '(../consilium/references/review-rubric.md)', '(references/upstream/codex-review-rubric.md)'],
+  ['Consilium kickoff drops default rubric', '../consilium/SKILL.md', '(references/review-rubric.md)', '(references/missing-rubric.md)'],
+  ['Consilium review mode drops caller override', '../consilium/references/review-mode.md', 'a caller may replace the default rubric with custom\n  review guidance', 'callers cannot replace the default rubric'],
   ['initial decision route lost', 'SKILL.md', 'Initial work enters the [construction decision](construction.md#construction-decision)', 'Initial work enters the [construction decision](construction.md#missing)'],
   ['closed-epoch decision route lost', 'review-closeout.md', 'After closing an invalidated epoch, return through the\n[construction decision](construction.md#construction-decision)', 'After closing an invalidated epoch, return through the\n[construction decision](construction.md#missing)'],
   ['screen decision route lost', 'review-closeout.md', 'invalidates the candidate and returns through the\n[construction decision](construction.md#construction-decision)', 'invalidates the candidate and returns through the\n[construction decision](construction.md#missing)'],
