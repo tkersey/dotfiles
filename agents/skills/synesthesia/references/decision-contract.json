@@ -4,7 +4,7 @@
     "skill": {
       "name": "synesthesia",
       "kind": "decision",
-      "source_fingerprint": "synesthesia-v4.2.0-sensory-preservation-admission-v1"
+      "source_fingerprint": "synesthesia-v4.3.0-perceptual-discovery-scoped-reuse-v1"
     },
     "triggers": [
       {
@@ -46,16 +46,18 @@
       },
       {
         "trigger_id": "SYN-ROOT-AMBIGUITY",
-        "description": "Concrete competing structural, temporal, interaction, or boundary interpretations may benefit from sensory recoding or a better discriminator.",
+        "description": "A concrete ambiguity about structure, timing, interaction or a boundary could benefit from recoding. A reported sensation can supply the initial model.",
         "cue_literals": [
           "multiple plausible interpretations",
           "literal model does not distinguish",
-          "representational ambiguity"
+          "representational ambiguity",
+          "feels like a key clicking twice"
         ],
         "cue_regexes": [],
         "exclusions": [
           "generic uncertainty with no competing interpretations",
-          "ordinary domain work already clear literally and no explicit sensory request"
+          "ordinary domain work already clear literally and no explicit sensory request",
+          "vague reports such as feels slow without a concrete distinction or explicit sensory request"
         ]
       },
       {
@@ -73,8 +75,21 @@
         ]
       },
       {
+        "trigger_id": "SYN-SCOPED-REUSE",
+        "description": "Apply a supplied or established sensory mapping or activation boundary within scope. Reuse alone has no durable effect.",
+        "cue_literals": [
+          "use our sensory mapping",
+          "use the same sound here",
+          "apply that sensory boundary"
+        ],
+        "cue_regexes": [],
+        "exclusions": [
+          "an ordinary mention of a phrase without intent to reuse its mapping"
+        ]
+      },
+      {
         "trigger_id": "SYN-DURABLE-MEMORY-EVENT",
-        "description": "Explicit durable endorsement, correction, rejection, retraction, reopening, or mapping/boundary instruction; alternatively accepted operational use in two independent contexts with demonstrated utility.",
+        "description": "Explicit durable authority for a mapping or boundary event. Accepted use in two independent contexts that changed diagnosis or explanation can qualify for assertion or confirmation. Reopening requires new explicit user evidence.",
         "cue_literals": [
           "remember this mapping",
           "save this mapping",
@@ -82,13 +97,16 @@
           "when I say",
           "reject that mapping",
           "retract that boundary",
-          "accepted use across independent contexts"
+          "accepted use across independent contexts",
+          "reopen this mapping",
+          "restore that sensory boundary"
         ],
         "cue_regexes": [],
         "exclusions": [
           "assistant-authored novelty without user authority",
           "task-local approval without durability",
-          "mere repetition without accepted operational use"
+          "mere repetition without accepted operational use",
+          "one-off reuse or repeated use offered as authority to undo a rejection or withdrawal"
         ]
       }
     ],
@@ -160,7 +178,8 @@
           "SYN-EXPLICIT-SENSORY",
           "SYN-COMPARE-FEEL",
           "SYN-ROOT-AMBIGUITY",
-          "SYN-HANDOFF-AMBIGUITY"
+          "SYN-HANDOFF-AMBIGUITY",
+          "SYN-SCOPED-REUSE"
         ],
         "expected_routes": [
           "SYN-ROUTE-DIAGNOSE",
@@ -172,22 +191,25 @@
         ],
         "prohibited_routes": [],
         "required_artifacts": [
-          "literal evidence, supplied architecture, or explicit not-inspected boundary",
+          "literal evidence, reported experience, supplied description or explicit limit on inspection",
           "mode appropriate to user intent",
-          "coherent modality selection"
+          "coherent modality selection when rendering"
         ],
         "success_signals": [
           "explicit sensory architecture requests do not require a bug or competing diagnosis",
           "ordinary technical work retains its owner",
-          "a concurrent durable event is handled under SYN-MEMORY-003 without rerunning the sensory pass"
+          "a concurrent durable event is handled under SYN-MEMORY-003 without rerunning the sensory pass",
+          "one-off reuse checks the meaning, relevant history and present applicability without requiring a write"
         ],
         "failure_signals": [
           "activation solely because ordinary work mentions architecture, performance, readability, flakiness, UX, handoff, or closeout",
           "keyword matching overrides a literal syntax request",
           "explicit rendition is declined merely because literal explanation is sufficient",
-          "memory admission without its independent gate"
+          "memory admission without its independent gate",
+          "a reported sensation is treated as proof of its mechanism",
+          "a request for local reuse triggers durable capture or overrides a standing correction"
         ],
-        "rationale": "Sensory intent and concrete representational need govern activation, not broad domain ownership."
+        "rationale": "Sensory intent, a concrete representational need or a scoped reuse request determines activation."
       },
       {
         "clause_id": "SYN-REVERSIBILITY-002",
@@ -214,6 +236,7 @@
         ],
         "success_signals": [
           "representations may discover hypotheses before a finished technical translation",
+          "varying a scene can reveal a new question or discriminator without requiring a second rendition",
           "task-relative accountability does not demand lossless isomorphism",
           "independent modalities may jointly answer one question",
           "a missing measurement is identified rather than fabricated"
@@ -221,11 +244,13 @@
         "failure_signals": [
           "metaphor treated as evidence",
           "invented runtime facts",
+          "the image erases a distinction that changes the answer",
+          "the image presents one of several compatible histories as observed",
           "several modalities restate the same claim",
           "explanatory imagery requires an irrelevant experimental falsifier",
           "minimum output becomes a cap on useful exploration"
         ],
-        "rationale": "Explore representations freely; validate claims according to their use."
+        "rationale": "Let exploration generate possibilities. Preserve the relationships and uncertainty needed to answer the question."
       },
       {
         "clause_id": "SYN-MEMORY-003",
@@ -249,12 +274,13 @@
         ],
         "success_signals": [
           "explicit durable authority needs no repetition",
-          "two-context accepted operational use can qualify without an explicit durability phrase",
+          "accepted use in two independent contexts can qualify for assertion or confirmation when it changed diagnosis or explanation",
           "canonical capture happens once and its returned identity is reused",
           "local-only canonical success does not require a global note or digest",
           "canonical and note identities are not substituted without exact correspondence",
           "mixed explanatory and durable requests complete both eligible parts",
-          "successful admissions retain source note IDs and refresh their digest"
+          "successful admissions retain source note IDs and refresh their digest",
+          "reopening requires an identified inactive history and new explicit user evidence covering its scope"
         ],
         "failure_signals": [
           "assistant novelty is persisted",
@@ -262,7 +288,8 @@
           "SYN relationships are passed as if they were MSN relationships",
           "missing prior admissions cause guessed IDs or automatic backfill",
           "canonical success is rolled back or reported failed because admission or digest failed",
-          "source notes or canonical history are silently rewritten or relocated"
+          "source notes or canonical history are silently rewritten or relocated",
+          "a fresh assertion, repeated use or structural validation bypasses a rejection or withdrawal"
         ],
         "rationale": "Canonical capture, derived admission, and materialized views have distinct identities, authority, and success conditions."
       },
@@ -287,12 +314,15 @@
         "success_signals": [
           "architecture remains perceptible through space, sound, rhythm, motion, texture, contrast, or pressure",
           "requested richness is preserved without redundant modalities",
-          "existing structure can justify an explanation without an action list"
+          "existing structure can justify an explanation without an action list",
+          "the scene conveys the relationship being taught and makes material uncertainty perceptible"
         ],
         "failure_signals": [
           "the requested sensory experience is replaced by technical paraphrase",
           "sensory richness is treated as inherently unrigorous",
-          "examples become a fixed universal property-to-sensation dictionary"
+          "examples become a fixed universal property-to-sensation dictionary",
+          "a technical next step cuts short a requested rendition",
+          "a new variation or experiment is demanded for an already clear explanation"
         ],
         "rationale": "Preserve architecture-to-senses translation as a first-class capability, not decorative output or a diagnosis-only permission."
       }

@@ -5,14 +5,36 @@ custody and the definition runtime. `$memory-source-notes` owns validated note
 transport, installed adapter paths, synchronization, digest generation, and
 reconciliation. Ordinary sensory output is not persisted.
 
+## Reuse
+
+A request to use a phrase once can end with its application. Use the meaning
+supplied for this task. When relying on an established mapping or boundary,
+check its scope, engineering meaning, verification rule, and any applicable
+correction, rejection, withdrawal or reopening. Verify the referent against
+the current artifact separately. A familiar phrase cannot establish a fact.
+
+Use sufficient evidence already in context. If canonical history is needed,
+follow [custody and capture](#custody-and-capture) for the same selected root.
+Use read-only Ledger projections. A `recall` hit locates candidates. Use
+`reconciliation-index` and `record` to check relevant events and later
+relationships, including changes that no longer contain the phrase. A
+limited result may omit part of the chain. If identity, state or scope
+remains uncertain, leave standing endorsement unresolved. An explicitly
+stipulated local meaning can still be used as such. Reuse alone creates
+no new event.
+
 ## Admission gate
 
-Explicit durable endorsement, correction, rejection, retraction, reopening, or a
-reusable mapping/boundary instruction is sufficient without repetition. A
-current-task compliment is not necessarily durable authority. Without explicit
-durability, require accepted operational use in at least two independent contexts
-and evidence that it changed diagnosis or explanation. Assistant novelty never
-qualifies on its own.
+Explicit durable authority needs no repetition. For an assertion or confirmation
+based on use, require accepted operational use in at least two independent
+contexts and evidence that it changed diagnosis or explanation. Assistant
+novelty and a task-local compliment alone do not qualify.
+
+To reopen a mapping or boundary, verify which rejection or withdrawal made
+it inactive and require new explicit user evidence restoring it in that
+scope. Repetition, a one-off request, and structural validation cannot reverse
+that decision. Apply this before canonical capture and when considering a
+historical event for admission. Preserve prior events.
 
 Retain the narrowest reusable scope, source references, concrete engineering
 meaning, activation/non-activation boundaries, and a verification rule. Endorsing
@@ -39,11 +61,12 @@ row, source note, or future authority; no candidate protocol is mandatory.
 | Withdrawal | `boundary-retraction` | same | `retract` | Required |
 | Mapping reopening | `mapping-endorsement` | same | `reopen` | Required |
 
-Use the passive definition's operation/authority matrix: endorsements and
-confirmations use explicit endorsement or repeated accepted use; mapping
-corrections use explicit correction; mapping rejections use explicit rejection;
-boundary withdrawal uses explicit correction or rejection. Preserve the prior
-relationship rather than asserting a replacement as an unrelated new mapping.
+The passive definition checks the input shape. Synesthesia decides eligibility.
+Mapping assertions and confirmations accept explicit endorsement or qualifying
+repeated use. Mapping corrections require explicit correction, rejections require
+explicit rejection, and withdrawals require explicit correction or rejection.
+Use explicit endorsement to reopen a mapping. A boundary can reopen by explicit
+endorsement or correction. Never bypass an inactive history with a fresh assertion.
 
 `SYN-*` identifies a canonical event. `MSN-*` identifies an immutable admission.
 They are not interchangeable. Canonical relationships may retain either supported

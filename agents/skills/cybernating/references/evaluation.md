@@ -1,10 +1,9 @@
 # Evaluation discipline
 
-Use for authorized behavioral comparisons, timing claims, or confirmation under
-[the selected route](../SKILL.md#select-intent-before-the-workflow). Apply only the
-sections relevant to the question: analysis does not require a latency objective
-or candidate adoption. Reuse the task's runner, records, and Tune's measurement
-methods; this is not another evaluation platform.
+Use for authorized comparisons, timing or cost claims, evaluator changes, and
+confirmation under [the selected route](../SKILL.md#select-intent-before-the-workflow).
+Apply only the sections relevant to the question. Reuse the task's runner and
+records. Analysis requires neither a latency objective nor candidate adoption.
 
 ## What is being compared
 
@@ -14,8 +13,8 @@ sampling/decision policy, and result-dependent next action in the existing recor
 Bind the claim to the intended case distribution or explicitly to the tested corpus.
 Keep diagnostic case weighting and repeated attempts distinct from deployment
 weighting and independent task coverage when they affect that claim.
-For adoption or timing claims, also bind the relevant objective and accepted
-error/latency bounds. Do not manufacture tolerances from observed noise. Compare
+For adoption or performance claims, bind the relevant objective, resource
+units, and accepted bounds. Do not manufacture tolerances from observed noise. Compare
 paired outcomes and actual magnitudes, not only a headline average. If an adoption
 tradeoff lacks an accepted preference, retain the qualified incumbent while
 reporting the alternatives and continuing useful independent work.
@@ -59,6 +58,35 @@ candidate authoring or the evaluated agent. If an author sees or uses a confirma
 failure to revise the candidate, retire its held-out status for that successor.
 Label-only tasks, plausible explanations, and correct initial actions cannot
 qualify a claim about native execution and its downstream consequences.
+
+### Skill selection
+
+Start with requests sampled independently of observed loads. Identify when the
+skill would help, when another route would serve, and when no skill is warranted.
+Allow multiple valid routes. Separate explicit invocation from implicit discovery.
+Compare the same opportunities across catalogs, including misses, unwarranted
+activations, abstentions, and displacement into neighboring skills. Four loads
+can mean four correct choices or one correct choice and three false activations.
+
+Inspect the actual rendered catalog and available alternatives. A change to
+one description can truncate another. Trace selection through loading, use at
+the relevant decision, effects, and task outcome. Include successes without
+the skill and failures after correct selection. Measure the whole task when
+claiming utility. Keep repeated choices by one agent distinct from independent
+assignments.
+
+### Investigating the investigator
+
+When the investigation method itself is the target, compare complete
+investigations. The evaluator can select [episode designs](workflow-probes.md#complete-investigative-episodes)
+outside the tested agent's context.
+Give investigators equal starting evidence access, authority, and budgets.
+Withhold the answer key and let them choose different observations. Check
+whether each found the deciding evidence, ruled out misleading explanations,
+preserved valid alternatives, and reached a justified disposition within scope.
+Include unnecessary work, missed progress, and total investigation cost.
+Assess the retained system separately. The same final score can follow a
+well-supported repair or a lucky guess.
 
 ### Cumulative adaptation
 
@@ -117,19 +145,20 @@ not establish improvement. Apply development and confirmation exposure rules to
 evaluator authoring too; a case used to repair the method is development evidence
 for its successor. Unsupported distinctions remain unresolved.
 
-Re-evaluate the original baseline and compared candidates under the same corrected
-method. Revisit affected prior promotions, rejections, and conclusions whose
-support depended on the faulty measurement. Preserve original observations and
-judgments under their old identities. Reuse sufficient raw artifacts; rerun when
-the corrected question needs missing observations or when changed feedback affects
-execution. Reassessment does not require repeating unaffected work.
+Follow the corrected judgment to each decision it affected. Preserve original
+observations and judgments under their old identities.
 
-Separate improved measurement, changed selection, and improved system behavior.
-Regrading unchanged artifacts can reverse a decision without changing the system.
-A claim of better system behavior still needs a valid comparison under the
-supported common method. Better measurement alone does not complete an unfinished
-system-behavior objective; retain its remaining work within the accepted scope
-and budget.
+| Role of the evaluator | What a correction can establish |
+|---|---|
+| Measurement | Regrade sufficient frozen evidence for the baseline and compared candidates under the same corrected method. Obtain missing observations when necessary. |
+| Selection | Reconsider affected promotions, rejections, and conclusions. A different winner among existing artifacts establishes a change in selection. |
+| Feedback | If the judgment changed retries, stopping, or subsequent work, observe the affected continuation under corrected feedback before claiming what it would produce. Reuse unaffected work. |
+
+For example, correcting a premature pass can expose a defect in a frozen
+artifact. Only an actual continuation can show whether the agent repairs it.
+If that run is unavailable, retain the corrected judgment and leave the repair
+unobserved. Improved measurement can fulfill an evaluator-only goal. A separate
+system improvement still needs a valid comparison under the common method.
 
 ## Evidence transformations
 
@@ -220,12 +249,16 @@ text does not establish equivalent inference state.
 Keep provider drift, changed tool data, machine contention, queueing, and concurrent
 trial interference visible. Missing timing spans stay unknown, not zero.
 
-A speed-only candidate needs evidence supporting preserved quality under the
-accepted rule; a quality-only candidate must respect latency/resource constraints.
-Without a stated exchange rate, do not invent a combined score or buy speed with
-accuracy loss. A candidate that improves accuracy but costs latency is an explicit
-tradeoff, not automatic adoption. Preserve promising non-dominated results without
-turning the campaign into a mandatory population-search framework.
+Measure the requested objective in its own units. For cost per accepted task,
+include spending on failures, retries, tools, verification, and recovery across
+the workload. For reliability, observe the required pattern of success over
+the agreed horizon. For a throughput claim, compare useful completions under
+comparable demand and resource limits. Apply only the relevant measures.
+
+Cost or speed gains require evidence for preserved quality under the accepted
+rule. Quality gains must respect resource constraints. Absent an accepted
+tradeoff, preserve quality and latency, keep all hard guards, and report
+conflicts without inventing loss margins, weights, or exchange rates.
 
 For example, an accepted gate may require no observed regressions on eighty
 specified native cases and a latency reduction under the agreed timing rule.
@@ -318,20 +351,18 @@ positive, negative, recovery, and opposing-obligation cases implicated by the ed
 Investigate successful controls as well as failures; redundant instructions may
 matter only in combination or under harder conditions.
 
-During optimization, each accepted change becomes the working incumbent; preserve
-the original baseline.
-Check an edit's premises against the version it actually follows: an earlier
-change can alter the inputs, scope, or authority that made the edit applicable.
-Confirm the assembled candidate against that original as well as its predecessor:
-several local wins can interact. Restore the native entry and task rather than
-shipping a laboratory prompt that was never installed. Freeze the final source,
-repeat with fresh confirmation appropriate to the scope, and run all required
-package/native checks. Confirmation establishes only the measured claim and domain.
+Check an edit's premises against its actual predecessor. An earlier change can
+alter the inputs, scope, or authority that made the edit applicable. Compare the
+assembled candidate with the original baseline, its predecessor, and the
+qualified incumbent where distinct. Beating a weak intermediate alone cannot
+justify adoption.
 
-Use fresh confirmation appropriate to the claim. New attempts on tuning cases
-assess repeatability there, not generalization; use untouched cases when claiming
-transfer beyond them. Once confirmation feedback guides another edit, it becomes
-development evidence for the successor.
+Freeze the final source, restore the native entry and task, and confirm the
+delivered form under unchanged accepted criteria. Run all required package and
+native checks. Repeated tuning cases establish repeatability there. Use untouched
+cases for transfer claims. Confirmation feedback used for revision becomes
+development evidence for the successor. Refresh affected comparisons when
+sources, graders, cases, models, or runtime conditions materially change.
 
 After rejection or an inconclusive result, retain why it failed and the next useful
 contrast. Reopening a settled contrast needs changed evidence or a new discriminator.
