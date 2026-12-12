@@ -2,7 +2,9 @@
 
 ## Scope
 
-This reference concerns double categories in the Ehresmann/Grandis-Paré/Shulman sense: objects, horizontal and vertical arrows, and squares that compose in two directions.
+The square laws here apply to strict and pseudo double categories. For
+[virtual cells](#virtual-cells), establish the substitution laws below.
+A virtual model alone supplies no general horizontal composition.
 
 It does not mean:
 
@@ -331,7 +333,32 @@ Record which strict maps admit companions/conjoints, their construction APIs, un
 
 ## 9. Virtual and monoidal variants
 
-Use a virtual double category when generalized horizontal arrows or multi-source cells are meaningful but horizontal composition is unavailable, partial, or too expensive to materialize. Do not totalize with invalid sentinels.
+### Virtual cells
+
+A virtual double category has a category of objects and vertical maps,
+horizontal arrows between objects, and cells with an ordered path of horizontal
+inputs (possibly empty), one horizontal output and vertical maps at the ends.
+Substitute cells into matching input slots. Their input paths concatenate,
+adjacent boundaries must agree and the outside vertical maps compose. Establish
+associativity of nested substitution and identity cells on horizontal arrows.
+Check mismatched inputs and preservation by the actual interpretation.
+See [Cruttwell and Shulman, Definition 2.1](https://arxiv.org/pdf/0907.2460#page=10).
+
+For example, take one object, only the identity vertical map, four distinct
+horizontal arrows `A,B,R,S`, their identity cells and just two other cells
+`(A,B) -> R` and `(A,B) -> S`. Only identity substitutions are possible around
+the binary cells, so the laws hold. A representing horizontal composite of
+`A,B` would need unary cells to both `R` and `S`. No arrow has those cells.
+Adding a sentinel composite would change the model.
+
+Retain a virtual-only construction as `derived:<name>` under `UNI-MECHANICS-001`
+when justified. The `two_dimensional_composition` card and `UNI-DOUBLE-001`
+concern actual composition and pasting in both directions. If the task
+requires that stronger behavior, prove it separately. Lazily realizing an
+existing composite still owes its laws. Likewise prove any claimed restrictions,
+companions, conjoints or tensor structure and their coherence.
+
+### Monoidal structure
 
 Use a monoidal double category only when the two-dimensional calculus also has a genuine side-by-side tensor compatible with both arrow directions and squares. This tensor is independent from horizontal composition.
 
@@ -470,7 +497,8 @@ square invalidation cannot be bounded after boundary changes
 
 ## 17. Compact recipe
 
-For a proposed implementation, use the applicable steps below. Recognition uses
+For a strict or pseudo implementation use the applicable steps below. For
+virtual cells use the [substitution laws](#virtual-cells). Recognition uses
 the defining data and laws without requiring a new IR or implementation seam.
 
 ```text

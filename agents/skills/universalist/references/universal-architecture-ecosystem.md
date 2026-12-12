@@ -114,7 +114,7 @@ Do not reach for advanced terms first. Ask:
 
 1. Is a product/coproduct/refined type/pullback/exponential/free construction, labelled graph, context object, profunctor/adapter, residual record, one compatibility witness, or pointwise product enough?
 2. If not, is the smell boundary artifact, two-dimensional process/change composition, locality, indexed-description composition, or context framing?
-3. For double categories, can two semantically distinct arrow families, both compositions, typed squares, both pastings, interchange/coherence, an interpreter, and resources be named?
+3. For virtual double categories, can [typed substitution and units](mechanics/double-categories.md#virtual-cells) be realized? For strict or pseudo double categories, can two semantically distinct arrow families, both compositions, typed squares, both pastings, interchange/coherence, an interpreter, and resources be named?
 4. For equipment, can companions, conjoints, or restrictions and base-change laws be realized for admitted strict maps?
 5. For spatiality, can points, patches, local/global identity, effective halo, and continuity be named?
 6. For description composition, can index world, tensor/kernel, descriptions, decompositions, quotient, interpreter, and resource bound be named?

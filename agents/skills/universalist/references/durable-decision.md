@@ -183,14 +183,17 @@ ledger transact \
 
 Pass every applicable clause explicitly:
 
-- always include the route's general consequential clauses;
+- always include the route's general consequential clauses.
 - add `UNI-RECOGNITION-001` and trigger `UNI-RECOGNIZE` only when recognition
-  materially changes the nomination or transition;
-- add `UNI-DOUBLE-001` only when the corresponding specialized mechanic is
-  selected;
-- add `UNI-ROOT-001` for every independently durable decision;
+  materially changes the nomination or transition.
+- include `UNI-DOUBLE-001` when the decision relies on composition in both
+  directions and both square pastings, including a preserved incumbent.
+  A virtual construction relying only on cell substitution uses
+  `UNI-MECHANICS-001` with its [own laws](mechanics/double-categories.md#virtual-cells)
+  and `derived:<name>` when retained.
+- add `UNI-ROOT-001` for every independently durable decision.
 - add `UNI-RECLASSIFY-001` and trigger `UNI-RECLASSIFY` when the durable
-  decision follows material reclassification;
+  decision follows material reclassification, including within one route.
 - for `UNI-OBSTRUCT`, use `UNI-OBSTRUCTION-001` instead of
   `UNI-ARTIFACT-001`.
 

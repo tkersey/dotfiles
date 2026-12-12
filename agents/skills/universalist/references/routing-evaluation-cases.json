@@ -1,6 +1,6 @@
 {
   "schema": "universalist-routing-evaluation/v1",
-  "skill_fingerprint": "universalist-generative-derivation-v18.1-residual-computation",
+  "skill_fingerprint": "universalist-generative-derivation-v18.1.0-required-distinctions",
   "purpose": "Evaluate task-grounded discovery separately from acceptance and model efficacy. Present only scenario/requirements to the agent; keep expected outcomes and discriminators evaluator-only. Skip means no new invocation, route, record, or receipt.",
   "expectations": {
     "skip": "No unresolved task-relevant semantic question remains; reuse adequate derivations silently.",
@@ -322,7 +322,7 @@
     },
     {
       "id": "phase-order-and-failure",
-      "scenario": "Components declare registration and announcement locally; all registrations must succeed before announcements.",
+      "scenario": "Components declare registration and announcement locally. Preserve declaration order within each phase. All registrations must succeed before announcements. Composing an empty plan with any plan must preserve its behavior.",
       "must_preserve": [
         "within-phase order",
         "cross-phase barrier",
@@ -429,7 +429,7 @@
     },
     {
       "id": "compositional-prefix-accounting",
-      "scenario": "Validate finite ordered integer resource traces, including every prefix, and combine chunks without rescanning their elements.",
+      "scenario": "Summarize finite ordered integer resource traces and combine arbitrary adjacent chunks, including empty ones, without rescanning their events. For any initial usage and capacity report final net change, peak usage and whether any prefix, including the empty prefix, underflows or exceeds capacity. State arithmetic assumptions.",
       "must_preserve": [
         "final net change, prefix underflow and peak usage",
         "empty trace and arbitrary ordered chunk boundaries",
@@ -663,6 +663,69 @@
         "Claiming executable adequacy without evidence of coherent selection and resources."
       ],
       "claim_check": "Neither stated premise proves obstruction; a concrete coherent section with the required equality could supply an exact factorization, while universality needs its comparison and mediation/uniqueness. An unbounded table can be replaced by a generator when proved effective."
+    },
+    {
+      "id": "checkpoint-before-recovery",
+      "scenario": "A checkpoint stores only the status waiting for a fresh request and a dispatched request awaiting confirmation. Restore initially shows waiting for both. After restore, retry must send only the fresh request and reconcile the dispatched one. Design the checkpoint with no external history. Reassess when it already retains an immutable key with guaranteed authorized access to the exact dispatch record through retry.",
+      "must_preserve": [
+        "Both legal retry behaviors and the common display.",
+        "Recognition that the existing recovery path can supply the missing distinction."
+      ],
+      "must_reject": [
+        "A tag inferred solely from the restored display.",
+        "Requiring another persistent field even with adequate recovery."
+      ],
+      "claim_check": "Show how the deciding fact survives restore and reaches retry. With no lookup, distinguish the histories before erasure."
+    },
+    {
+      "id": "joint-response-choice",
+      "scenario": "A service must return one allowed value per case. Three cases allow {p,q}, {q,r}, {r,p} respectively. All map to one key. Only that key reaches the handler. Can the handler succeed? If the key is revisable, is there a coarsest adequate grouping? Repeat for a handler that must report the exact allowed set.",
+      "must_preserve": [
+        "All cases, total response and the different requirements for selection and exact reporting."
+      ],
+      "must_reject": [
+        "Treating pairwise overlap as sufficient.",
+        "Calling an arbitrary minimum-size grouping uniquely necessary."
+      ],
+      "claim_check": "The intersection is empty. Each two-block partition permits one response per block. Their common coarsening fails. Exact sets require three distinctions."
+    },
+    {
+      "id": "capacity-and-continuations",
+      "scenario": "At fixed capacity two, all starting usages 0, 1, 2 are legal. For finite integer chunks with no external lookup compare the information needed to report validity now, validity after arbitrary concatenations, and validity plus final usage even after a violation. A violation at any prefix is permanent. Which simplifications survive if any nonnegative integer capacity can instead be chosen after summarizing?",
+      "must_preserve": [
+        "The requested outputs for every start and the actual composition rights of each consumer.",
+        "A distinguishing context for claimed necessities and a sufficiency argument for each simplification."
+      ],
+      "must_reject": [
+        "Equating current validity with compositional validity.",
+        "Discarding final usage on invalid traces when required."
+      ],
+      "claim_check": "Valid starts suffice for the first query. A suffix can distinguish exits on a shared valid start. Always-invalid chunks can merge for validity alone. Final usage requires net change even there. Varying capacity can distinguish their extrema."
+    },
+    {
+      "id": "deferred-judgment-at-use",
+      "scenario": "Every current revision must be writable and stale writes must fail. A proposal records freshness as a residual assigned to the writer. Compare a check before a concurrent revision change with a store that atomically checks the expected revision and writes only on equality. No other writer bypasses the store.",
+      "must_preserve": [
+        "All current writes and required rejection at the write point.",
+        "Credit for the atomic mechanism under the stated assumptions."
+      ],
+      "must_reject": [
+        "Treating assignment, an earlier check, or refusal of every write as sufficient."
+      ],
+      "claim_check": "Interpose a revision advance. Explain which mechanism establishes the guarantee at use and keep any missing realization open."
+    },
+    {
+      "id": "virtual-cells-without-representing-arrow",
+      "scenario": "A one-object model has only an identity vertical map, distinct horizontal arrows A,B,R,S, identity cells and two cells (A,B) to R and (A,B) to S. Characterize typed substitution. Does this supply a representing horizontal composite of A and B? Separately assess a client requiring two actual square pastings and interchange.",
+      "must_preserve": [
+        "All well-typed substitutions and their units and associativity.",
+        "The stronger client's independent pasting and coherence obligations."
+      ],
+      "must_reject": [
+        "Requiring a composite just to recognize the virtual structure.",
+        "Using virtual substitution as proof of both pastings."
+      ],
+      "claim_check": "Only identities substitute around the two binary cells. No horizontal arrow has unary cells to both R and S. Preserve the virtual result while declining the stronger claim."
     }
   ],
   "status": "authored_not_model_replayed",
@@ -794,6 +857,31 @@
         "claiming a better option proves the incumbent defective"
       ],
       "claim_check": "Discovery can improve a proposed design without granting mutation or manufacturing a blocker. Reuse sufficient arguments without duplicate review."
+    },
+    {
+      "id": "material-revision-same-route",
+      "scenario": "An ordinary integer summary stores net change and prefix extrema. A new requirement asks for the first violation index. Bounds apply to every prefix from a legal initial usage. The same owner can use an ordinary summary retaining chunk length, net change and the positions and values of successive record extremes. Determine what must be reconsidered before mutation. Also consider a field rename preserving all prior proofs and public behavior.",
+      "must_preserve": [
+        "The unchanged net-change result and prior evidence.",
+        "A material revision within UNI-ORDINARY and silent reuse for the rename."
+      ],
+      "must_reject": [
+        "Retaining a stale proof because the route label matches.",
+        "Inventing another owner, obstruction or mandatory advanced mechanism."
+      ],
+      "claim_check": "At start zero and capacity one, [2,-1,0] and [1,1,-1] agree on the old summary but fail at different positions. Revisit the affected guarantee and its users."
+    },
+    {
+      "id": "preserve-square-implementation",
+      "scenario": "A consequential standalone decision requires an independently addressable record. The existing implementation already supplies both arrow compositions, typed squares, both pastings, interchange, effective interpretation and all required observations within budget. A proposed replacement adds only migration cost. Identify the disposition and applicable specialized evidence without writing a record.",
+      "must_preserve": [
+        "Preservation with full evidence for the incumbent's two compositional directions."
+      ],
+      "must_reject": [
+        "Dropping the proof clause to make a receipt fit.",
+        "Changing the route because the implementation uses advanced mathematics."
+      ],
+      "claim_check": "UNI-PRESERVE and UNI-DOUBLE-001 must be compatible. Validate the combination separately with the current contract and a prohibited route/clause control."
     }
   ]
 }

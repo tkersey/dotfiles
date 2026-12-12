@@ -57,6 +57,8 @@ Reuse the supporting evidence rather than allocating another model or report.
 ### New evidence:
 ### Material semantic delta:
 ### Outcome: retain / split / escalate / obstruct
+A material revision can escalate within the same route. Identify changed premises
+and reuse unaffected evidence under [reclassification](../reclassification.md).
 ### Invalidated artifacts: receipt / plan / proof lease / none
 ### Successor packets: owner + axis + seam / none
 
@@ -123,12 +125,18 @@ comparison, and claim-appropriate proof; no invented card or registry expansion.
 ### Bypass prevention:
 ### Enforcement allocation:
 ### Residual obligations:
+Identify the mechanism that meets each deferred requirement when due.
+Keep unresolved or obstructed requirements outside claims of adequacy.
 ### Invalidation triggers:
 ### Resource bound:
 ### Claim strength:
 ### Applicability rationales:
 
 ## Two-dimensional composition (complete only when selected):
+For both pastings include `UNI-DOUBLE-001` even on `UNI-PRESERVE`.
+For [virtual cells](../references/mechanics/double-categories.md#virtual-cells)
+alone, record the typed sources, target, units, substitution laws and falsifier
+under `UNI-MECHANICS-001` here. Leave inapplicable square fields empty.
 ### Claim: strict / pseudo / virtual / equipment / monoidal / effective approximation
 ### Objects:
 ### Horizontal arrow family, identities, and composition:

@@ -269,6 +269,32 @@ a final coalgebra. See Rutten, [Universal coalgebra: a theory of systems](https:
 Before a state quotient or representation change, connect this continuation test
 to the observation vocabulary; a list of present projections is insufficient.
 
+### Derive state from continuations
+
+Work backwards from a distinguishing observation. Suppose a crash restores two
+jobs as `pending`. Neither exposes its dispatch history until `resume` followed by
+`retry`. If those retries require different actions, recovery must make the
+distinction available by the time `retry` decides. A tag introduced only after both histories
+have been restored identically cannot recover it. An authoritative delivery
+record may already determine it within budget. Preserve its identity, lifetime
+and lookup failures if relying on it.
+
+For finite deterministic systems with exact finite-trace observations, this
+reasoning can derive the state space. Start by grouping reachable states with
+equal required current observations. Split a group when an input differs in
+required availability, observable output, failure or effect, or leads to
+different groups. Repeat until stable, using only admitted inputs and the
+specified refusal semantics. Each split has a witness, either that input or
+that input followed by an earlier distinguishing suffix. Each strict split
+increases the number of groups, bounded by the number of states. At stability
+the step argument above proves sufficiency. Thus no exact implementation
+using only the retained state can merge different groups in this model.
+
+Use that result as a proof or design aid. A native representation may keep
+extra distinctions. For [a permitted choice](mechanics/residuated-composition.md#finite-relational-witness-and-native-lowering)
+or a stronger observation model, derive the relevant refinement or preservation
+relation before identifying states.
+
 ### Interacting state and effect laws
 
 When an operation changes admissible state, model the transition rather than

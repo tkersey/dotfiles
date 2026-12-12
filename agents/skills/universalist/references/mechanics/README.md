@@ -35,7 +35,7 @@ pushout reconciliation
 possibility sheafification mechanics
 ```
 
-Consult `double-categories.md` when two arrow families and compatibility squares suggest two directions of composition. A claim needs both pastings and interchange/coherence. The equipment section investigates whether strict maps induce companions, conjoints, or restrictions; establish their laws and any claimed effective generation. One commuting square or DPO rewrite alone does not establish a double category.
+Consult `double-categories.md` when two arrow families and compatibility squares suggest two directions of composition. Strict and pseudo claims require both pastings and interchange/coherence. For [virtual claims](double-categories.md#virtual-cells) check typed cell substitution, units and associativity. The equipment section investigates whether strict maps induce companions, conjoints, or restrictions; establish their laws and any claimed effective generation. One commuting square or DPO rewrite alone does not establish a double category.
 
 Use [residuated composition](residuated-composition.md) when a required
 composite and known constituents may determine admissible missing
@@ -60,7 +60,7 @@ double-category square     compatibility between two compositional arrow directi
 Freyd composition          ordered runtime effects
 ```
 
-Do not infer a double category from a 2-category, PROP diagram, square fixture, or double-pushout rewrite without constructing the claimed correspondence. Require both arrow families, square typing, both pastings, and interchange/coherence, including for degenerate encodings. An effective implementation claim additionally needs its interpretation and resource account.
+Do not infer a double category from a 2-category, PROP diagram, square fixture, or double-pushout rewrite without constructing the claimed correspondence. For strict and pseudo claims require both arrow families, square typing, both pastings, and interchange/coherence, including for degenerate encodings. An effective implementation claim additionally needs its interpretation and resource account.
 
 Do not conflate behavioral coalgebras with comonad coalgebras or profunctor Tambara modules with equivariant Tambara functors.
 

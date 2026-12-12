@@ -16,6 +16,7 @@ These are practical proof signals, not formal proofs. Use one positive law and o
 | Handler | `run(handler(program))` satisfies operation observations | handler omits or misinterprets operation case |
 | Freyd effect order | pure embedding preserves identity/composition; reordered effects agree observationally only when certified | accepted reordering changes state, trace, result, or failure |
 | Operadic substitution | `interpret(substitute(f,g1,...,gn)) == compose(interpret(f),interpret(g1),...,interpret(gn))` | legal wiring changes meaning under hierarchical substitution or forbidden wiring is admitted |
+| [Virtual double category](mechanics/double-categories.md#virtual-cells) | typed cell substitution is associative and unital | a mismatched input is accepted or regrouping changes the interpreted cell |
 | Double-category arrow laws | horizontal and vertical identities/associativity hold under declared equality or normalization | either arrow family changes observations when regrouped or composed with identity |
 | Double-category square boundary | every square has four matching typed boundaries and one owner-controlled constructor | a square with mismatched corners or edges is constructible |
 | Double-category pasting | horizontal and vertical pasting preserve external boundaries and required internal provenance | a compatible local square cannot paste or pasting loses an observable witness |

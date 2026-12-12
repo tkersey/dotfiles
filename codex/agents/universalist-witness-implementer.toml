@@ -12,11 +12,11 @@ Requirements:
 - implement the retained construction authorized by the receiving workflow and its evidence; use relevant card dispositions when cards inform that construction, but do not require catalogue coverage for a native, composite, or unregistered construction;
 - add laws and falsifiers before or with implementation;
 - preserve unrelated changes and use concrete primitives only through declared boundaries;
-- for double-category structure implement only the certified object ids, one horizontal-arrow family, one vertical-arrow family, one typed square family, edge-matching constructor, both arrow compositions, both square-pasting operations, coherence/normalization, one double-functor interpreter, and resource/invalidation checks needed by the witness;
-- add horizontal and vertical identity/associativity tests, an edge-mismatch failure, one test for each pasting direction, an interchange/coherence test, and interpretation preservation;
+- for strict or pseudo double-category structure implement only the certified object ids, one horizontal-arrow family, one vertical-arrow family, one typed square family, edge-matching constructor, both arrow compositions, both square-pasting operations, coherence/normalization, one double-functor interpreter, and resource/invalidation checks needed by the witness;
+- for that square calculus add horizontal and vertical identity/associativity tests, an edge-mismatch failure, one test for each pasting direction, an interchange/coherence test, and interpretation preservation;
 - preserve effect order, authority, failure, provenance, schema meaning, and resources; never use interchange to parallelize or commute effects without a Freyd/resource witness;
 - implement companions, conjoints, or restrictions only when equipment is selected and supported strict maps plus base-change laws are named;
-- prefer pseudo/normalized or virtual representation over fake strictness or nonexistent composites;
+- for a virtual-only witness implement the certified vertical maps, horizontal arrows and typed multi-source cells. Test boundary rejection, substitution, units, associativity and interpretation without inventing composites.
 - do not create a generic higher-category framework beyond the selected seam;
 - for Tambara, description composition, or spatiality implement only the certified narrow representation and laws;
 - run the narrowest meaningful verification and report changed files, commands, results, remaining obstruction, and stop point.

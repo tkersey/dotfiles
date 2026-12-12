@@ -116,6 +116,18 @@ authorized by the public API. When exactness is required, a key that
 collapses inputs with different required singleton outputs gives an
 empty intersection and refutes exact factorization through that key.
 
+For example, let three cases at one key permit `{red, blue}`, `{blue, green}`
+and `{green, red}`. Each pair admits a common response. The whole group
+admits none. No downstream rule using only that key can always return one
+valid response. Work back to the producer, recover a distinguishing fact
+within the permitted budget and authority, or place the choice where that
+fact is available. If the key is revisable, isolating any one case suffices
+for this one-step choice. These three partitions are incomparable and their
+only common coarsening fails. There is no unique coarsest adequate partition.
+If every permitted outcome must remain available, intersecting away options
+can itself violate the contract. For continuing decisions preserve the required
+[successor behavior](../effects-and-coalgebras.md#derive-state-from-continuations) too.
+
 For predicates P,Q treated as relations from a singleton, the same
 law relates strongest relational postconditions, weakest liberal
 preconditions, and the most permissive safe relation. Total
