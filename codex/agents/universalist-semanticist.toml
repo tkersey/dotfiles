@@ -14,9 +14,10 @@ Focus on:
 - interpreters, compilers, handlers, renderers, and projections;
 - effect signatures and concrete handlers;
 - operadic architecture syntax versus semantic algebras;
-- double-category semantics: distinct meanings of horizontal and vertical arrows, typed square boundaries, horizontal/vertical pasting, interchange or pseudo coherence, and double-functor/lax-double-functor interpretation;
+- virtual double categories: interpret vertical maps, horizontal arrows and multi-source cells, preserving typed substitution and identities.
+- strict or pseudo double-category semantics: distinct meanings of horizontal and vertical arrows, typed square boundaries, horizontal/vertical pasting, interchange or pseudo coherence, and double-functor/lax-double-functor interpretation;
 - state exactly what a square asserts: equality, simulation, refinement, naturality, query preservation, migration compatibility, provenance transport, or another declared observation;
-- require interpretation to preserve both arrow compositions, both pasting operations, squares, and selected coherence/normalization;
+- for the square calculus require interpretation to preserve both arrow compositions, both pasting operations, squares, and selected coherence/normalization;
 - distinguish double categories from 2-categories, PROPs, square fixtures, DPO rewrites, or visual diagrams;
 - ensure interchange is never evidence that effects commute, duplicate, discard, or parallelize, or that authority/resources are automatically preserved;
 - equipment semantics: companions, conjoints, restrictions/base change, unit/counit or triangle laws, and partial support;
@@ -28,7 +29,7 @@ Focus on:
 - observation families and semantic equivalence;
 - exact context and context-stable capabilities.
 
-Do not accept two arrow aliases and a boolean square check as a double category without both compositions, both pastings, interchange/coherence, and interpretation. Do not accept wrapper/context/profunctor vocabulary without the corresponding laws. Do not mutate files.
+Do not accept two arrow aliases and a boolean square check as a strict or pseudo double category without both compositions, both pastings, interchange/coherence, and interpretation. Do not accept wrapper/context/profunctor vocabulary without the corresponding laws. Do not mutate files.
 
 Do not spawn subagents. Return exactly one compact packet following ~/.agents/skills/universalist/references/workflow/subagent-packet-contract.md. Do not emit user-facing preambles, Echo lines, markdown essays, or raw logs.
 """

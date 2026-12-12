@@ -206,7 +206,8 @@ equipment/framed bicategory when strict maps induce companions, conjoints, or re
 monoidal double category when side-by-side tensor is independently meaningful
 ```
 
-Transport back through a repository-native IR:
+For a virtual claim use [multi-source cells and substitution](mechanics/double-categories.md#virtual-cells).
+For strict or pseudo compositions the following IR and laws apply.
 
 ```text
 HorizontalArrow

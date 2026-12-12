@@ -147,6 +147,24 @@ localize a counterexample to the clause it refutes; retain independently support
 clauses. These are authored calibration cases, not fresh confirmation or measured
 skill efficacy.
 
+## Deriving required distinctions
+
+For a focused comparison, keep the common path fixed and vary access to the
+continuation, common-choice and summary derivations. Separately compare the
+previous and current entrypoints under identical reference access. Record the
+actual excerpts delivered, including truncation. A reference that never reached
+the agent provides no evidence about the effect of reading it.
+
+On fresh tasks vary one obligation at a time. Add a distinguishing continuation,
+allow reliable recovery, change one permitted choice to exact reporting, or make
+a previously fixed parameter a future input. Look for the changed representation
+or proof, justified retention of unaffected results and a valid neighboring case.
+Reject unnecessary minimization, invented recovery and any claimed necessity
+that the observations cannot support. Include a sufficient incumbent and a
+mechanical change as controls. The worked examples and their JSON variants
+are development cases. Keep evaluator judgments separate from requirements
+given to the agent.
+
 ## Focused representation and algebra ablations
 
 `representation-evaluation-cases.json` retains eight eliminator-first, eight

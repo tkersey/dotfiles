@@ -14,7 +14,8 @@ Apply the following checks only to claims actually made. Structure-only claims n
 Check:
 - computational universality, effective representation, syntax/semantics, effects, state, and interaction;
 - pullback/pushout/DPO universal and existence obligations;
-- double-category claims: both arrow families, horizontal/vertical identities and associativity, square meaning and four boundaries, both pastings, and interchange or the claimed coherence; applicable interpretation, provenance, resource, and invalidation claims;
+- virtual double categories: check typed multi-source cell substitution, boundary matching, units, associativity and interpretation. Challenge any assumed horizontal composite.
+- strict or pseudo double-category claims: both arrow families, horizontal/vertical identities and associativity, square meaning and four boundaries, both pastings, and interchange or the claimed coherence; applicable interpretation, provenance, resource, and invalidation claims;
 - reject one commuting square, two unrelated categories, PROP diagrams, DPO rewrites, or visual maps mislabeled as double categories;
 - compare with category, 2-category/bicategory, typed adapter plus one witness, PROP, and DPO mechanics;
 - equipment claims: tight/vertical maps, loose/generalized arrows, companions/conjoints/restrictions, unit/counit or triangle laws, base change, partial support, and effective generation;

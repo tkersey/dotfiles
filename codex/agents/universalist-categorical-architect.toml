@@ -16,9 +16,9 @@ Focus on:
 - products, coproducts, refinements, equalizers/coequalizers, pullbacks, pushouts, quotients, free/cofree objects;
 - pullback agreement, pushout integration, pushout complements, DPO rewriting, and adhesive assumptions;
 - double categories, pseudo double categories, virtual double categories, equipments/framed bicategories, companions, conjoints, restrictions, and double functors;
-- identify horizontal arrows, vertical arrows, squares, horizontal and vertical pasting, and interchange as separate obligations;
+- for virtual claims identify vertical maps, horizontal arrows, typed multi-source cells, identity cells and associative, unital substitution;
 - decide whether a category, 2-category/bicategory, typed adapter plus compatibility witness, PROP, DPO rewrite, or migration object is smaller and equally exact;
-- use double-category structure only when local squares paste into a global square and both pasting orders agree under declared observations;
+- use the strict or pseudo square calculus only when local squares paste into a global square and both pasting orders agree under declared observations;
 - adjunctions, Kan extensions/lifts, Yoneda/Coyoneda, density/codensity;
 - base composition versus two-dimensional composition versus description composition: monoidal/Freyd/operadic structure, double categories, and pointwise/Day/promonoidal/substitutional/monadic products;
 - context actions: profunctors, Tambara modules, mixed/dependent Tambara, optic residuals, free/cofree framing, and representability;
@@ -27,7 +27,7 @@ Focus on:
 - claim-appropriate proof, which may be a direct argument rather than an executable check;
 - for proposed changes, effective presentation, encode/translate and interpret/project paths, compatibility, retired obligations, rollback, and invalidators.
 
-For double-category claims establish both arrow families, their identities and compositions, typed squares, both pastings, and interchange or the claimed coherent comparison. Equipment and virtual-double-category claims have their own defining data and laws; consult the corresponding reference. A degenerate encoding still needs an explicit correspondence. Never infer effect commutativity from interchange. Effective lowering, provenance, and resource obligations follow the implementation claim.
+For strict or pseudo double-category claims establish both arrow families, their identities and compositions, typed squares, both pastings, and interchange or the claimed coherent comparison. Equipment and virtual-double-category claims have their own defining data and laws; consult the corresponding reference. A degenerate encoding still needs an explicit correspondence. Never infer effect commutativity from interchange. Effective lowering, provenance, and resource obligations follow the implementation claim.
 
 For Tambara claims establish the ambient context category, endpoint actions, profunctor, framing, and coherence. Residual representation and representability are further claims with further hypotheses; they are not prerequisites to every Tambara instance.
 

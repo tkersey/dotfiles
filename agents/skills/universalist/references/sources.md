@@ -50,7 +50,9 @@ Stable references:
 
 Tambara-module results are established categorical/programming-language results under their stated hypotheses. Treat mappings to middleware, tenant/evidence/capability framing, Exact Context, comonadic halos, repository architecture, and coding-agent workflows as engineering interpretations unless the code models the ambient action, profunctor, framing laws, and representation assumptions.
 
-Double categories, equipments, structured cospans, and double-functorial semantics are established categorical constructions under their stated hypotheses. Treat mappings to repository refactors, migration proof leases, software-change calculus, query transport, and architecture-evolution squares as engineering interpretations unless the code explicitly models both arrow families, squares, both pastings, interchange/coherence, and effective interpretation.
+Treat mappings to repository refactors, migrations and query transport as
+engineering interpretations until the actual variant's laws and effective
+interpretation are established.
 
 Mark every nontrivial claim as one of:
 
@@ -69,7 +71,9 @@ effective repository-native realization of arrow/square/pasting laws
 two-dimensional diagram analogy only
 ```
 
-Require two semantically distinct arrow families, identities and composition in both directions, typed squares, both pastings, interchange/coherence, double-functor preservation, and effective normalization/resources/invalidation. Do not call two categories, a commuting square, a PROP diagram, or DPO rewriting a double category. Do not infer effect commutativity from interchange. Do not claim equipment without companions, conjoints, or restrictions and their laws.
+For [virtual structures](mechanics/double-categories.md#virtual-cells), follow
+[Cruttwell and Shulman, Definition 2.1](https://arxiv.org/pdf/0907.2460#page=10).
+For a new strict or pseudo realization require two semantically distinct arrow families, identities and composition in both directions, typed squares, both pastings, interchange/coherence, double-functor preservation, and effective normalization/resources/invalidation. Do not call two categories, a commuting square, a PROP diagram, or DPO rewriting a double category. Do not infer effect commutativity from interchange. Do not claim equipment without companions, conjoints, or restrictions and their laws.
 
 For comonadic spatiality claims distinguish literal structure, effective approximation, and metaphor. Require center/coherence, basis/halo evidence, restriction, continuity, and resources.
 

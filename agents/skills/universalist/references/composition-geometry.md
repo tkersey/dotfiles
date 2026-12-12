@@ -149,7 +149,8 @@ effective context/residual representation
 
 ## Double-category fit diagnostic
 
-Require:
+For a virtual claim, check [typed cell substitution and its units](mechanics/double-categories.md#virtual-cells).
+For the strict or pseudo square calculus require
 
 ```text
 horizontal arrow family with identities and composition
@@ -163,7 +164,7 @@ interpreter/double-functor lowering
 effective square representation, normalization, and invalidation
 ```
 
-Use a pseudo double category when composites are canonical only up to coherent isomorphism. Use equipment only when tight maps admit useful companions, conjoints, or restrictions. Use a virtual double category when loose composition is partial or unavailable.
+Use a pseudo double category when composites are canonical only up to coherent isomorphism. Use equipment only when tight maps admit useful companions, conjoints, or restrictions.
 
 ## Core law shapes
 
@@ -202,4 +203,4 @@ A static description shape does not prove effect commutativity. Tambara framing 
 
 Use a plain function/interface when it already captures exact composition. Introducing new operadic, Freyd, Day, Tambara, or double-category machinery needs a dividend in legal wiring, sequencing, indexed composition, framing, compatibility, proof, or implementation. Recognizing a lawful instance already present requires the defining correspondence and laws, not a design change.
 
-Two categories and a few commuting diagrams do not establish a double category without typed horizontal and vertical arrows, squares, both pastings, and interchange/coherence. The two directions may use the same underlying arrows, or a direction may be degenerate, if the claimed laws hold. Architectural independence and effective lowering matter when adopting a new realization; a 2-category or one compatibility witness may then be the simpler adequate choice.
+Two categories and a few commuting diagrams do not establish a strict or pseudo double category without typed horizontal and vertical arrows, squares, both pastings, and interchange/coherence. The two directions may use the same underlying arrows, or a direction may be degenerate, if the claimed laws hold. Architectural independence and effective lowering matter when adopting a new realization; a 2-category or one compatibility witness may then be the simpler adequate choice.

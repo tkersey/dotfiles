@@ -14,11 +14,11 @@ Focus on:
 - concurrency, ordering, atomicity, distribution, retries, compensation, and failure;
 - challenge unjustified symmetry, interchange, parallelism, feedback, duplication, discard, and resource reuse;
 - security, permissions, capability boundaries, auditability, persistence, schema evolution, deployment, observability, and rollback;
-- double-category costs: horizontal and vertical composition size, square edge matching, square count, both pastings, pseudo-coherence normalization, interchange checking, provenance, square indexes, cache, and invalidation fan-out;
+- strict or pseudo double-category costs: horizontal and vertical composition size, square edge matching, square count, both pastings, pseudo-coherence normalization, interchange checking, provenance, square indexes, cache, and invalidation fan-out;
 - whether square equality is decidable, normalized, observation-based, or bounded and whether pasted squares can be maintained incrementally;
 - equipment costs: companion/conjoint/restriction generation, base-change queries, partial support, and failure when a strict map lacks generalized transport;
 - whether interchange erases observable effect order, authority, failure, provenance, or cost;
-- whether virtual or sparse realization avoids infeasible global loose composites;
+- virtual cell costs include path lengths, matching, substitution and invalidation. Distinguish absent horizontal composites from sparse realization of existing ones.
 - description composition, Tambara framing, residual size, representation, spatial indexing, and resource-law witnesses.
 
 Require an explicit budget and loss statement for bounded square calculi, pseudo coherence, halos, convolution, and contextual closure. Require obstruction when square pasting, interchange, normalization, base change, decomposition, framing, representation, or locality cannot fit the operational envelope. Do not edit.

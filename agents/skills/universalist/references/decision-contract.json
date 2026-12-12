@@ -4,7 +4,7 @@
     "skill": {
       "name": "universalist",
       "kind": "mixed",
-      "source_fingerprint": "universalist-generative-derivation-v18.1-residual-computation"
+      "source_fingerprint": "universalist-generative-derivation-v18.1.0-required-distinctions"
     },
     "triggers": [
       {
@@ -237,9 +237,12 @@
           "a recommended construction removes or centralizes an obligation, derives an algorithm, enables a lawful transformation, or strengthens a reusable proof",
           "a disputed abstraction separates an omitted behavior-changing premise from a broader unclaimed generalization",
           "unlisted constructions and combinations can be investigated under the same claim standards",
+          "distinguishing continuations determine a refinement, lawful recovery or decision owner when the available information is inadequate",
           "an adequate incumbent survives without a manufactured alternative"
         ],
         "failure_signals": [
+          "pairwise compatible decisions are assumed to supply one response valid for the whole group",
+          "a sufficient representation is called necessary without distinguishing evidence",
           "pattern selected by name",
           "a generic law checklist replaces the candidate concept's definition or an adoption prerequisite is mistaken for a necessary mathematical condition",
           "new abstraction machinery adopted without dividend",
@@ -336,12 +339,14 @@
           "invalidators"
         ],
         "success_signals": [
+          "deferred requirements have effective mechanisms at the required observation point",
           "derived guards do not become competing owners"
         ],
         "failure_signals": [
           "orphan requirement",
           "competing authority",
-          "unowned residual"
+          "unowned residual",
+          "classifying a requirement as residual or obstructed is credited as realizing it"
         ],
         "rationale": "One semantic owner prevents policy dilution."
       },
@@ -374,6 +379,7 @@
           "stronger equality inferences have adequate determination; lifting and distinguishability claims use the relevant endpoint correspondence",
           "derived obligations retain their actual sufficient hypotheses without requiring a separate evidence packet",
           "an unregistered retained construction uses derived:<name> and the same proof obligations without fabricating a card",
+          "virtual cells preserve typed substitution and units without assuming horizontal composites or excusing a stronger claim",
           "focused theoretical inquiry may precede ordinary comparison; acceptance compares available native candidates, including their unmet requirements",
           "admitted syntax connects primitive and composition justification, evidence erasure, and actual execution; required successful behavior and the claimed transformation relation are preserved",
           "compositional laws cover admitted environments and higher-order evaluation; required joint observations with shared context and observable distinctions among retained values, fresh effect occurrences, and replay are preserved"
@@ -405,6 +411,7 @@
           "UNI-CONSEQUENTIAL"
         ],
         "expected_routes": [
+          "UNI-PRESERVE",
           "UNI-ORDINARY",
           "UNI-CANONICAL",
           "UNI-OBSTRUCT"
@@ -414,17 +421,18 @@
           "two composable arrow families",
           "typed squares",
           "horizontal and vertical pasting",
-          "interchange",
+          "interchange or justified coherent comparison",
           "effective interpretation"
         ],
         "success_signals": [
-          "both compositions have distinct repository meaning"
+          "both compositions have distinct repository meaning",
+          "preservation retains the incumbent's applicable square and pasting obligations"
         ],
         "failure_signals": [
           "one arrow family does not compose",
           "a smaller ordinary artifact suffices"
         ],
-        "rationale": "Two-dimensional mechanics are admitted only when both compositions are real architecture."
+        "rationale": "Applies to claims with both arrow compositions and both square pastings. Virtual cell substitution alone falls under UNI-MECHANICS-001."
       },
       {
         "clause_id": "UNI-OBSTRUCTION-001",
@@ -473,10 +481,11 @@
           "prior nomination",
           "new evidence",
           "material delta",
-          "retain, split, escalate, or obstruct outcome"
+          "retain, split, escalate (including material revision within a route), or obstruct outcome"
         ],
         "success_signals": [
           "unchanged dispositions are reused silently",
+          "material changes reopen affected conclusions even when the route identifier stays the same",
           "the requesting decision-maker receives changed evidence and determines its consequence for the selected target",
           "Git outranks stale nomination",
           "changed hypotheses reopen affected derivations while required laws remain binding and unaffected proofs are reused"

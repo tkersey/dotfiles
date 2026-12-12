@@ -357,6 +357,56 @@ claiming a speedup; a direct loop can remain better for a single scan.
 The mathematical structure derives what must be retained and how to compose it.
 No generic algebra interface, new public boundary, or construction card is required.
 
+### What must a chunk retain?
+
+Vary the consumer of the preceding example. Assume exact integers, legal starts
+`0 <= u <= C`, no external lookup, and a scan that still reports final usage
+after a violation. For fixed capacity `C`, the starts that admit a chunk form
+an interval `I = [-low, C - high]`, empty when `high - low > C`. A chunk
+translates its start by `delta`. The first chunk must accept the starting
+usage and leave a usage the second accepts. This derives a native alternative.
+
+```text
+summary = (delta, I)
+combine(a,b) = (a.delta + b.delta, a.I intersect (b.I - a.delta))
+empty = (0, [0,C])
+```
+
+Shifting the second interval back by the first change gives the valid starts
+for the concatenation. This proves closure and composition on trace summaries.
+Different deltas change the final usage. Different intervals disagree on some
+legal start. Equal summaries agree in every surrounding concatenation by the
+combination law. Two always-invalid chunks with equal delta may therefore
+forget their extrema. At `C=2`, `[+3,-3]` and `[-3,+3]` are such a pair.
+
+Change one premise at a time.
+
+- **Validity alone.** For a finished trace the interval suffices. With later
+  concatenation, retain the delta whenever the interval is nonempty. For two
+  distinct exits at a shared valid start, append enough unit increases to fill
+  the smaller exit to capacity. The larger overflows. An empty interval instead
+  gives a single absorbing failure, since no suffix undoes an earlier violation.
+- **Capacity chosen after summarizing.** The pair above separates at `C=3, u=0`.
+  With arbitrary capacities and final usage, every distinct realizable triple
+  is distinguishable. A different delta changes the result. For different lows,
+  choose a start just large enough for the less negative low and ample capacity.
+  For different highs, cover both lows and set capacity just high enough for
+  the smaller peak. This establishes necessary information under these premises,
+  independent of encoding, memory layout or speed.
+- **First violation index.** At `C=1, u=0`, `[2,-1,0]` and `[1,1,-1]` both
+  summarize to `(1,0,2)` yet fail at events one and two. One repair retains
+  length and the positions and values of new prefix minima and maxima. Offset
+  the second chunk's positions and sums by the first length and delta, keeping
+  only new records. A first crossing must set a record. In the worst case the
+  required information grows with length. Even on length-`n` traces of `+1`
+  and `+2` starting at zero, the smallest capacity allowing the first `i` events
+  recovers their sum from first-overflow queries. Differences recover the trace.
+  An exact self-contained summary for arbitrary capacities therefore needs at
+  least `2^n` distinguishable values, or at least `n` bits in the worst case.
+
+Reuse the simpler triple when it meets the real contract and cost constraints.
+A distinguishing witness can settle a design without solving a minimization problem.
+
 ## Return to the existing decision
 
 Algebra discovery supplies carriers, operations, observations, laws, non-laws,

@@ -29,11 +29,21 @@ Invalidated artifacts: receipt / plan / proof lease / none
 Successor packets: owner + axis + seam / none
 ```
 
-- **retain** — the same owner, axis, law, falsifier, route, and obligations hold;
-- **split** — independently governed owners or axes appeared;
-- **escalate** — the route materially changed; repeat consequential analysis;
+- **retain** — the decision and its proof still apply under the same owner,
+  axis, law, falsifier, route, obligations and invalidators.
+- **split** — independently governed owners or axes appeared.
+- **escalate** — a continuing decision needs a materially revised construction
+  or proof, or its route changes. The route identifier may stay the same.
+  Repeat consequential comparison where the change affects materially
+  different candidates.
 - **obstruct** — counterevidence closes every active constructive alternative for the
   affected required claim; missing evidence or authorization alone is not obstruction.
+
+For example, both a prefix-extrema summary and a summary retaining record
+positions can be `UNI-ORDINARY`. A new first-violation-index requirement
+invalidates the former's sufficiency. Escalate that decision, retain the
+net-change proof and revisit consumers of the changed summary. A routine
+representation edit under the same proof still reuses it silently.
 
 If discrimination is incomplete, retain the reclassification as unresolved without
 forcing one of these completed outcomes or a terminal receipt. Pause only the

@@ -16,9 +16,9 @@ Focus on:
 - concrete primitive register and handler boundaries;
 - state, interaction, concurrency, distribution, and target runtime;
 - effective presentation and lowering;
-- for double categories: finite/effective horizontal and vertical arrow representations, square boundary checks, both pastings, pseudo-coherence normalization, interchange checking, square indexes, incremental invalidation, and one executable double-functor interpretation;
+- for strict or pseudo double categories: finite/effective horizontal and vertical arrow representations, square boundary checks, both pastings, pseudo-coherence normalization, interchange checking, square indexes, incremental invalidation, and one executable double-functor interpretation;
 - whether companions, conjoints, restrictions, or base-change operations can be generated/queryed effectively and which maps lack them;
-- whether a virtual, sparse, or bounded realization is more honest than materializing all loose composites or squares;
+- distinguish typed substitution of virtual cells from sparse or lazy realization of actual horizontal composites. Check effective units, substitution and interpretation for virtual claims.
 - square enumeration, grid normalization, provenance retention, cache consistency, and invalidation fan-out;
 - effective locality: finite/bounded/indexed/queryable halos, bases, reconstruction, local/global IDs, labelled edges, restriction, and continuity;
 - universality, two-dimensional effectivity, spatial effectivity, and unsupported-claim obstructions.

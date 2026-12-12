@@ -1,4 +1,4 @@
-# Universalist 18.0.9
+# Universalist 18.1.0
 
 Universalist uses algebraic and categorical knowledge to **recognize mathematical
 structure, formulate problems, and derive solutions**. A supported correspondence
@@ -21,9 +21,11 @@ candidate, a named boundary defect, an already-derived alternative, or a typed h
 A fixed public interface can leave an internal algorithm or representation open.
 A first-use construction needs requirements, not a fabricated incumbent.
 
-The common path in `SKILL.md` makes discovery part of existing reasoning, not a
-new stage. Evidence suggests structures; mathematical knowledge suggests hypotheses
-and discriminating questions. Candidate laws cannot silently replace accepted
+The common path in `SKILL.md` works back from a distinguishing observation
+to the state, recovery or owner that can supply it. A choice for all cases
+sharing a key can require less information than an exact report. Evidence
+suggests structures. Mathematics suggests hypotheses and discriminating
+questions. Candidate laws cannot silently replace accepted
 requirements. The carrier, operation vocabulary, interpretation, decomposition,
 and model-owned proof strategy may change; source-fixed choices and authority may not.
 
@@ -190,7 +192,7 @@ historical receipts and audit fixtures retain their original attribution.
 
 `references/efficacy-evaluation.md` separates routing, artifact correctness,
 workflow authority, prompt dependence, and incremental reference contribution.
-The routing corpus has 32 routing cases, 31 artifact cases, and nine workflow
+The routing corpus has 32 routing cases, 36 artifact cases and 11 workflow
 cases. Two routing cases are added in 18.0.8: redesigning a checkpoint view
 activates, and writing a routine status summary does not. The representation
 corpus has 20 artifact cases: its original 16 retain
@@ -207,9 +209,9 @@ Four further artifact cases cover resource preservation versus result dependence
 valid operations in extended contexts, specification refinement versus execution
 repair, and operational adequacy beyond one-way weakest-precondition rules.
 
-Present only ordinary task scenarios to evaluated agents; keep expected patterns,
-falsifiers, and scoring criteria evaluator-only. Reserve independently selected
-holdouts that do not reproduce the worked example. Compare previous and revised
+Give evaluated agents ordinary task scenarios and all authorized requirements.
+Keep expected patterns, falsifiers and scoring criteria with the evaluator.
+Reserve independent holdouts beyond the worked example. Compare previous and revised
 instructions with and without a targeted hint under the same model and budgets.
 Success is better unprompted artifacts and proofs, not more invocations, theorem
 names, or `UNI-CANONICAL` results.

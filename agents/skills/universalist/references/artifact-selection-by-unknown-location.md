@@ -61,7 +61,8 @@ Use Day convolution only when artifacts are genuinely indexed descriptions and a
 
 Use Tambara mechanics only when a real context world acts on both endpoint worlds and a profunctorial capability must remain valid under several context extensions. A wrapper, reader argument, or DI container is not automatically a Tambara module.
 
-For a double-category claim, identify both arrow families with identities and composition, typed squares, both pasting operations, and interchange/coherence. New architecture needs a dividend from using both directions. One commuting square, two unrelated categories, a PROP diagram, or DPO rewriting is not automatically a double category; a restricted or degenerate realization still needs its explicit structure. Equipment additionally requires the claimed companions, conjoints, or restrictions and their laws; effective generation is a further implementation obligation.
+For a virtual double category check [cell substitution](mechanics/double-categories.md#virtual-cells).
+For a strict or pseudo double category, identify both arrow families with identities and composition, typed squares, both pasting operations, and interchange/coherence. New architecture needs a dividend from using both directions. One commuting square, two unrelated categories, a PROP diagram, or DPO rewriting is not automatically a double category; a restricted or degenerate realization still needs its explicit structure. Equipment additionally requires the claimed companions, conjoints, or restrictions and their laws; effective generation is a further implementation obligation.
 
 If the unknown location is unclear, derive it from required uses, operations,
 observations, and relevant mathematical hypotheses. Inspect a concrete witness

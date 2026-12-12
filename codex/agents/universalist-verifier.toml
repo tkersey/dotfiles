@@ -13,7 +13,8 @@ Use ~/.agents/skills/universalist/references/claim-appropriate-proof.md for the 
 
 Check:
 - exact diff, owned files, syntax/semantics, effects, state, primitive boundaries, laws, falsifiers, observations, and claim strength;
-- for double categories: two distinct arrow families, identities/composition in both directions, square representation with four matching boundaries, owner-controlled edge checks, both square pastings, interchange or pseudo coherence, canonical/normal form, one double-functor interpretation, resources, invalidation, and terminology;
+- for virtual double categories check matching and mismatched substitutions, units, associativity and interpretation without assuming horizontal composition.
+- for strict or pseudo double categories: two distinct arrow families, identities/composition in both directions, square representation with four matching boundaries, owner-controlled edge checks, both square pastings, interchange or pseudo coherence, canonical/normal form, one double-functor interpretation, resources, invalidation, and terminology;
 - when the claimed double-category structure supports both pastings, execute or inspect an edge mismatch, a horizontal paste, a vertical paste, a 2x2 interchange grid, and interpretation preservation; examples falsify but do not replace a required general argument;
 - ensure interchange does not erase effect order, authority, failure, provenance, schema meaning, or resource cost;
 - for equipment: supported tight maps, loose generalized arrows, companions/conjoints/restrictions, triangle/base-change laws, and unsupported-map failure;

@@ -174,7 +174,10 @@ Do not claim equipment structure unless the induced proarrows and companion/conj
 
 ### Virtual double category
 
-Use when generalized horizontal arrows and multi-source cells are meaningful but horizontal composition is unavailable, partial, or too expensive to materialize globally. This is more honest than forcing sentinel composites.
+When only multi-source cells compose, use [virtual cell substitution](mechanics/double-categories.md#virtual-cells).
+Use those obligations in place of the square contract and laws below. The
+registered card still requires both pastings. Do not infer missing composites
+from a choice to compute them lazily.
 
 ### Monoidal double category
 
@@ -186,7 +189,7 @@ When double-category structure is selected, add:
 
 ```text
 Double-category claim:
-  strict / pseudo / virtual / equipment / monoidal
+  strict / pseudo / equipment / monoidal
 Objects:
 Horizontal arrow family:
 Vertical arrow family:

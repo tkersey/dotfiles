@@ -17,43 +17,65 @@ description: >-
 
 **Generalize in the reasoning. Specialize in the realization. Prove the connection.**
 
-Use relevant algebraic and categorical knowledge to recognize structure in existing
-implementations, formulate problems, and derive solutions.
-Seek constructions and transformations that make required behavior structural,
-remove accidental choices or repeated obligations, or eliminate unnecessary work.
-Lower to repository-native code, not a categorical framework by default.
-
 <a id="boundary-decision-trigger-uni-boundary"></a>
-
-## Semantic-derivation trigger (`UNI-BOUNDARY`)
-
-Explicit `$universalist` invocation always activates this skill. Implicit use applies
-when the task needs semantic reasoning about behavior, representation, algorithms,
-composition, observations, effects, ownership, or proof. Required uses, a question
-about an implementation, or an unexplained burden are sufficient grounds for inquiry.
-A distributed law, a live boundary choice, and a fired invalidator remain triggers;
-they are not prerequisites for discovering the formulation. `UNI-BOUNDARY` retains
-its identifier for existing consumers; its scope includes semantic derivation.
-
-Do not wait for duplication, an ordinary implementation to fail, a preidentified
-owner or typed hole, an already-derived challenger, or permission to consider a
-particular theory. An accepted public interface need not settle its algorithm,
-internal representation, or proof. Purely mechanical realization of a settled
-construction, unchanged check execution, formatting, review bookkeeping, rebasing,
-`$ship`, and `$land` do not require renewed inquiry. The distinction is unresolved
-semantic work, not file type, diff size, or whether an edit is owner-local.
-
-Reuse adequate derivations and unchanged decisions silently. Do not invent semantic
-work to activate the skill or issue a no-op receipt. Within a receiving workflow,
-use its existing inquiry rather than a duplicate root pass. Subagent use follows
-the current session and applicable repository instructions. When they authorize
-delegation, do not impose a second explicit-request gate; choose root, one
-specialist, or the full team according to independent work and expected value
-after coordination and token costs.
-
 <a id="common-path"></a>
 
 ## Generative common path
+
+Explicit `$universalist` always activates. Use algebra and category theory when
+the task needs semantic reasoning about behavior, representation, algorithms,
+composition, observations, effects, ownership, or proof (`UNI-BOUNDARY`). Start
+from a required use, a question about code, or an unexplained burden. Reuse
+adequate derivations silently. Mechanical work needs no renewed inquiry.
+Stay within the task's authority. A supporting contribution cannot select the
+target, run experiments, mutate, or claim completion on its own.
+
+**What formulation makes required behavior follow from the construction?
+Could a different formulation eliminate a responsibility altogether?**
+Treat model-owned carriers, operations, axes, interpretations, typed holes,
+decompositions and proof strategies as hypotheses.
+Preserve accepted requirements, source-fixed choices, authority, effects and
+resource limits.
+
+When deciding what to retain, ask which permitted sequence of operations
+or observation could distinguish cases the design treats alike. Work back
+from the difference to the information needed at the decision. Refine the
+representation, recover the fact lawfully within budget, or locate the decision
+with its authorized owner. Before discarding information, show how to recover
+the required observations through every permitted composition.
+
+For exact observations, preserve each required distinction.
+When one response must serve every case behind a key, check for a choice
+valid for the whole group and preserve required progress. Pairwise agreement
+can miss a joint conflict.
+
+Use [continuations](references/effects-and-coalgebras.md#derive-state-from-continuations)
+to derive state, [common choices](references/mechanics/residuated-composition.md#finite-relational-witness-and-native-lowering)
+to derive a local decision, or [chunk summaries](references/domain-algebra/algebra-driven-design.md#what-must-a-chunk-retain)
+to justify discarding information. These techniques are optional. Compare
+material alternatives under [consequential-boundary.md](references/consequential-boundary.md).
+Prefer a native realization. Stop when a supported correspondence, adequate
+incumbent or justified construction settles the question. Claim minimality
+only with proof.
+
+## Semantic-derivation trigger (`UNI-BOUNDARY`)
+
+A distributed law, live boundary choice or fired invalidator warrants inquiry.
+An accepted public interface can leave its algorithm, internal representation
+or proof open. Do not wait for duplication, a failed ordinary implementation,
+an identified owner, a typed hole, or an already-derived challenger.
+
+Purely mechanical realization of a settled construction, unchanged checks,
+formatting, review bookkeeping, rebasing, `$ship`, and `$land` need no renewed
+inquiry. Judge by the unresolved semantics, independent of file type, diff
+size or whether an edit is owner-local. Never invent work or a no-op receipt.
+
+Subagent use follows the current session and applicable repository instructions.
+When they authorize delegation, do not impose a second explicit-request gate.
+Choose root, one specialist, or the full team according to independent work
+and expected value after coordination and token costs.
+
+## Develop the formulation
 
 Within an enclosing task, contribute directly to its existing inquiry and use
 its requested presentation. Supporting analysis grants no additional selection,
@@ -69,12 +91,6 @@ compatibility. Distinguish accepted requirements from candidate laws, observed
 regularities, and known non-laws. Existing implementation is evidence, not automatic
 requirement authority. At first use, derive from requirements without inventing an
 incumbent or historical examples.
-
-**What formulation makes the required behavior a consequence of the construction,
-and can a different formulation eliminate a responsibility altogether?** Treat
-model-owned carriers, operation vocabularies, decompositions, interpretations, axes,
-typed holes, and proof strategies as revisable hypotheses. Accepted outcomes,
-source-fixed architecture, authorized effects, and resource ceilings stay binding.
 
 Reason in both directions: concrete operations and observations suggest structures;
 mathematical knowledge suggests hypotheses, consequences, and discriminating
@@ -105,14 +121,11 @@ native argument may suffice; do not require a finished proof, complete simulator
 formalization, dependency graph, or experiment quota. Reuse the receiving
 workflow's evidence and experiment authority.
 
-Use whichever constructive move advances the problem: change a carrier to preserve
-necessary distinctions and remove accidental ones; derive an orthogonal operation
-basis; change the unit of composition; reify, interpret, specialize, or fuse behavior;
-derive a sufficient observation with residual state; derive an admissible local
-contract from a required composite and its known context when a universal solution
-exists; or replace repeated checking with a preservation argument. Let contradictions revise candidate laws or the
-formulation, never silently weaken accepted requirements. These are available moves,
-not a checklist, a separate pass, or a candidate quota.
+Other useful moves include deriving an orthogonal operation basis, changing
+the unit of composition, reifying, interpreting, specializing or fusing behavior,
+deriving a local contract from a required composite and its context, or replacing
+repeated checks with a preservation argument. Seek a construction that removes
+work or makes the required relationship structural. No fixed move or quota applies.
 
 Use the incumbent and ordinary native candidates as comparison baselines, not a
 prescribed chronology of thought. A baseline may fail the requirements; record its
@@ -123,9 +136,8 @@ mathematical structure may disappear in specialization. An unlisted construction
 or combination of ideas is investigable under the same evidence standards; the
 atlas and registry are retrieval aids, not an exhaustive list of permitted ideas.
 
-Reuse supplied candidates and sufficient arguments. Follow task-relevant questions
-while their resolution can improve the construction or deciding proof; stop when the
-required result is adequately supported and no material question remains open.
+Reuse supplied candidates and sufficient arguments. Pursue material open
+questions that can improve the construction or deciding proof.
 Do not claim that all possible alternatives have been excluded. Neither speculative
 corpus enumeration nor a fixed search quota establishes sufficiency. Preserve an
 adequate incumbent without manufacturing a challenger or change.
@@ -138,17 +150,18 @@ counterexample or proof, required-valid preservation, effects, feasibility, and
 engineering dividend. The dividend may be a simpler representation or algorithm,
 removed coordination, a lawful transformation, a reusable proof, or a justified
 preservation result; it need not create a new boundary or public abstraction.
-Compare materially different candidates under [consequential-boundary.md](references/consequential-boundary.md)
-before recommending or performing an affected change. A hypothesis may be provisional;
-a selected construction may not borrow its missing premises from its name.
+Complete the applicable comparison before recommending or performing an
+affected change. A hypothesis may be provisional. Establish its premises
+before selecting the construction.
 
 Keep interacting laws together: admission with permitted mutation, observations
 with future transitions, and descriptions with effects and resources. Identify
-actual enforcement and residual owners before claiming adequacy. A checked
-constructor does not prove preservation under aliases, decoding, re-entry, or
-lifetime changes. Preserve required-valid behavior as well as excluding invalid
-behavior. One coherent relationship is the unit of reasoning, not a limit on
-completion of an already authorized multi-seam task.
+actual enforcement and residual owners before claiming adequacy. Deferred
+obligations need an effective mechanism when due. A checked constructor does
+not prove preservation under aliases, decoding, re-entry, or lifetime changes.
+Preserve required-valid behavior as well as excluding invalid behavior.
+Reason about one coherent relationship at a time and complete every
+authorized seam.
 
 For representation choices, determine whether consumers need inspectable data or
 only its elimination. Remove materialization only when inspection, sharing,
@@ -250,8 +263,9 @@ review credit, closure, or standalone durability authority.
 When new evidence may change requirements, owner, observations, compatibility,
 effects, resources, formulation, law, proof, enforcement, route, or decomposition,
 read [reclassification.md](reclassification.md) before the next affected mutation.
-Reuse unchanged decisions silently; never independently reopen a receiving
-workflow's selected target or overwrite a root receipt.
+A material revision can keep its route. Reuse unaffected proofs silently.
+Never independently reopen a receiving workflow's selected target or overwrite
+a root receipt.
 
 ## Evidence and obstruction
 

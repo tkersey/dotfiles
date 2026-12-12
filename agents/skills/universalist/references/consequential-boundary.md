@@ -326,8 +326,9 @@ A context-relative boundary artifact satisfies every applicable law:
 
 1. **Construction soundness** — every public construction satisfies allocated
    requirements.
-2. **Representational adequacy** — every required admissible state is
-   representable, residual, or obstructed.
+2. **Representational adequacy** — the construction can represent every
+   required admissible state and realize every required behavior, including
+   through effective residual mechanisms at the point of use.
 3. **Elimination totality** — every representable case is handled and sanctioned
    observations survive.
 4. **Composition closure** — lawful composition remains valid.
@@ -362,9 +363,10 @@ bounded approximation, load [claim-appropriate-proof.md](claim-appropriate-proof
 and apply only the live claim's obligations. Universal claims require a diagram,
 competitors, maps, factorization, and uniqueness; opacity, one interpreter, and
 passing samples are not enough. Performance claims need their own evidence.
-A missing stronger proof does not obstruct an adequate weaker artifact. Residual or
-obstructed requirements remain undischarged; no approximation may silently erase
-required distinctions or required-valid behavior.
+A missing stronger proof does not obstruct an adequate weaker artifact.
+Only credit a deferred guarantee when its mechanism establishes it at the
+required time. Obstructed requirements remain undischarged. No approximation
+may silently erase required distinctions or required-valid behavior.
 
 ### Universal witness contract
 
@@ -405,10 +407,14 @@ failure behavior
 discharge condition
 ```
 
-Residual obligations are first-class architecture. Unsupported cases, partial
-coherence, external authority, freshness, unbounded normalization, and
-resource-dependent validation remain residual rather than being silently
-totalized.
+Accounting for an obligation does not discharge it. For example, deferring
+freshness to execution can work when an authorized check at use preserves
+valid requests and handles stale or unavailable evidence as required. Naming
+the checker or rejecting every request establishes no such result. Show the
+mechanism, its resources and the link to the actual use before claiming
+adequacy. Keep unsupported cases, missing authority, partial coherence and
+unjustified termination or resource assumptions unresolved unless the scoped
+obstruction standard is met. An obstruction identifies an unmet requirement.
 
 ## Invalidation triggers and proof leases
 
