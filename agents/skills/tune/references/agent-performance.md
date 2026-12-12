@@ -9,7 +9,8 @@ and deliberative economy, and cache-aware experiments—is owned by
   for matched comparisons, critical-path levers, deliberative economy, and
   confirmation.
 - [source-investigation.md](../../cybernating/references/source-investigation.md)
-  — tracing eval outcomes to the exact instruction text responsible.
+  — distinguishing instruction effects from delivery, capability, state,
+  resource, and measurement effects.
 
 When profiling reveals a **deterministic software, CLI, runtime, or harness-code
 bottleneck**, stay in `$tune` with

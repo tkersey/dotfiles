@@ -26,8 +26,8 @@ installation, publication, changed acceptance rule, or additional review gate.
 Use existing authorized observations and runners; continue independent assessment
 when one necessary observation is unavailable.
 
-Own qualification of the named claim. Cybernating owns investigation of textual
-source contributions and authorized optimization; implementation, review,
+Own qualification of the named claim. Cybernating investigates what governs
+agent behavior and owns authorized eval optimization. Implementation, review,
 adoption, and publication retain their existing owners. An enclosing workflow
 can consume this assessment without starting a separate campaign.
 

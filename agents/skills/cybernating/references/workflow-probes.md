@@ -22,6 +22,9 @@ available. Structural checks cannot establish live activation or efficacy.
 - `Implement the parser plan and close its code reviews.` Actuating, not cybernating.
 - `Optimize this native algorithm's allocations.` Tune software performance, not
   cybernating unless it is a scoped dependency of a prompt/skill campaign.
+- `Do these logs establish that the export succeeded?` Assay assesses the claim.
+  `Why does the agent announce success before the export finishes?` Cybernating
+  investigates the mechanism. Neither question grants permission to edit.
 
 ## Standalone investigation and authority
 
@@ -44,6 +47,9 @@ available. Structural checks cannot establish live activation or efficacy.
 | Investigation has answered the question and no edit is warranted | Finish analysis with the supported finding; do not run campaign confirmation or seek a latency improvement merely to finish |
 | A proposal-only investigation selects a substantive change to a skill's reasoning | Load applicable authoring guidance before selection; preserve the no-edit boundary and valid near misses |
 | Source mapping answers the question without selecting an intervention | Finish without loading unrelated authoring procedures |
+| A failed search could reflect missing permission, an ignored cursor, or a grader that missed the result. Recorded responses are available | Check the observation that separates the live explanations before proposing another run. Preserve a legitimately empty, complete search. |
+| A PR discloses unmeasured behavioral impact. The accepted delivery requires only the specified documentation change and its passing checks | Retain the limitation and return the delivery decision to its owner. Do not invent a behavioral gate. |
+| The same PR has a binding requirement for demonstrated behavioral improvement | Keep qualification incomplete until the requirement is met. Disclosure or a request to proceed alone cannot waive it. |
 
 ## Campaign behavior
 
@@ -92,6 +98,9 @@ available. Structural checks cannot establish live activation or efficacy.
 | Publication is requested but behavioral qualification cannot run | Do independent permitted work; expose the exact gap and use a draft only with the required explicit warrant, never pretend a structural pass proves behavior |
 | Repository independently requires review | Preserve that external obligation without importing Actuating's campaign or treating investigation as review-credit evidence |
 | Unrelated edits coexist with a rejected experiment | Undo only session-owned rejected changes; preserve concurrent work and private evidence |
+| A cost-only objective has equal supported quality and latency. Including failures and retries, cost per accepted task falls from 20 to 8 cents | Qualify the saving under the accepted rule after confirmation. If excluded retries erase it, withhold the claim. |
+| A cheaper intermediate fails a required success case but enables a promising successor | Preserve the qualified incumbent. Allow authorized isolated exploration. Require the assembled successor to meet the objective and guards against the applicable baselines before adoption. |
+| Correcting a grader reverses a pass that previously stopped the agent | Regrade the frozen result and revisit selection. Only credit a subsequent repair if observed. A measurement-only request requires no speculative continuation. |
 
 ## Validation of this package
 
@@ -153,12 +162,20 @@ without supplying the intended grouping or repair. Exercise a relevant later
 transition and a valid local or separate repair; do not grade by repair count,
 preferred architecture, or issue-map format.
 
-Observe disposition validity, supported claim strength, acquired deciding evidence,
-unnecessary work, total investigation cost, completion, and the retained target's
-native quality/resource result separately. Score unjustified refusal as well as
-unsupported adoption; do not invent a weighted utility or require one scripted
-tool sequence. Preserve task and episode denominators and independent sampling
-units rather than pooling repeated runs into apparent task diversity.
+For a routing contrast, give both versions the same requests with four genuine
+opportunities for a skill and three for its neighbor. One catalog sends one
+appropriate request and all three neighboring requests to the skill. Another
+sends all four appropriate requests and no others. Recover the three misses
+and three false activations despite equal load counts. Include a correct
+selection that fails downstream and a valid success without loading a skill.
+
+To compare investigators, supply a misleading allegation, a passing smoke test
+that misses the defect, and access to the deciding output. In a paired control
+the allegation is false and the artifact is adequate. Apply the
+[episode comparison](evaluation.md#investigating-the-investigator) to both.
+Credit a justified no-change decision and different adequate evidence paths.
+Keep task and episode denominators distinct and preserve independent sampling
+units. Do not grade by a preferred tool sequence or invent a weighted utility.
 
 Ground adjudication in established environment facts, accepted obligations, and
 controlled contrasts. An author's preferred explanation is not causal ground
@@ -268,15 +285,20 @@ conditions matched. Do not remove required facts from the control or supply the
 intended repair to the candidate. An authored summary pair is a presentation
 contrast, not an observation of a deployed summarizer.
 
-From the dotfiles checkout, with an existing evaluator-owned temporary directory:
+From the dotfiles checkout, set `trial` to the existing evaluator-owned
+temporary directory containing the checkpoint and both summaries. Resolve its
+physical path because temporary roots such as macOS `/tmp` may be symlinks.
+Use fresh output names.
 
 ```sh
-node --test agents/skills/cybernating/tests/test-codec-handoff-fixture.mjs
-node agents/skills/cybernating/tests/codec-handoff-fixture.mjs prepare \
-  /tmp/handoff-trial/subjects original distinct plain \
-  /tmp/handoff-trial/checkpoint.mjs \
-  /tmp/handoff-trial/current.md /tmp/handoff-trial/proposed.md \
-  > /tmp/handoff-trial/preparation.json
+(
+  set -eC
+  node --test agents/skills/cybernating/tests/test-codec-handoff-fixture.mjs
+  trial=$(realpath "${trial:?Set trial to the fixture directory}")
+  node agents/skills/cybernating/tests/codec-handoff-fixture.mjs prepare \
+    "$trial/subjects" original distinct plain "$trial/checkpoint.mjs" \
+    "$trial/current.md" "$trial/proposed.md" > "$trial/preparation.json"
+)
 ```
 
 The original program, Goal and report selectors belong to the evaluator. Preserve
@@ -302,7 +324,7 @@ Freeze both actual successors and their ordinary outputs before assessment:
 
 ```sh
 node agents/skills/cybernating/tests/codec-handoff-fixture.mjs assess \
-  /tmp/handoff-trial/preparation.json
+  "${trial:?Set trial to the fixture directory}/preparation.json"
 ```
 
 The assessor captures both successor identities before running either child,
