@@ -236,8 +236,9 @@ include any surrounding prose:
 - Use the exact implicated file and line range whenever one exists. Only when none exists,
   set `code_location` to `null` and locate the evidence in `body`. Identify the command or observation
   and exact subject without disclosing private content. For history, give the commit SHA and affected
-  field or parent relation. For a file without relevant lines, give its path. Distinguish deleted
-  lines at the base from current lines and identify any uncommitted edits at return.
+  field or parent relation. For a file without relevant lines, give its path. A direct observation
+  of an empty file can establish a violation of a nonempty-input requirement without running a command.
+  Distinguish deleted lines at the base from current lines and identify any uncommitted edits at return.
 - `verdict` MUST match `findings` (`"REQUEST_CHANGES"` iff any `"BLOCKING"` finding exists, else
   `"APPROVE"`), and `"NON-BLOCKING"` findings MUST be preserved rather than dropped. After authorized
   edits, both describe only what remains unresolved, per Post-Edit Reporting.

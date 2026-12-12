@@ -115,6 +115,13 @@ def active_cap_wording(text: str) -> list[str]:
     return [pattern for pattern in ACTIVE_CAP_WORDING if re.search(pattern, active)]
 
 
+def table_rows(body: str) -> list[list[str]]:
+    return [
+        [cell.strip() for cell in line.strip("|").split("|")]
+        for line in body.splitlines() if line.startswith("|")
+    ]
+
+
 class ConsiliumReviewModeTests(unittest.TestCase):
     def test_rubric_amalgamates_standard_and_all_five_angles(self) -> None:
         text = read(REVIEW_RUBRIC)
@@ -177,6 +184,18 @@ class ConsiliumReviewModeTests(unittest.TestCase):
         self.assertNotIn("Anchor `code_location` on the diff", rubric)
         override = normalize(bullet(section(read(REVIEW_MODE), "## Review guidance and overrides"), "Caller override:"))
         self.assertIn("findings without a source line", override)
+
+    def test_inline_empty_file_can_supply_direct_evidence_for_a_blocker(self) -> None:
+        shared = section(read(SKILL_MD), "## Shared loop rules")
+        self.assertIn("supply those bytes inline", normalize(bullet(shared, "Complete inspection:")))
+        verdict = normalize(bullet(shared, "Seat verdict:"))
+        self.assertIn("Require decisive evidence on the exact subject under defaults and overrides", verdict)
+        self.assertIn("`file:line`, source trace, or command evidence", verdict)
+        self.assertNotIn("with file:line or command evidence", verdict)
+        rubric = read(REVIEW_RUBRIC)
+        severity = section(rubric, "## Severity, Priority, Verdict, and Comment Discipline")
+        self.assertIn("`file:line`, source trace, or command evidence", normalize(bullet(severity, "Severity")))
+        self.assertIn("direct observation of an empty file", normalize(section(rubric, "## Output Schema")))
 
     def test_edit_assignment_retains_resolved_defects_outside_the_vote(self) -> None:
         guidance = section(read(REVIEW_MODE), "## Review guidance and overrides")
@@ -440,7 +459,7 @@ class ConsiliumReviewModeTests(unittest.TestCase):
             "convergence against the remaining `active_seats` (preserving degraded-quorum and fallback "
             "convergence when no verified blocker is open, subject to the unavailable-objector rule "
             "there). Incomplete inspection alone never removes a seat from quorum.",
-            "With quorum on unchanged `C`, defer outstanding recovery only for an executable repair. "
+            "With quorum on unchanged admitted `C`, defer outstanding recovery only for an executable repair. "
             "Give each recoverable active hold a caller-neutral same-key "
             "read-only follow-up (no Actuating `review-credit-admission` dependency)",
             "deliver the frozen premise unchanged and name the omission separately.",
@@ -502,10 +521,7 @@ class ConsiliumReviewModeTests(unittest.TestCase):
             "Refuting a blocker neither withdraws an objection nor restores a spent rebuttal.",
             normalize(decision),
         )
-        rows = [
-            [cell.strip() for cell in line.strip("|").split("|")]
-            for line in decision.splitlines() if line.startswith("|")
-        ]
+        rows = table_rows(decision)
         self.assertEqual(rows[0][1:], ["Parallel", "Serial"])
         repair = "Select writer"
         exhausted, halt = "Required recovery exhausted", "`HALTED (blocked)`"
@@ -515,8 +531,9 @@ class ConsiliumReviewModeTests(unittest.TestCase):
         no_writer = "Verified blocker without executable repair"
         self.assertIn("An executable repair requires a verified open blocker and an eligible writer", normalize(decision))
         self.assertIn("A recoverable hold is an active held vote or reply with a follow-up still due", normalize(decision))
-        spent, objection = "Unresolved after rebuttal", "Outstanding objection"
-        unreplaced = "Unreplaced objection"
+        spent, objection = "Active objection after rebuttal", "Active objection awaiting decision"
+        unreplaced = "Unavailable objector"
+        reversal = "Oscillation detected"
         for facts, actions in (
             ({blocker, held, missing, objection}, [repair, repair]),
             ({blocker, missing}, [repair, repair]),
@@ -530,6 +547,11 @@ class ConsiliumReviewModeTests(unittest.TestCase):
             ({exhausted, missing}, [halt, halt]),
             ({unreplaced, exhausted}, [split, split]),
             ({no_writer, held}, [recover, recover]),
+            ({reversal, held, no_writer}, [recover, recover]),
+            ({reversal, held, exhausted}, [recover, recover]),
+            ({reversal, exhausted}, [split, split]),
+            ({reversal, no_writer}, [split, split]),
+            ({reversal, "All active seats approved"}, [split, split]),
             ({no_writer, unreplaced}, ["Apply repair stop", "Apply repair stop"]),
             ({blocker, "All active seats approved"}, [repair, repair]),
             ({held, objection}, [recover, recover]),
@@ -548,6 +570,17 @@ class ConsiliumReviewModeTests(unittest.TestCase):
         tally = parallel.split("4. **Tally.**", 1)[1].split("5. **Rebut.**", 1)[0]
         self.assertIn("[standalone convergence](#standalone-convergence)", tally)
         self.assertIn("[standalone convergence](#standalone-convergence)", serial.split("3. **Dispatch")[0])
+
+    def test_reversal_bars_edits_but_preserves_recovery_and_quorum_on_restored_head(self) -> None:
+        skill = read(SKILL_MD)
+        check = normalize(bullet(section(skill, "## Shared loop rules"), "Oscillation check:"))
+        self.assertIn("A reversal bars all further edits and commits in this campaign, including on resume", check)
+        self.assertIn("If found after editing, restore `C` immediately", check)
+        self.assertIn("standalone convergence](#standalone-convergence) with oscillation detected", check)
+        self.assertNotIn("restore `C` and stop", check)
+        decision = normalize(section(skill, "## Standalone convergence"))
+        self.assertIn("No repair is executable after oscillation, even for a new blocker", decision)
+        self.assertIn("recheck findings and apply availability and quorum rules. Use the first matching row", decision)
 
     def test_clean_votes_replace_only_their_own_key(self) -> None:
         decision = normalize(section(read(SKILL_MD), "## Standalone convergence"))
@@ -636,6 +669,11 @@ class ConsiliumReviewModeTests(unittest.TestCase):
         )
         for step in (discard, validate, successor):
             self.assertIn(step, commit, f"commit path lost step: {step}")
+        entry = commit.split(discard, 1)[0]
+        self.assertIn("Enter only for a modified return relative to `C`", entry)
+        self.assertIn("An untouched grant follows the clean return rules of its schedule", entry)
+        self.assertIn("Validation repairs stay within step 2", entry)
+        self.assertNotIn("every edit pass", entry)
         step_one = commit.split(discard, 1)[1].split(validate, 1)[0]
         self.assertIn(
             "If no in-scope diff remains, commit nothing and return on clean `C` as a no-change "
@@ -699,9 +737,8 @@ class ConsiliumReviewModeTests(unittest.TestCase):
         shared = section(skill, "## Shared loop rules")
         same_key = normalize(bullet(shared, "One review verdict per seat per verdict key."))
         self.assertIn(
-            "After discarded edits, a standalone `serial` read-only re-review supplies a missing "
-            "verdict on clean `C` only when the seat lacked a prior valid current-key verdict on "
-            "clean `C` and its post-edit verdict depended on discarded edits.",
+            "Each action retains its own authority and limits, including "
+            "[serial re-review after discard](#mode-2-serial-opt-in).",
             same_key,
         )
         serial = normalize(section(skill, "## Mode 2: `serial` (opt-in)"))
@@ -741,23 +778,23 @@ class ConsiliumReviewModeTests(unittest.TestCase):
         skill = read(SKILL_MD)
         availability = section(skill, "## Availability and degraded quorum")
         rule = normalize(bullet(availability, "Unavailable objector:"))
-        panel_scope = (
-            "An [Actuating panel](#actuating-panel) covers only rebuttal (including rebuttal "
-            "inspection recovery): losing cross-family quorum during pre-rebuttal initial inspection "
-            "recovery, before the panel decides the finding, halts as `HALTED (insufficient quorum)`, "
-            "preserving findings and resume step."
-        )
         for clause in (
-            "An unavailable slot after fallback retains an unwithdrawn `REQUEST_CHANGES` on the same frozen premise.",
-            "With quorum, decide only through [standalone convergence](#standalone-convergence) or "
-            "the [Actuating panel](#actuating-panel).",
-            "Without quorum, an unavailable objector overrides `HALTED (insufficient quorum)` with "
-            "`STOPPED (oscillation / policy-split)` only in the following phases.",
-            "For standalone convergence, the insufficient-quorum override covers pre-rebuttal "
-            "inspection recovery, rebuttal and rebuttal inspection recovery only.",
-            panel_scope,
+            "only a slot left unavailable after fallback with an unwithdrawn `REQUEST_CHANGES` on the same frozen premise",
+            "Use the phase of that slot's loss, even on resume or another seat's rebuttal.",
+            "Without quorum report `HALTED (insufficient quorum)` unless any applicable row requires "
+            "`STOPPED (oscillation / policy-split)`",
         ):
             self.assertIn(clause, rule, f"unavailable-objector rule lost: {clause}")
+
+        rows = table_rows(availability)
+        self.assertEqual(rows[0], ["Objector's loss", "Panel with quorum", "Standalone without quorum", "Panel without quorum"])
+        active, unresolved = "Use active votes", "unresolved after rebuttal"
+        self.assertCountEqual(rows[2:], [
+            ["Before rebuttal outside recovery", active, "HALTED", "HALTED"],
+            ["Pre-rebuttal inspection recovery", active, "STOPPED", "HALTED"],
+            ["Rebuttal or its inspection recovery", unresolved, "STOPPED", "STOPPED"],
+            ["After completed rebuttal", unresolved, "HALTED", "HALTED"],
+        ])
 
         seats = normalize(section(skill, "## Seats, state, and convergence"))
         self.assertIn(
@@ -770,10 +807,10 @@ class ConsiliumReviewModeTests(unittest.TestCase):
             "an ineligible fallback), and the selected campaign's decision permits convergence.",
             seats,
         )
-        self.assertIn("Use the phase of that slot's loss, even on resume", rule)
         decision = normalize(section(skill, "## Standalone convergence"))
         self.assertIn(
-            "With quorum, an unreplaced objection counts in every phase, including resume. "
+            "With quorum the [unavailable objector](#availability-and-degraded-quorum) row applies in "
+            "every phase, including resume. An active objector never matches that row. "
             "A replacement uses only its own key.",
             decision,
         )
@@ -791,21 +828,25 @@ class ConsiliumReviewModeTests(unittest.TestCase):
         )
         panel_body = section(skill, "## Actuating panel")
         panel = normalize(panel_body)
+        self.assertIn("All configured assessments remain required", panel)
+        self.assertIn("Open liabilities of either severity take precedence", panel)
         self.assertIn(
-            "Only loss during that objector's rebuttal (including rebuttal inspection recovery) "
-            "sets the review status to unresolved after rebuttal before considering active votes. "
-            "Open liabilities of either severity still take precedence.",
+            "Apply the [unavailable objector table](#availability-and-degraded-quorum) before active votes. "
+            "Any unresolved result sets the review status to unresolved after rebuttal.",
             panel,
         )
-        self.assertIn(
-            "A pre-rebuttal loss preserves the held or complete objection for rejoin without vetoing "
-            "degraded convergence. All configured assessments remain required.",
-            panel,
-        )
-        self.assertNotIn(
-            "An [unavailable objector](#availability-and-degraded-quorum) retains", panel,
-            "an Actuating panel must keep `HALTED (insufficient quorum)` before rebuttal",
-        )
+        self.assertIn("A maintained or ambiguous reply is unresolved, including after later loss without substitution", panel)
+        self.assertIn("Preserve held and complete objections for rejoin", rule)
+        actions = table_rows(panel_body)[2:]
+        for phase, effect, _, _ in rows[2:]:
+            status = "all approved" if effect == active else effect
+            for liability in ("yes", "no"):
+                with self.subTest(phase=phase, liability=liability):
+                    matches = [action for opened, capacity, review, action in actions
+                               if opened == liability and capacity in ("any", "eligible writer")
+                               and review in ("any", status)]
+                    expected = "CONVERGED" if phase.startswith(("Before", "Pre-")) else "STOPPED (oscillation / policy-split)"
+                    self.assertEqual(matches, ["Assign repair" if liability == "yes" else expected])
         self.assertIn(
             "an unavailable objector triggered the [unavailable-objector rule](#availability-and-degraded-quorum)",
             normalize(section(skill, "## Stopping conditions")),
@@ -823,7 +864,7 @@ class ConsiliumReviewModeTests(unittest.TestCase):
         self.assertIn("unavailable-objector stops", standalone)
 
         # Only the Actuating panel's own scope may limit the rule to rebuttal.
-        outside_panel = normalize(skill.replace(panel_body, "")).replace(panel_scope, "")
+        outside_panel = normalize(skill.replace(panel_body, ""))
         for name, text in (("SKILL.md", outside_panel), ("review-mode.md", normalize(review_mode))):
             for narrowed in (
                 "unavailable-objector rule during rebuttal",
@@ -883,9 +924,7 @@ class ConsiliumReviewModeTests(unittest.TestCase):
         self.assertIn("On resume settle outstanding attempts first", normalize(body))
         self.assertIn("For each active key", body)
         self.assertNotIn("lacking an unheld current-key verdict", normalize(body))
-        rows = [[cell.strip() for cell in line.strip("|").split("|")]
-                for line in body.splitlines() if line.startswith("|")][2:]
-        self.assertCountEqual(rows, [
+        self.assertCountEqual(table_rows(body)[2:], [
             ["Missing", "Initial review"],
             ["Held, recovery due", "Same-key follow-up only"],
             ["Held, recovery exhausted", "No dispatch"],

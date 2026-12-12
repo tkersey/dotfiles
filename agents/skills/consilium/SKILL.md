@@ -160,12 +160,11 @@ holds and spent attempts. Dispatch only work still due under the selected campai
 
 ## Actuating panel
 
-At kickoff and after every return, head change, or change of verdict key, apply the shared
-availability and quorum rules. Keep original results on their subjects. Before Review Fold admits any
-finding on the current candidate, complete its [finding cross-review](#actuating-finding-cross-review),
-including for carried and partial findings from reviewers, writers, the parent and provider. Recheck
-their applicability after a commit. **Open liabilities** are the unresolved defects admitted on this
-head. Only these authorize repair.
+Apply shared availability and quorum rules at kickoff and after every return or key change. Retain
+original results on their subjects. Complete [finding cross-review](#actuating-finding-cross-review)
+before Review Fold admission, including for partial and carried findings from every source.
+Recheck applicability after each commit.
+Only unresolved defects admitted on this head (**open liabilities**) authorize repair.
 
 Use the table between rounds. Enter it only with [cross-family quorum](#seats-state-and-convergence).
 When it selects collection, first require Actuating's
@@ -186,21 +185,17 @@ of that seat its own original result separately. Have it reread the relevant fro
 those bytes inline within the original read boundary. Keep private session logs outside its grants.
 
 Require evidence that the deciding reviewer inspected the omitted change together with the earlier
-evidence it affects and reassessed the whole-patch verdict. For example, a changed caller and callee
-must be assessed together when their contract depends on both. Preserve both responses and count the
+evidence it affects and reassessed the whole-patch verdict. Preserve both responses and count the
 completed review once. Use Actuating's
 [observation recovery](../actuating/references/review-contract.md#review-credit-admission) within the
 bound permissions and resources. If an active seat still lacks required evidence and recovery is
 exhausted, report `HALTED (blocked)`. Incomplete inspection alone never removes a seat from quorum.
 
-Finish required recovery and fold findings of either severity, including recovery and rebuttal evidence.
-For an [unavailable objector](#availability-and-degraded-quorum), apply the following exception.
-Only loss during that objector's rebuttal (including rebuttal inspection recovery) sets the review
-status to unresolved after rebuttal before considering active votes. Open liabilities of either
-severity still take precedence. A pre-rebuttal loss preserves the held or complete objection for
-rejoin without vetoing degraded convergence. All configured assessments remain required.
-Otherwise derive status from active current keys. Any missing review selects missing status.
-An objection counts as a returned review.
+Finish required recovery and fold all findings, including recovery and rebuttal evidence.
+All configured assessments remain required. Open liabilities of either severity take precedence.
+Apply the [unavailable objector table](#availability-and-degraded-quorum) before active votes.
+Any unresolved result sets the review status to unresolved after rebuttal.
+Otherwise use active current keys. A missing review takes priority. An objection counts as returned.
 
 | Open liabilities | Repair capacity | Review status | Action |
 | --- | --- | --- | --- |
@@ -228,12 +223,11 @@ decides admission on that head. A finding confined to discarded edits stays with
 Re-enter the table after either a commit or a no-change return. A surviving admitted defect selects
 repair or its applicable stop, even when every vote is missing.
 
-Among complete current-key reviews, an outstanding objection awaits rebuttal unless one already remains
-unresolved after its allowed reply. Under either schedule, each objecting seat gets at most one
-rebuttal on this verdict key. Only explicit unheld approval withdraws its objection. Fold its full reply
-before using the table again. An admitted new defect takes the repair route even when the original
-objection was withdrawn. With no open liability, any maintained or ambiguous objection after its
-rebuttal is unresolved. Report convergence with its actual active quorum.
+Under either schedule, each objecting seat gets at most one rebuttal on its verdict key.
+Only explicit unheld approval withdraws its objection. Fold its full reply before using the table again.
+A maintained or ambiguous reply is unresolved, including after later loss without substitution.
+Among complete active reviews, unresolved objections take priority over those awaiting rebuttal.
+An admitted new defect takes the repair route even when the original objection was withdrawn.
 
 Every counted whole-head vote requires a fresh, independent read-only review of that head, including
 the implementing host's seat and the author of a successor. Start each head with no approvals. Writer
@@ -303,13 +297,12 @@ neither spend a rebuttal nor grant or withdraw whole-head approval.
   [whole-head voting pass](#freeze-kickoff-parameters) carrying the kickoff-bound review guidance:
   it targets `base_sha..C` with the commit log since `base_sha` (or, when `scope: whole-file` is
   set, every selected file in full at `C` plus that history, empty when `base_sha == C`) and
-  returns `APPROVE` (zero `BLOCKING` findings) or `REQUEST_CHANGES`. Findings are **`BLOCKING`**
-  (concrete defect, semantic regression, contradiction, broken contract/test, or safety/authority
-  violation, with file:line or command evidence) or **`NON-BLOCKING`** (style, nuance, optional
-  follow-up); a label alone never resets convergence, and the [Actuating panel](#actuating-panel)
-  adjudicates the underlying evidence. Decode whole-head votes only against a nonblank response
-  matching the bound convention (verdict consistent with findings) and no blocking `denied_actions`;
-  classify unusable output under [transport failures](references/transports.md#failure-classification).
+  returns `APPROVE` (zero `BLOCKING` findings) or `REQUEST_CHANGES`. Require decisive evidence on
+  the exact subject under defaults and overrides. A `BLOCKING` defect needs `file:line`, source trace,
+  or command evidence. Keep `NON-BLOCKING` advice. A label alone never resets convergence.
+  The [Actuating panel](#actuating-panel) adjudicates the underlying evidence. Apply
+  [response validation](references/review-mode.md#review-guidance-and-overrides) and classify unusable
+  output under [transport failures](references/transports.md#failure-classification).
 - **Complete inspection:** in standalone runs, review-only included (see
   [complete inspection](references/review-mode.md#complete-inspection)), hold any `APPROVE` or
   `REQUEST_CHANGES` until the response and available session evidence establish complete inspection
@@ -322,7 +315,7 @@ neither spend a rebuttal nor grant or withdraw whole-head approval.
   its original reviewer key for possible rejoin, and evaluate completion and convergence against
   the remaining `active_seats` (preserving degraded-quorum and fallback convergence when no
   verified blocker is open, subject to the unavailable-objector rule there). Incomplete inspection
-  alone never removes a seat from quorum. With quorum on unchanged `C`, defer outstanding recovery
+  alone never removes a seat from quorum. With quorum on unchanged admitted `C`, defer outstanding recovery
   only for an executable repair. Give each recoverable active hold a caller-neutral same-key
   read-only follow-up (no Actuating `review-credit-admission` dependency).
   For each follow-up, deliver the frozen premise unchanged and name the omission separately. Resume
@@ -337,9 +330,7 @@ neither spend a rebuttal nor grant or withdraw whole-head approval.
 - **One review verdict per seat per verdict key.** On an unchanged key, contact a seat again only
   for an action authorized by the bound [Actuating panel](#actuating-panel) or standalone mode, or
   by the shared inspection, validation, breach, and transport recovery rules. Each action retains
-  its own authority and limits. After discarded edits, a standalone `serial` read-only re-review
-  supplies a missing verdict on clean `C` only when the seat lacked a prior valid current-key
-  verdict on clean `C` and its post-edit verdict depended on discarded edits.
+  its own authority and limits, including [serial re-review after discard](#mode-2-serial-opt-in).
 - **Restore `C`:** never commit a failed or partial pass's unverified edits. Confirm no seat
   process is still running, save a diagnostic diff to scratch if useful, then recreate the
   worktree at `C` or run `git reset --hard <C>` and `git clean -fdx` **inside the isolated
@@ -347,10 +338,14 @@ neither spend a rebuttal nor grant or withdraw whole-head approval.
   provably clean tree at `HEAD == C`: no tracked, untracked, or ignored leftovers.
 - **Read-only breach:** if the admission check fails after read-only passes, discard that round's
   verdicts, restore `C`, and rerun the round once; a second breach is `HALTED (blocked)`.
-- **Oscillation check:** before writer dispatch and commit, check whether the edit would revert or
-  re-flip a clause or design altered earlier in this campaign. A reversal bars dispatch (repair stop).
-  If detected after editing, restore `C` and stop as `STOPPED (oscillation / policy-split)`.
-- **Commit path** (every edit pass, after process exit). Bind the standalone report to the exact tree at return.
+- **Oscillation check:** before writer dispatch and commit, check for reversal of any clause or
+  design changed earlier in this campaign. A reversal bars all further edits and commits in this
+  campaign, including on resume. If found after editing, restore `C` immediately. The panel stops as
+  `STOPPED (oscillation / policy-split)`. Return to [standalone convergence](#standalone-convergence)
+  with oscillation detected in either standalone schedule.
+- **Commit path** after process exit. Bind the standalone report to the exact tree at return.
+  Enter only for a modified return relative to `C`. An untouched grant follows the clean return
+  rules of its schedule. Validation repairs stay within step 2.
   1. Discard or repair out-of-scope changes. If that fails, restore `C` and stop as
      `HALTED (blocked)`. If no in-scope diff remains, commit nothing and return on clean `C` as a
      no-change return: standalone convergence credits no approval and applies the declined-edit
@@ -396,9 +391,8 @@ finish, the shared commit path stops as `HALTED (validation-failed)`.
 | none | none | writers exhausted |
 
 Assign only verified pairs. Let [standalone convergence](#standalone-convergence) order its repair stops.
-Held edit access means `HALTED (blocked)` with the finding and missing capability until it changes.
-Exhausted writers or oscillation mean `STOPPED (oscillation / policy-split)`. Only the original writer
-may retry failed validation.
+Held access means `HALTED (blocked)` with the finding and missing capability until it changes.
+Exhausted writers mean `STOPPED (oscillation / policy-split)`.
 
 ## Review-only run
 
@@ -428,24 +422,27 @@ Only explicit unheld approval withdraws an objection. Discarded edits and edit-o
 prior clean votes and holds. Without a prior vote, hold any surviving post-edit objection for evidence
 on clean `C`. Refuting a blocker neither withdraws an objection nor restores a spent rebuttal.
 
-On each admitted head, at resume and after returns or substitutions, settle [outstanding work](#shared-loop-rules),
-recheck findings and apply availability and quorum rules. Use the first matching row with all verified
-blockers and active keys. With quorum, an unreplaced objection counts in every phase, including resume.
-A replacement uses only its own key. An executable repair requires a verified open blocker and an
-eligible writer who can proceed under the oscillation rule. A recoverable hold is an active held vote
-or reply with a follow-up still due. Complete the same inquiry within its original limits. Recompute
+At entry, on resume and after returns or substitutions, settle [outstanding work](#shared-loop-rules).
+Respect admission, validation and transport halts. On the admitted head,
+recheck findings and apply availability and quorum rules. Use the first matching row.
+With quorum the [unavailable objector](#availability-and-degraded-quorum) row applies in every phase,
+including resume. An active objector never matches that row. A replacement uses only its own key.
+An executable repair requires a verified open blocker and an eligible writer. No repair is executable
+after oscillation, even for a new blocker. A recoverable hold is an active held vote or reply with a
+follow-up still due. Complete the same inquiry within its original limits. Recompute
 [writer capacity](#writer-assignments) after each return, including when edits are denied.
 
 | Current evidence | Parallel | Serial |
 | --- | --- | --- |
 | Executable repair | Select writer | Select writer |
 | Recoverable hold | Recover same key | Recover same key |
+| Oscillation detected | `STOPPED (oscillation / policy-split)` | `STOPPED (oscillation / policy-split)` |
 | Verified blocker without executable repair | Apply repair stop | Apply repair stop |
-| Unreplaced objection | `STOPPED (oscillation / policy-split)` | `STOPPED (oscillation / policy-split)` |
+| Unavailable objector | `STOPPED (oscillation / policy-split)` | `STOPPED (oscillation / policy-split)` |
 | Required recovery exhausted | `HALTED (blocked)` | `HALTED (blocked)` |
 | Missing verdict | Step 2 | Next missing seat |
-| Unresolved after rebuttal | `STOPPED (oscillation / policy-split)` | Inapplicable |
-| Outstanding objection | Step 5 | `STOPPED (oscillation / policy-split)` |
+| Active objection after rebuttal | `STOPPED (oscillation / policy-split)` | Inapplicable |
+| Active objection awaiting decision | Step 5 | `STOPPED (oscillation / policy-split)` |
 | All active seats approved | Converge | Converge |
 
 ## Mode 1: `parallel` (default)
@@ -516,19 +513,22 @@ Classify failures per [transports](references/transports.md#failure-classificati
   fails terminally. On substitution record the failed primary (reason, round, `last_reviewed_sha`)
   and replacement in the round table. Return to the decision using only the substitute's own
   [key](#freeze-kickoff-parameters). Without a matching review it is pending even on the same model.
-- **Unavailable objector:** [Review-only runs](#review-only-run) have their own rule. In convergence,
-  resolve fallback first. Use the phase of that slot's loss, even on resume or another seat's rebuttal.
-  An unavailable slot after fallback retains an unwithdrawn `REQUEST_CHANGES` on the same frozen premise.
-  With quorum, decide only through [standalone convergence](#standalone-convergence)
-  or the [Actuating panel](#actuating-panel). Without quorum, an unavailable objector overrides
-  `HALTED (insufficient quorum)` with `STOPPED (oscillation / policy-split)` only in the following phases.
-  For standalone convergence, the insufficient-quorum override covers pre-rebuttal inspection recovery,
-  rebuttal and rebuttal inspection recovery only. An [Actuating panel](#actuating-panel) covers only
-  rebuttal (including rebuttal inspection recovery): losing cross-family quorum during pre-rebuttal
-  initial inspection recovery, before the panel decides the finding, halts as
-  `HALTED (insufficient quorum)`, preserving findings and resume step.
 - **Degraded quorum:** record `(seat, reason, round, last_reviewed_sha)` and disclose the loss
   immediately. With surviving cross-family quorum, continue under the selected campaign's rules.
+- **Unavailable objector:** only a slot left unavailable after fallback with an unwithdrawn
+  `REQUEST_CHANGES` on the same frozen premise. Preserve held and complete objections for rejoin.
+  [Review-only runs](#review-only-run) have their own rule. In convergence, apply the table below.
+  Use the phase of that slot's loss, even on resume or another seat's rebuttal. With quorum use the
+  [standalone decision](#standalone-convergence) or the [panel decision](#actuating-panel).
+  Without quorum report `HALTED (insufficient quorum)` unless any applicable row requires
+  `STOPPED (oscillation / policy-split)`.
+
+| Objector's loss | Panel with quorum | Standalone without quorum | Panel without quorum |
+| --- | --- | --- | --- |
+| Before rebuttal outside recovery | Use active votes | HALTED | HALTED |
+| Pre-rebuttal inspection recovery | Use active votes | STOPPED | HALTED |
+| Rebuttal or its inspection recovery | unresolved after rebuttal | STOPPED | STOPPED |
+| After completed rebuttal | unresolved after rebuttal | HALTED | HALTED |
 
 ## Stopping conditions
 
