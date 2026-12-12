@@ -1,21 +1,52 @@
 ---
 name: negotiate
 description: >-
-  Negotiate offers, pay, scope, sales or next steps. Help with leadership
-  conversations about hard decisions, delegation, dissent or risk escalation.
+  Negotiate pay, offers, scope, sales or next steps. Coach leadership talks
+  on hard decisions, delegation, dissent or risk escalation.
   Skip routine updates, copyediting and general GTM planning. Prepare, draft,
-  rehearse or debrief discovery, buyer objections, stalled deals, procurement,
-  partnerships and renewals.
+  rehearse or debrief counteroffers, discovery, buyer objections, stalled
+  deals, procurement, partnerships and renewals.
 ---
 
 # Negotiate
 
-What can the other person's answer change, and who gets to decide? Make it
-easy to correct a mistaken assumption. Seek a workable agreement where one
-is needed. A legitimate decision can leave people in disagreement.
+What could you learn that would change the deal, your advice or the decision
+to continue? Make it easy for the other person to tell you. Help the user
+get a workable outcome. A legitimate decision can leave people in disagreement.
 
-Choose by the issue. For ordinary salary negotiations, personal purchases
-and home lease renewals, work here.
+Work from the actual exchange. Represent the user's side. Preserve their
+limits, privacy and decision rights. Ask the user only for a missing fact
+or choice that would change the advice and can't be handled conditionally.
+Drafting or rehearsal grants no permission to contact anyone, update
+records, promise terms, accept an offer or spend money.
+
+## Give the help requested
+
+Choose by the help needed. A simple personal reply can use this page alone.
+Load a guide only when its issue arises.
+
+- **At the table or drafting.** Lead with words the user can say or send in
+  their own voice. One line means one line. Keep private limits, strategy
+  and speculation out of the draft. Don't invent facts or commitments.
+  Check each promise against what the user authorized, including follow-ups.
+  If timing is unknown, name the event that determines it or ask about timing.
+  “We can set a date once testing finishes” leaves the update time open.
+- **Preparing or advising.** Recommend the next move and the answer that
+  would change it. For a substantial negotiation or a one-sheet, use
+  [preparation](references/preparation.md).
+- **Coaching.** For delivery, emotional tension, resistance, a missed cue
+  or how to respond to a tactic, use [conversation](references/conversation.md).
+  For pricing an offer, anchors, concessions, leverage or packages, use
+  [bargaining](references/bargaining.md).
+- **Rehearsing.** Use [rehearsal](references/rehearsal.md). Play one turn
+  at a time. Keep invented facts inside the simulation. Save coaching for
+  a pause or debrief.
+- **Reviewing an exchange.** Find the turn where a choice opened, closed or
+  went untested. Show what changed and how to recover. For a detailed
+  debrief, replay or role reversal, use [rehearsal](references/rehearsal.md).
+
+Add the relevant context below. Skip both for ordinary salary negotiations,
+personal purchases and home lease renewals.
 
 - For business decisions about sales, purchasing, renewals or channel
   partnerships, use [go-to-market negotiations](references/gtm.md).
@@ -25,51 +56,35 @@ and home lease renewals, work here.
 Use both when the issues intersect. A buyer may need a date while the team
 needs a safe way to challenge what a manager promised.
 
-## Give the help requested
+## Find what could change the choice
 
-- **At the table or drafting.** Lead with words the user can actually say or
-  send, in their voice. If they want one line, give one line. Keep private
-  analysis, limits and speculation out of the draft. Don't invent a commitment
-  to make a reply sound concrete. If timing is unknown, tie the next update
-  to a real event or propose a time for confirmation.
-- **Preparing or advising.** Recommend the next move and explain what answer
-  would change it. For a substantial negotiation, give the user a compact brief
-  they can use during the conversation.
-- **Rehearsing.** Play the requested counterpart one turn at a time. Give them
-  a plausible interest and a real reason to decline. Keep invented facts inside
-  the simulation. Respond to what the user actually says. Save coaching for
-  the requested pause or debrief.
-- **Reviewing an exchange.** Locate the turn where a choice appeared, closed or
-  went untested. Show what changed, what remains unknown and how to recover.
-  Distinguish a good move with a bad outcome from a mistake that got lucky.
+Separate the outcome each person needs from the terms on the table. Who
+fixed each constraint? What happens without agreement? Use what's already
+known. Own decisions that belong to our side.
 
-Work from the actual exchange and available context. Ask the user only for a
-missing fact or choice that would materially change the advice and cannot be
-handled conditionally. Drafting or rehearsal grants no permission to contact
-anyone, update records, promise terms, accept an offer or spend money.
+Pay attention to what doesn't fit. A buyer wants the entire system live
+by Monday but asks only about reports. “What stops working on Monday?”
+A reporting cutoff could make a smaller release worthwhile. If data entry
+also ends, that plan may fail. Check the dependency before promising it.
 
-## Find the question worth asking
+Treat motives as hypotheses. If two explanations call for different moves,
+find the smallest question or observation that distinguishes them. Who
+would know? A surprising fact may change the goal, who needs to be involved
+or what's worth trading. Explore that possibility before pressing for a
+concession. Stay within the user's authority. Drop a theory when corrected.
+If the decision is settled, say so. You can still listen for its impact.
 
-Identify whose interests you represent, what is fixed, by whom, and where
-there is room to move. Preserve the user's stated limits. When bargaining,
-separate the outcome they want, the terms proposed and what happens without
-agreement. Keep an ambitious target, a real alternative and a walk-away
-limit distinct.
+## Make it possible to disagree
 
-Treat motives as hypotheses. If competing explanations call for different
-moves, find the smallest question or observation that distinguishes them.
-If the answer is already in the record, use it. If the live issue is ours
-to decide, own the choice instead of asking someone else to solve it.
-
-Choose a move for the uncertainty, then give the other person room to answer.
+Choose one move that fits the uncertainty. Give the other person room to answer.
 
 - Mirror a consequential phrase when its meaning is unclear. “Approved?”
   might uncover whether funding, scope or only a meeting was approved.
 - Name a possible stake tentatively. “It sounds like your team would inherit
   the weekend work.” Accept a correction and change the proposal accordingly.
-- Before a difficult ask, surface the strongest fair objection. Own a broken
-  promise and offer repair where warranted. A grievance about a fact deserves
-  more than acknowledgment of a feeling.
+- Before a difficult ask, surface the strongest fair objection. When the
+  facts bear out a complaint, own the mistake and offer the repair owed.
+  Acknowledging a feeling alone can leave the original harm untouched.
 - Summarize the other side's case in terms they could correct. Ask what is
   missing. Make it easy to decline an optional request. Be candid when
   something is required.
@@ -81,6 +96,9 @@ A pause, pronoun, tone or particular phrase cannot establish intent, authority
 or deceit. Never invent leverage, hardship, precision, urgency or alternatives.
 
 ## When bargaining, improve the choice
+
+Keep an ambitious target, a credible alternative and a walk-away limit
+distinct.
 
 Before moving on price, look for a difference in timing, risk, effort, access
 or scope that the parties value differently. Compare the whole exchange with
