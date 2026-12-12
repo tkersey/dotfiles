@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -14,8 +14,8 @@ const env = { ...process.env, CODEX_HOME: join(temporary, 'codex'), SEQ_CACHE_DI
 mkdirSync(env.CODEX_HOME);
 let checks = 0;
 
-function run(args) {
-  const result = spawnSync(binary, args, { env, encoding: 'utf8', timeout: 15000, maxBuffer: 4 * 1024 * 1024 });
+function run(args, extraEnv = {}) {
+  const result = spawnSync(binary, args, { env: { ...env, ...extraEnv }, encoding: 'utf8', timeout: 15000, maxBuffer: 4 * 1024 * 1024 });
   assert.equal(result.error, undefined, `Seq execution failed: ${result.error}`);
   assert.equal(result.status, 0, `Seq failed (${result.signal ?? result.status}): ${result.stderr}\n${result.stdout}`);
   return JSON.parse(result.stdout);
@@ -46,8 +46,8 @@ function session(directory, id, observations, parent = null, metadata = {}, toke
   return path;
 }
 
-function observe(selectors) {
-  const result = run(['observe', '--definition', definition, '--projection', 'summary', '--format', 'json', ...selectors]);
+function observe(selectors, extraEnv = {}) {
+  const result = run(['observe', '--definition', definition, '--projection', 'summary', '--format', 'json', ...selectors], extraEnv);
   assert.equal(result.data.schema, 'seq-token-usage-result/v3');
   assert.equal(result.data.rows.length, 1);
   assert.equal(result.data.rows[0].usage_scope, 'observed-owned-usage');
@@ -685,6 +685,161 @@ try {
   assert.equal(codexOnly.cache_creation_input_tokens, null, 'cumulative counters do not report cache writes; unknown is not zero');
   assert.equal(codexOnly.request_count, 0);
   assert.equal(codexOnly.usage_count, codexOnly.transition_count);
+  checks += 1;
+
+  const agyId = (n) => `9a000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
+  const agyStamp = (sec) => `2026-11-10T10:00:${String(sec).padStart(2, '0')}Z`;
+  function writeAgy(appDir, id, records) {
+    const logs = join(appDir, 'brain', id, '.system_generated', 'logs');
+    mkdirSync(logs, { recursive: true });
+    const p = join(logs, 'transcript_full.jsonl');
+    writeFileSync(p, records.map(r => JSON.stringify(r)).join('\n') + '\n');
+    return p;
+  }
+  function writeAgySidecar(appDir, parentId, childId, workspaceUri = 'file:///agy-repo') {
+    const sub = join(appDir, 'brain', parentId, '.system_generated', 'subagents');
+    mkdirSync(sub, { recursive: true });
+    writeFileSync(join(sub, `${childId}.json`), JSON.stringify({
+      conversationId: childId,
+      spawnStepIndex: 1,
+      state: 'DONE',
+      subagentDescriptor: { typeName: 'research', role: 'Auditor' },
+      workspaceUris: [workspaceUri],
+    }) + '\n');
+  }
+
+  const agyApp = join(temporary, 'agy-tree');
+  const agyRootId = agyId(1);
+  const agyWorkerId = agyId(2);
+  const agySubId = agyId(3);
+  const agyRootPath = writeAgy(agyApp, agyRootId, [
+    { step_index: 0, source: 'USER_EXPLICIT', type: 'USER_INPUT', status: 'DONE', created_at: agyStamp(0), content: 'start' },
+    { step_index: 1, source: 'MODEL', type: 'PLANNER_RESPONSE', status: 'DONE', created_at: agyStamp(1), model: 'gemini-3-pro', content: '',
+      input_tokens: 10, cache_read_tokens: 40, output_tokens: 5,
+      tool_calls: [{ name: 'invoke_subagent', args: { TypeName: 'research', Role: 'Auditor', Workspace: 'inherit' } }] },
+    { step_index: 2, source: 'SYSTEM', type: 'GENERIC', status: 'DONE', created_at: agyStamp(2),
+      content: `Created the following subagent:\n{"conversationId":"${agyWorkerId}","workspaceUris":["file:///agy-repo"]}` },
+    { step_index: 3, source: 'SYSTEM', type: 'CHECKPOINT', status: 'DONE', created_at: agyStamp(10), model: 'gemini-3-pro',
+      input_tokens: 10, cache_read_tokens: 5, output_tokens: 3 },
+    { step_index: 4, source: 'MODEL', type: 'PLANNER_RESPONSE', status: 'DONE', created_at: agyStamp(20), model: 'gemini-3-pro', content: 'done',
+      input_tokens: 20, cache_read_tokens: 80, output_tokens: 15 },
+  ]);
+  writeAgySidecar(agyApp, agyRootId, agyWorkerId);
+  const agyWorkerPath = writeAgy(agyApp, agyWorkerId, [
+    { step_index: 0, source: 'SYSTEM', type: 'SYSTEM_MESSAGE', status: 'DONE', created_at: agyStamp(2),
+      content: `[Message] timestamp=${agyStamp(2)} sender=${agyRootId} priority=MESSAGE_PRIORITY_HIGH content=go` },
+    { step_index: 1, source: 'MODEL', type: 'PLANNER_RESPONSE', status: 'DONE', created_at: agyStamp(12), model: 'gemini-3-pro', content: '',
+      input_tokens: 5, cache_read_tokens: 15, output_tokens: 10,
+      tool_calls: [{ name: 'invoke_subagent', args: { TypeName: 'self', Role: 'Leaf', Workspace: 'inherit' } }] },
+    { step_index: 2, source: 'SYSTEM', type: 'GENERIC', status: 'DONE', created_at: agyStamp(13),
+      content: `Created the following subagent:\n{"conversationId":"${agySubId}","workspaceUris":["file:///agy-repo"]}` },
+    { step_index: 3, source: 'MODEL', type: 'PLANNER_RESPONSE', status: 'DONE', created_at: agyStamp(14), model: 'gemini-3-pro', content: 'no-usage-final' },
+  ]);
+  writeAgySidecar(agyApp, agyWorkerId, agySubId);
+  writeAgy(agyApp, agySubId, [
+    { step_index: 0, source: 'SYSTEM', type: 'SYSTEM_MESSAGE', status: 'DONE', created_at: agyStamp(13),
+      content: `[Message] timestamp=${agyStamp(13)} sender=${agyWorkerId} priority=MESSAGE_PRIORITY_HIGH content=leaf` },
+    { step_index: 1, source: 'MODEL', type: 'PLANNER_RESPONSE', status: 'CANCELED', created_at: agyStamp(25), model: 'gemini-3-flash', content: 'partial',
+      input_tokens: 2, cache_read_tokens: 8, output_tokens: 4 },
+  ]);
+
+  const expectedAgyTree = {
+    verdict: 'valid',
+    usage_count: 5,
+    request_count: 5,
+    transition_count: 0,
+    input_tokens: 195,
+    cached_input_tokens: 148,
+    cache_creation_input_tokens: null,
+    output_tokens: 37,
+    reasoning_output_tokens: null,
+    total_tokens: 232,
+    cached_percentage: 148 / 195 * 100,
+    inferred_final_observation_count: 1,
+    no_usage_observation_count: 1,
+    unresolved_ancestry_observation_count: 0,
+  };
+  expectRequests('agy-source', observe(['--source', 'antigravity'], { ANTIGRAVITY_APP_DATA_DIR: agyApp }), expectedAgyTree);
+  expectRequests('agy-root', observe(['--root', join(agyApp, 'brain')]), expectedAgyTree);
+  expectRequests('agy-path-root', observe(['--path', agyRootPath]), expectedAgyTree);
+  expectRequests('agy-session-id-root', observe(['--source', 'antigravity', '--session-id', agyRootId], { ANTIGRAVITY_APP_DATA_DIR: agyApp }), expectedAgyTree);
+  expectRequests('agy-repo', observe(['--source', 'antigravity', '--repo', '/agy-repo'], { ANTIGRAVITY_APP_DATA_DIR: agyApp }), expectedAgyTree);
+  expectRequests('agy-path-worker-subtree', observe(['--path', agyWorkerPath]), {
+    verdict: 'valid',
+    request_count: 2,
+    input_tokens: 30,
+    cached_input_tokens: 23,
+    output_tokens: 14,
+    total_tokens: 44,
+    inferred_final_observation_count: 1,
+    no_usage_observation_count: 1,
+  });
+  expectRequests('agy-window', observe(['--source', 'antigravity', '--since', agyStamp(10), '--until', agyStamp(21)], { ANTIGRAVITY_APP_DATA_DIR: agyApp }), {
+    verdict: 'valid',
+    request_count: 3,
+    input_tokens: 135,
+    cached_input_tokens: 100,
+    output_tokens: 28,
+    total_tokens: 163,
+  });
+
+  const agyInvalidApp = join(temporary, 'agy-invalid');
+  writeAgy(agyInvalidApp, agyId(10), [
+    { step_index: 0, source: 'USER_EXPLICIT', type: 'USER_INPUT', status: 'DONE', created_at: agyStamp(0), content: 'bad' },
+    { step_index: 1, source: 'MODEL', type: 'PLANNER_RESPONSE', status: 'DONE', created_at: agyStamp(1), model: 'gemini-3-pro', content: 'x',
+      input_tokens: -1, cache_read_tokens: 0, output_tokens: 5 },
+  ]);
+  expectRequests('agy-negative-invalid', observe(['--source', 'antigravity'], { ANTIGRAVITY_APP_DATA_DIR: agyInvalidApp }), {
+    verdict: 'invalid',
+    total_tokens: null,
+    invalid_observation_count: 1,
+  });
+
+  const agyCorruptApp = join(temporary, 'agy-corrupt');
+  writeAgy(agyCorruptApp, agyId(20), [
+    { step_index: 0, source: 'USER_EXPLICIT', type: 'USER_INPUT', status: 'DONE', created_at: agyStamp(0), content: 'root' },
+    { step_index: 1, source: 'MODEL', type: 'PLANNER_RESPONSE', status: 'DONE', created_at: agyStamp(1), model: 'gemini-3-pro', content: 'ok',
+      input_tokens: 10, cache_read_tokens: 0, output_tokens: 2 },
+  ]);
+  mkdirSync(join(agyCorruptApp, 'brain', agyId(20), '.system_generated', 'subagents'), { recursive: true });
+  writeFileSync(join(agyCorruptApp, 'brain', agyId(20), '.system_generated', 'subagents', `${agyId(21)}.json`), '{corrupt');
+  writeAgy(agyCorruptApp, agyId(21), [
+    { step_index: 0, source: 'SYSTEM', type: 'SYSTEM_MESSAGE', status: 'DONE', created_at: agyStamp(2),
+      content: `[Message] timestamp=${agyStamp(2)} sender=${agyId(20)} priority=MESSAGE_PRIORITY_HIGH content=w` },
+    { step_index: 1, source: 'MODEL', type: 'PLANNER_RESPONSE', status: 'DONE', created_at: agyStamp(3), model: 'gemini-3-pro', content: 'done',
+      input_tokens: 4, cache_read_tokens: 6, output_tokens: 3 },
+  ]);
+  expectRequests('agy-corrupt-sidecar-conflict', observe(['--source', 'antigravity'], { ANTIGRAVITY_APP_DATA_DIR: agyCorruptApp }), {
+    verdict: 'unavailable',
+    total_tokens: null,
+    unresolved_ancestry_observation_count: 1,
+  });
+
+  const agyOrphanApp = join(temporary, 'agy-orphan');
+  writeAgySidecar(agyOrphanApp, agyId(30), agyId(31));
+  writeAgy(agyOrphanApp, agyId(31), [
+    { step_index: 0, source: 'SYSTEM', type: 'SYSTEM_MESSAGE', status: 'DONE', created_at: agyStamp(2),
+      content: `[Message] timestamp=${agyStamp(2)} sender=${agyId(30)} priority=MESSAGE_PRIORITY_HIGH content=orphan` },
+    { step_index: 1, source: 'MODEL', type: 'PLANNER_RESPONSE', status: 'DONE', created_at: agyStamp(3), model: 'gemini-3-pro', content: 'done',
+      input_tokens: 4, cache_read_tokens: 6, output_tokens: 3 },
+  ]);
+  expectRequests('agy-missing-parent-conflict', observe(['--source', 'antigravity'], { ANTIGRAVITY_APP_DATA_DIR: agyOrphanApp }), {
+    verdict: 'unavailable',
+    total_tokens: null,
+    unresolved_ancestry_observation_count: 1,
+  });
+
+  const symRoot = join(temporary, 'sym-skills');
+  mkdirSync(symRoot, { recursive: true });
+  const realPkgDir = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+  const hop1 = join(symRoot, 'agents-seq');
+  const hop2 = join(symRoot, 'claude-seq');
+  symlinkSync(realPkgDir, hop1);
+  symlinkSync(hop1, hop2);
+  const directCheck = run(['definition', 'check', '--definition', definition, '--format', 'json']);
+  const symCheck = run(['definition', 'check', '--definition', join(hop2, 'definitions/seq/token-usage.json'), '--format', 'json']);
+  assert.equal(symCheck.valid, true);
+  assert.equal(symCheck.definition.digest, directCheck.definition.digest);
   checks += 1;
 
   console.log(`Passed ${checks} token-usage regression cases.`);
