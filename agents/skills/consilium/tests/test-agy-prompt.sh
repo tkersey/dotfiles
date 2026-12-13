@@ -13,6 +13,43 @@ for block in 'Host toolchain' 'Native executable' 'Antigravity CLI'; do
   awk -v heading="$block" -f "$tests/transport-block.awk" "$transport" > "$scratch/$block"
 done
 
+# Exercise the actual per-attempt settings on ordinary and linked worktrees.
+awk -v heading='Antigravity file settings' -f "$tests/transport-block.awk" "$transport" > "$scratch/build-settings"
+check_file_settings() (
+  mode=$1
+  settings="$scratch/role.json"
+  source "$scratch/build-settings"
+  "$json_tool" -e --arg mode "$mode" --arg repo "$repo" --arg scratch "$scratch" \
+    --arg git_dir "$git_dir" --arg git_common "$git_common" --arg ref "${refs[0]-}" --arg peer "${peer_state[0]-}" '
+    .agentMode == "" and .enableTerminalSandbox and .allowNonWorkspaceAccess == false and
+    .toolPermission == "request-review" and
+    (.permissions |
+      ([$repo,$git_dir,$git_common,$ref] | map(select(length > 0)) | unique) as $reads |
+      ([$scratch,$peer] | map(select(length > 0))) as $private |
+      (.allow|sort) == (($reads | map("read_file("+.+")")) +
+        (if $mode == "rw" then ["write_file("+$repo+")"] else [] end) | sort) and
+      (.deny|sort) == (["command(*)","mcp(*)","read_url(*)","execute_url(*)","download_url(*)"] +
+        ($private | map("read_file("+.+")")) +
+        (if $mode == "ro" then ["write_file(*)"] else
+           ($private + [$git_dir,$git_common,$repo+"/.git",$ref] |
+            map(select(length > 0)) | unique | map("write_file("+.+")")) end) | sort))
+  ' "$settings" >/dev/null
+)
+for json_tool in "${JAQ_BIN:-$(type -P jaq || type -P jq)}" "$(type -P jq || true)"; do
+  [[ -n "$json_tool" ]] || continue
+  git_dir="$repo/.git"; git_common="$git_dir"; refs=(); peer_state=()
+  check_file_settings ro
+  check_file_settings rw
+  git_common="$tmp/owner/.git"; git_dir="$git_common/worktrees/linked"
+  refs=("$tmp/frozen inputs"); peer_state=("$tmp/other sessions")
+  check_file_settings ro
+  check_file_settings rw
+  if check_file_settings invalid 2>/dev/null; then echo 'accepted an unknown role' >&2; exit 1; fi
+  refs=("relative")
+  if check_file_settings ro 2>/dev/null; then echo 'accepted a relative grant' >&2; exit 1; fi
+done
+
+
 # Only cat and the recorder are on the transport's PATH.
 ln -s "$(type -P cat)" "$scratch/bin/cat"
 cat > "$scratch/bin/agy" <<'NATIVE'
