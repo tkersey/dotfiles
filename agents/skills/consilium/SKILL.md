@@ -107,9 +107,9 @@ selected host execution route. Verify the family, model and effort. Send every w
 pass the same frozen inputs, keeping the reviewer binding and any pass-specific addendum outside
 the common prompt. A fresh session or retry of the same assignment preserves the key and its retry
 limits. A replacement can use only its own matching review, recovery evidence and rebuttal
-history. On eligible rejoin, restore evidence matching the returning reviewer's own key. Recover a
-missing binding from the original dispatch when it identifies the reviewer unambiguously;
-otherwise keep its findings and leave the vote pending.
+history. On eligible rejoin, restore evidence matching the returning reviewer's own key
+within the uninterrupted common input. Recover a missing binding from the original dispatch
+when unambiguous. Otherwise keep its findings and leave the vote pending.
 
 ## Isolated workspace and logs
 
@@ -513,7 +513,8 @@ Classify failures per [transports](references/transports.md#failure-classificati
   immediately. With surviving cross-family quorum, continue under the selected campaign's rules.
 - **Unavailable objector:** for slots left unavailable after fallback use
   [`standings`](references/review-mode.md#freezing-the-common-premise).
-  Preserve held and complete objections for rejoin.
+  Preserve held and complete objections for rejoin. A displaced reviewer can still have an
+  outstanding objection even when it was available at the time of substitution.
   [Review-only runs](#review-only-run) have their own rule. In convergence use
   [`contested`](references/review-mode.md#freezing-the-common-premise) to decide
   whether a loss counts, including on resume. With quorum apply that result in the

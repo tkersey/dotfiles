@@ -146,6 +146,13 @@ def frozen(subject="C", requirements="mixed", standard="default", replacement=No
                  encode=encode)
 
 
+def events_for(run):
+    def event(reviewer, kind, verdict=None, held=False, assignment=None):
+        return SimpleNamespace(key=(run.common, reviewer), kind=kind, verdict=verdict,
+                               held=held, assignment=assignment)
+    return event
+
+
 class ConsiliumReviewModeTests(unittest.TestCase):
     def test_rubric_amalgamates_standard_and_all_five_angles(self) -> None:
         text = read(REVIEW_RUBRIC)
@@ -663,10 +670,11 @@ class ConsiliumReviewModeTests(unittest.TestCase):
     def test_objection_requires_the_same_voter_and_whole_head_input_even_after_loss(self) -> None:
         original = frozen()
         primary, substitute = (1, "primary"), (1, "fallback")
-        objection = SimpleNamespace(kind="vote", key=(original.common, primary), verdict="REQUEST_CHANGES", held=True)
-        reply = SimpleNamespace(kind="vote", key=objection.key, verdict="APPROVE", held=True)
-        approved = SimpleNamespace(kind="vote", key=reply.key, verdict="APPROVE", held=False)
-        loss = SimpleNamespace(kind="loss", key=objection.key, assignment="rebuttal", followup_for=None)
+        event = events_for(original)
+        objection = event(primary, "vote", "REQUEST_CHANGES", True)
+        reply = event(primary, "vote", "APPROVE", True, "inspection")
+        approved = event(primary, "vote", "APPROVE")
+        loss = event(primary, "loss", assignment="inspection")
         votes = [objection, reply]
         for current, binding, retained in (
             (frozen(), primary, True), (original, substitute, False),
@@ -676,81 +684,170 @@ class ConsiliumReviewModeTests(unittest.TestCase):
             (frozen(subject="successor"), primary, False),
             (frozen(requirements="new proof"), primary, False),
         ):
-            self.assertEqual(current.on_key(votes, binding), votes if retained else [])
-            active, lost = current.standings(votes + [loss], [binding])
+            self.assertEqual(current.on_key([(original.common, votes)], binding), votes if retained else [])
+            history = [(original.common, votes + [loss])]
+            active, lost = current.standings(history, [binding])
             self.assertEqual(active[binding], (False, True, True) if retained else None)
             self.assertEqual(lost, {})
-            _, absent = current.standings(votes + [loss], [])
-            self.assertEqual(absent, {primary: loss} if current.common == original.common else {})
+            _, absent = current.standings(history, [])
+            self.assertEqual(absent, {primary: (False, [(loss, False)])} if current.common == original.common else {})
         for sequence, status in (([approved, reply], (False, False, True)),
                                  (votes + [approved], (True, False, False)),
                                  ([approved, objection], (False, True, True))):
-            self.assertEqual(original.standings(sequence, [primary]), ({primary: status}, {}))
-        self.assertEqual(frozen(verdict_format="JSON").standings(votes + [approved], [primary]),
+            self.assertEqual(original.standings([(original.common, sequence)], [primary]), ({primary: status}, {}))
+        self.assertEqual(frozen(verdict_format="JSON").standings([(original.common, votes + [approved])], [primary]),
                          ({primary: None}, {}))
+
+    def test_superseded_input_never_revives_votes_holds_losses_or_queries(self) -> None:
+        a, b = (1, "primary"), (2, "primary")
+        run = frozen()
+        event = events_for(run)
+        approvals = [event(r, "vote", "APPROVE") for r in (a, b)]
+        earlier = [event(a, "vote", "REQUEST_CHANGES"), event(a, "dispatch", assignment="rebuttal"),
+                   event(a, "vote", "APPROVE", True, "rebuttal"), event(a, "loss", assignment="inspection")]
+        for old, changed in product((approvals, earlier), (frozen(guidance="focus"), frozen(requirements="proof"))):
+            first = (run.common, old)
+            resume = (run.common, [])
+            self.assertEqual(run.on_key([first, resume], a), [e for e in old if e.key[1] == a])
+            self.assertEqual(run.standings([first, resume], [a, b]), run.standings([first], [a, b]))
+            for middle in ([], [events_for(changed)(r, "vote", "APPROVE", True) for r in (a, b)]):
+                history = [first, (changed.common, middle), resume]
+                self.assertEqual(run.standings(history, [a, b]), ({a: None, b: None}, {}))
+                self.assertEqual(run.standings(history, []), ({}, {}))
+                self.assertEqual(run.on_key(history, a), [])
+                fresh = event(a, "vote", "REQUEST_CHANGES")
+                history.append((run.common, [fresh]))
+                self.assertEqual(run.on_key(history, a), [fresh])
+                self.assertEqual(run.standings(history, [b]), ({b: None}, {a: (False, [])}))
 
     def test_slot_loss_uses_reviews_and_actual_loss_phases(self) -> None:
         run = frozen()
+        event = events_for(run)
         a, b, c, d = (1, "primary"), (1, "fallback"), (2, "primary"), (3, "primary")
         approve, objection = "APPROVE", "REQUEST_CHANGES"
         actions = table_rows(section(read(SKILL_MD), "## Standalone convergence"))[2:]
 
-        def event(r, kind, verdict=None, held=False, source=run, assignment=None, followup_for=None):
-            return SimpleNamespace(kind=kind, key=(source.common, r), verdict=verdict, held=held,
-                                   assignment=assignment, followup_for=followup_for)
+        def standings(records, active):
+            return run.standings([(run.common, records)], active)
 
         peers = [event(c, "vote", approve), event(d, "vote", approve)]
         lost_a = event(a, "loss", assignment="rebuttal")
-        original = [event(a, "select"), event(a, "vote", objection), lost_a]
+        original = [event(a, "select"), event(a, "vote", objection), event(a, "dispatch", assignment="rebuttal"), lost_a]
         pending = original + [event(b, "select")]
-        active, lost = run.standings(peers + pending, [b, c, d])
+        active, lost = standings(peers + pending, [b, c, d])
         self.assertEqual((active[b], lost), (None, {}))
         held = event(b, "vote", approve, True)
         unfinished = event(b, "vote", objection, True)
         complete = event(b, "vote", approve)
         opposed = event(b, "vote", objection)
-        stale = event(b, "vote", approve, source=frozen(guidance="other"))
+        stale = events_for(frozen(guidance="other"))(b, "vote", approve)
         failed = event(b, "loss", assignment="review")
-        partial = event(b, "loss", assignment="inspection", followup_for="review")
+        partial = event(b, "loss", assignment="inspection")
         between = event(b, "loss")
-        recovery = event(b, "loss", assignment="inspection", followup_for="rebuttal")
+        query = event(b, "dispatch", assignment="rebuttal")
+        reply = event(b, "vote", approve, True, "rebuttal")
+        prior = (True, [(lost_a, False)])
         for returns, loss, expected, panel in (
-            ([], failed, {a: lost_a}, True),
-            ([stale], failed, {a: lost_a}, True),
-            ([held], partial, {a: lost_a}, True),
-            ([unfinished], partial, {a: lost_a, b: partial}, True),
-            ([unfinished, held], partial, {a: lost_a, b: partial}, True),
+            ([], failed, {a: prior}, True),
+            ([stale], failed, {a: prior}, True),
+            ([held], partial, {a: prior}, True),
+            ([unfinished], partial, {a: prior, b: (False, [(partial, False)])}, True),
+            ([unfinished, held], partial, {a: prior, b: (False, [(partial, False)])}, True),
             ([complete], between, {}, False),
             ([held, complete], between, {}, False),
             ([complete, held], partial, {}, False),
-            ([opposed], between, {b: between}, False),
-            ([opposed, held], recovery, {b: recovery}, True),
+            ([opposed], between, {b: (False, [(between, False)])}, False),
+            ([opposed, query, reply], partial, {b: (True, [(partial, True)])}, True),
         ):
             history = pending + returns + [loss]
             for others in (peers, peers[:1]):
-                active, lost = run.standings(history + others, [c, d])
+                active, lost = standings(history + others, [c, d])
                 self.assertEqual(lost, expected)
                 self.assertEqual(active, {c: (True, False, False), d: (True, False, False) if others == peers else None})
-                queries = [event(a, "rebuttal")]
-                self.assertEqual(run.contested(lost, queries, True, True), panel)
+                self.assertEqual(run.contested(lost, True, True), panel)
                 facts = {"All active seats approved" if all(active.values()) else "Missing verdict"}
-                if run.contested(lost, queries, False, True):
+                if run.contested(lost, False, True):
                     facts.add("Unavailable objector")
                 normal = ["Converge"] * 2 if others == peers else ["Collect missing reviews", "Next missing seat"]
                 self.assertEqual(next(row[1:] for row in actions if row[0] in facts),
                                  ["`STOPPED (oscillation / policy-split)`"] * 2 if expected else normal)
             rejoin = history + [event(a, "select")]
-            restored, lost = run.standings(rejoin, [a, c, d])
+            restored, lost = standings(rejoin, [a, c, d])
             self.assertEqual((restored[a], lost), ((False, True, False), {}))
             later = event(a, "loss")
             again = rejoin + [later]
-            self.assertEqual(run.standings(again, [c, d])[1], {a: later})
+            self.assertEqual(standings(again, [c, d])[1], {a: (True, [(later, False)])})
             if returns == [complete]:
-                again += [event(b, "select"), failed]
-                self.assertEqual(run.standings(again, [c, d])[1], {})
-        self.assertEqual(run.standings(original + peers, [c, d])[1], {a: lost_a})
+                again += [event(b, "select"), failed, event(a, "dispatch", assignment="ballot")]
+                self.assertEqual(standings(again, [c, d])[1], {})
+        self.assertEqual(standings(original + peers, [c, d])[1], {a: prior})
         second_loss = pending + [unfinished, between, event(b, "select"), partial]
-        self.assertEqual(run.standings(second_loss, [c, d])[1], {a: lost_a, b: partial})
+        self.assertEqual(standings(second_loss, [c, d])[1],
+                         {a: prior, b: (False, [(between, False), (partial, False)])})
+
+    def test_slot_loss_without_a_failure_of_the_displaced_objector(self) -> None:
+        run = frozen()
+        event = events_for(run)
+        a, b, c, d = (1, "primary", 1), (1, "fallback", 2), (2, "primary", 2), (3, "primary", 3)
+        before = [event(d, "select"), event(b, "select"), event(d, "vote", "APPROVE"),
+                  event(b, "vote", "REQUEST_CHANGES"), event(a, "select"), event(c, "select")]
+        after = [event(a, "loss", assignment="review"), event(c, "vote", "APPROVE")]
+        for reply, expected in (([], True), ([event(a, "vote", "APPROVE", True)], True),
+                                ([event(a, "vote", "APPROVE")], False)):
+            active, lost = run.standings([(run.common, before + reply + after)], [c, d])
+            self.assertEqual(active, {c: (True, False, False), d: (True, False, False)})
+            self.assertEqual(lost, {b: (False, [])} if expected else {})
+            self.assertEqual(run.contested(lost, False, True), expected)
+            self.assertFalse(run.contested(lost, True, True))
+            self.assertFalse(run.contested(lost, False, False))
+
+    def test_slot_loss_preserves_each_interruption_until_a_completed_review(self) -> None:
+        run = frozen()
+        event = events_for(run)
+        a, b, c = (1, "primary"), (1, "fallback"), (2, "primary")
+        peer = event(c, "vote", "APPROVE")
+        initial = [event(a, "vote", "REQUEST_CHANGES", True)]
+        rebuttal = [event(a, "vote", "REQUEST_CHANGES"), event(a, "dispatch", assignment="rebuttal"),
+                    event(a, "vote", "APPROVE", True, "rebuttal")]
+        alternatives = ([], [event(b, "select"), event(b, "loss", assignment="review")],
+                        [event(b, "select"), event(b, "vote", "APPROVE", True), event(b, "loss")])
+        inspection = event(a, "loss", assignment="inspection")
+        for origin, substitute, phase in product((initial, rebuttal), alternatives, (None, "writer")):
+            other = event(a, "loss", assignment=phase)
+            for first, last in ((inspection, other), (other, inspection)):
+                left = [peer] + origin + [first] + substitute
+                right = [event(a, "select"), last]
+                history = [(run.common, left), (run.common, right)]
+                _, lost = run.standings(history, [c])
+                self.assertIn(a, lost)
+                self.assertEqual([e for e, _ in lost[a][1]], [first, last])
+                self.assertTrue(run.contested(lost, False, False))
+                self.assertEqual(run.contested(lost, True, False), origin == rebuttal)
+                for r in (a, b):
+                    finish = [event(r, "select"), event(r, "vote", "APPROVE"), event(r, "loss")]
+                    self.assertEqual(run.standings(history + [(run.common, finish)], [c])[1], {})
+
+    def test_inspection_loss_depends_on_unfinished_rebuttal_evidence(self) -> None:
+        run = frozen()
+        event = events_for(run)
+        effects = rules(SKILL_MD, "## Assignment evidence").consequences
+        a, b = (1, "primary"), (2, "primary")
+        start = [event(a, "vote", "REQUEST_CHANGES"), event(b, "vote", "APPROVE"),
+                 event(a, "dispatch", assignment="rebuttal")]
+        writer = event(a, "vote", "REQUEST_CHANGES", True, "writer")
+        problem = {"X"}
+        action, vote, declined = effects(0, None, "vote", writer, "C", "C", problem, problem, problem, problem)
+        self.assertEqual((action, vote, declined), (None, writer, problem))
+        for held in (True, False):
+            reply = event(a, "vote", "REQUEST_CHANGES", held, "rebuttal")
+            for resolution in ([], [event(a, "vote", "REQUEST_CHANGES", False, "inspection")]):
+                if not held and resolution:
+                    continue
+                for last in ("inspection", "writer", None):
+                    records = start + [reply] + resolution + [vote, event(a, "loss", assignment=last)]
+                    _, lost = run.standings([(run.common, records)], [b])
+                    self.assertTrue(run.contested(lost, False, True))
+                    self.assertEqual(run.contested(lost, False, False), held and not resolution and last == "inspection")
 
     def test_clean_votes_replace_only_their_own_key(self) -> None:
         skill = read(SKILL_MD)
@@ -995,28 +1092,40 @@ class ConsiliumReviewModeTests(unittest.TestCase):
             self.assertIn(clause, rule, f"unavailable-objector rule lost: {clause}")
 
         run = frozen()
+        event = events_for(run)
         reviewer, peer = (1, "primary"), (2, "primary")
-        key = (run.common, reviewer)
-        query = SimpleNamespace(key=key)
-        unrelated = [SimpleNamespace(key=(run.common, peer)),
-                     SimpleNamespace(key=(frozen(terms="other").common, reviewer))]
-        objection = SimpleNamespace(kind="vote", key=key, held=False, verdict="REQUEST_CHANGES")
-        for assignment, followup, queries, expected in (
-            (None, None, unrelated, (False, False, False)),
-            ("inspection", "review", unrelated, (False, True, False)),
-            ("rebuttal", None, [], (True, True, True)),
-            ("inspection", "rebuttal", [query], (True, True, True)),
-            (None, None, [query], (True, False, False)),
+        query = event(reviewer, "dispatch", assignment="rebuttal")
+        unrelated = [event(peer, "dispatch", assignment="rebuttal"),
+                     events_for(frozen(terms="other"))(reviewer, "dispatch", assignment="rebuttal")]
+        objection = event(reviewer, "vote", "REQUEST_CHANGES")
+        incomplete = event(reviewer, "vote", "REQUEST_CHANGES", True)
+        held = event(reviewer, "vote", "APPROVE", True, "rebuttal")
+        for votes, assignment, expected in (
+            ([objection], None, (False, False, False)),
+            ([incomplete], "inspection", (False, True, False)),
+            ([objection], "rebuttal", (True, True, True)),
+            ([objection, query, held], "inspection", (True, True, True)),
+            ([objection, query, objection], None, (True, False, False)),
         ):
-            loss = SimpleNamespace(kind="loss", key=key, assignment=assignment, followup_for=followup)
-            _, lost = run.standings([objection, loss], [])
-            self.assertTrue(run.contested(lost, queries, False, True))
-            actual = tuple(run.contested(lost, queries, panel, quorum)
+            loss = event(reviewer, "loss", assignment=assignment)
+            _, lost = run.standings([(run.common, unrelated + votes + [loss])], [])
+            self.assertTrue(run.contested(lost, False, True))
+            actual = tuple(run.contested(lost, panel, quorum)
                            for panel, quorum in ((True, True), (False, False), (True, False)))
             self.assertEqual(actual, expected)
-        peer_loss = SimpleNamespace(kind="loss", key=(run.common, peer), assignment=None, followup_for=None)
-        later = SimpleNamespace(kind="loss", key=key, assignment=None, followup_for=None)
-        self.assertTrue(run.contested({peer: peer_loss, reviewer: later}, iter([query]), True, True))
+        for dispatch in ([], [query]):
+            records = [objection] + dispatch + [event(reviewer, "loss", assignment="rebuttal")]
+            self.assertTrue(run.contested(run.standings([(run.common, records)], [])[1], True, False))
+            records.append(event(reviewer, "select"))
+            keys = run.on_key([(run.common, records)], reviewer)
+            self.assertEqual(any(run.query(e) for e in keys), bool(dispatch))
+            records.append(event(reviewer, "loss"))
+            _, later = run.standings([(run.common, records)], [])
+            self.assertEqual(run.contested(later, True, True), bool(dispatch))
+            self.assertFalse(run.contested(later, True, False))
+        records = [event(peer, "vote", "REQUEST_CHANGES"), event(peer, "loss"),
+                   objection, query, objection, event(reviewer, "loss")]
+        self.assertTrue(run.contested(run.standings([(run.common, iter(records))], [])[1], True, True))
 
         seats = normalize(section(skill, "## Seats, state, and convergence"))
         self.assertIn(
