@@ -147,7 +147,7 @@ def frozen(subject="C", requirements="mixed", standard="default", replacement=No
 
 
 def reviewed(run, events):
-    return run.common, (object(), [(run.C, "")]), events
+    return run.common, object(), (object(), [(run.C, "")]), events
 
 
 def events_for(run):
@@ -715,13 +715,13 @@ class ConsiliumReviewModeTests(unittest.TestCase):
                    event(a, "vote", "APPROVE", True, "rebuttal"), event(a, "loss", assignment="inspection")]
         for old, changed in product((approvals, earlier), (frozen(guidance="focus"), frozen(requirements="proof"))):
             first = reviewed(run, old)
-            resume = (run.common, None, [])
+            resume = (run.common, object(), None, [])
             resumed = run.standings([first, resume], [a, b])
             self.assertIsNotNone(resumed)
             self.assertEqual(resumed["history"].get(a), [e for e in old if e.key[1] == a])
             self.assertEqual(resumed, run.standings([first], [a, b]))
             held = [events_for(changed)(r, "vote", "APPROVE", True) for r in (a, b)]
-            for middle in ((changed.common, None, []), reviewed(changed, []), reviewed(changed, held)):
+            for middle in ((changed.common, object(), None, []), reviewed(changed, []), reviewed(changed, held)):
                 history = [first, middle, resume]
                 for active in ([a, b], []):
                     self.assertEqual(run.standings(history, active),
@@ -732,6 +732,83 @@ class ConsiliumReviewModeTests(unittest.TestCase):
                 self.assertEqual(run.standings(history, [b]),
                                  dict(active={b: None}, lost={a: []}, history={a: [fresh]}, spent=set(),
                                       discarded=[], checked=[fresh], pending=[]))
+
+    def test_credit_follows_dispatch_across_changes_during_drain(self) -> None:
+        run = frozen()
+        changed = frozen(guidance="extra focus")
+        a, b = seats = [(1, "primary"), (2, "primary")]
+        event = events_for(run)
+        clean = (run.C, "")
+        passed = ("original", [clean])
+        starts = [event(r, "dispatch", assignment="review") for r in seats]
+        replies = [event(r, "vote", "APPROVE") for r in seats]
+        approved = (True, False, False)
+
+        def stream(changes, split):
+            for launch in starts:
+                yield run.common, id(launch), passed, [launch]
+            for i in range(3):
+                if i == split:
+                    for adoption in changes:
+                        yield adoption.common, object(), None, []
+                if i < 2:
+                    yield run.common, id(starts[i]), passed, [replies[i]]
+
+        for split in range(3):
+            uninterrupted = run.standings(stream([frozen()], split), seats)
+            self.assertEqual(uninterrupted["active"], dict.fromkeys(seats, approved))
+            self.assertEqual(uninterrupted["checked"], replies)
+            for i, reviewer in enumerate(seats):
+                self.assertEqual(uninterrupted["history"][reviewer], [starts[i], replies[i]])
+
+            expired = list(stream([changed, run], split))
+            self.assertEqual(run.standings(iter(expired), seats), run.standings([], seats))
+            launch = event(a, "dispatch", assignment="review")
+            reply = event(a, "vote", "APPROVE")
+            fresh = [(run.common, id(launch), ("next", [clean]), [e]) for e in (launch, reply)]
+            view = run.standings(iter(expired + fresh), seats)
+            self.assertEqual(view["active"], {a: approved, b: None})
+            self.assertEqual(view["history"], {a: [launch, reply]})
+            self.assertEqual(len(view["checked"]), 1)
+            self.assertIs(view["checked"][0], reply)
+
+    def test_credit_follows_work_even_without_a_whole_head_review_round(self) -> None:
+        a = (1, "primary")
+        run, other = frozen(), frozen(terms="revised threshold")
+        event = events_for(run)
+        clean = (run.C, "")
+        for kind, checks in (("ballot", [clean]), ("ballot", [(None, "")]),
+                             ("ballot", [(run.C, " M x")]), ("serial", None)):
+            launch = event(a, "dispatch", assignment=kind)
+            report = event(a, "vote", "APPROVE", assignment=kind)
+            if kind == "ballot":
+                report = event(a, "ballot", assignment=kind)
+                report.reply = ("X", "support", "BLOCKING")
+            work = id(launch)
+            review = ("old", checks) if checks else None
+            start = (run.common, work, review, [launch])
+            reply = (run.common, work, review, [report])
+            active = run.standings([start, reply], [a])
+            if checks is None:
+                self.assertEqual(active["active"][a], (True, False, False))
+            elif checks == [clean]:
+                self.assertEqual(active["checked"], [report])
+            elif checks == [(None, "")]:
+                self.assertIsNone(active)
+            else:
+                self.assertEqual(active["discarded"], ["old"])
+            reset = [(x.common, object(), None, []) for x in (other, run)]
+            self.assertEqual(run.standings([start, *reset, reply], [a]), run.standings([], [a]))
+
+        # Even a missing check on work begun under a different input
+        # belongs to that work, including when its reply arrives here.
+        old = events_for(other)
+        launch = old(a, "dispatch", assignment="review")
+        unknown = ("other", [(None, "")])
+        history = [(other.common, id(launch), unknown, [launch]),
+                   (run.common, object(), None, []),
+                   (run.common, id(launch), unknown, [old(a, "vote", "APPROVE")])]
+        self.assertEqual(run.standings(history, [a]), run.standings([], [a]))
 
     def test_round_admission_uses_the_original_checks_across_serial_returns_and_resume(self) -> None:
         run = frozen(subject="successor")
@@ -755,27 +832,27 @@ class ConsiliumReviewModeTests(unittest.TestCase):
                                                     (retry + first, approved, approved)):
                     batches = iter((iter(first), iter(second)))
                     records = (e for batch in batches for e in batch)
-                    original = (run.common, ("original", iter(checks)), records)
-                    rerun = (run.common, ("rerun", [clean]), again)
+                    original = (run.common, object(), ("original", iter(checks)), records)
+                    rerun = (run.common, object(), ("rerun", [clean]), again)
                     view = run.standings(iter([original, rerun] if again else [original]), seats)
                     self.assertEqual(view, dict(active={a: current_a, b: current_b}, discarded=["original"],
                                                 checked=[e for e in again if e.kind == "vote"], pending=[],
                                                 lost={}, spent=set(),
                                                 history={a: first * (2 if current_a else 1),
                                                          b: second + (retry if current_b else [])}))
-            separate = [reviewed(run, first), (run.common, ("failed", [failed]), second)]
+            separate = [reviewed(run, first), (run.common, object(), ("failed", [failed]), second)]
             separate_view = run.standings(separate, seats)
             self.assertIsNotNone(separate_view)
             self.assertEqual(separate_view["active"], {a: approved, b: None})
-            twice = separate + [(run.common, ("rerun", [failed]), retry)]
+            twice = separate + [(run.common, object(), ("rerun", [failed]), retry)]
             view = run.standings(twice, seats)
             self.assertIsNotNone(view)
             self.assertEqual(view["discarded"], ["failed", "rerun"])
             self.assertEqual(view["active"], {a: approved, b: None})
         for unknown in ([], [(None, "")], [clean, (run.C, None)], [(None, None), clean]):
-            pending = (run.common, ("original", iter(unknown)), first)
+            pending = (run.common, object(), ("original", iter(unknown)), first)
             self.assertIsNone(run.standings([pending], seats))
-        ok = (run.common, ("original", iter([clean, clean])), first + retry)
+        ok = (run.common, object(), ("original", iter([clean, clean])), first + retry)
         self.assertEqual(run.standings([ok], seats)["active"], {a: approved, b: approved})
 
     def test_round_admission_spans_intervening_events_and_rejoin(self) -> None:
@@ -793,8 +870,9 @@ class ConsiliumReviewModeTests(unittest.TestCase):
             between = [preflight, loss]
             if last == substitute:
                 between.append(event(substitute, "select"))
-            rows = [(run.common, ("R", [clean]), [first]), (run.common, ("R", [check]), [last_vote])]
-            rows.insert(index, (run.common, None, between))
+            rows = [(run.common, object(), ("R", [clean]), [first]),
+                    (run.common, object(), ("R", [check]), [last_vote])]
+            rows.insert(index, (run.common, object(), None, between))
             view = run.standings(iter(rows), [a, last])
             self.assertIsNotNone(view)
             self.assertEqual(view["discarded"], [] if check == clean else ["R"])
@@ -804,17 +882,17 @@ class ConsiliumReviewModeTests(unittest.TestCase):
             self.assertEqual(view["active"], dict.fromkeys([a, last], approval if check == clean else None))
             if check == dirty:
                 unavailable = [event(a, "preflight"), event(a, "loss")]
-                retry = (run.common, ("retry", [clean]), [event(last, "vote", "APPROVE")])
-                rows.extend([(run.common, None, unavailable), retry,
-                             (run.common, None, [event(a, "select")])])
+                retry = (run.common, object(), ("retry", [clean]), [event(last, "vote", "APPROVE")])
+                rows.extend([(run.common, object(), None, unavailable), retry,
+                             (run.common, object(), None, [event(a, "select")])])
                 restored = run.standings(iter(rows), [a, last])
                 self.assertEqual(restored["active"], {a: None, last: approval})
                 self.assertEqual(restored["discarded"], ["R"])
 
         for checks in ([dirty], [(None, "")]):
-            old = (run.common, ("old", checks), [first])
-            reset = (frozen(terms="changed").common, None, [])
-            self.assertEqual(run.standings([old, reset, (run.common, None, [])], [a]),
+            old = (run.common, object(), ("old", checks), [first])
+            reset = (frozen(terms="changed").common, object(), None, [])
+            self.assertEqual(run.standings([old, reset, (run.common, object(), None, [])], [a]),
                              run.standings([], [a]))
 
     def test_assessment_credit_follows_the_checks_covering_the_reply(self) -> None:
@@ -830,7 +908,7 @@ class ConsiliumReviewModeTests(unittest.TestCase):
         other.findings = finding.findings
 
         def batch(name, checks, *events):
-            return run.common, (name, iter(checks)), iter(events)
+            return run.common, object(), (name, iter(checks)), iter(events)
 
         for first, second, preserved in (
             ([clean], [dirty], True), ([dirty], [clean], False), ([dirty], [dirty], False),
@@ -850,7 +928,7 @@ class ConsiliumReviewModeTests(unittest.TestCase):
 
         shared = batch("shared", [dirty], finding, other)
         self.assertEqual(run.standings([shared], [a, b])["checked"], [])
-        grant = (run.common, None, [silent])
+        grant = (run.common, object(), None, [silent])
         granted = run.standings([grant], [a])
         self.assertIsNotNone(granted)
         self.assertEqual(granted["checked"], [])
@@ -892,7 +970,7 @@ class ConsiliumReviewModeTests(unittest.TestCase):
             self.assertEqual(run.standings([original], [b])["checked"], [partial])
         old = batch("old", [clean], finding)
         current = batch("new", [clean], stale)
-        restored = run.standings([old, (changed.common, None, []), current], [a])
+        restored = run.standings([old, (changed.common, object(), None, []), current], [a])
         self.assertEqual(restored["checked"], [])
         for unknown in ([], [(run.C, None)], [(None, "")]):
             pending = [batch("pending", unknown, ballot), batch("pending", [clean], other)]
@@ -906,7 +984,7 @@ class ConsiliumReviewModeTests(unittest.TestCase):
         run = frozen()
         event = events_for(run)
         a, b, c = (1, "primary"), (1, "fallback"), (2, "primary")
-        seed = (run.common, None, [event(c, "vote", "APPROVE")])
+        seed = (run.common, object(), None, [event(c, "vote", "APPROVE")])
         objection = event(a, "vote", "REQUEST_CHANGES")
         initial = [seed, reviewed(run, [objection])]
         query = event(a, "dispatch", assignment="rebuttal")
@@ -915,7 +993,7 @@ class ConsiliumReviewModeTests(unittest.TestCase):
         substitute = [event(b, "select"), event(b, "vote", "APPROVE"), event(b, "loss")]
         dirty = [(run.C, " M file")]
         for answer in (reply, event(a, "vote", "APPROVE", False, "rebuttal")):
-            failed = (run.common, ("reply", dirty), [query, answer])
+            failed = (run.common, object(), ("reply", dirty), [query, answer])
             view = run.standings(initial + [failed], [a, c])
             self.assertIsNotNone(view)
             self.assertEqual(view["active"], {a: (False, True, False), c: (True, False, False)})
@@ -923,15 +1001,15 @@ class ConsiliumReviewModeTests(unittest.TestCase):
             self.assertEqual(view["history"].get(a), [objection, query, answer])
         interrupted = initial + [reviewed(run, [query, lost])]
         for checks, rejected in ((dirty, True), ([(run.C, "")], False)):
-            history = interrupted + [(run.common, ("fallback", checks), substitute)]
+            history = interrupted + [(run.common, object(), ("fallback", checks), substitute)]
             view = run.standings(history, [c])
             self.assertIsNotNone(view)
             self.assertEqual(view["lost"], {a: [(lost, False)]} if rejected else {})
             self.assertEqual(run.contested(view, True, False), rejected)
             self.assertEqual(view["spent"], {a})
             self.assertEqual(view["history"].get(b), substitute)
-            fresh = (run.common, None, [])
-            reset = history + [(frozen(terms="new").common, None, []), fresh]
+            fresh = (run.common, object(), None, [])
+            reset = history + [(frozen(terms="new").common, object(), None, []), fresh]
             self.assertEqual(run.standings(reset, [c]), run.standings([fresh], [c]))
 
     def test_one_decision_keeps_history_votes_and_contact_together(self) -> None:

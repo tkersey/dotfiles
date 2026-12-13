@@ -216,10 +216,15 @@ def admission(checks):
 
 def standings(bindings, active_seats):
     records, rounds = [], {}
-    for frozen, review, batch in bindings:
+    starts, since = {}, 0
+    for i, (frozen, work, review, batch) in enumerate(bindings):
+        origin = starts.setdefault(work, i)
         if frozen != common:
             records.clear()
             rounds.clear()
+            since = i + 1
+            continue
+        if origin < since:
             continue
         attempt, ok = None, True
         if review is not None:
@@ -287,18 +292,27 @@ def contested(view, panel, quorum):
 
 For each settled decision take one `view = standings(bindings, active_seats)`
 from the original records, including on resume. Read `bindings` in campaign
-order with the adopted common bytes and original events in order. Include
-changes even without dispatch. Changing A to B and back to A starts fresh.
-A draft, unchanged resume or late result starts nothing. Keep results with
-their original dispatch's binding.
+order. The view covers work begun under the uninterrupted current input.
+Settle failures and breaches on the original work even when its credit expires.
 
-Group only consecutive events from the same work covered by the same
-[post-work checks](../SKILL.md#shared-loop-rules). For read-only work `review`
-pairs the original round attempt with those checks. Keep that attempt's identity
-across batches, serial seats, interruptions and resumes. A rerun is a distinct
-attempt on the same verdict keys for unchanged bindings. For a seed, authorized
-edit or preflight without dispatch use `review = None` at its actual position.
-Edit checks still apply.
+- `frozen` gives the common bytes then in force. Include every adopted
+  change even without work (empty batch). A to B and back to A requires
+  fresh reviews. Drafts, unchanged resumes and late results never change
+  the input.
+- `work` identifies the start. Include that row and use its original
+  reference throughout, even across input changes. A reply, failure or
+  associated loss belongs to its dispatch, including for ballots and edits.
+  Use the start of a preflight without dispatch, or the observation itself
+  for a selection, seed or input change. Distinguish occurrences even for
+  identical content. Recover missing links before relying on them.
+- `batch` groups only consecutive events with the same origin and covering
+  [post-work checks](../SKILL.md#shared-loop-rules). Keep event order.
+
+For read-only work `review` pairs the original round attempt with those
+checks. Keep its identity across batches, serial seats, interruptions and
+resumes. A rerun is a distinct attempt on the same verdict keys for unchanged
+bindings. Otherwise use `review = None`, including for seeds, authorized
+edits and preflights without dispatch. Edit checks still apply.
 
 Include every required `(HEAD, status --porcelain)` observation from each pass
 even on failure, using `None` for missing values. Use `C` from the frozen subject.
@@ -310,8 +324,7 @@ Recover an undecided round (`None` instead of a view) before deciding. Apply
 ordinary scheduling or tally. One breach voids all verdicts and holds of that
 attempt. Each independent assessment depends on its own checks.
 
-Keep each event tied to its original batch and any dispatch, even for identical
-replies. In history order, `view["checked"]` contains read-only replies
+In history order, `view["checked"]` contains read-only replies
 whose checks passed, even across a later breach confined to another pass.
 `view["pending"]` identifies replies with unknown checks in an already discarded
 round. Recover the original checks before any dependent assessment decision or
@@ -323,7 +336,8 @@ and `r in view["spent"]` for whether its rebuttal has been sent.
 A follow-up never renews its own allowance. Keep campaign history, findings and
 applicable declines across changes. Never renew an initial author seed.
 
-Use the actual `(common, reviewer)` key and roster slot `reviewer[0]` for each event.
+Each event keeps its original `(common, reviewer)` key and roster slot
+`reviewer[0]` even on late delivery.
 
 - `select` when a reviewer takes the slot, including a substitution or eligible
   rejoin. Exclude rejected alternatives and unchanged occupancy.
