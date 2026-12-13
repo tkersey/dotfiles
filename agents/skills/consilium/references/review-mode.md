@@ -216,16 +216,20 @@ def admission(checks):
 
 def standings(bindings, active_seats):
     records = []
-    for frozen, review, events in bindings:
+    for frozen, attempt, batches in bindings:
         if frozen != common:
             records.clear()
             continue
-        attempt, admitted = None, True
-        if review is not None:
-            attempt, checks = review
-            admitted = admission(checks)
-        records.append((attempt, admitted, [e for e in events if e.key[0] == common]))
-    discarded, history = [], {}
+        states, events = set(), []
+        for checks, batch in batches:
+            ok = admission(checks) if attempt is not None else True
+            states.add(ok)
+            events.extend((ok, e) for e in batch if e.key[0] == common)
+        admitted = attempt is None or states == {True}
+        if not admitted and False not in states:
+            admitted = None
+        records.append((attempt, admitted, events))
+    discarded, history, checked = [], {}, []
     votes, slots = {}, {}
     spent, due = set(), set()
     for attempt, admitted, events in records:
@@ -233,7 +237,9 @@ def standings(bindings, active_seats):
             return None
         if not admitted:
             discarded.append(attempt)
-        for e in events:
+        for ok, e in events:
+            if attempt is not None and ok and e.kind in ("vote", "ballot"):
+                checked.append(e)
             r = e.key[1]
             history.setdefault(r, []).append(e)
             if e.kind == "dispatch" and e.assignment == "rebuttal":
@@ -261,7 +267,8 @@ def standings(bindings, active_seats):
     occupied = {r[0] for r in active}
     lost = {r: losses for slot in slots if slot not in occupied
             for r, losses in slots[slot].items()}
-    return dict(active=active, lost=lost, history=history, spent=spent, discarded=discarded)
+    return dict(active=active, lost=lost, history=history, spent=spent,
+                discarded=discarded, checked=checked)
 
 def contested(view, panel, quorum):
     for r, losses in view["lost"].items():
@@ -283,18 +290,24 @@ changes even without dispatch. Changing A to B and back to A starts fresh.
 A draft, unchanged resume or late result starts nothing. Keep results with
 their original dispatch's binding.
 
-Group one read-only round attempt together, even across serial seats, batches
-or a resume. Its rerun is a separate attempt of that round. `review` pairs
-the attempt with its [post-work checks](../SKILL.md#shared-loop-rules).
-Use `C` from the frozen subject. Include a `(HEAD, status --porcelain)` pair
-for every required check, with `None` for each missing observation. Only use
-`review = None` outside read-only work, such as the initial seed, authorized
-edits and preflight without dispatch.
+Keep one read-only round attempt together, even across serial seats, batches
+or a resume. Its rerun is a separate `attempt`. Outside read-only work (seed,
+authorized edits or preflight without dispatch) use `attempt = None` and
+empty post-review checks. Edit checks still apply.
+
+Pair each ordered batch of events with its actual [post-work checks](../SKILL.md#shared-loop-rules).
+Separate individually checked passes. Group parallel returns under their shared
+check. Include every required `(HEAD, status --porcelain)` observation covering
+each pass, even on failure, with `None` for missing values. Use `C` from the frozen subject.
 
 Recover missing evidence (`None` instead of a view) before deciding. Apply
 [breach recovery](../SKILL.md#shared-loop-rules) to `view["discarded"]` before
-ordinary scheduling or tally. Only the failed attempt's verdicts and holds
-lose effect.
+ordinary scheduling or tally. A breach voids the entire round's verdicts and
+holds. `view["checked"]` retains replies only from passes whose own checks all
+succeeded. A later breach confined to another pass cannot undo an independent
+assessment. A failed shared check excludes every reply it covers. Where a
+breach settles the round but a separate check remains unknown, recover that
+check before treating its assessment as missing.
 
 Use this same view for every reviewer in the decision, including inactive ones.
 Use `view["history"].get(r, [])` for that reviewer's attempts and recovery limits
@@ -308,6 +321,9 @@ Use the actual `(common, reviewer)` key and roster slot `reviewer[0]` for each e
   rejoin. Exclude rejected alternatives and unchanged occupancy.
 - Keep every attempt with its outcome. Use `dispatch` only for an actual
   assignment. A failed preflight stays in the history without spending a query.
+- Use the original usable [report](../SKILL.md#assignment-evidence), including
+  findings, for a `ballot` or `vote`. Failed transport and unusable replies
+  supply evidence only. An inspection hold alone leaves the report usable.
 - `vote` for a [clean vote or hold](../SKILL.md#assignment-evidence), including the
   initial seed or a surviving objection held after cleanup. Use the decoded
   verdict and inspection evidence. An unheld vote requires joint reassessment of

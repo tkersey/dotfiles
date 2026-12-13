@@ -226,9 +226,10 @@ counterevidence on the frozen head, with the [frozen subject and premise](#freez
 to judge Goal-entailed severity. Withhold peer votes until replies are in. Batch findings by reviewer
 if useful. Ask for an independent read-only `support`, `reject` or `insufficient evidence` on each
 claim, with a reason and, for support, blocking or non-blocking severity. An independent reviewer's
-explicit finding and severity count as its assessment. A whole-head verdict supplies no finding
-assessment. A report from a writer, the parent or a provider supplies evidence only. Ask every reviewer
-in that case.
+explicit finding and severity count as its assessment. Count assessments, including ballots,
+only from `view["checked"]` under [round admission](references/review-mode.md#freezing-the-common-premise).
+A whole-head verdict supplies no finding assessment. A report from a writer, the parent or a provider
+supplies evidence only. Ask every reviewer in that case.
 
 | Configured seats | Individual assessments required | Distinct families supporting the same claim |
 | --- | --- | --- |
@@ -239,9 +240,10 @@ Collect every assessment before deciding, even if the first two agree. An explic
 an assessment without endorsing the claim. A missing reply leaves it pending. Apply bound availability
 and recovery rules. If quorum survives but collection cannot finish, report `HALTED (blocked)`.
 Degraded quorum never reduces the configured row. Reuse a current assessment once per seat, bound to
-its reviewer, verdict key, claim and evidence. Collect only missing or invalidated assessments. Apply
-the same rule to new findings from cross-review, recovery, rebuttal or repair before the next panel
-decision.
+its reviewer, verdict key, claim and evidence. A valid explicit reassessment replaces that seat's
+earlier one on the same question. Omission does not. Keep failed or superseded assessments as
+evidence only. Collect only missing or invalidated assessments. Apply the same rule to new findings
+from cross-review, recovery, rebuttal or repair before the next panel decision.
 
 Pass only the scope a majority explicitly supports to Review Fold for admission. Classify a panel
 finding as blocking only when a majority also supports that severity. Record the votes, dissent and
@@ -266,8 +268,8 @@ neither spend a rebuttal nor grant or withdraw whole-head approval.
   restore `C` and rerun the round once. A second breach means `HALTED (blocked)`.
   Use the [round admission](references/review-mode.md#freezing-the-common-premise)
   of the original work, even after restoration. Retry the affected assignments,
-  including earlier serial seats. On resume finish only work still due. Keep
-  findings and spent attempts. Rerunning grants no new rebuttal.
+  including earlier serial seats. For ballots retry affected assessments only. On resume finish
+  only work still due. Keep findings and spent attempts. Rerunning grants no new rebuttal.
 - **Restore `C`:** after all processes exit, save any needed evidence privately, then recreate the
   worktree at `C` or run `git reset --hard <C>` and `git clean -fdx` **inside the isolated worktree
   only**. Prove `HEAD == C` with no tracked changes, untracked or ignored leftovers.
