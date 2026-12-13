@@ -208,28 +208,20 @@ ballot = (premise, claim_and_evidence, ballot_format)
 panel_writer = (premise, construction_assignment, report_format)
 common = encode(whole_head)
 
-def current(bindings):
+def standings(bindings, active_seats):
     records = []
     for frozen, events in bindings:
         if frozen != common:
             records.clear()
         else:
             records.extend(e for e in events if e.key[0] == common)
-    return records
-
-def on_key(bindings, reviewer):
-    return [e for e in current(bindings) if e.key[1] == reviewer]
-
-def query(e):
-    return e.kind == "dispatch" and e.assignment == "rebuttal"
-
-def standings(bindings, active_seats):
+    history = {}
     votes, slots = {}, {}
     spent, due = set(), set()
-    for e in current(bindings):
+    for e in records:
         r = e.key[1]
-        slot = r[0]
-        if query(e):
+        history.setdefault(r, []).append(e)
+        if e.kind == "dispatch" and e.assignment == "rebuttal":
             spent.add(r)
         if e.kind == "vote":
             approved = e.verdict == "APPROVE" and not e.held
@@ -240,10 +232,11 @@ def standings(bindings, active_seats):
                 due.discard(r)
             elif e.assignment == "rebuttal":
                 due.add(r)
-        if e.kind == "dispatch" or r not in votes:
+        elif e.kind not in ("select", "loss") or r not in votes:
             continue
+        slot = r[0]
         _, objecting, held = votes[r]
-        if e.kind in ("select", "vote") and not held:
+        if e.kind != "loss" and not held:
             slots[slot] = {}
         if objecting:
             losses = slots.setdefault(slot, {}).setdefault(r, [])
@@ -251,12 +244,13 @@ def standings(bindings, active_seats):
                 losses.append((e, r in due))
     active = {r: votes.get(r) for r in active_seats}
     occupied = {r[0] for r in active}
-    lost = {r: (r in spent, losses) for slot in slots if slot not in occupied
+    lost = {r: losses for slot in slots if slot not in occupied
             for r, losses in slots[slot].items()}
-    return active, lost
+    return dict(active=active, lost=lost, history=history, spent=spent)
 
-def contested(lost, panel, quorum):
-    for spent, losses in lost.values():
+def contested(view, panel, quorum):
+    for r, losses in view["lost"].items():
+        spent = r in view["spent"]
         if quorum and (not panel or spent):
             return True
         for loss, due in losses:
@@ -267,12 +261,16 @@ def contested(lost, panel, quorum):
     return False
 ```
 
-Read `bindings` in campaign order from the original freezes and assignment records,
-including on resume. Each pair gives the adopted common bytes and events belonging
-to that binding in order. Include changes even without a dispatch. Changing A to B
-and back to A starts fresh. A draft, unchanged resume or late result starts nothing.
-Keep results with their original dispatch's binding. Use `on_key` for recovery
-limits and `any(query(e) for e in on_key(bindings, reviewer))` for a spent rebuttal.
+For each settled decision take one `view = standings(bindings, active_seats)`
+from the original records, including on resume. Read `bindings` in campaign
+order. Each pair gives the adopted common bytes and that binding's events in
+order. Include changes even without a dispatch. Changing A to B and back to A
+starts fresh. A draft, unchanged resume or late result starts nothing.
+Keep results with their original dispatch's binding.
+
+Use this same view for every reviewer in the decision, including inactive ones.
+Use `view["history"].get(r, [])` for that reviewer's attempts and recovery limits
+and `r in view["spent"]` for whether its rebuttal has been sent.
 A follow-up never renews its own allowance. Keep campaign history, findings and
 applicable declines across changes. Never renew an initial author seed.
 
@@ -280,7 +278,8 @@ Use the actual `(common, reviewer)` key and roster slot `reviewer[0]` for each e
 
 - `select` when a reviewer takes the slot, including a substitution or eligible
   rejoin. Exclude rejected alternatives and unchanged occupancy.
-- `dispatch` for an actual assignment. Only sending the rebuttal query spends it.
+- Keep every attempt with its outcome. Use `dispatch` only for an actual
+  assignment. A failed preflight stays in the history without spending a query.
 - `vote` for a [clean vote or hold](../SKILL.md#assignment-evidence), including the
   initial seed or a surviving objection held after cleanup. Use the decoded
   verdict and inspection evidence. An unheld vote requires joint reassessment of
@@ -290,16 +289,17 @@ Use the actual `(common, reviewer)` key and roster slot `reviewer[0]` for each e
   query itself, `inspection` for whole-head inspection recovery and `None` between
   assignments. Keep other roles distinct.
 
-`standings` gives active reviewers' `(approved, objecting, held)` or `None` for a
-missing review. For vacant slots it gives each outstanding objector, whether it
-spent its rebuttal and every unreplaced loss with any rebuttal inspection then due.
-Displacement needs no failure. Only putting a completed review of either verdict
-in the slot, by return or restoration, replaces prior slot evidence. Each binding
-keeps its own review, holds and limits for rejoin.
+The keys of `view["active"]` give the roster for quorum. Each value is
+`(approved, objecting, held)` or `None` for a missing review.
+For vacant slots `view["lost"]` gives each outstanding
+objector's unreplaced losses with any rebuttal inspection then due. Displacement
+needs no failure. Only putting a completed review of either verdict in the slot,
+by return or restoration, replaces prior slot evidence. Each binding keeps its
+own review, holds and limits for rejoin.
 
-In [convergence](../SKILL.md#availability-and-degraded-quorum), apply `contested`
-to the vacant slots with `panel` true only for Actuating and current cross-family
-`quorum`. Recover missing evidence before relying on it. If a decision still
+In [convergence](../SKILL.md#availability-and-degraded-quorum), use
+`contested(view, panel, quorum)` with `panel` true only for Actuating and current
+cross-family `quorum`. Recover missing evidence before relying on it. If a decision still
 depends on unknown history, report `HALTED (blocked)`.
 Recheck findings independently of this lookup.
 
