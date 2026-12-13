@@ -7,47 +7,44 @@ proof and open findings. Review credit never transfers between policies.
 
 ## Consilium review
 
-For `review-closeout with consilium`, invoke [Consilium](../consilium/SKILL.md)
-in convergence mode on the complete base-to-head change. Its panel replaces the
-standard pre-epoch screen, changeset and file lens inventory, and five-clean
-streak described below. Preserve any additional verification the caller explicitly
-requires. Use [Consilium's kickoff rules](../consilium/SKILL.md#freeze-kickoff-parameters)
+For `review-closeout with consilium`, invoke
+[Consilium's review mode](../consilium/references/review-mode.md) in
+convergence mode on the complete base-to-head change (see
+[Consilium](../consilium/SKILL.md)). Its panel replaces the standard pre-epoch
+screen, changeset and file lens inventory, and five-clean streak described
+below. Preserve any additional verification the caller explicitly requires. Use
+[Consilium's kickoff rules](../consilium/SKILL.md#freeze-kickoff-parameters)
 for the Fable, Astra, and Carbon roster, effort, overrides, and availability.
-Use its [Actuating panel rules](../consilium/SKILL.md#actuating-panel) for voting,
-scheduling, rebuttal, quorum, and selection of a separate writer.
+Use its [Actuating panel rules](../consilium/SKILL.md#actuating-panel) for
+voting, scheduling, rebuttal, quorum, and selection of a separate writer.
 
-Give every reviewer the same substantive instructions. Inline the exact bytes of
-Actuating's [pinned standard rubric](references/upstream/codex-review-rubric.md)
-by default. A caller's replacement prompt takes its place. Append any requested
-focus. With the default rubric, preserve its JSON schema. Begin
-`overall_explanation` with `APPROVE` or `REQUEST_CHANGES` and each finding's
-`body` with `BLOCKING` or `NON-BLOCKING`.
+For whole-head voting passes apply
+[Consilium's review guidance and override rules](../consilium/references/review-mode.md#review-guidance-and-overrides).
+Use the exact UTF-8 bytes of Consilium's amalgamated
+[review rubric](../consilium/references/review-rubric.md) and its native JSON
+output schema by default, appending any requested focus without modifying the
+rubric bytes. A caller's replacement prompt takes its place when supplied, with
+its verdict and finding-classification convention bound before dispatch per
+[review mode](../consilium/references/review-mode.md#review-guidance-and-overrides).
 
-For a replacement, bind how the seat will express its verdict and classify each
-finding **before dispatch**. Use Consilium's labels directly where the format
-allows them. For a findings-only array, for example, the seat can return `[]`
-for clean and label each finding in its body. The verdict is `REQUEST_CHANGES`
-exactly when the array contains a blocking finding. Preserve every finding,
-including non-blocking ones. If the caller's format cannot distinguish the
-required outcomes, surface the conflict at kickoff and ask which constraint to
-change. Reject malformed responses, unclassified findings, and verdicts that
-contradict their findings. Silence supplies no vote.
-
-Before dispatch, freeze the panel's common premise once as exact UTF-8 bytes.
+Before dispatch, freeze the panel's common premise once as exact UTF-8 bytes
+per [Consilium's review mode](../consilium/references/review-mode.md#freezing-the-common-premise).
 Include the policy (`consilium`), repository, base and head, complete patch
 scope and input identities, Goal and review-contract digests, required proof
 and validation evidence, delivered instructions and output convention. For
 `adopt-existing`, include the exact [Ship observation](../ship/existing-publication.md#existing-publication-observation)
 and its `publication_observation_ref`. Use null for that reference otherwise.
 The panel's `review_context_digest` is SHA-256 of those common bytes, excluding
-the digest itself. Deliver the same bytes to every seat. Bind each actual
-dispatch and original result to that context and the seat's resolved family, model
+the digest itself. Only whole-head voting passes receive the common bytes.
+Ballots and panel writers receive the frozen subject and premise with their
+own instructions and response format, excluding voting guidance and schema.
+Bind each actual dispatch and original result to that context and the seat's resolved family, model
 and effort. A change to the common bytes invalidates every dependent vote.
 A seat substitution changes that seat's key. Late results and changes in
 availability leave the frozen input intact.
 
 Open each review round only on a locally proved, reviewable head. Require evidence that each
-reviewing seat inspected the complete patch. Before Review Fold admits a finding,
+reviewing seat inspected the complete patch and commit log. Before Review Fold admits a finding,
 apply the panel's [per-finding majority](../consilium/SKILL.md#actuating-finding-cross-review).
 Review Fold owns admission on that head and the [panel decision](../consilium/SKILL.md#actuating-panel)
 consumes its open liabilities. Give the writer the resulting
@@ -60,7 +57,7 @@ for the exact final head, with every active seat accounted for, adequate review
 evidence, and no unresolved accepted liability. Report any degraded quorum and
 its cause. Changed heads, instructions, or required proof invalidate dependent
 votes. `REVIEWED (read-only)`, `STOPPED`, and `HALTED` leave closeout
-incomplete. Never restart a capped campaign or switch to standard review to
+incomplete. Never restart a stopped campaign or switch to standard review to
 clear a stop. Actuating's [closure](references/closure.md) and Ship/provider
 readback still govern completion.
 

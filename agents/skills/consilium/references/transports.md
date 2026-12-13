@@ -343,10 +343,15 @@ GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null GIT_OPTIONAL_LOCKS=0 \
   resolved profile differs.
 - Encode every dynamic `-c` key and value with a JSON/TOML encoder as
   [`$cas`](../../cas/reviews.md) does, never by interpolating shell text.
-- `review_model` is inert for plain `codex exec`. Pin it only for
-  `codex exec review --base "$base_sha"`, which follows `$cas` and reviews diffs
-  only (`scope: whole-file` runs must use plain `codex exec` with a custom
-  prompt).
+- Dispatch every Codex voting pass (default [review-rubric.md](review-rubric.md),
+  caller-overridden guidance, and `scope: whole-file`) through
+  plain `codex exec` with `- <"$prompt"`, where `review_model` is inert. Do
+  **not** use `codex exec review --base` in Consilium, including for a caller
+  override: native `$cas` review forbids custom or wrapper instructions
+  alongside `--base`, and even custom `developer_instructions` overlays keep
+  Codex's built-in review rubric and fixed `ExitedReviewMode` result format
+  (ignoring `--output-schema`), so it cannot execute Consilium's exclusive
+  cross-seat guidance bytes and bound verdict/severity convention.
 - `--json` streams JSONL: `thread_id` from `thread.started`, token usage from
   `turn.completed`, and possibly non-fatal `error` items. The final reply is in
   `$report`.
@@ -446,6 +451,23 @@ interpreting a missing reply. A blank reply alone does not establish an edit den
 For a terminal voting-availability failure, resolve the seat's caller-named fallback
 before marking it `unavailable` or changing quorum. See [fallback resolution](../SKILL.md#availability-and-degraded-quorum).
 
+While work may be live, keep observing the same process, even after a wait or
+notification timeout. Record non-fatal or recoverable JSONL items (including an
+unsupported service-tier warning) separately. They have no effect on settlement,
+seat availability, retries or the assignment result. Classify any terminal
+failure independently of these notices.
+
+For [assignment evidence](../SKILL.md#assignment-evidence) use the actual exit code,
+zero for a successful direct host return and `None` for failed launch without an exit code.
+Apply the same rule to preflight and dispatch failures such as an oversized argument.
+Once settled, use only the response to an admission failure or a failure below as
+`action`. Otherwise set `action = None`. A terminal error makes the report unusable
+even on exit zero. An edit-only hold applies to the denied operation even during serial
+collection with no assigned finding. Retain that restriction until access changes.
+For a validation repair, keep the same writer through permitted transport recovery.
+If it cannot finish, use the [validation stop](../SKILL.md#edits-and-commits) as `action`
+instead of rotating writers or applying the ordinary blocked-result rule.
+
 | Evidence | Classification | Action |
 | --- | --- | --- |
 | Terminal HTTP 429, `rate_limit`, `usage limit`, `weekly limit`, `quota`, `credits exhausted` | Quota / cap reached | Resolve fallback immediately. |
@@ -454,5 +476,3 @@ before marking it `unavailable` or changing quorum. See [fallback resolution](..
 | Writer's required edit alone was denied, including exit 0 with a blank report | Edit-only permission hold | Apply [writer assignments](../SKILL.md#writer-assignments), including the original-writer limit on a validation retry. |
 | Other exit 0 with a missing, blank, or unusable assignment result, or nonempty `denied_actions` | Permission blocker if `denied_actions` is nonempty, otherwise invalid output | Preserve other valid results. Retry once only if transient. Apply the bound role's outcome rule to its reply. If the required result is unavailable, stop as `HALTED (blocked)`. |
 | Sandbox denial or `permission_denials` blocking a required read | Permission blocker | Not quota. Fix only authorized flags or report the blocker. |
-| Wait or notification timeout while the process may be alive | Not a failure | Keep observing the same process. |
-| Non-fatal or recoverable JSONL `error` / warning item (e.g., unsupported service-tier notice) | Not a failure | Record it; the seat stays active. |

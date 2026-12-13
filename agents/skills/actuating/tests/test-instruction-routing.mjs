@@ -10,6 +10,7 @@ const paths = ['SKILL.md', 'construction.md', 'architecture.md', 'counterexample
   'review-closeout.md', 'references/review-contract.md',
   'references/review-contract.json', 'references/closure.md', 'recurrence.md',
   '../universalist/references/claim-appropriate-proof.md', '../consilium/SKILL.md',
+  '../consilium/references/review-mode.md', '../consilium/references/review-rubric.md',
   '../consilium/references/transports.md', '../ship/existing-publication.md', '../ship/references/ship-record.md', 'tests/construction-comparison.md'];
 const sources = Object.fromEntries(paths.map(path =>
   [path, readFileSync(resolve(root, path), 'utf8')]));
@@ -115,11 +116,10 @@ function checkWriterAssignments(source) {
 function checkPanelDecisions(source) {
   const rows = source.split('\n').filter(line => line.startsWith('|'))
     .map(line => line.slice(1, -1).split('|').map(cell => cell.trim()));
-  assert.deepEqual(rows[0], ['Open liabilities', 'Repair capacity', 'Active seat votes', 'Action']);
+  assert.deepEqual(rows[0], ['Open liabilities', 'Repair capacity', 'Review status', 'Action']);
   const decisions = rows.slice(2);
   const reached = new Set();
   const repairs = {
-    'cap reached': 'STOPPED (round-cap)',
     'eligible writer': 'Assign repair',
     'edit access held': 'HALTED (blocked)',
     'writers exhausted': 'STOPPED (oscillation / policy-split)'
@@ -157,8 +157,27 @@ function check(src) {
   assert(routes.includes('Without that selection a new closeout uses the standard review policy'),
     'ordinary closeout must retain standard review');
   const panelPath = '../consilium/SKILL.md';
+  assert.equal(consilium.review_mode_ref, 'agents/skills/consilium/references/review-mode.md');
+  assert.equal(consilium.default_instructions_ref, 'agents/skills/consilium/references/review-rubric.md');
+  assert.equal(consilium.caller_override_supported, true);
   assert.equal(consilium.panel_rules_ref, 'agents/skills/consilium/SKILL.md#actuating-panel');
   assert(section(src['review-closeout.md'], 'Consilium review').includes('(' + panelPath + '#actuating-panel)'));
+  assert(section(src['review-closeout.md'], 'Consilium review').includes('(../consilium/references/review-mode.md)'));
+  assert(section(src['review-closeout.md'], 'Consilium review').includes('(../consilium/references/review-rubric.md)'));
+  assert(!section(src['review-closeout.md'], 'Consilium review').includes('codex-review-rubric.md'),
+    'Consilium closeout should delegate default review instructions to Consilium');
+  assert(normalized(section(src[panelPath], 'Freeze kickoff parameters')).includes('(references/review-rubric.md)') &&
+    normalized(section(src[panelPath], 'Freeze kickoff parameters')).includes('(references/review-mode.md#review-guidance-and-overrides)'),
+    'Consilium kickoff must bind default review rubric and caller override mode');
+  const reviewMode = normalized(src['../consilium/references/review-mode.md']);
+  assert(reviewMode.includes('(review-rubric.md)') &&
+    reviewMode.includes('a caller may replace the default rubric with custom review guidance') &&
+    reviewMode.includes('SHA-256 of those exact frozen common bytes, excluding the digest itself'),
+    'Consilium review mode must specify default rubric, caller overrides, and premise freezing');
+  const rubric = src['../consilium/references/review-rubric.md'];
+  assert(rubric.includes('"verdict": "APPROVE" | "REQUEST_CHANGES"') &&
+    rubric.includes('"severity": "BLOCKING" | "NON-BLOCKING"'),
+    'Consilium default rubric must define native verdict and severity fields');
   checkReviewerBinding(src[panelPath]);
   checkWriterAssignments(src[panelPath]);
   const panelSource = section(src[panelPath], 'Actuating panel');
@@ -236,16 +255,19 @@ function check(src) {
     writers.includes('For an ordinary repair, recompute capacity using the table below.') &&
     writers.includes('For a validation retry that cannot finish, the shared commit path stops as `HALTED (validation-failed)`'),
     'an edit denial must preserve the clean head, writer eligibility for other work, and validation retry limit');
-  assert(shared.includes('consumes no review verdict'), 'writer report displaces independent review');
+  const evidence = normalized(section(src[panelPath], 'Assignment evidence'));
+  assert(evidence.includes('consumes no review verdict'), 'writer report displaces independent review');
   assert(shared.includes('One review verdict per seat per verdict key.'), 'a stale vote can suppress a new assignment');
   assert(shared.includes('contact a seat again only for an action authorized by the bound [Actuating panel](#actuating-panel) or standalone mode'),
     'same-key contacts must follow their selected loop');
-  assert(panel.includes("give that same seat a read-only follow-up on its original key") &&
-    panel.includes('count the completed review once.'), 'a held vote needs its own completed inquiry');
-  assert(panel.includes('the reviewer can still see the relevant earlier observations') &&
-    panel.includes('give a fresh isolated session of that seat its own original result separately.'),
+  assert(panel.includes('[shared inspection recovery](#shared-loop-rules)') &&
+    panel.includes('[observation recovery](../actuating/references/review-contract.md#review-credit-admission)') &&
+    shared.includes("give that same seat a read-only follow-up on its original key") &&
+    shared.includes('count the completed review once.'), 'a held vote needs its own completed inquiry');
+  assert(shared.includes('the reviewer can still see the relevant earlier observations') &&
+    shared.includes('give a fresh isolated session of that seat its own original result separately.'),
     'recovery may lose the deciding reviewer’s context');
-  assert(panel.includes('the deciding reviewer inspected the omitted change together with the earlier evidence it affects and reassessed the whole-patch verdict.'),
+  assert(shared.includes('the deciding reviewer inspected the omitted change together with the earlier evidence it affects and reassessed the whole-patch verdict.'),
     'separate partial observations can be pooled into a whole-patch vote');
   assert(panel.includes('Under either schedule, each objecting seat gets at most one rebuttal'), 'serial panel cannot rebut');
   const closeout = normalized(section(src['review-closeout.md'], 'Consilium review'));
@@ -285,8 +307,10 @@ function check(src) {
     assert.equal(hash(section(review, heading)), digest, heading);
   // Pin the authorized construction-return routing and screen-hold basis; the epoch,
   // supersession, and convergence sections stay hash-protected in test-composition-contract.sh.
-  assert.equal(blob(src['review-closeout.md']), 'bd57dbdfb049eddb5aef8a9a32e5f6859cd20300');
-  assert.equal(blob(src['references/review-contract.json']), '8f640ce7a4270a7a4df5ac55832a42e4e066df03');
+  assert(!src[panelPath].includes('STOPPED (round-cap)') && !src[panelPath].includes('Edit-round cap'),
+    'Consilium must converge until no findings or no agreement on findings without an edit-round cap');
+  assert.equal(blob(src['review-closeout.md']), 'b66fa91a0e5bde06e963493931a953e8c69adc1a');
+  assert.equal(blob(src['references/review-contract.json']), 'c80a218229d3192cd5ec19696e74b6bf75a3b66b');
   for (const route of ['(construction.md#construction-rules)',
     '(construction.md#simulation-first-correctness)',
     '(counterexamples.md#re-inject-confirmed-defects)',
@@ -355,12 +379,15 @@ const mutations = [
   ['writer report requires approval', '../consilium/SKILL.md', 'No review verdict is required or credited.', 'Require a review verdict from the writer.'],
   ['transport implicitly requires a vote', '../consilium/references/transports.md', 'unusable assignment result', 'unusable verdict'],
   ['shared scheduling overrides a panel action', '../consilium/SKILL.md', 'action authorized by the bound', 'standalone action authorized by the bound'],
+  ['panel bypasses inspection recovery', '../consilium/SKILL.md', '[shared inspection recovery](#shared-loop-rules)', 'informal inspection'],
+  ['panel ignores Actuating recovery', '../consilium/SKILL.md', '[observation recovery]', '[optional recovery]'],
   ['parent substitutes for the independent reader', '../consilium/SKILL.md', 'give that same seat a read-only follow-up', 'give the parent a read-only follow-up'],
   ['session identity substitutes for retained observations', '../consilium/SKILL.md', 'the reviewer can still see the relevant earlier observations', 'the session identifier matches'],
   ['pool partial reviews', '../consilium/SKILL.md', 'the deciding reviewer inspected the omitted change together', 'the combined transcripts show the omitted change'],
   ['serial panel loses rebuttal', '../consilium/SKILL.md', 'Under either schedule, each objecting seat', 'Only under parallel scheduling, each objecting seat'],
   ['Ship credits the final reply in isolation', '../ship/existing-publication.md', 'each CLI session or', 'only the final CLI session or'],
   ['unanimous approvals bypass an admitted repair', '../consilium/SKILL.md', '| yes | eligible writer | any | Assign repair |', '| yes | eligible writer | all approved | CONVERGED |'],
+  ['lost rebutting objector bypasses an admitted repair', '../consilium/SKILL.md', '| no | any | unresolved after rebuttal |', '| any | any | unresolved after rebuttal |'],
   ['a new finding exhausts its reporter', '../consilium/SKILL.md', 'only for a liability in that assignment', 'also for an unassigned liability'],
   ['native standard requires custom bytes', '../ship/existing-publication.md', 'observation reference in the pre-dispatch context', 'observation reference in the custom prompt'],
   ['different model sessions use different adoption contexts', 'review-closeout.md', 'SHA-256 of those common bytes', 'SHA-256 of the model-specific request'],
@@ -374,6 +401,10 @@ const mutations = [
   ['adoption requires a particular model', '../ship/existing-publication.md', 'each approving seat of the active quorum', 'the native Codex seat'],
   ['Consilium is selected implicitly', 'SKILL.md', 'Without that selection a new closeout uses the standard review policy', 'Without that selection a new closeout uses Consilium'],
   ['explicit Consilium selection is unreachable', 'SKILL.md', '$actuating review-closeout with consilium', '$actuating review-closeout with something else'],
+  ['Consilium closeout drops review mode', 'review-closeout.md', '(../consilium/references/review-mode.md)', '(../consilium/SKILL.md)'],
+  ['Consilium closeout reverts to Actuating rubric', 'review-closeout.md', '(../consilium/references/review-rubric.md)', '(references/upstream/codex-review-rubric.md)'],
+  ['Consilium kickoff drops default rubric', '../consilium/SKILL.md', '(references/review-rubric.md)', '(references/missing-rubric.md)'],
+  ['Consilium review mode drops caller override', '../consilium/references/review-mode.md', 'a caller may replace the default rubric with custom\n  review guidance', 'callers cannot replace the default rubric'],
   ['initial decision route lost', 'SKILL.md', 'Initial work enters the [construction decision](construction.md#construction-decision)', 'Initial work enters the [construction decision](construction.md#missing)'],
   ['closed-epoch decision route lost', 'review-closeout.md', 'After closing an invalidated epoch, return through the\n[construction decision](construction.md#construction-decision)', 'After closing an invalidated epoch, return through the\n[construction decision](construction.md#missing)'],
   ['screen decision route lost', 'review-closeout.md', 'invalidates the candidate and returns through the\n[construction decision](construction.md#construction-decision)', 'invalidates the candidate and returns through the\n[construction decision](construction.md#missing)'],
