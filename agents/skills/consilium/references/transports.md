@@ -1,7 +1,7 @@
 # Consilium CLI Transports
 
 Non-interactive invocation patterns, last verified on `claude 2.1.332`,
-`codex-cli 0.174.0`, and `agy 1.5.25`. Recheck `"$seat_bin" --help` after an upgrade;
+`codex-cli 0.174.0`, and `agy 1.5.30`. Recheck `"$seat_bin" --help` after an upgrade;
 an unsupported flag or setting holds that attempt. Resolve a held primary
 through the [failure table](#failure-classification) before changing quorum.
 
@@ -82,7 +82,7 @@ version and model discovery, configuration checks, probes, and every launch.
 Apply the availability rules if the selected installation cannot be established.
 Use the bound installation in the [reviewer identity](../SKILL.md#freeze-kickoff-parameters). Bind a fallback separately.
 
-## Host JSON for Claude and Codex
+## Host JSON for Claude, Codex and Antigravity
 
 Bind the host-selected encoder in the caller directory. When the host supplies
 `JAQ_BIN`, use that installation for generation and validation. Otherwise select
@@ -381,6 +381,7 @@ takes the prompt as its **argument**, so every other flag comes first. A bare
 )
 ```
 
+Generate the per-attempt [file settings](#antigravity-file-settings) before dispatch.
 The worktree is the base for relative prompt, settings, output and diagnostic
 paths, and the native CLI's working directory. A read error or an embedded NUL
 holds the attempt before dispatch. An argument too large for the host fails at
@@ -399,48 +400,72 @@ dispatch. Report the limitation and retain the frozen input.
   longer than the notification window, since hitting it aborts the pass as a
   transient failure.
 
-In each pass's JSON settings, set `enableTerminalSandbox: true`,
-`allowNonWorkspaceAccess: false`, and `toolPermission: "request-review"`.
-Encode each permission rule as a string with its paths expanded.
+Keep `--sandbox` enabled. The parent exports the complete base-to-head patch and
+commit log as frozen files alongside any needed base versions, binaries or
+external evidence. Grant the same inputs to all seats. Direct Carbon to use
+native file tools only. If required evidence cannot be made available this
+way, hold the affected assignment. Never grant Git or other shell commands
+to recover a missing read.
 
-- **Both passes.** In `permissions.allow`, include `read_file("$repo")` and
-  `read_file("$git_common")`. Allow both logical and physical worktree paths
-  when they differ (e.g., `/tmp/project` and `/private/tmp/project`). For
-  authorized external references, also allow `read_file("$ref")` for the
-  dedicated frozen facts folder (or exact files), keeping private attempt logs
-  and other seats' outputs outside it. Grant read access to external skill
-  directories required by global `AGENTS.md`, or instruct the reviewer to read
-  only inside the worktree. Allow explicit read-only command prefixes such as
-  `command(git status)` and `command(git rev-parse)`.
-- In `permissions.deny`, include `unsandboxed(*)`, `mcp(*)`, `read_url(*)`,
-  `execute_url(*)`, `download_url(*)`, `command(gh)`, `read_file("$scratch")`,
-  and `read_file("$p")` for each `peer_state` transcript/session store. Verify
-  that allowed terminal-sandbox commands (e.g., `command(git diff)`) cannot read
-  `$scratch`, `peer_state`, or ungranted sibling paths; hold the seat if they
-  can. Deny each mutating Git prefix literally, e.g., `command(git add)`,
-  `command(git commit)`,
-  `command(git push)`, `command(git reset)`, `command(git checkout)`,
-  `command(git restore)`, `command(git clean)`, and `command(git stash)`.
-  `command(regex:...)` matches per whitespace-separated token.
-- **Review.** Also deny `write_file(*)` and the literal command prefixes for
-  `rm`, `mv`, `cp`, `tee`, `touch`, `mkdir`, `chmod`, and `sed -i`
-  (e.g., `command(sed -i)`). Because read-only Git commands can write via
-  `--output`, **verify OS-level filesystem write denial** on `$repo`, `$git_dir`,
-  `$git_common`, and `$scratch` before dispatch (e.g., probe `git diff --output`
-  to a throwaway path inside the worktree or scratch and confirm denial); hold
-  the `agy` seat when the transport cannot enforce write denial — a clean
-  post-hoc `HEAD` and `git status --porcelain` alone misses mid-run writes and
-  ignored files. Still recheck `HEAD` and `git status --porcelain --ignored=matching`
-  after every pass.
-- **Edit.** Allow `write_file("$repo")` and deny `write_file("$git_dir")`,
-  `write_file("$git_common")`, `write_file("$repo/.git")`, and
-  `write_file("$ref")` for every granted external reference path.
+On 1.5.30 a headless permission request can end with exit 0, `"status":
+"SUCCESS"`, a blank response and nonempty `denied_actions`. An explicit deny
+can instead appear in a tool result with no `denied_actions`. Require null or
+empty `.denied_actions` and a nonblank `.response` usable for the
+[assigned role](../SKILL.md#shared-loop-rules). Inspect the session transcript
+for the resolved model, required observations and any blocked operation.
+Retain `conversation_id`, `duration_seconds`, `num_turns` and `usage`.
 
-In 1.5.25 the first unmatched tool call aborts headless `agy -p` with exit 0,
-`"status": "SUCCESS"`, an empty `response`, and nonempty `denied_actions`.
-Require null or empty `.denied_actions` and a nonblank `.response` usable for
-the [assigned role](../SKILL.md#shared-loop-rules). The other JSON keys are `conversation_id`, `duration_seconds`,
-`num_turns`, and `usage`. Read the resolved `model` from the session transcript.
+## Antigravity file settings
+
+Bind `mode=ro` for all reads and `mode=rw` only for a separately authorized
+writer. Use the [host JSON encoder](#host-json-for-claude-codex-and-antigravity) and
+physical absolute roots. Include logical aliases in `refs` or `peer_state`
+as applicable. Keep protected roots disjoint from grants. Bind the mode
+explicitly because [Auto can allow outside reads](https://antigravity.google/docs/permissions/?tab=cli).
+The [command rule](https://antigravity.google/docs/cli-permissions/) covers
+both sandboxed and unsandboxed commands. Some accounts ignore `unsandboxed(*)`.
+Encode each rule as one JSON string, e.g. `"read_file(/path with spaces)"`.
+Extra quote characters inside the parentheses can leave the path unmatched.
+
+```bash
+roots=("$repo" "$git_dir" "$git_common" ${refs[@]+"${refs[@]}"})
+"$json_tool" -en --arg mode "$mode" --argjson n "${#roots[@]}" '
+  def rules($verb): map($verb + "(" + . + ")") | unique;
+  $ARGS.positional as $paths |
+  $paths[:$n] as $read | $paths[$n:] as $private |
+  if any($paths[]; (startswith("/") | not) or . == "/" or test("[\r\n]"))
+    then error("expected absolute file roots") else . end |
+  {agentMode:"", enableTerminalSandbox:true, allowNonWorkspaceAccess:false,
+   toolPermission:"request-review",
+   permissions:{
+     allow: (($read | rules("read_file")) +
+       (if $mode == "rw" then [$read[0]] | rules("write_file") else [] end)),
+     deny: (["command(*)","mcp(*)","read_url(*)","execute_url(*)","download_url(*)"]
+       + ($private | rules("read_file"))
+       + (if $mode == "ro" then ["write_file(*)"]
+          elif $mode == "rw" then
+            ($read[1:] + [$read[0]+"/.git"] + $private) | rules("write_file")
+          else error("expected ro or rw") end))}}
+' --args "${roots[@]}" "$scratch" ${peer_state[@]+"${peer_state[@]}"} >"$settings" || exit 1
+```
+
+Before first use and after any material change, check the effective settings
+and test the actual CLI with nonsecret, parent-readable markers. Require
+native reads of the worktree and each granted source, denial of a harmless
+command, and denied reads in scratch, each peer store (including temporary
+task directories) and an ungranted sibling outside the explicit denies.
+Use separate calls when headless denial ends a turn. Check actual tool
+results and the filesystem. A clean worktree or an unsupported rule warning
+cannot establish isolation.
+
+For review, require native writes denied in the worktree, Git metadata,
+external inputs and scratch. The blanket command denial must stop execution
+before a shell can run, including Git output redirection. For edits, verify
+`--mode accept-edits` on a disposable worktree, with a successful workspace
+write and denied writes to the Git paths, external inputs, scratch and
+outside the worktree. Use fresh throwaway names. Hold a failed or
+unverified role under the [failure rules](#failure-classification).
+Recheck `HEAD` and `git status --porcelain --ignored=matching` after each pass.
 
 ## Failure classification
 
