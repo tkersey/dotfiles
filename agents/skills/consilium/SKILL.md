@@ -264,6 +264,10 @@ neither spend a rebuttal nor grant or withdraw whole-head approval.
   On moved HEAD restore `C` and report `HALTED (blocked)`.
 - **Read-only breach:** if admission fails after read-only work, discard that round's verdicts,
   restore `C` and rerun the round once. A second breach means `HALTED (blocked)`.
+  Use the [round admission](references/review-mode.md#freezing-the-common-premise)
+  of the original work, even after restoration. Retry the affected assignments,
+  including earlier serial seats. On resume finish only work still due. Keep
+  findings and spent attempts. Rerunning grants no new rebuttal.
 - **Restore `C`:** after all processes exit, save any needed evidence privately, then recreate the
   worktree at `C` or run `git reset --hard <C>` and `git clean -fdx` **inside the isolated worktree
   only**. Prove `HEAD == C` with no tracked changes, untracked or ignored leftovers.
@@ -328,8 +332,9 @@ def consequences(exit_code, action, role, report, C, returned, granted, assigned
 ```
 
 - **Clean vote.** Only a whole-head pass (`vote`) on clean `C` supplies a vote for its own key.
-  This includes an untouched standalone grant. Apply the inspection hold even to a replacement
-  response. It must cover outstanding gaps. A panel `writer` or `ballot` consumes no review verdict.
+  This includes an untouched standalone grant. Read-only votes remain provisional until
+  their round passes admission. Apply the inspection hold even to a replacement response.
+  It must cover outstanding gaps. A panel `writer` or `ballot` consumes no review verdict.
 - **Declines.** Charge the returned set to that binding once, even if its vote is held.
   Apply declines only to the same unresolved blocker and reviewer binding in standalone runs,
   or the same still-admitted assigned liability and binding on the panel. A lack of edit access,

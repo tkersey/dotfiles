@@ -208,45 +208,60 @@ ballot = (premise, claim_and_evidence, ballot_format)
 panel_writer = (premise, construction_assignment, report_format)
 common = encode(whole_head)
 
+def admission(checks):
+    observations = set(checks)
+    if any((head is not None and head != C) or status for head, status in observations):
+        return False
+    return True if observations == {(C, "")} else None
+
 def standings(bindings, active_seats):
     records = []
-    for frozen, events in bindings:
+    for frozen, review, events in bindings:
         if frozen != common:
             records.clear()
-        else:
-            records.extend(e for e in events if e.key[0] == common)
-    history = {}
+            continue
+        attempt, admitted = None, True
+        if review is not None:
+            attempt, checks = review
+            admitted = admission(checks)
+        records.append((attempt, admitted, [e for e in events if e.key[0] == common]))
+    discarded, history = [], {}
     votes, slots = {}, {}
     spent, due = set(), set()
-    for e in records:
-        r = e.key[1]
-        history.setdefault(r, []).append(e)
-        if e.kind == "dispatch" and e.assignment == "rebuttal":
-            spent.add(r)
-        if e.kind == "vote":
-            approved = e.verdict == "APPROVE" and not e.held
-            prior = r in votes and votes[r][1]
-            objecting = not approved and (prior or e.verdict == "REQUEST_CHANGES")
-            votes[r] = approved, objecting, e.held
-            if not e.held:
-                due.discard(r)
-            elif e.assignment == "rebuttal":
-                due.add(r)
-        elif e.kind not in ("select", "loss") or r not in votes:
-            continue
-        slot = r[0]
-        _, objecting, held = votes[r]
-        if e.kind != "loss" and not held:
-            slots[slot] = {}
-        if objecting:
-            losses = slots.setdefault(slot, {}).setdefault(r, [])
-            if e.kind == "loss":
-                losses.append((e, r in due))
+    for attempt, admitted, events in records:
+        if admitted is None:
+            return None
+        if not admitted:
+            discarded.append(attempt)
+        for e in events:
+            r = e.key[1]
+            history.setdefault(r, []).append(e)
+            if e.kind == "dispatch" and e.assignment == "rebuttal":
+                spent.add(r)
+            if e.kind == "vote" and admitted:
+                approved = e.verdict == "APPROVE" and not e.held
+                prior = r in votes and votes[r][1]
+                objecting = not approved and (prior or e.verdict == "REQUEST_CHANGES")
+                votes[r] = approved, objecting, e.held
+                if not e.held:
+                    due.discard(r)
+                elif e.assignment == "rebuttal":
+                    due.add(r)
+            elif e.kind not in ("select", "loss") or r not in votes:
+                continue
+            slot = r[0]
+            _, objecting, held = votes[r]
+            if e.kind != "loss" and not held:
+                slots[slot] = {}
+            if objecting:
+                losses = slots.setdefault(slot, {}).setdefault(r, [])
+                if e.kind == "loss":
+                    losses.append((e, r in due))
     active = {r: votes.get(r) for r in active_seats}
     occupied = {r[0] for r in active}
     lost = {r: losses for slot in slots if slot not in occupied
             for r, losses in slots[slot].items()}
-    return dict(active=active, lost=lost, history=history, spent=spent)
+    return dict(active=active, lost=lost, history=history, spent=spent, discarded=discarded)
 
 def contested(view, panel, quorum):
     for r, losses in view["lost"].items():
@@ -263,10 +278,23 @@ def contested(view, panel, quorum):
 
 For each settled decision take one `view = standings(bindings, active_seats)`
 from the original records, including on resume. Read `bindings` in campaign
-order. Each pair gives the adopted common bytes and that binding's events in
-order. Include changes even without a dispatch. Changing A to B and back to A
-starts fresh. A draft, unchanged resume or late result starts nothing.
-Keep results with their original dispatch's binding.
+order with the adopted common bytes and original events in order. Include
+changes even without dispatch. Changing A to B and back to A starts fresh.
+A draft, unchanged resume or late result starts nothing. Keep results with
+their original dispatch's binding.
+
+Group one read-only round attempt together, even across serial seats, batches
+or a resume. Its rerun is a separate attempt of that round. `review` pairs
+the attempt with its [post-work checks](../SKILL.md#shared-loop-rules).
+Use `C` from the frozen subject. Include a `(HEAD, status --porcelain)` pair
+for every required check, with `None` for each missing observation. Only use
+`review = None` outside read-only work, such as the initial seed, authorized
+edits and preflight without dispatch.
+
+Recover missing evidence (`None` instead of a view) before deciding. Apply
+[breach recovery](../SKILL.md#shared-loop-rules) to `view["discarded"]` before
+ordinary scheduling or tally. Only the failed attempt's verdicts and holds
+lose effect.
 
 Use this same view for every reviewer in the decision, including inactive ones.
 Use `view["history"].get(r, [])` for that reviewer's attempts and recovery limits
