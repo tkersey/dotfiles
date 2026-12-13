@@ -215,36 +215,38 @@ def admission(checks):
     return True if observations == {(C, "")} else None
 
 def standings(bindings, active_seats):
-    records = []
-    for frozen, attempt, batches in bindings:
+    records, rounds = [], {}
+    for frozen, review, batch in bindings:
         if frozen != common:
             records.clear()
+            rounds.clear()
             continue
-        states, events = set(), []
-        for checks, batch in batches:
-            ok = admission(checks) if attempt is not None else True
-            states.add(ok)
-            events.extend((ok, e) for e in batch if e.key[0] == common)
-        admitted = attempt is None or states == {True}
-        if not admitted and False not in states:
-            admitted = None
-        records.append((attempt, admitted, events))
-    discarded, history, checked = [], {}, []
+        attempt, ok = None, True
+        if review is not None:
+            attempt, checks = review
+            ok = admission(checks)
+            rounds.setdefault(attempt, set()).add(ok)
+        records.append((attempt, ok, [e for e in batch if e.key[0] == common]))
+
+    failures = {r: states for r, states in rounds.items() if states != {True}}
+    if any(False not in states for states in failures.values()):
+        return None
+
+    history, checked, pending = {}, [], []
     votes, slots = {}, {}
     spent, due = set(), set()
-    for attempt, admitted, events in records:
-        if admitted is None:
-            return None
-        if not admitted:
-            discarded.append(attempt)
-        for ok, e in events:
-            if attempt is not None and ok and e.kind in ("vote", "ballot"):
-                checked.append(e)
+    for attempt, ok, events in records:
+        for e in events:
+            if attempt is not None and e.kind in ("vote", "ballot"):
+                if ok is None:
+                    pending.append(e)
+                elif ok:
+                    checked.append(e)
             r = e.key[1]
             history.setdefault(r, []).append(e)
             if e.kind == "dispatch" and e.assignment == "rebuttal":
                 spent.add(r)
-            if e.kind == "vote" and admitted:
+            if e.kind == "vote" and attempt not in failures:
                 approved = e.verdict == "APPROVE" and not e.held
                 prior = r in votes and votes[r][1]
                 objecting = not approved and (prior or e.verdict == "REQUEST_CHANGES")
@@ -268,7 +270,7 @@ def standings(bindings, active_seats):
     lost = {r: losses for slot in slots if slot not in occupied
             for r, losses in slots[slot].items()}
     return dict(active=active, lost=lost, history=history, spent=spent,
-                discarded=discarded, checked=checked)
+                discarded=list(failures), checked=checked, pending=pending)
 
 def contested(view, panel, quorum):
     for r, losses in view["lost"].items():
@@ -290,24 +292,30 @@ changes even without dispatch. Changing A to B and back to A starts fresh.
 A draft, unchanged resume or late result starts nothing. Keep results with
 their original dispatch's binding.
 
-Keep one read-only round attempt together, even across serial seats, batches
-or a resume. Its rerun is a separate `attempt`. Outside read-only work (seed,
-authorized edits or preflight without dispatch) use `attempt = None` and
-empty post-review checks. Edit checks still apply.
+Group only consecutive events from the same work covered by the same
+[post-work checks](../SKILL.md#shared-loop-rules). For read-only work `review`
+pairs the original round attempt with those checks. Keep that attempt's identity
+across batches, serial seats, interruptions and resumes. A rerun is a distinct
+attempt on the same verdict keys for unchanged bindings. For a seed, authorized
+edit or preflight without dispatch use `review = None` at its actual position.
+Edit checks still apply.
 
-Pair each ordered batch of events with its actual [post-work checks](../SKILL.md#shared-loop-rules).
-Separate individually checked passes. Group parallel returns under their shared
-check. Include every required `(HEAD, status --porcelain)` observation covering
-each pass, even on failure, with `None` for missing values. Use `C` from the frozen subject.
+Include every required `(HEAD, status --porcelain)` observation from each pass
+even on failure, using `None` for missing values. Use `C` from the frozen subject.
+An empty check list on an actual pass means unknown. Read a shared check once
+and include its value in every batch it covers.
 
-Recover missing evidence (`None` instead of a view) before deciding. Apply
+Recover an undecided round (`None` instead of a view) before deciding. Apply
 [breach recovery](../SKILL.md#shared-loop-rules) to `view["discarded"]` before
-ordinary scheduling or tally. A breach voids the entire round's verdicts and
-holds. `view["checked"]` retains replies only from passes whose own checks all
-succeeded. A later breach confined to another pass cannot undo an independent
-assessment. A failed shared check excludes every reply it covers. Where a
-breach settles the round but a separate check remains unknown, recover that
-check before treating its assessment as missing.
+ordinary scheduling or tally. One breach voids all verdicts and holds of that
+attempt. Each independent assessment depends on its own checks.
+
+Keep each event tied to its original batch and any dispatch, even for identical
+replies. In history order, `view["checked"]` contains read-only replies
+whose checks passed, even across a later breach confined to another pass.
+`view["pending"]` identifies replies with unknown checks in an already discarded
+round. Recover the original checks before any dependent assessment decision or
+retry. A known failed check excludes every reply it covers from both lists.
 
 Use this same view for every reviewer in the decision, including inactive ones.
 Use `view["history"].get(r, [])` for that reviewer's attempts and recovery limits
