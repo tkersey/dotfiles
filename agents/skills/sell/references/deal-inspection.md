@@ -39,8 +39,9 @@ For example, a manager considering a proposal could use this update.
 
 > Keep the $180,000 rollout out of this quarter's committed total. The site
 > lead approved testing only. The last review slot is Thursday. If Operations
-> accepts weekend coverage in time for that slot, the limited scope can
-> still be considered. I need our delivery lead to verify the staffing cost.
+> accepts weekend coverage in time for that slot, a rollout at the first
+> site alone can still be considered. I need our delivery lead to verify
+> the staffing cost.
 
 Now suppose both parties sign a firm $24,000 order for the first site
 within that $180,000 opportunity. Report $24,000 contracted and start

@@ -42,8 +42,8 @@ the seller can actually provide, such as a draft for a budget request.
 
 ## Carry the decision into use
 
-Remove the signature date as a check. Could the customer still get to the
-intended result? Include the change to daily work, implementation capacity,
+Keep required sign-offs and dates in the plan. After signing, can the buyer
+achieve the goal? Include the change to daily work, implementation capacity,
 exception handling, adoption support and who can call a halt. Hand off
 promises and unresolved conditions to the responsible people. Confirm what
 was accepted rather than promoting a proposal to a commitment.

@@ -12,10 +12,12 @@ project, oppose this supplier and be right on both counts.
 - **Information.** What have they seen firsthand? Where are they interpreting
   a colleague or repeating something we supplied?
 
-Distinguish access, effort and advocacy. “I sent it on” confirms distribution.
-“I checked it against the log” supports a figure. “I'll recommend it if
-we cover weekends” is conditional support. Record the condition. A private
-phone number or a fast reply proves little.
+Distinguish access, effort and advocacy. “I sent it on” reports distribution.
+“I checked it against the log” leaves the result open. Ask what they found.
+“The log confirms 80 overtime hours in May” supports that figure. If the
+log differs, flag the discrepancy. “I'll recommend it if we cover weekends”
+is conditional support. Record the condition. A private phone number or a
+fast reply proves little.
 
 A sponsor who won't introduce you may be conserving goodwill, following
 policy, handling the work personally or unconvinced. Find out which distinction

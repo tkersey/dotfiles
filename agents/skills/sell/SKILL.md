@@ -29,9 +29,11 @@ that materially changes the work and can't be handled conditionally.
 
 For a specific exchange, objection, counteroffer or rehearsal, use
 `$negotiate` when available. A deal review can stand alone. If the user
-needs both, carry the deciding facts and limits into the exchange and bring
-back only what the counterpart actually agreed to. A simulated answer
-changes nothing about the real deal.
+needs both, carry the deciding facts and limits into the exchange. Bring
+back what could change the advice even without agreement, such as a refusal,
+a reported budget freeze or a change in terms. Count only what someone
+with authority actually agreed to as a commitment. Keep any conditions.
+Drafts and rehearsals change nothing about the real deal.
 
 ## Reconstruct the decision
 

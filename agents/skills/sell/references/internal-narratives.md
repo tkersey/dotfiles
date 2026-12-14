@@ -53,13 +53,13 @@ approval. The lead has authorized a review of two prior releases only.
 
 **For the lead to edit and forward**
 
-> Subject — What held up the last two releases?
+> Subject — How did approval work on the last two releases?
 >
-> We're checking whether a missing approval record put launch dates at
-> risk. The supplier believes its checks can generate that record. Can
-> Release Operations confirm what reviewers sent back and whether our
-> current tools can already supply it? That would tell us whether a trial
-> is worth the team's time.
+> The last release waited for proof of approval. The supplier thinks
+> automated checks could help. For each of the last two releases, can
+> Release Operations check for a missing approval record or time spent
+> in the review queue? What, if anything, did reviewers ask for? Can
+> our current tools already produce the record?
 
 **Privately for the seller**
 
