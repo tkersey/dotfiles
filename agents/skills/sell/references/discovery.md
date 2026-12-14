@@ -13,14 +13,24 @@ incident establishes possibility. It can be a poor estimate of frequency.
 
 “The last release took six weeks.” Ask what they expected and where the
 time went. Six weeks may have been the plan. If a date was missed, walk
-back from it. A day of testing that ends just after a review cutoff can
-cost weeks. Would finishing sooner have put the complete submission into
-an earlier review and moved up the release? Don't claim faster tests would
-advance the release if another prerequisite would still miss the cutoff,
-the review slot would stay the same or launch is fixed. Check separately
-whether reviewers waited for an audit trail the suite could supply.
-Compare with an ordinary release when they can describe one. If a
-submission was rejected, compare it with one that cleared. The answers
+back from it. Replay the buyer's process with and without faster tests.
+Given all the required work and the buyer's release schedule, would they
+actually launch earlier? How?
+
+A day of testing that ends just after a review cutoff can cost weeks.
+Would finishing sooner have put the complete submission into an earlier
+review and moved up the release?
+If another prerequisite still misses the cutoff or the review slot stays
+the same, there's no gain through earlier review.
+
+Staging might start as soon as tests finish, run alongside review and
+finish last. If the buyer launches as soon as both are done, faster tests
+can advance the release even with the same approval time. Being ready
+sooner can't move a fixed launch.
+
+Check separately whether reviewers waited for an audit trail the suite
+could supply. Compare with an ordinary release when they can describe one.
+If a submission was rejected, compare it with one that cleared. The answers
 determine whether to investigate runtime, evidence quality or reviewer
 capacity.
 
