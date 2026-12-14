@@ -67,7 +67,11 @@ approval. The lead has authorized a review of two prior releases only.
 
 > A review is authorized. No trial or purchase has been approved. If the
 > existing tools produce the record and the delay was reviewer availability,
-> withdraw the launch-speed claim.
+> withdraw the launch-speed claim that rests on supplying the record. Any
+> other launch claim needs evidence linking the change to an earlier
+> launch through the buyer's actual process. A separately supported
+> timing benefit stays at the scope of its evidence. The wait itself
+> shows no saving. The records alone cannot establish a runtime saving.
 
 For a meeting, preserve the same distinction. Open with the decision,
 let the executive correct the premise, and answer a direct question before

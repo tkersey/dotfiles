@@ -35,7 +35,8 @@ whole practice with a limited group. State which inference is needed.
 
 - Ask the buyer who owns the decision and who can verify results. Agree on
   the comparator, disputed claim, prediction and what would disprove it.
-  Get the affected operator's view before settling the measure.
+  Ask which results adoption requires and keep them distinct from the
+  prediction. Get the affected operator's view before settling the measure.
 - Define the population and exceptions, permitted data, baseline, target,
   quality limits and measurement window. Compare like workloads. Track the
   work displaced, including rework and supplier help that won't be available
@@ -46,13 +47,19 @@ whole practice with a limited group. State which inference is needed.
 
 ## Write the other endings before the success story
 
-Report the question, result against the baseline, exceptions, remaining
-risks and the recommendation the evidence supports.
+Report the question, result against the baseline and the buyer's
+requirements, exceptions, remaining risks and the recommendation the
+evidence supports.
 
-- **Fail.** Name what failed. Stop or revert as agreed. If the reference
-  process worked just as well and can cover the period the buyer needs,
-  recommend keeping it over adopting the failed approach. The failure stands
-  even if the old process is retiring. The comparison ranks no other options.
+- **Fail.** Name the prediction or requirement that failed. Stop or revert
+  as agreed. A missed prediction stays missed. Don't move a threshold or
+  waive a requirement to rescue the test, and don't recommend an approach
+  that misses what the buyer requires. If the approach meets every
+  requirement, the buyer can still weigh it on results they verified, such
+  as parity at a lower net cost. If the reference process meets the buyer's
+  needs and can cover the period required, recommend keeping it over an
+  approach no better on the deciding criteria. The failure stands even if
+  the old process is retiring. The comparison ranks no other options.
   Judge each remaining option on its own evidence.
 - **Inconclusive.** Say what remains unknown. Extend only if a specific
   bounded check could change a consequential decision and is worth its cost.
