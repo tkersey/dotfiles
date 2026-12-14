@@ -40,8 +40,9 @@ travel. Keep personal motives out. Use a person's language when it clarifies
 a real priority without implying endorsement or disclosing a private remark.
 
 When the advocate wants help building support, start with one claim they
-can edit for the next reader. Ask that reader what it gets wrong. Revise
-the recommendation where the answer warrants it, including the strongest
+can edit for the next reader. Seek that reader's corrections through the
+advocate or another authorized channel. Revise the recommendation
+where the answer warrants it, including the strongest
 remaining alternative. Check which claim got weaker and whether anyone
 is still using the old version. Stop when the reader can make the choice.
 
@@ -53,13 +54,14 @@ approval. The lead has authorized a review of two prior releases only.
 
 **For the lead to edit and forward**
 
-> Subject — How did approval work on the last two releases?
+> Subject — What explains the wait for proof of approval?
 >
 > The last release waited for proof of approval. The supplier thinks
-> automated checks could help. For each of the last two releases, can
-> Release Operations check for a missing approval record or time spent
-> in the review queue? What, if anything, did reviewers ask for? Can
-> our current tools already produce the record?
+> automated checks could help. From the last two release records alone,
+> can Release Operations tell whether missing evidence, a review queue
+> or something else explains that wait? Please consider what our current
+> tools supplied and any reviewer replies. It's fine if the records
+> don't settle the question.
 
 **Privately for the seller**
 

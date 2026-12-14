@@ -88,8 +88,9 @@ Use only what contributes to the requested result.
 
 Keep seller strategy, internal forecasts, personal disclosures and unapproved
 claims out of buyer-facing material. Attribute material supplier input.
-Write a proposed draft for the buyer to edit. Never pretend the buyer wrote,
-checked or endorsed it. Adapt to the recipient's process and approved channels.
+When writing for the buyer to share internally, offer a draft they can edit.
+Never pretend the buyer wrote, checked or endorsed it. Adapt to the
+recipient's process and approved channels.
 A name, a forwarding address or a referral alone grants no permission to
 contact someone or circulate their data.
 

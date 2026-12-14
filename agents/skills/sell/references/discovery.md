@@ -13,10 +13,13 @@ incident establishes possibility. It can be a poor estimate of frequency.
 
 “The last release took six weeks.” Ask what they expected and where the
 time went. Six weeks may have been the plan. If a date was missed, walk
-back from it. If testing occupied a day and the remainder was a wait for
-sign-off, a faster test suite addresses little of the six weeks. But if
-reviewers wait for an audit trail the suite could supply, it may still
-help. Compare with an ordinary release when they can describe one. If a
+back from it. A day of testing that ends just after a review cutoff can
+cost weeks. Would finishing sooner have put the complete submission into
+an earlier review and moved up the release? Don't claim faster tests would
+advance the release if another prerequisite would still miss the cutoff,
+the review slot would stay the same or launch is fixed. Check separately
+whether reviewers waited for an audit trail the suite could supply.
+Compare with an ordinary release when they can describe one. If a
 submission was rejected, compare it with one that cleared. The answers
 determine whether to investigate runtime, evidence quality or reviewer
 capacity.

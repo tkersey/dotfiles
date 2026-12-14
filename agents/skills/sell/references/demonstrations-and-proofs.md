@@ -51,8 +51,9 @@ risks and the recommendation the evidence supports.
 
 - **Fail.** Name what failed. Stop or revert as agreed. If the reference
   process worked just as well and can cover the period the buyer needs,
-  recommend keeping it. If it can't, the failure still stands. Judge each
-  remaining option on its own evidence.
+  recommend keeping it over adopting the failed approach. The failure stands
+  even if the old process is retiring. The comparison ranks no other options.
+  Judge each remaining option on its own evidence.
 - **Inconclusive.** Say what remains unknown. Extend only if a specific
   bounded check could change a consequential decision and is worth its cost.
   Otherwise leave the decision open or stop.
