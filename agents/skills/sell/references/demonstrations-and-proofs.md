@@ -50,7 +50,9 @@ Report the question, result against the baseline, exceptions, remaining
 risks and the recommendation the evidence supports.
 
 - **Fail.** Name what failed. Stop or revert as agreed. If the reference
-  process worked just as well, recommend keeping it.
+  process worked just as well and can cover the period the buyer needs,
+  recommend keeping it. If it can't, the failure still stands. Judge each
+  remaining option on its own evidence.
 - **Inconclusive.** Say what remains unknown. Extend only if a specific
   bounded check could change a consequential decision and is worth its cost.
   Otherwise leave the decision open or stop.

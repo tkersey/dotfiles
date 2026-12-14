@@ -11,12 +11,14 @@ who repaired it, what was the consequence and what usually works? Compare
 an ordinary case and an exception. Check how often each occurs. A painful
 incident establishes possibility. It can be a poor estimate of frequency.
 
-“The last release took six weeks.” Walk back from the missed date. If
-testing occupied a day and the remainder was a wait for sign-off, a faster
-test suite addresses little of the delay. But if reviewers wait for an
-audit trail the suite could supply, it may still help. Ask to compare the
-last rejected submission with one that cleared on time. The difference
-determines whether to investigate runtime, evidence quality or reviewer
+“The last release took six weeks.” Ask what they expected and where the
+time went. Six weeks may have been the plan. If a date was missed, walk
+back from it. If testing occupied a day and the remainder was a wait for
+sign-off, a faster test suite addresses little of the six weeks. But if
+reviewers wait for an audit trail the suite could supply, it may still
+help. Compare with an ordinary release when they can describe one. If a
+submission was rejected, compare it with one that cleared. The answers
+determine whether to investigate runtime, evidence quality or reviewer
 capacity.
 
 Follow a credible chain of causes, then check a competing explanation.
