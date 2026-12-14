@@ -1,0 +1,48 @@
+# Find a problem worth solving
+
+Start with the decision this conversation could change. If the buyer asks
+for price or a direct answer, give what is known first. Then pursue the
+uncertainty that matters. Let each answer determine the next question.
+
+## Reconstruct an incident
+
+Ask for the last time it happened. What triggered it, where did work wait,
+who repaired it, what was the consequence and what usually works? Compare
+an ordinary case and an exception. Check how often each occurs. A painful
+incident establishes possibility. It can be a poor estimate of frequency.
+
+“The last release took six weeks.” Walk back from the missed date. If
+testing occupied a day and the remainder was a wait for sign-off, a faster
+test suite addresses little of the delay. But if reviewers wait for an
+audit trail the suite could supply, it may still help. Ask to compare the
+last rejected submission with one that cleared on time. The difference
+determines whether to investigate runtime, evidence quality or reviewer
+capacity.
+
+Follow a credible chain of causes, then check a competing explanation.
+Identify what observation would favor each. When roles disagree, get their
+accounts independently before circulating a common draft. Give each a chance
+to correct your version. A shared effect can warrant investigation even
+when causes remain disputed.
+
+## Establish priority and payoff
+
+- What is the customer already doing about it? Which other work would lose
+  time or money? What happens if the next decision slips one cycle?
+- What does the current arrangement protect? Ask what they would keep if
+  they had to redesign the workflow tomorrow.
+- What does an executive's repeated phrase mean in practice? For “fewer
+  surprises,” find the last surprise, the decision that came too late and
+  what earlier warning could actually have changed.
+- What did the last comparable project have to show to get resources?
+  A blank internal proposal form can reveal a required comparison.
+
+Connect a proposed change to the metric it could actually move. An advocate
+who changes employers may introduce a new account. That sale does nothing
+for retention in the original customer cohort. To protect renewal, find out
+who inherited the original account's goals and whether usage has slipped.
+
+When useful, give the buyer a short, revisable description of who experiences
+what, how often, the impact, and what remains uncertain. Leave product names
+out long enough to test an alternative. If the problem matters but the
+offering cannot change it, say so and recommend the better route.

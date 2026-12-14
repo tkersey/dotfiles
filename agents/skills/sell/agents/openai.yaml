@@ -1,0 +1,6 @@
+interface:
+  display_name: "Sell"
+  short_description: "Plan enterprise deals and equip internal champions"
+  default_prompt: "Use $sell to assess this opportunity, identify the decision still open and draft the most useful next move."
+policy:
+  allow_implicit_invocation: true

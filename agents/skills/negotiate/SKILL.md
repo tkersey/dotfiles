@@ -1,7 +1,7 @@
 ---
 name: negotiate
 description: >-
-  Negotiate pay, offers, scope, sales or next steps. Coach leadership talks
+  Negotiate pay, offers, scope, sales terms or next steps. Coach leadership talks
   on hard decisions, delegation, dissent or risk escalation.
   Skip routine updates, copyediting and general GTM planning. Prepare, draft,
   rehearse or debrief counteroffers, discovery, buyer objections, stalled
@@ -44,6 +44,10 @@ Load a guide only when its issue arises.
 - **Reviewing an exchange.** Find the turn where a choice opened, closed or
   went untested. Show what changed and how to recover. For a detailed
   debrief, replay or role reversal, use [rehearsal](references/rehearsal.md).
+
+For a seller's broader opportunity review, buying group strategy or internal
+business case, use `$sell` when available. Keep the specific exchange here.
+A counteroffer alone needs no deal review.
 
 Add the relevant context below. Skip both for ordinary salary negotiations,
 personal purchases and home lease renewals.
