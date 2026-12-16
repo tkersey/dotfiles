@@ -103,6 +103,13 @@ The [strategy test](effects-and-coalgebras.md#who-can-choose-an-outcome)
 and [finite recovery examples](claim-appropriate-proof.md#recovery-across-layers)
 are engineering deductions. The paper proposes a migration experiment in §8.
 
+Joseph Eremondi, [*Expanding Universes à la Tarski*](https://arxiv.org/html/2612.24828v1#S2.SS3),
+uses a rule for an entire constructor layer to build structure over sizes.
+The [mixed cases](domain-algebra/algebra-driven-design.md#when-rules-meet)
+and [restriction argument](claim-appropriate-proof.md#restricting-a-recursive-solution)
+are independent applications. The latter assumes the needed uniqueness
+and compatibility explicitly.
+
 ## Codex workflow sources
 
 - OpenAI Codex Subagents: https://developers.openai.com/codex/subagents

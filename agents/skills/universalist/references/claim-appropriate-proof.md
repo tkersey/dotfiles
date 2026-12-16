@@ -11,8 +11,9 @@ Use [universal witnesses](#universal-witness-contract) for universal claims,
 [transport](#transport-across-interpretations) when moving an argument between
 worlds, [determination](#determination-before-cancellation) before inferring a
 stronger equality, and [endpoint correspondence](#endpoint-specific-correspondence)
-only for lifting or distinguishability claims. Keep each check inside the
-existing argument.
+only for lifting or distinguishability claims. When a recursive definition
+changes, ask whether [restriction](#restricting-a-recursive-solution)
+preserves its old answer. Keep each check inside the existing argument.
 
 Keep claim kind separate from realization strength. A lawful categorical model
 (`structure`) is not automatically a universal construction (`universal`).
@@ -271,6 +272,29 @@ subject, invocation, scope, and limitations. Preserve the contract's actual rule
 for sharing, division, and consumption; do not prohibit duplicable permissions or
 divisible budgets. Reuse an adequate native argument without adding a resource
 registry, proof framework, or separate pass.
+
+## Restricting a recursive solution
+
+Suppose the old result is uniquely determined by `x = T(x)`. The new
+result satisfies `y = U(y)`. To reuse the old answer, show that the
+actual restriction `R` gives an admissible old result and that
+
+`R(U(y)) = T(R(y))`.
+
+Then `R(y)` solves the old equation, so uniqueness identifies it with
+`x`. Equality at this solution suffices. A law for every admissible input
+can cover future changes. A different ranking or recursion scheme may
+therefore need no rank comparison. Match both the decomposition into
+children and the rule on those children, or prove the composite directly.
+Check the map execution actually uses. An available isomorphism between
+the same types need not expose the same children.
+
+If the old equation has several solutions, solving it proves membership
+only. For `T` the identity on bits, both bits solve the equation.
+Preserving a particular answer needs a selection argument or direct
+comparison. Use uniqueness up to the promised observation when that
+suffices. Effects, cost and progress transfer only to the extent the
+argument covers them.
 
 ## Contextual cancellation
 

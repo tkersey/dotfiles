@@ -179,6 +179,17 @@ Keep the scoring criteria out of the task. Use new domains for holdouts
 and separate success on the worked examples from transfer. Reuse the
 paired comparisons above.
 
+## Combining rules
+
+For the four extension cases added in 18.3.0, vary what the contract lets a
+consumer distinguish, which old answers must survive and whether the
+representation can grow. Score the resulting decision. Can the candidate
+handle a combination that neither side sees alone? Would it reject a
+valid simpler solution, invent an answer or silently decide for someone
+else? For recursive reuse, change the operative map while retaining its
+type, or remove uniqueness. Accept a direct preservation proof. Treat the
+worked filter and meet examples as exposed when choosing holdouts.
+
 ## Focused representation and algebra ablations
 
 `representation-evaluation-cases.json` retains eight eliminator-first, eight

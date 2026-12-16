@@ -188,6 +188,53 @@ trace cannot be quotiented to a bag. Bounds, overflow, identity, provenance, and
 failure behavior retain their actual contracts. Commutative reward accounting
 neither permits reordering external effects nor proves effect-safe retries.
 
+## When rules meet
+
+A binary operation on two extensions needs an answer for an input from
+each. Reading a combined operation back on each side is easy when the
+sides are closed. Going the other way can leave gaps even if the old
+answers agree wherever both apply. Find a required mixed input. What
+do the old answers and laws force there, including on the next use of
+its result?
+
+- If the answer is forced up to the required observations, derive it
+  and check that it works with the other cases. A forced entry alone
+  need not complete the operation.
+- If several distinguishable completions work, use the discretion the
+  contract grants. Leave a reserved choice to its owner. Prove uniqueness
+  only if the claim needs it.
+- If none works in the proposed representation, ask what result it
+  cannot express. Try a native expression or changed carrier while
+  preserving old distinctions and behavior. A fixed format may rule
+  that out. Scope any impossibility accordingly.
+
+For example, two filters each retain all regions and all service levels.
+One excludes west/slow, the other east/fast. Starting with all four
+combinations, applying both leaves east/slow and west/fast. Neither
+filter alone expresses that answer. Keep both predicates if conjunction
+suffices. Rebuilding the product invents two options. Always returning
+the two survivors loses options when either filter is absent. A service
+owing one valid region for each requested level can use the same two
+choices in all four configurations. An exact listing cannot.
+Derive conjunction here from the requirement to satisfy both filters.
+
+For an algebraic example, keep bottom, top and four distinct atoms
+`p,q,r,s` with pairwise meet bottom. One extension adds `A` above exactly
+`p,q,r` among the atoms, another adds `B` above `p,q,s`. In each table
+the remaining atom meets the new element at bottom. Preserve all old
+products and distinctions. Their mixed meet must lie above `p,q` and
+below both `A,B`. Neither extension element qualifies, as witnessed by
+`r,s`. No old element qualifies either. Intersection of subsets of the
+four atoms realizes both tables with just one further result `{p,q}`.
+This proves a tight bound on distinguishable results, with no commitment
+to a new stored tag. With just bottom and top shared and one interior
+element on each side, either chain order or incomparability works.
+
+For recursive cases, a rule extending a whole smaller structure by one
+layer already has to handle mixed inputs at that layer. Agreement across
+sizes cannot supply a missing rule. For proof reuse after an extension,
+check [the actual recursive step](../claim-appropriate-proof.md#restricting-a-recursive-solution).
+
 ## Derive the operation carrier from a required law
 
 Required observations can constrain admissible operations before an implementation
