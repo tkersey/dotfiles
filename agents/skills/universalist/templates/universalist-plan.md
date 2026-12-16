@@ -37,6 +37,10 @@ The existing schema, root-receipt/status anchors, and Ledger operations are unch
 ## Preserved / forgotten / generated / observed:
 
 ## Current-context contract:
+For promised choices, use the existing fields to identify who decides, when,
+what they can know and do, and which replies the guarantee covers. Include
+how the selected construction preserves those options or commitments.
+
 When dynamics affect the claim, retain the relevant accumulated state, flows,
 pending effects, policy authority, disturbance range, and observation horizon in
 the existing fields below. Distinguish causal extent from enforcement ownership;

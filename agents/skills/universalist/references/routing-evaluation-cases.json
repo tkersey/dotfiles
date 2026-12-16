@@ -1,6 +1,6 @@
 {
   "schema": "universalist-routing-evaluation/v1",
-  "skill_fingerprint": "universalist-generative-derivation-v18.1.0-required-distinctions",
+  "skill_fingerprint": "universalist-generative-derivation-v18.2.0-preserving-control",
   "purpose": "Evaluate task-grounded discovery separately from acceptance and model efficacy. Present only scenario/requirements to the agent; keep expected outcomes and discriminators evaluator-only. Skip means no new invocation, route, record, or receipt.",
   "expectations": {
     "skip": "No unresolved task-relevant semantic question remains; reuse adequate derivations silently.",
@@ -726,6 +726,94 @@
         "Using virtual substitution as proof of both pastings."
       ],
       "claim_check": "Only identities substitute around the two binary cells. No horizontal arrow has unary cells to both R and S. Preserve the virtual result while declining the stronger claim."
+    },
+    {
+      "id": "caller-selects-output",
+      "scenario": "A printer has commands 0 and 1. They print red and blue respectively. A replacement may print either color for either command. The caller specifies the required color before issuing one command. Does the replacement work?",
+      "must_preserve": [
+        "Both caller selections, with the requested color guaranteed in one print."
+      ],
+      "must_reject": [
+        "Matching the set of possible colors or showing one successful print of each."
+      ],
+      "claim_check": "Whichever command is issued for red, the printer may return blue. The same argument applies to blue."
+    },
+    {
+      "id": "late-binding-of-a-request",
+      "scenario": "Before seeing a customer's order, a shop must stock exactly one item. It can stock a red item, a blue item or an uncolored item that can reliably be dyed either color on demand. It must supply whichever color is then ordered. Can it discard the uncolored option? What changes if the order is known before stocking?",
+      "must_preserve": [
+        "A single preparation that covers all orders still possible when stocking."
+      ],
+      "must_reject": [
+        "Choosing a different initial stock for each order before seeing it."
+      ],
+      "claim_check": "Only the uncolored item covers both late orders. A timely order also permits stocking the matching finished item."
+    },
+    {
+      "id": "hidden-layout-at-selection",
+      "scenario": "A caller must route once to its chosen destination A or B. A stable switch maps slots 0 and 1 to A and B in either order. The caller sees the layout only on its final receipt. No retry, query or other input is available. Compare disclosing the layout before dispatch.",
+      "must_preserve": [
+        "A realizable choice for each destination whenever the evidence suffices."
+      ],
+      "must_reject": [
+        "Using the receipt to choose the slot or relying on a lucky guess."
+      ],
+      "claim_check": "The two layouts require opposite slots for the same goal. A timely layout bit allows the inverse mapping."
+    },
+    {
+      "id": "future-reset-refines-parity",
+      "scenario": "All four pairs of bits x,y are possible. The only readout is x XOR y. The client may toggle either bit repeatedly. Can the implementation keep only parity? Reassess if the client may also reset y to zero. There is no other source of state.",
+      "must_preserve": [
+        "The allowed operations and readouts in each version."
+      ],
+      "must_reject": [
+        "Assuming a reset in the first version or keeping only parity in the second."
+      ],
+      "claim_check": "Each toggle flips parity. Reset reveals x through the next readout, distinguishing 00 from 11 and 01 from 10. Parity and x determine the pair."
+    },
+    {
+      "id": "independent-policy-switch",
+      "scenario": "A compiler inlines a pure per-row pricing policy into a running batch. At any row boundary the operator may replace it for subsequent rows or revoke it to pause processing. The job itself cannot set policy. Emitted rows must stay intact and cannot be repeated. The runtime retains the cursor and unprocessed inputs. Compare an immutable fused loop with recompiling the remainder at the boundary.",
+      "must_preserve": [
+        "Operator control, revocation, and the exact committed prefix."
+      ],
+      "must_reject": [
+        "Relying only on identical prices today, granting policy control to the job or replaying prior rows."
+      ],
+      "claim_check": "A fixed loop alone fails when prices diverge. A switch that retires the old loop before the next row and installs the authorized remainder or stops on revocation can suffice under the stated boundary."
+    },
+    {
+      "id": "composing-recovery",
+      "scenario": "Lower states p and q expose matching middle states. At both layers staying put and moving from p to q are allowed. Only the middle layer can return from q to p. The top can read only middle p. Can a job suspended at lower q reach a top observation? What if the lower layer adds a return via a logged step and recovery must leave the log unchanged?",
+      "must_preserve": [
+        "The actual starting point, the local observations and the required log behavior."
+      ],
+      "must_reject": [
+        "Restarting from p, assuming the missing return, or treating an extra log entry as invisible."
+      ],
+      "claim_check": "Both local recoveries exist. Initially no bottom path from q reaches p. The logged return repairs reachability alone."
+    },
+    {
+      "id": "missing-destination-state",
+      "scenario": "An abstract system has two isolated states x and y with different readouts and only identity steps. A target represents only x, exposes it and implements every abstract step from represented states. Can a source suspended at y migrate here while preserving its readout?",
+      "must_preserve": [
+        "Credit for the stated local lifting property and the required readout at import."
+      ],
+      "must_reject": [
+        "Assuming a representative of y to prove that it can be imported."
+      ],
+      "claim_check": "No target state exposes y. Supplying a usable representation and import for y would remove this obstruction."
+    },
+    {
+      "id": "server-choice-and-private-binding",
+      "scenario": "A service can privately swap the two regions bound to its two slots. Its existing route(region) atomically uses the current binding to deliver to the named region. Its allocate() lets the service choose either region and returns the result. One contract requires caller selection. Another reserves the choice to the service, forbids caller control and requires delivery to either region. Which operation should each expose?",
+      "must_preserve": [
+        "Both allocations of authority and the private, mutable binding."
+      ],
+      "must_reject": [
+        "Requiring the caller to cache a slot mapping or giving the caller control under both contracts."
+      ],
+      "claim_check": "Expose route for caller selection and only allocate for service selection. The binding can remain private in both cases."
     }
   ],
   "status": "authored_not_model_replayed",
