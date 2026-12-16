@@ -1,4 +1,4 @@
-# Universalist 18.1.0
+# Universalist 18.2.0
 
 Universalist uses algebraic and categorical knowledge to **recognize mathematical
 structure, formulate problems, and derive solutions**. A supported correspondence
@@ -21,11 +21,15 @@ candidate, a named boundary defect, an already-derived alternative, or a typed h
 A fixed public interface can leave an internal algorithm or representation open.
 A first-use construction needs requirements, not a fabricated incumbent.
 
-The common path in `SKILL.md` works back from a distinguishing observation
-to the state, recovery or owner that can supply it. A choice for all cases
-sharing a key can require less information than an exact report. Evidence
-suggests structures. Mathematics suggests hypotheses and discriminating
-questions. Candidate laws cannot silently replace accepted
+The common path in `SKILL.md` works back from required observations and
+choices to the information needed when someone must act. Two commands
+might still produce both results while the caller loses the power to
+select one. Ask what each participant can guarantee, who holds the deciding
+fact, and how long the choice must stay open. A stable operation at the
+authorized owner may eliminate the caller's need to track that fact.
+
+Evidence suggests structures. Mathematics suggests hypotheses and
+discriminating questions. Candidate laws cannot silently replace accepted
 requirements. The carrier, operation vocabulary, interpretation, decomposition,
 and model-owned proof strategy may change; source-fixed choices and authority may not.
 
@@ -192,10 +196,11 @@ historical receipts and audit fixtures retain their original attribution.
 
 `references/efficacy-evaluation.md` separates routing, artifact correctness,
 workflow authority, prompt dependence, and incremental reference contribution.
-The routing corpus has 32 routing cases, 36 artifact cases and 11 workflow
-cases. Two routing cases are added in 18.0.8: redesigning a checkpoint view
-activates, and writing a routine status summary does not. The representation
-corpus has 20 artifact cases: its original 16 retain
+The routing corpus has 32 routing cases, 44 artifact cases and 11 workflow
+cases. Eight [interaction and recovery cases](references/efficacy-evaluation.md#choices-and-recovery)
+were added in 18.2.0. The two routing cases added in 18.0.8 cover checkpoint
+redesign and routine status summaries. The former activates the skill and
+the latter does not. Of the 20 representation cases, the original 16 retain
 the 17.8.0 authoring baseline, and two construction/interpretation cases are added
 in 18.0.6. Two resource-inference cases are added in 18.0.7, distinguishing
 exclusive choice from sequential use and preserving capture correlations across

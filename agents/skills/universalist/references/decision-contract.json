@@ -4,7 +4,7 @@
     "skill": {
       "name": "universalist",
       "kind": "mixed",
-      "source_fingerprint": "universalist-generative-derivation-v18.1.0-required-distinctions"
+      "source_fingerprint": "universalist-generative-derivation-v18.2.0-preserving-control"
     },
     "triggers": [
       {
@@ -238,9 +238,11 @@
           "a disputed abstraction separates an omitted behavior-changing premise from a broader unclaimed generalization",
           "unlisted constructions and combinations can be investigated under the same claim standards",
           "distinguishing continuations determine a refinement, lawful recovery or decision owner when the available information is inadequate",
+          "interaction distinguishes possible outcomes, authorized requests and outcomes each participant can guarantee at the required decision point",
           "an adequate incumbent survives without a manufactured alternative"
         ],
         "failure_signals": [
+          "a possible outcome is credited as a participant's choice or an environmental choice is incorrectly assigned to the caller",
           "pairwise compatible decisions are assumed to supply one response valid for the whole group",
           "a sufficient representation is called necessary without distinguishing evidence",
           "pattern selected by name",
@@ -377,6 +379,8 @@
           "universal comparisons respect the named structure and distinguish construction, mediation, and uniqueness failures",
           "transport uses explicit witnesses and preservation laws at the claimed direction and evidence strength",
           "stronger equality inferences have adequate determination; lifting and distinguishability claims use the relevant endpoint correspondence",
+          "one realizable strategy respects available information, authority and resources across the cases and replies covered by each guarantee",
+          "a transformation preserves required independent replacement, revocation and recovery from the actual state",
           "derived obligations retain their actual sufficient hypotheses without requiring a separate evidence packet",
           "an unregistered retained construction uses derived:<name> and the same proof obligations without fabricating a card",
           "virtual cells preserve typed substitution and units without assuming horizontal composites or excusing a stronger claim",
@@ -390,6 +394,8 @@
           "opacity or a single interpreter is treated as a uniqueness proof",
           "a coalgebra is assumed final or finite observations are called Yoneda without the correspondence",
           "a missing universal proof obstructs an otherwise adequate structure-only artifact",
+          "successful runs require advance knowledge of a hidden case, a future request or an unseen reply",
+          "a reachable endpoint is credited as preserving a required path or lifting from existing states is credited as constructing a missing destination",
           "lawful fusion or phase composition silently changes required effects, failure behavior, or valid traces",
           "representation independence is inferred from opacity without preservation under permitted operations and required future observations",
           "a presentation edit or retained judgment is credited as adequate from an archive, reachable owner, unchanged subject, named basis, or equal visible bytes without sufficient evidence for the required judgment and established deciding premises",

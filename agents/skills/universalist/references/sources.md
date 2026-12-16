@@ -95,6 +95,14 @@ continuation obligations are engineering applications under the stated
 hypotheses. A relational model does not establish totality, progress,
 or resource guarantees.
 
+In [*Creators, Turtles and Puppeteers*](https://arxiv.org/html/2612.24412v1),
+§§4 and 7.3–7.4, François-René Rideau distinguishes preparation,
+implementation and control. He explains why observability alone need
+not compose and poses the problem of independent replacement after inlining.
+The [strategy test](effects-and-coalgebras.md#who-can-choose-an-outcome)
+and [finite recovery examples](claim-appropriate-proof.md#recovery-across-layers)
+are engineering deductions. The paper proposes a migration experiment in §8.
+
 ## Codex workflow sources
 
 - OpenAI Codex Subagents: https://developers.openai.com/codex/subagents

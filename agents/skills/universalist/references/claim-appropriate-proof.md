@@ -360,6 +360,27 @@ isomorphic objects: strict endpoint identity, authority, and literal source
 composability need their own argument when required. Full faithfulness by itself
 does not supply those stronger guarantees.
 
+## Recovery across layers
+
+Start at the actual suspended state. Can the lower layer realize the recovery
+the next layer needs from there? Suppose lower states `0,1` expose matching
+middle states. Only `0` is visible at the top. The middle layer can return
+from `1` to `0`, but the bottom allows only identities and `0 -> 1`. Each
+layer can reach an observation of its own. Suspended at lower `1`, the
+composite cannot reach a top observation.
+
+For endpoint recovery, reaching a suitable representative can suffice. If
+a path matters, match its required effects and order too. A second debit
+followed by a refund restores a balance while changing the payment history.
+For controller guarantees, show the [strategy](effects-and-coalgebras.md#who-can-choose-an-outcome)
+available from that state.
+
+Migration also needs a way to construct or obtain a corresponding destination
+state and resume under the promised contract. Lifting every required step
+from existing representatives says nothing about a state with no representative.
+A target that represents only `x` in a system with isolated states `x,y`
+can lift every identity from its own states and still fail to import `y`.
+
 ## Realization strength
 
 State claim strength:

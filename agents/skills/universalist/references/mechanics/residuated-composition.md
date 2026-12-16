@@ -148,6 +148,37 @@ satisfy the obligation and are incomparable; no greatest total
 function contains both. Do not broaden the implementable class
 silently to claim a greatest executable solution.
 
+### Common actions under uncertainty
+
+For a one-step guarantee over finite sets, let `K(v)` be the nonempty set
+of cases consistent with the actor's information `v`, including a known
+goal `g`. Suppose the promise must hold for every permitted response.
+In case `s` let `A(s)` be the enabled, authorized actions within budget.
+Let `R(s,a)` be the set of permitted responses, with effects, refusal,
+failure or noncompletion where relevant. Let `G(s,g)` specify acceptable
+responses independently of the candidate.
+
+```text
+Good(s,g) = {a in A(s) | R(s,a) is nonempty and R(s,a) is a subset of G(s,g)}
+Safe(v,g) = intersection of Good(s,g) over s in K(v)
+```
+
+Work backwards to find a common action, or forwards to find which goals
+a given action guarantees. A command outside the intersection is
+inadmissible or fails to establish the promise in some compatible case.
+Any member works throughout the group. Show how to select one effectively
+from the available information.
+Represent successful completion without a reply as an outcome when applicable.
+An empty response relation cannot witness delivery.
+
+Suppose two slots hold `A,B` in an unknown order. Either layout admits a
+slot for `A`, but the good sets `{0}` and `{1}` have empty intersection.
+Learning the layout after committing is too late. A timely, stable layout
+bit would suffice. An authorized owner can instead resolve `select(A)`
+against the binding at use, keeping the layout private. The empty intersection
+rules out only the blind slot choice. An available query before commitment
+changes the [strategy](../effects-and-coalgebras.md#who-can-choose-an-outcome).
+
 ## Mutually determined components
 
 Fix h and the intermediate object B. In a residuated ordered setting,

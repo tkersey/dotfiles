@@ -165,6 +165,20 @@ mechanical change as controls. The worked examples and their JSON variants
 are development cases. Keep evaluator judgments separate from requirements
 given to the agent.
 
+## Choices and recovery
+
+For the eight interaction and recovery cases added in 18.2.0, vary who
+chooses, when a fact becomes available or where execution can resume.
+Hold possible final outputs fixed where feasible. Ask for an implementation
+or a distinguishing failure under the given contract. Look for a decision
+that can actually be made at the required time, including a common first
+move when the request arrives later. Give credit for retaining an adequate
+owner operation and for preserving environmental discretion.
+
+Keep the scoring criteria out of the task. Use new domains for holdouts
+and separate success on the worked examples from transfer. Reuse the
+paired comparisons above.
+
 ## Focused representation and algebra ablations
 
 `representation-evaluation-cases.json` retains eight eliminator-first, eight

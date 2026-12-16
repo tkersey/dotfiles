@@ -241,6 +241,29 @@ For a claimed temporal adapter between directed containers, also check the
 Source: Niu and Spivak, *Polynomial Functors*, July 17, 2024 draft, Definition 4.18
 and Example 6.67; the software cases are engineering applications.
 
+### Who can choose an outcome?
+
+Separate actions the participant can issue from replies the environment may
+supply. Two commands that reliably select `A` and `B` let the caller choose
+either. If each command can return either value at the server's discretion,
+the same values are possible but neither is guaranteed. This may be exactly
+right when the server owns the choice. Preserve the actual allocation of
+authority, including restrictions on what the caller may force.
+
+For a promised goal, exhibit one implementable strategy. Histories the actor
+cannot distinguish from authorized observations and remembered actions must
+lead to the same decision rule. Branch on a reply only after it arrives.
+For example, if the goal itself arrives after preparation, the same preparation
+must still support every promised selection. Separate strategies that commit
+early to different goals fail. Once the choice binds, preserve the commitment
+and any remaining rights, including cancellation only where promised.
+
+Use [common actions](mechanics/residuated-composition.md#common-actions-under-uncertainty)
+for a single decision. Over several rounds, follow each covered response to
+the next decision with the information actually retained. Establish progress
+under the stated scheduling and failure assumptions. Safe steps alone can
+loop forever. Use the stated probability or fairness criterion where relevant.
+
 ### Worked discriminator: current equality is not behavioral equality
 
 Suppose `NotSent` and `SentConfirmationUnknown` both display `pending`, but the

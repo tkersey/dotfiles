@@ -311,3 +311,20 @@ or transport it through a justified preservation relation. Reuse unaffected
 evidence and semantically preserving implementations; a changed byte alone does
 not invalidate every claim. Apply the existing [reclassification rule](../reclassification.md)
 within the receiving workflow, without another certificate or review pass.
+
+### Independent changes after fusion
+
+A compiler may prepare a specialized loop, a runtime may execute it, and
+an operator may retain the right to replace its policy. Inlining the policy
+can preserve every current result while losing that right. At a permitted
+switch, can the operator install the new policy without restarting the job,
+repeating committed effects or granting the job the operator's authority?
+If revocation is promised, rule out continued use through a cached copy.
+
+To keep the policy replaceable, a stable call through the existing owner or
+rebuilding only the remaining work from [recoverable state](claim-appropriate-proof.md#recovery-across-layers)
+may suffice. Check pending calls against the actual switch rule. Revalidate
+what depends on the changed interpretation and preserve unaffected evidence.
+A fixed policy can stay inlined when no independent change is owed. Derive
+the required separation of responsibilities without requiring separate
+runtime objects.

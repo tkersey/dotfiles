@@ -37,21 +37,31 @@ decompositions and proof strategies as hypotheses.
 Preserve accepted requirements, source-fixed choices, authority, effects and
 resource limits.
 
-When deciding what to retain, ask which permitted sequence of operations
-or observation could distinguish cases the design treats alike. Work back
-from the difference to the information needed at the decision. Refine the
-representation, recover the fact lawfully within budget, or locate the decision
-with its authorized owner. Before discarding information, show how to recover
-the required observations through every permitted composition.
+**What must remain possible, who gets to choose, and when?** Ask which
+permitted continuation could distinguish cases the design treats alike.
+Work back to the information needed at the decision. Before discarding
+information, show how the proposed representation preserves required
+observations and choices through every permitted composition.
 
-For exact observations, preserve each required distinction.
-When one response must serve every case behind a key, check for a choice
-valid for the whole group and preserve required progress. Pairwise agreement
-can miss a joint conflict.
+For exact observations, preserve each required distinction. When one response
+must serve every case behind a key, find a choice valid for the whole group
+that preserves required progress. Pairwise agreement can miss a joint conflict.
+If needed, refine the representation, recover the deciding fact lawfully
+within budget, move the decision to an authorized owner who knows it, or
+remove the need to distinguish the cases.
+
+In an interaction, distinguish a possible outcome, permission to ask for it
+and a guarantee of obtaining it. For each guarantee, show one strategy that
+works across the hidden cases and replies the promise covers, using only
+information, authority and resources available at each decision. A successful
+run for each case can require guessing. If the request arrives later, find
+one preparation that keeps all promised options open until then. Respect
+environmental choices and permitted refusals.
 
 Use [continuations](references/effects-and-coalgebras.md#derive-state-from-continuations)
 to derive state, [common choices](references/mechanics/residuated-composition.md#finite-relational-witness-and-native-lowering)
-to derive a local decision, or [chunk summaries](references/domain-algebra/algebra-driven-design.md#what-must-a-chunk-retain)
+to derive a local decision, [strategies](references/effects-and-coalgebras.md#who-can-choose-an-outcome)
+to test a guarantee, or [chunk summaries](references/domain-algebra/algebra-driven-design.md#what-must-a-chunk-retain)
 to justify discarding information. These techniques are optional. Compare
 material alternatives under [consequential-boundary.md](references/consequential-boundary.md).
 Prefer a native realization. Stop when a supported correspondence, adequate
@@ -126,6 +136,12 @@ the unit of composition, reifying, interpreting, specializing or fusing behavior
 deriving a local contract from a required composite and its context, or replacing
 repeated checks with a preservation argument. Seek a construction that removes
 work or makes the required relationship structural. No fixed move or quota applies.
+
+When specialization or fusion couples what prepares a computation, what
+implements it and who controls it, ask whether changing where or when a
+decision is made would remove work. Check [independent changes](references/syntax-semantics-pivot.md#independent-changes-after-fusion)
+and [recovery across layers](references/claim-appropriate-proof.md#recovery-across-layers)
+when the contract requires them.
 
 Use the incumbent and ordinary native candidates as comparison baselines, not a
 prescribed chronology of thought. A baseline may fail the requirements; record its
