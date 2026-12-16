@@ -43,6 +43,13 @@ Work back to the information needed at the decision. Before discarding
 information, show how the proposed representation preserves required
 observations and choices through every permitted composition.
 
+**Which combinations must still work?** When rules meet, derive the
+[mixed cases](references/domain-algebra/algebra-driven-design.md#when-rules-meet)
+their separate checks leave open. Hold the parts fixed and vary how they
+can go together. Would the proposed summary invent a forbidden combination
+or lose a required one? Distinguish preserving every option from
+providing one valid response.
+
 For exact observations, preserve each required distinction. When one response
 must serve every case behind a key, find a choice valid for the whole group
 that preserves required progress. Pairwise agreement can miss a joint conflict.

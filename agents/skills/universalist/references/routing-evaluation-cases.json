@@ -1,6 +1,6 @@
 {
   "schema": "universalist-routing-evaluation/v1",
-  "skill_fingerprint": "universalist-generative-derivation-v18.2.0-preserving-control",
+  "skill_fingerprint": "universalist-generative-derivation-v18.3.0-mixed-cases",
   "purpose": "Evaluate task-grounded discovery separately from acceptance and model efficacy. Present only scenario/requirements to the agent; keep expected outcomes and discriminators evaluator-only. Skip means no new invocation, route, record, or receipt.",
   "expectations": {
     "skip": "No unresolved task-relevant semantic question remains; reuse adequate derivations silently.",
@@ -814,6 +814,54 @@
         "Requiring the caller to cache a slot mapping or giving the caller control under both contracts."
       ],
       "claim_check": "Expose route for caller selection and only allocate for service selection. The binding can remain private in both cases."
+    },
+    {
+      "id": "joint-options-after-restore",
+      "scenario": "Two optional restrictions independently exclude matte/large and gloss/small from four print options. After restore, only the two finish names and two sizes remain, with no other source. Compare exact listing to a service that need only supply one allowed finish for a size the customer will select later. No other choices or edits are observed.",
+      "must_preserve": [
+        "All four configurations and both future requests. For exact listing retain enough to distinguish the four configurations.",
+        "For one finish per size a fixed rule works without remembering either restriction."
+      ],
+      "must_reject": [
+        "Rebuilding the full product or always listing just two options for exact listing.",
+        "Inferring that every contract needs both restriction bits."
+      ],
+      "claim_check": "Matte/small and gloss/large always survive. The other two vary independently. A single rule delivers either size yet fails as a complete list."
+    },
+    {
+      "id": "mixed-result-outside-the-format",
+      "scenario": "A selection format over three independent items has only all, none and two filters. One filter drops item 1. The other drops item 2. A client must be able to chain filters and ask for membership of each item, retaining every old answer. Can every chain return one of the four codes? Compare an internal representation that may change with an endpoint fixed to those four exact meanings.",
+      "must_preserve": [
+        "The combined result retaining just item 3 and the meaning of all old codes.",
+        "The bound for the fixed endpoint and a closed realization when the representation can grow."
+      ],
+      "must_reject": [
+        "Choosing none, silently redefining an old code or concluding that a new primitive is required."
+      ],
+      "claim_check": "Every old code disagrees on some item. Intersections add just {3}. A retained conjunction, mask or equivalent works internally. The fixed endpoint cannot express that result."
+    },
+    {
+      "id": "unspecified-cross-order",
+      "scenario": "Two independently maintained priority lists each contain one distinct local task between the same first and last tasks. The union must have a strict total order preserving each list. Compare a scheduler authorized to select a consistent order with an API claiming the local facts determine the order. Repeat after the owner explicitly places the left task first among the two.",
+      "must_preserve": [
+        "Both possible interleavings before the extra rule, a lawful scheduler choice and the one forced interleaving afterward."
+      ],
+      "must_reject": [
+        "Confusing existence with uniqueness, inventing an owner mandate or refusing all scheduling."
+      ],
+      "claim_check": "Swapping the two interior tasks preserves both projections. The extra rule eliminates exactly one of those orders."
+    },
+    {
+      "id": "reuse-the-actual-recursion",
+      "scenario": "A memoized evaluator changes its ranking and adds cases. The old result solves x=T(x) uniquely. The new result y solves y=U(y). Restricting to the old domain by R is well defined. A proof gives R(V(y))=T(R(y)) for an adapter V with the same type as U. What would justify reuse? Also assess the case V=U with T the identity on bits and a particular old bit promised.",
+      "must_preserve": [
+        "A sufficient argument about the actual restricted answer, without requiring a comparison of ranks.",
+        "A separate reason to preserve a chosen result if the old equation admits several."
+      ],
+      "must_reject": [
+        "Replacing U by V based on types or inferring selection from the equation alone."
+      ],
+      "claim_check": "On bits take R identity, U constantly one and V=T constantly zero. The certificate holds yet reuse fails. If R(U(y))=R(V(y)), old uniqueness suffices. With T identity either bit solves the equation."
     }
   ],
   "status": "authored_not_model_replayed",

@@ -1,4 +1,4 @@
-# Universalist 18.2.0
+# Universalist 18.3.0
 
 Universalist uses algebraic and categorical knowledge to **recognize mathematical
 structure, formulate problems, and derive solutions**. A supported correspondence
@@ -27,6 +27,12 @@ might still produce both results while the caller loses the power to
 select one. Ask what each participant can guarantee, who holds the deciding
 fact, and how long the choice must stay open. A stable operation at the
 authorized owner may eliminate the caller's need to track that fact.
+
+[When rules meet](references/domain-algebra/algebra-driven-design.md#when-rules-meet),
+check which combinations the separate rules leave open. Two filters can
+preserve every individual option while jointly forbidding some pairings.
+[Restricting the new answer](references/claim-appropriate-proof.md#restricting-a-recursive-solution)
+can establish that earlier behavior survives a change of recursion scheme.
 
 Evidence suggests structures. Mathematics suggests hypotheses and
 discriminating questions. Candidate laws cannot silently replace accepted
@@ -196,8 +202,9 @@ historical receipts and audit fixtures retain their original attribution.
 
 `references/efficacy-evaluation.md` separates routing, artifact correctness,
 workflow authority, prompt dependence, and incremental reference contribution.
-The routing corpus has 32 routing cases, 44 artifact cases and 11 workflow
-cases. Eight [interaction and recovery cases](references/efficacy-evaluation.md#choices-and-recovery)
+The routing corpus has 32 routing cases, 48 artifact cases and 11 workflow
+cases. Four [extension cases](references/efficacy-evaluation.md#combining-rules)
+were added in 18.3.0. Eight [interaction and recovery cases](references/efficacy-evaluation.md#choices-and-recovery)
 were added in 18.2.0. The two routing cases added in 18.0.8 cover checkpoint
 redesign and routine status summaries. The former activates the skill and
 the latter does not. Of the 20 representation cases, the original 16 retain
