@@ -190,6 +190,14 @@ else? For recursive reuse, change the operative map while retaining its
 type, or remove uniqueness. Accept a direct preservation proof. Treat the
 worked filter and meet examples as exposed when choosing holdouts.
 
+## Replacing a computation
+
+For the three reuse cases added in 18.4.0, change who can replace the
+internal stage, which replacements are legal or how the stage is used.
+Check whether an answer both accepts safe sharing and separates genuinely
+different behavior. A smaller probe family earns credit only with a proof
+for that client. Treat the worked renaming example as exposed.
+
 ## Focused representation and algebra ablations
 
 `representation-evaluation-cases.json` retains eight eliminator-first, eight

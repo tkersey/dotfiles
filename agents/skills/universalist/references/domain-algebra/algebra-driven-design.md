@@ -454,6 +454,44 @@ Change one premise at a time.
 Reuse the simpler triple when it meets the real contract and cost constraints.
 A distinguishing witness can settle a design without solving a minimization problem.
 
+### What can the caller replace?
+
+A finished value can still be an input to further work. Distinguish composing
+*around* it from replacing a computation *inside* it. Compare the same two
+candidates under each change the caller can actually make.
+
+Consider a pipeline with a replaceable stage `G`. Let `e` send 0 to 1 and fix
+all other inputs. Running `e` before or after the identity stage gives the same
+answer on **every** input. Install a stage that sends 1 to 2 and fixes the rest.
+At input 0, `G(e(0)) = 2` while `e(G(0)) = 1`. A cache of the finished table
+alone loses the order of the stages. If the stage is fixed and only answers under
+further pure composition matter, equal tables remain equal under every such
+composition. One table suffices. Reconsider that conclusion if callers can
+observe intermediate steps, effects, costs, provenance or authority.
+
+For fixed pure total maps on one nonempty set, write the surrounding work as
+`A(G) = S ∘ G ∘ P` and `B(G) = T ∘ G ∘ Q`. At each observed input `z`, consider
+only pairs `(G(P(z)), G(Q(z)))` attainable under the **same** allowed stage.
+Equivalence for exact answers means `S(a) = T(b)` on every such pair. Mixing
+answers from independently chosen stages can reject a valid simplification.
+A common implementation can still call the selected stage. Freezing its
+current answer would lose that choice. A direct proof can avoid enumeration
+and justify a smaller representation than storing both factors.
+
+A useful shortcut follows if identity and every single-input replacement
+are allowed and every input is observed. Agreement on those stages alone
+implies agreement on *all* total stages. If `P(z)` and `Q(z)` differ, redirect
+only `P(z)` to each possible value. The right answer stays fixed, forcing
+`S` to be constant. Reversing sides forces `T` to be the same constant.
+Otherwise `P = Q`, and redirecting one common value to every target proves
+`S = T`. Either conclusion suffices. A program that can inspect the stage
+or query two rows can escape this argument. Establish the factorization
+before shrinking the test family.
+
+This derivation uses the two directions of composition in
+[Zhixuan Yang’s singleton renamings](https://gist.github.com/yangzhixuan/7f6c852ff97177c6a0b53cc229bde45c/a93f7e9534449a1bb4723cc233b6ddbf740cf229).
+For a live policy switch, also check [independent changes after fusion](../syntax-semantics-pivot.md#independent-changes-after-fusion).
+
 ## Return to the existing decision
 
 Algebra discovery supplies carriers, operations, observations, laws, non-laws,

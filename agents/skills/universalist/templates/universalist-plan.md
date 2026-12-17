@@ -41,6 +41,10 @@ For promised choices, use the existing fields to identify who decides, when,
 what they can know and do, and which replies the guarantee covers. Include
 how the selected construction preserves those options or commitments.
 
+For reuse, which parts can the caller still replace? State what preserves
+the required observations across those replacements and what can be
+forgotten once a choice is fixed.
+
 Where rules interact, include what determines the mixed cases, which
 combinations must survive or stay excluded and why old results still hold
 where required.

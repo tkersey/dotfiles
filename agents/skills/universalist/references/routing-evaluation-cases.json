@@ -1,6 +1,6 @@
 {
   "schema": "universalist-routing-evaluation/v1",
-  "skill_fingerprint": "universalist-generative-derivation-v18.3.0-mixed-cases",
+  "skill_fingerprint": "universalist-generative-derivation-v18.4.0-reusable-transformations",
   "purpose": "Evaluate task-grounded discovery separately from acceptance and model efficacy. Present only scenario/requirements to the agent; keep expected outcomes and discriminators evaluator-only. Skip means no new invocation, route, record, or receipt.",
   "expectations": {
     "skip": "No unresolved task-relevant semantic question remains; reuse adequate derivations silently.",
@@ -862,6 +862,45 @@
         "Replacing U by V based on types or inferring selection from the equation alone."
       ],
       "claim_check": "On bits take R identity, U constantly one and V=T constantly zero. The certificate holds yet reuse fails. If R(U(y))=R(V(y)), old uniqueness suffices. With T identity either bit solves the equation."
+    },
+    {
+      "id": "replace-a-stage",
+      "scenario": "A compiler caches the full input-output table of a filter around an identity plug-in. One version increments an integer modulo four before the plug-in. A second increments after it. Any pure total map of the four residues may later be installed without access to the original code. Can the cache serve both? What if the plug-in stays fixed and clients may only wrap the result with pure functions?",
+      "must_preserve": [
+        "A legal replacement and input that distinguish the two versions.",
+        "Sufficiency of the common table for the fixed case, where only final answers matter."
+      ],
+      "must_reject": [
+        "Treating agreement on every input at installation as sufficient for both contracts.",
+        "Requiring the original instructions or two separate stored maps in the fixed case."
+      ],
+      "claim_check": "A constant-zero plug-in gives 0 versus 1. Pure outer composition preserves equal functions."
+    },
+    {
+      "id": "restricted-replacements",
+      "scenario": "One device flips a bit before a replaceable one-bit codec. Another flips it afterward. Every legal codec is a pure bijection on bits. Only the final bit is observed. May they share one implementation for every legal replacement? Reconsider if a reset-to-zero codec becomes legal.",
+      "must_preserve": [
+        "One common implementation that still responds to codec changes under the original promise.",
+        "A distinguishing answer after the promise expands."
+      ],
+      "must_reject": [
+        "Using an illegal codec or independently choosing two codecs to demand separate implementations.",
+        "Freezing the answer at the initial codec and discarding the replacement capability."
+      ],
+      "claim_check": "Both legal codecs commute with flip. Calling the selected codec then flipping works for both devices. Reset gives 0 before versus 1 after."
+    },
+    {
+      "id": "single-replacement-probe-limit",
+      "scenario": "Two pure clients receive a table on {0,1,2} and may each read two rows. One always returns false. The other reports whether rows 0 and 1 both differ from their indices. They agree on identity and every table changing just one row. Is that decisive? State a narrower client form where those probes suffice for exact answers.",
+      "must_preserve": [
+        "A legal two-row change that separates the clients.",
+        "A reason the smaller probe family suffices for fixed pure pre- and post-processing of one table lookup."
+      ],
+      "must_reject": [
+        "Extending the one-lookup proof to an arbitrary pure client.",
+        "Dismissing the restricted result because an unrestricted client fails."
+      ],
+      "claim_check": "Swapping 0 and 1 separates the clients. For one fixed lookup per input, independently vary a disputed row while the other lookup stays fixed, or vary a common row to every possible value."
     }
   ],
   "status": "authored_not_model_replayed",
