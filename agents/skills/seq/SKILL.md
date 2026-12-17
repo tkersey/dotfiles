@@ -1,15 +1,15 @@
 ---
 name: seq
 description: >-
-  Query past Codex, Claude Code, Pi, and OpenCode session transcripts with the
-  `seq` CLI: find a session by ID or text, search messages and tool calls,
-  summarize what a session or turn did, count tokens and turns, and attribute
-  work to subagents or workers, stating sources and limits. Use when the user
-  asks "what did that session do?", "find where we discussed X", "which commands
-  ran?", "how many tokens did this use?", "what did the subagents do?", or wants
-  an evidence report from past sessions or rollouts.
+  Query past Codex, Claude Code, Antigravity, Pi, and OpenCode session
+  transcripts with the `seq` CLI: find a session by ID or text, search messages
+  and tool calls, summarize what a session or turn did, count tokens and turns,
+  and attribute work to subagents or workers, stating sources and limits. Use
+  when the user asks "what did that session do?", "find where we discussed X",
+  "which commands ran?", "how many tokens did this use?", "what did the
+  subagents do?", or wants an evidence report from past sessions or rollouts.
 metadata:
-  version: "3.2.0"
+  version: "3.3.0"
 ---
 
 # Seq
@@ -27,10 +27,11 @@ publication, or closure authority.
 
 ## Source boundary
 
-Seq reads Codex rollouts, Claude Code transcripts, upstream Pi session JSONL,
-OpenCode prompt history, and caller-supplied immutable relations. Select sources
-by the executable's advertised adapter capabilities, independently of the agent
-running this skill. A shared skill directory does not itself supply an adapter.
+Seq reads Codex rollouts, Claude Code transcripts, Antigravity transcripts,
+upstream Pi session JSONL, OpenCode prompt history, and caller-supplied
+immutable relations. Select sources by the executable's advertised adapter
+capabilities, independently of the agent running this skill. A shared skill
+directory does not itself supply an adapter.
 
 ### Codex
 
@@ -65,8 +66,10 @@ configured source location; an encoded project directory name is not reliable
 repository identity. Explicit selection does not change the default Codex corpus.
 
 Preserve `native_id` and `native_parent_id` from source events for Claude's
-`uuid` and physical `parentUuid`; these fields require Seq 1.6.0 or newer, and
-other adapters leave them null. Read persisted branches in physical source order;
+`uuid` and physical `parentUuid`; these fields require Seq 1.6.0 or newer
+(Antigravity populates `native_id` as `step-<step_index>` with null
+`native_parent_id`; Codex, Pi, and OpenCode leave both null). Read persisted
+branches in physical source order;
 branch ancestry is not a worker edge and does not reconstruct the active model
 context. Compaction and summaries remain evidence of context changes, not a
 replacement for omitted history. Report unsupported record kinds and parser
@@ -76,9 +79,36 @@ Ordinary text excludes thinking, redacted thinking, and signatures. Tool-use and
 tool-result blocks retain call identity; a tool-result wrapper is not another
 human request. Keep all retained result parts and distinguish reported tool
 errors from process exit status. Only recorded worker linkage supports worker
-attribution. Claude token rows declare `usage_model: "per-request"`; account
-for them with `token-usage.json`, never by summing message or turn counters.
-Missing token counters remain unknown.
+attribution. Claude token rows declare `usage_model: "per-request"`; account for them with
+`token-usage.json`, never by summing message or turn counters. Missing token
+counters remain unknown.
+
+### Antigravity
+
+Require `antigravity-transcript-jsonl/v1` in `source_adapters` (`seq 1.9.0+`).
+Select the default Antigravity corpus with `--source antigravity` (reads
+`<ANTIGRAVITY_APP_DATA_DIR>/brain` for non-standard data dirs, otherwise every
+existing `$HOME/.gemini/{antigravity-cli,antigravity}/brain` so results stay
+caller-invariant across harnesses), or select explicitly with `--root` or
+`--path`. Explicit selection does not change the default Codex corpus.
+
+Prefer canonical `brain/<uuid>/.system_generated/logs/transcript_full.jsonl(.zst)`.
+Compact `transcript.jsonl(.zst)` and records with `truncated_fields` emit parser
+warnings; report those limitations instead of treating truncated output as
+complete evidence. `PLANNER_RESPONSE.thinking` is excluded from `messages` and
+`source_events.payload_json` (available only in explicit `raw_json`). User
+inputs can wrap `<USER_REQUEST>` alongside injected `<SKILL>` blocks, and
+`SYSTEM_MESSAGE` records remain private (`private: true`) rather than public
+messages. Tool results pair positionally with preceding tool declarations.
+
+Subagent attribution uses `.system_generated/subagents/<child>.json` sidecars
+(`control_parent_session_id`, `parent_session_id: null`, `root_session_id`).
+Single-agent roots lack file-backed `cwd`; under `--repo`, report any
+`antigravity_root_cwd_unavailable` limitation. Account for Antigravity
+`per-request` token rows (including `CHECKPOINT` compaction records) with
+`token-usage.json`, never by summing turn or session fields. If a sandbox denies
+read access to any corpus root (`AccessDenied` / `SessionRootUnavailable`),
+request read escalation or report the obstruction—never report `0` activity.
 
 ### Pi and OpenCode
 
@@ -139,6 +169,7 @@ an older result envelope as if it carried the current scope and health fields.
 Before reading Pi evidence, require `pi-session-jsonl/v1` in `source_adapters`.
 If it is absent, upgrade Seq; do not interpret Pi files with a Codex-only reader.
 Before reading Claude evidence, require `claude-code-transcript-jsonl/v1`.
+Before reading Antigravity evidence, require `antigravity-transcript-jsonl/v1`.
 For compressed history, require `jsonl.zst` in `source_encodings`; a clean result
 from an older executable does not prove it discovered compressed files.
 
@@ -288,10 +319,16 @@ when citing immutable evidence. A path and line can be reused after a rewrite.
 the same files separately; preserve its I/O counters rather than treating one
 physical pass as one total read.
 
-Resolve current-session exclusion against the selected source adapter. Use the
-host's verified current identity, not a variable from another harness. If the
-identity is unavailable or ambiguous, report exclusion as unresolved; do not
-claim that the current audit was excluded.
+Resolve current-session exclusion against the selected `--source` adapter, never
+by passing another harness's variable: `CODEX_THREAD_ID` for `codex`,
+`CLAUDE_CODE_SESSION_ID` for `claude-code`, and `ANTIGRAVITY_CONVERSATION_ID`
+for `antigravity`. For standalone cross-harness queries where the target
+adapter's env var is unset, bind `--param exclude_session_id=` and report that
+cross-harness exclusion is not applicable. For nested harnesses where an
+enclosing parent harness's env var is set, exclude that parent ID by default for
+historical searches unless inspecting it directly. If the target adapter's
+identity is missing on a same-harness query or ambiguous, report exclusion as
+unresolved; do not claim that the current audit was excluded.
 
 Distinguish:
 
