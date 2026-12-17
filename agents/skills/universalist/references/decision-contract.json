@@ -4,7 +4,7 @@
     "skill": {
       "name": "universalist",
       "kind": "mixed",
-      "source_fingerprint": "universalist-generative-derivation-v18.3.0-mixed-cases"
+      "source_fingerprint": "universalist-generative-derivation-v18.4.0-reusable-transformations"
     },
     "triggers": [
       {
@@ -238,11 +238,13 @@
           "a disputed abstraction separates an omitted behavior-changing premise from a broader unclaimed generalization",
           "unlisted constructions and combinations can be investigated under the same claim standards",
           "distinguishing continuations determine a refinement, lawful recovery or decision owner when the available information is inadequate",
+          "reuse distinguishes further composition of a finished value from replacement of an internal computation over the permitted choices",
           "interaction distinguishes possible outcomes, authorized requests and outcomes each participant can guarantee at the required decision point",
           "mixed operations distinguish what the old rules force, what remains open and what the proposed carrier cannot express",
           "an adequate incumbent survives without a manufactured alternative"
         ],
         "failure_signals": [
+          "a finished result is substituted for reusable behavior without accounting for a permitted internal replacement, or an unavailable replacement is used to demand more state",
           "agreement on common inputs is credited as determining how extensions interact",
           "a possible outcome is credited as a participant's choice or an environmental choice is incorrectly assigned to the caller",
           "pairwise compatible decisions are assumed to supply one response valid for the whole group",

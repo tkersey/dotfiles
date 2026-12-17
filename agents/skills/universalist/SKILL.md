@@ -42,6 +42,9 @@ permitted continuation could distinguish cases the design treats alike.
 Work back to the information needed at the decision. Before discarding
 information, show how the proposed representation preserves required
 observations and choices through every permitted composition.
+If a caller can [replace an internal stage](references/domain-algebra/algebra-driven-design.md#what-can-the-caller-replace),
+hold the surrounding work fixed and vary the stage over the allowed choices.
+Once the choice is fixed, what history do the remaining uses still need?
 
 **Which combinations must still work?** When rules meet, derive the
 [mixed cases](references/domain-algebra/algebra-driven-design.md#when-rules-meet)
