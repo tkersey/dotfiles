@@ -430,9 +430,9 @@ def direct_diff(words: list[str], target: str, head_sha: str | None) -> bool:
     if len(operands) != 2:
         return False
     base, head = operands
-    if head_sha is not None and head == head_sha:
-        return target == base + "..HEAD"
-    return bool(HEX.fullmatch(base) and target.startswith(base) and head == "HEAD")
+    if head == "HEAD" and "--full-index" not in args:
+        return bool(HEX.fullmatch(base) and target.startswith(base))
+    return head_sha is not None and head in ("HEAD", head_sha) and target == base + "..HEAD"
 
 
 def limited_reads(command: str, target: str, head_sha: str | None) -> tuple[bool, bool]:

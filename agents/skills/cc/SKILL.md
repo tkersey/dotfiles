@@ -235,9 +235,12 @@ uv run --no-project python -I "$skill_dir/scripts/readback.py" custom \
 For a committed range, pass the full Git commit IDs frozen before launch as
 `$base` and `$head`. Verify the same clean subject at admission, including after
 each resume. A mismatch holds the review. Never infer either ID from the
-reviewer's command. With `--head-sha`, readback also recognizes a patch naming
-both full IDs as separate operands or a range. It records the supplied head
-without resolving refs. Omitting the option retains the original matching rules.
+reviewer's command. Readback records the supplied head. A literal head ID
+requires `--head-sha` and an exact match for both full IDs as separate operands
+or a range. Every `--full-index` diff requires `--head-sha` and the full base.
+Without `--full-index`, reads with explicit or implied `HEAD` still accept a
+base prefix with or without `--head-sha`. Readback cannot resolve refs or
+detect when a ref shadows a prefix.
 
 Optionally append `--reference-patch "$reference_patch"`: it lets a
 semicolon-hidden read count as patch delivery and adds the `delivery` report below.

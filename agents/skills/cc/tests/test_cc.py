@@ -785,6 +785,18 @@ def runtime_evidence(tmp):
     wide = "ab" * 32
     expect(readback(tmp, "standard", standard_events(target=f"{wide}..HEAD", command=f"git diff {wide}..HEAD"),
                     target=f"{wide}..HEAD"))
+    # A ref can shadow a short base. Only the original command forms accept a prefix.
+    for base in (BASE, wide):
+        target, head, short = f"{base}..HEAD", "c" * len(base), base[:7]
+        for args in (short, f"{short} HEAD", f"{short}..HEAD -- check.txt --full-index"):
+            events = standard_events(target=target, command=f"git diff {args}")
+            expect(readback(tmp, "standard", events, target=target))
+            expect(readback(tmp, "standard", events, target=target, head_sha=head))
+        for suffix in ("", " HEAD", "..HEAD", "...HEAD", f" {head}"):
+            events = standard_events(target=target, command=f"git diff --full-index {short}{suffix} --")
+            expect(readback(tmp, "standard", events, target=target, head_sha=head), "no successful correlated")
+            events = standard_events(target=target, command=f"git diff --full-index {base}{suffix} --")
+            expect(readback(tmp, "standard", events, target=target, head_sha=head))
     # A current-diff recipe without the fork marker is reported as such, not as a missing recipe.
     unmarked = standard_events(command="git diff origin/HEAD...HEAD")
     unmarked[1]["message"]["content"][0]["text"] = current[1]["message"]["content"][0]["text"]
