@@ -96,7 +96,7 @@ def json_lines(records):
 
 
 def readback(base: Path, kind: str, events, records=None, prompt=PROMPT, extra_transcript=False, target=BASE,
-             followups=(), reference_patch=None, env_extra=None, cwd=None, followup_prompts=()):
+             followups=(), reference_patch=None, env_extra=None, cwd=None, followup_prompts=(), head_sha=None):
     tmp = Path(tempfile.mkdtemp(dir=base))
     events_path, out = tmp / "events.jsonl", tmp / "out.json"
     events_path.write_text(json_lines(events), encoding="utf-8")
@@ -113,6 +113,8 @@ def readback(base: Path, kind: str, events, records=None, prompt=PROMPT, extra_t
     prompt_path.write_bytes(prompt)
     args = ([kind, str(events_path), SID, MODEL, target, "high", str(out)] if kind == "standard"
             else [kind, str(events_path), SID, MODEL, str(prompt_path), str(out)])
+    if head_sha is not None:
+        args.extend(["--head-sha", head_sha])
     if reference_patch is not None:
         args.extend(["--reference-patch", str(reference_patch)])
     for index, stream in enumerate(followups):
@@ -144,10 +146,22 @@ def expect(report, fragment=None):
     checks += 1
 
 
+def fixture_env(**extra):
+    """The complete environment of a fixture's Git and Bash commands.
+
+    An allowlist, not the caller's environment: an inherited GIT_DIR, GIT_WORK_TREE,
+    GIT_INDEX_FILE, GIT_CONFIG_COUNT or home-directory Git file can neither select the
+    caller's repository nor redirect a fixture write into it. TMPDIR stays because Git
+    writes textconv input there.
+    """
+    inherited = {name: os.environ[name] for name in ("PATH", "TMPDIR") if name in os.environ}
+    return {**inherited, "LC_ALL": "C", "GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": os.devnull, **extra}
+
+
 def git_observations(tmp):
     repo = tmp / "git-subject"
     repo.mkdir()
-    env = {**os.environ, "GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": os.devnull}
+    env = fixture_env()
 
     def git(*args, cwd=repo):
         return subprocess.run(["git", "-c", "core.hooksPath=" + os.devnull,
@@ -249,8 +263,7 @@ cat >"$stdin_capture"
 def chain_checks(tmp):
     repo = tmp / "chain-subject"
     repo.mkdir()
-    env = {**os.environ, "GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": os.devnull,
-           "GIT_OPTIONAL_LOCKS": "0"}
+    env = fixture_env(GIT_OPTIONAL_LOCKS="0")
 
     def git(*args):
         run = subprocess.run(["git", "-c", "core.hooksPath=" + os.devnull,
@@ -278,6 +291,55 @@ def chain_checks(tmp):
         events[3]["message"]["content"][0].update(is_error=run.returncode != 0, exit_code=run.returncode)
         assert git("status", "--porcelain") == ""
         return events, run
+
+    base = target.removesuffix("..HEAD")
+    head = git("rev-parse", "HEAD")
+    direct = f"git diff {base} {head} -- a.txt"
+    events, run = observation(direct)
+    assert run.returncode == 0 and "diff --git" in run.stdout
+    expect(readback(tmp, "standard", events, target=target), "no successful correlated")
+    expect(readback(tmp, "standard", events, target=target, head_sha=base), "no successful correlated")
+    # Fixing the binding alone recovers the same captured read in either stream.
+    for original, followups in [(events, []), (observation("git status --short")[0], [as_followup(events)])]:
+        report = readback(tmp, "standard", original, target=target, head_sha=head[:12], followups=followups)
+        expect(report, "full commit")
+        advice = " ".join(report["problems"])
+        assert "rerun readback on the same streams" in advice and "resume the same session" not in advice, report
+        assert "head_sha" not in report and not report["diff_reads"], report
+        assert report["other_bash_requests"][-1]["command"] == direct, report
+        report = readback(tmp, "standard", original, target=target, head_sha=head, followups=followups)
+        expect(report)
+        assert report["head_sha"] == head and report["diff_reads"][0]["path_limited"], report
+        assert report["diff_reads"][0].get("followup") == (1 if followups else None), report
+    held = copy.deepcopy(events)
+    held[0]["claude_code_version"] = "2.1.200"
+    report = readback(tmp, "standard", held, target=target, head_sha=head[:12])
+    expect(report, "is not 2.1.287 or newer")
+    assert any("a --followup cannot clear" in p for p in report["problems"]), report
+
+    indexed, run = observation(f"git diff --full-index {target}")
+    assert run.returncode == 0 and "diff --git" in run.stdout
+    expect(readback(tmp, "standard", indexed, target=target), "no successful correlated")
+    expect(readback(tmp, "standard", indexed, target=target, head_sha=head))
+    for command in (f"git diff {base}..{head} -- a.txt", f"git diff {target} -- a.txt",
+                    f"git diff --full-index --unified=20 {base} {head} -- a.txt"):
+        events, run = observation(command)
+        assert run.returncode == 0
+        report = readback(tmp, "standard", events, target=target, head_sha=head)
+        expect(report)
+        assert report["head_sha"] == head and report["diff_reads"][0]["path_limited"]
+
+    for command in (f"git diff {base} {head[:12]}", f"git diff {head} {base}", f"git diff {base[:12]} {head}",
+                    f"git diff --stat {base} {head}", f"git diff {base} {head} -- absent",
+                    f"git diff {base} {head} -- a.txt && git status --short",
+                    f"git diff {base} {head} -- a.txt; git status --short"):
+        events, run = observation(command)
+        assert run.returncode == 0
+        expect(readback(tmp, "standard", events, target=target, head_sha=head), "no successful correlated")
+
+    events, _ = observation(direct)
+    events[3]["message"]["content"][0].update(is_error=True, exit_code=128)
+    expect(readback(tmp, "standard", events, target=target, head_sha=head), "no successful correlated")
 
     for command in [f"git diff {target} && git diff HEAD",
                     f"git diff {target} --stat; git diff {target}",
@@ -452,8 +514,7 @@ def chain_checks(tmp):
 def reference_boundary(tmp):
     repo = tmp / "reference-boundary-subject"
     repo.mkdir()
-    env = {**os.environ, "GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": os.devnull,
-           "GIT_OPTIONAL_LOCKS": "0"}
+    env = fixture_env(GIT_OPTIONAL_LOCKS="0")
 
     def git(*args):
         run = subprocess.run(["git", "-c", "core.hooksPath=" + os.devnull,
@@ -709,7 +770,7 @@ def runtime_evidence(tmp):
             ("git diff HEAD", PATCH, None), ("git diff @", PATCH, None), ("git diff --staged", PATCH, None),
             ("git diff --cached origin/HEAD", PATCH, None),
             ("git diff --stat origin/HEAD...HEAD", PATCH, held), ("git diff --output=/tmp/x HEAD", PATCH, held),
-            ("ls -la", PATCH, held),
+            ("git diff --full-index HEAD", PATCH, held), ("ls -la", PATCH, held),
             # A chain's output cannot be attributed to one read: the patch may come from a companion.
             ("git diff @...HEAD && git diff HEAD", PATCH, held), ("git diff origin/HEAD...HEAD; git diff .", PATCH, held),
             ("git diff --stat origin/HEAD...HEAD && git diff origin/HEAD...HEAD", PATCH, held)] + [
@@ -724,6 +785,18 @@ def runtime_evidence(tmp):
     wide = "ab" * 32
     expect(readback(tmp, "standard", standard_events(target=f"{wide}..HEAD", command=f"git diff {wide}..HEAD"),
                     target=f"{wide}..HEAD"))
+    # A ref can shadow a short base. Only the original command forms accept a prefix.
+    for base in (BASE, wide):
+        target, head, short = f"{base}..HEAD", "c" * len(base), base[:7]
+        for args in (short, f"{short} HEAD", f"{short}..HEAD -- check.txt --full-index"):
+            events = standard_events(target=target, command=f"git diff {args}")
+            expect(readback(tmp, "standard", events, target=target))
+            expect(readback(tmp, "standard", events, target=target, head_sha=head))
+        for suffix in ("", " HEAD", "..HEAD", "...HEAD", f" {head}"):
+            events = standard_events(target=target, command=f"git diff --full-index {short}{suffix} --")
+            expect(readback(tmp, "standard", events, target=target, head_sha=head), "no successful correlated")
+            events = standard_events(target=target, command=f"git diff --full-index {base}{suffix} --")
+            expect(readback(tmp, "standard", events, target=target, head_sha=head))
     # A current-diff recipe without the fork marker is reported as such, not as a missing recipe.
     unmarked = standard_events(command="git diff origin/HEAD...HEAD")
     unmarked[1]["message"]["content"][0]["text"] = current[1]["message"]["content"][0]["text"]
@@ -935,7 +1008,7 @@ def delivery_report(tmp):
 def delivery_git_report(tmp):
     repo = tmp / "delivery-subject"
     repo.mkdir()
-    env = {**os.environ, "GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": os.devnull}
+    env = fixture_env()
 
     def git(*args):
         run = subprocess.run(["git", "-c", "core.hooksPath=" + os.devnull,

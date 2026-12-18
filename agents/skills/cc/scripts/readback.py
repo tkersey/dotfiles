@@ -2,7 +2,7 @@
 
 usage:
   uv run --no-project python -I readback.py standard EVENTS SESSION_ID MODEL TARGET LEVEL OUT
-      [--reference-patch PATCH] [--followup EVENTS]... [--followup-prompt PROMPT_FILE]...
+      [--head-sha HEAD_SHA] [--reference-patch PATCH] [--followup EVENTS]... [--followup-prompt PROMPT_FILE]...
   uv run --no-project python -I readback.py custom   EVENTS SESSION_ID MODEL PROMPT_FILE OUT
       [--followup EVENTS]... [--followup-prompt PROMPT_FILE]...
 
@@ -10,6 +10,8 @@ EVENTS is captured `--output-format stream-json --verbose` stdout. MODEL is the
 full selected model ID. TARGET is the target passed to /review (`<base>..HEAD`),
 or "-" when none was passed. Custom delivery is checked in the session transcript
 under $CLAUDE_CONFIG_DIR (default ~/.claude)/projects/*/SESSION_ID.jsonl.
+For a committed range the caller can supply its verified, frozen full HEAD_SHA.
+This also recognizes a diff naming both full commits. Readback never resolves Git refs.
 
 Each stream's first init must report Claude Code 2.1.287 or newer, tools within
 the launch inventory, permissionMode dontAsk, and no MCP servers; these and the
@@ -366,7 +368,7 @@ def companion_read(words: list[str]) -> bool:
     return words[:1] == ["find"] and not any(word in FIND_ACTIONS for word in words[1:])
 
 
-def diff_read(command: str, target: str) -> tuple[str, bool, bool] | None:
+def diff_read(command: str, target: str, head_sha: str | None) -> tuple[str, bool, bool] | None:
     """Classify a Bash command as a patch read of TARGET without executing it.
 
     Return shape, whether shell success establishes a target read's success,
@@ -379,7 +381,7 @@ def diff_read(command: str, target: str) -> tuple[str, bool, bool] | None:
     commands, operators = parsed
     if target == "-" and operators:
         return None  # a chain's output cannot be attributed to one current-diff read
-    target_reads = [direct_diff(piece, target) for piece in commands]
+    target_reads = [direct_diff(piece, target, head_sha) for piece in commands]
     if not any(target_reads):
         return None
     if not operators:
@@ -392,7 +394,7 @@ def diff_read(command: str, target: str) -> tuple[str, bool, bool] | None:
     return "chain", any(target_reads[final_group:]), False
 
 
-def direct_diff(words: list[str], target: str) -> bool:
+def direct_diff(words: list[str], target: str, head_sha: str | None) -> bool:
     """Recognize a direct patch read with a base operand.
 
     Summary-only modes and unknown options are excluded, so they cannot
@@ -410,6 +412,8 @@ def direct_diff(words: list[str], target: str) -> bool:
     # grammar small: unknown options cannot silently substitute other output.
     options = {"--exit-code", "--no-color", "--color=never", "--no-ext-diff", "--no-textconv",
                "--patch", "-p", "--unified", "-U"}
+    if head_sha is not None:
+        options.add("--full-index")
     operands = [word for word in args if word not in options
                 and not re.fullmatch(r"(?:--unified=|-U)[0-9]+", word)]
     if target == "-":
@@ -426,10 +430,12 @@ def direct_diff(words: list[str], target: str) -> bool:
     if len(operands) != 2:
         return False
     base, head = operands
-    return bool(HEX.fullmatch(base) and target.startswith(base) and head == "HEAD")
+    if head == "HEAD" and "--full-index" not in args:
+        return bool(HEX.fullmatch(base) and target.startswith(base))
+    return head_sha is not None and head in ("HEAD", head_sha) and target == base + "..HEAD"
 
 
-def limited_reads(command: str, target: str) -> tuple[bool, bool]:
+def limited_reads(command: str, target: str, head_sha: str | None) -> tuple[bool, bool]:
     """Whether every target read is path-limited, and whether every one after the last `;` is.
 
     A read naming paths after `--` observes only those paths, so a whole reference cannot fit
@@ -441,7 +447,7 @@ def limited_reads(command: str, target: str) -> tuple[bool, bool]:
     commands, operators = parsed
     final_group = max((index + 1 for index, op in enumerate(operators) if op == ";"), default=0)
     limited = [(index, "--" in words and words.index("--") < len(words) - 1)
-               for index, words in enumerate(commands) if direct_diff(words, target)]
+               for index, words in enumerate(commands) if direct_diff(words, target, head_sha)]
     completing = [flag for index, flag in limited if index >= final_group]
     return bool(limited) and all(flag for _, flag in limited), bool(completing) and all(completing)
 
@@ -522,7 +528,8 @@ def reference_observed(content: str, reference: str | None) -> bool:
 
 
 def standard(events: list[dict], target: str, level: str, problems: list[str], followups=(),
-             reference: str | None = None, unread_followups: bool = False) -> dict:
+             reference: str | None = None, unread_followups: bool = False, head_sha: str | None = None,
+             *, invalid_head: bool = False) -> dict:
     terminal = next((i for i, e in enumerate(events) if e.get("type") == "result"), len(events))
     session = events[:terminal]
     # Reads and delivery stop at each stream's first result, which is the response being judged.
@@ -578,7 +585,8 @@ def standard(events: list[dict], target: str, level: str, problems: list[str], f
     for source, index, request in requests:
         inputs = request.get("input")
         command = inputs.get("command") if isinstance(inputs, dict) else None
-        observation = diff_read(command, target) if request.get("name") == "Bash" and isinstance(command, str) else None
+        observation = (diff_read(command, target, head_sha)
+                       if request.get("name") == "Bash" and isinstance(command, str) else None)
         if observation is None:
             if request.get("name") == "Bash" and isinstance(command, str):
                 others.append({"tool_use_id": request.get("id"), "command": command,
@@ -613,7 +621,7 @@ def standard(events: list[dict], target: str, level: str, problems: list[str], f
             read["reason"] = f"result {reason}"
             continue
         read["ok"], read["reason"] = tool_result_status(part, event, difference_exit)
-        every_limited, completing_limited = limited_reads(command, target)
+        every_limited, completing_limited = limited_reads(command, target, head_sha)
         # A completed chain is attributable when its completing group holds a full target read;
         # if every completing read is path-limited, only a whole-reference match attributes it.
         if read["ok"] and shape == "chain" and completion_bound and completing_limited:
@@ -647,9 +655,10 @@ def standard(events: list[dict], target: str, level: str, problems: list[str], f
                   "and apply the caller's existing recovery rules" if problems else
                   "an unreadable --followup may hold this read: fix its path and rerun readback before resuming"
                   if unread_followups else
+                  "a corrected --head-sha may establish a read already in these streams" if invalid_head else
                   f"resume the same session with the bound launch settings, complete a direct foreground "
                   f"{wanted} and dependent reassessment, then pass the separate stream with --followup")
-        referable = (not problems and reference is None and REFERENCE_TARGET.fullmatch(target) and any(
+        referable = (not problems and not invalid_head and reference is None and REFERENCE_TARGET.fullmatch(target) and any(
             (read.get("unverified") and not read.get("path_limited")) or read.get("attributable") is False
             for read in evidence["diff_reads"]))
         offer = "supply an authenticated --reference-patch, or " if referable else ""
@@ -799,10 +808,11 @@ def main() -> None:
         sys.exit(__doc__)
     flags = list(zip(args[positional::2], args[positional + 1::2]))
     named = {name: [value for flag, value in flags if flag == name]
-             for name in ("--followup", "--followup-prompt", "--reference-patch")}
+             for name in ("--followup", "--followup-prompt", "--reference-patch", "--head-sha")}
     followup_paths, prompt_paths = named["--followup"], named["--followup-prompt"]
     if (any(flag not in named for flag, _ in flags) or len(prompt_paths) not in (0, len(followup_paths))
-            or len(named["--reference-patch"]) > (kind == "standard")):
+            or len(named["--reference-patch"]) > (kind == "standard")
+            or len(named["--head-sha"]) > (kind == "standard")):
         sys.exit(__doc__)
     reference_path = next(iter(named["--reference-patch"]), None)
     if kind == "standard":
@@ -835,6 +845,16 @@ def main() -> None:
     if kind == "standard":
         if not isinstance(result.get("result"), str) or not result["result"].strip():
             problems.append("no nonempty native result text in the terminal result")
+        head_sha = next(iter(named["--head-sha"]), None)
+        if head_sha is not None:
+            base, _, suffix = target.partition("..")
+            if (suffix != "HEAD" or not HEX.fullmatch(base) or not HEX.fullmatch(head_sha)
+                    or len(base) != len(head_sha) or len(head_sha) not in (40, 64)):
+                argument.append("--head-sha requires full commit IDs of equal length and a <base>..HEAD target. "
+                                "Fix the binding and rerun readback on the same streams")
+                head_sha = None
+            else:
+                report["head_sha"] = head_sha
         reference = None
         if reference_path is not None:
             report["reference_patch"], reference = load_reference_patch(Path(reference_path), target, argument)
@@ -842,7 +862,8 @@ def main() -> None:
             report["transcript"] = located[0]
         followups = followup_streams(followup_paths, kind, sid, model, problems, argument, report, prompts, located)
         unread = any(entry.get("runtime") == {} for entry in report.get("followups", []))
-        report.update(standard(events, target, level, problems, followups, reference, unread))
+        report.update(standard(events, target, level, problems, followups, reference, unread, head_sha,
+                               invalid_head=bool(named["--head-sha"]) and head_sha is None))
     else:
         try:
             prompt = Path(prompt_path).read_bytes()

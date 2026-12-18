@@ -25,10 +25,10 @@ const json = p => JSON.parse(text(p));
 const c = json('references/review-contract.json');
 const d = json('references/decision-contract.json').skill_decision_contract;
 const names = ['standard','soundness-skeptic','footgun-finder','invariant-ace','complexity-mitigator','fresh-eyes'];
-assert.equal(c.schema, 'actuating-review-contract/v26');
-assert.equal(c.contract_id, 'actuating-review-contract-v44');
+assert.equal(c.schema, 'actuating-review-contract/v27');
+assert.equal(c.contract_id, 'actuating-review-contract-v45');
 assert.equal(d.contract_version, 'SKDC-v1');
-assert.equal(d.skill.source_fingerprint, 'actuating-construction-core-v66');
+assert.equal(d.skill.source_fingerprint, 'actuating-construction-core-v67');
 const closeout = c.closeout_review;
 assert.equal(closeout.default_policy, 'standard');
 assert.equal(closeout.consilium.explicit_selection, 'review-closeout with consilium');
@@ -111,7 +111,8 @@ assert.deepEqual(claude.standard_review, {
   native_code_review_required:true,custom_instructions_forbidden:true,
   standard_level_bound_in_review_context:true,default_standard_level:'high',
   max_level_requires_explicit_selection:true,native_command:'/review',
-  raw_text_adjudication_required:true,successful_target_diff_observation_required:true
+  raw_text_adjudication_required:true,successful_target_diff_observation_required:true,
+  explicit_commit_pair_requires_frozen_full_ids:true
 });
 assert.deepEqual(claude.custom_review, {
   applies_to:['changeset-auxiliary','file-standard','file-auxiliary'],
@@ -157,6 +158,8 @@ for (const key of ['host_issued_identity_required','terminal_output_required','f
   assert.equal(subagents.attempt_quality[key],true,key);
 assert.deepEqual(c.review_scheduling.initial_lens_order, names);
 assert.equal(c.focused_file_reviews.scope, 'file');
+assert.equal(c.focused_file_reviews.preferred_source, 'verified-full-context-patch');
+assert.equal(c.review_credit.supplement_requires_missing_observation_or_material_question, true);
 assert.equal(c.focused_file_reviews.lenses, 'required_lenses');
 assert.equal(c.focused_file_reviews.file_by_lens_matrix, true);
 assert.equal(c.focused_file_reviews.maximum_files, 3);
@@ -452,6 +455,7 @@ node "$skill_root/tests/test-construction-core.mjs"
 node --test "$skill_root/tests/test-dependency-construction.mjs"
 node --test "$skill_root/tests/test-continuation-construction.mjs"
 node --test "$skill_root/tests/test-review-action-fixture.mjs"
+node --test "$skill_root/tests/test-focused-source.mjs"
 node "$skill_root/tests/test-review-credit.mjs"
 sh "$skill_root/tests/test-construction-cycle-scenarios.sh"
 sh "$skill_root/tests/test-post-elimination-scenarios.sh"

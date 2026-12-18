@@ -123,7 +123,10 @@ delivered prompt bytes or the standard's deliberate absence, readback report,
 original result, enforced read-only boundary, and before/after Git subject to this
 request in the existing Working Set. The changeset standard is
 `/review <standard_level> <base_sha>..HEAD`, the bundled alias that retains native command
-resolution when a local `code-review` skill exists. A recipe header alone does not
+resolution when a local `code-review` skill exists. On standard readback and
+resumes pass the frozen `head_sha` as `--head-sha` after verifying the unchanged
+Git subject. A direct diff between both full commit IDs observes the same paths
+as the bound range. A recipe header alone does not
 establish that origin. Require the bound level and a matching, correlated diff
 observation; a requested tool call without its successful result is insufficient.
 Compound shell success does not establish an earlier semicolon group's completion.
@@ -247,6 +250,33 @@ exact instruction delivery. In subagent and `claude` modes, use the composition 
 [subagent-reviews.md](subagent-reviews.md#deliver-the-exact-assignment); the same
 file-focus and auxiliary source bytes remain unchanged.
 
+Give each custom assignment the relevant accepted contract text or precise
+source ranges, including compatibility limits, and the evidence that bears on
+them. Group large inventories by affected behavior so a reviewer can see the
+whole scope before pursuing one lead. Keep the complete inventory, unrestricted
+in-scope inquiry and independent judgment. Exclude proposed answers, other
+reviewers' conclusions and private material outside the review boundary.
+
+For an ordinary text file, supply one full-context patch as `focal_patch` in
+the file assignment. Reuse an existing equivalent capture or obtain it once
+per frozen file under the authorized read-only boundary. From the repository
+root, bind `base` and `head` to the full commit IDs, `path` to the literal path
+and `context` to at least the larger side's line count.
+
+```bash
+git diff --no-ext-diff --no-textconv --no-color --full-index --unified="$context" "$base" "$head" -- ":(top,literal)$path"
+```
+
+Require successful capture, matching paths, modes and blob IDs, and hunk
+ranges spanning both available sides. Include the extents and patch text or
+an immutable, reviewer-readable reference with its digest in the hashed
+assignment. Keep large captures outside the subject and private attempt
+directories. Each reviewer reads the source independently. Never widen access
+to share it. For renames, binary content, missing context or unavailable
+capture, use the original diff and exact side reads as needed. This source
+serves only the focused assignment. It cannot replace a native standard's
+own patch observation.
+
 Each file reviewer applies its assigned lens to the whole focal file and its
 causal consequences, continuing beyond the first finding. Collect every supported
 distinct finding and material gap in the same cumulative Review Fold as the
@@ -311,8 +341,16 @@ the original blocked command as passed or establishes that the reviewer used
 another result. When the missing observation affects independent review reasoning,
 validation reuse alone is insufficient without that reasoning being completed.
 
-Recover only the missing observation within existing authority, using a concrete
-recovery hypothesis; apply [review recovery](#review-recovery) to execution failures. Do not weaken
+Before requesting a supplement, identify the specific unanswered question
+or missing required observation and what the reviewer still needs to decide.
+Use the existing evidence first. A verified complete focal patch already read
+by that reviewer needs no second rendering. A caveat about exhaustive proof
+outside the assignment needs no follow-up. A missing range, an unchecked
+premise that affects a conclusion, or a skipped part of the assigned scope
+still requires recovery even with a positive verdict. Preserve open findings.
+
+Recover only that gap within existing authority, using a concrete recovery
+hypothesis. Apply [review recovery](#review-recovery) to execution failures. Do not weaken
 tests, bypass sandbox boundaries, broaden permissions, or rerun the whole matrix
 for a favorable label. A parent-run check may discharge validation but is not an
 independent reviewer confirmation. Reassess dependent review reasoning as needed;
