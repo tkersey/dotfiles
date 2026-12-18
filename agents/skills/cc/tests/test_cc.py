@@ -146,10 +146,22 @@ def expect(report, fragment=None):
     checks += 1
 
 
+def fixture_env(**extra):
+    """The complete environment of a fixture's Git and Bash commands.
+
+    An allowlist, not the caller's environment: an inherited GIT_DIR, GIT_WORK_TREE,
+    GIT_INDEX_FILE, GIT_CONFIG_COUNT or home-directory Git file can neither select the
+    caller's repository nor redirect a fixture write into it. TMPDIR stays because Git
+    writes textconv input there.
+    """
+    inherited = {name: os.environ[name] for name in ("PATH", "TMPDIR") if name in os.environ}
+    return {**inherited, "LC_ALL": "C", "GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": os.devnull, **extra}
+
+
 def git_observations(tmp):
     repo = tmp / "git-subject"
     repo.mkdir()
-    env = {**os.environ, "GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": os.devnull}
+    env = fixture_env()
 
     def git(*args, cwd=repo):
         return subprocess.run(["git", "-c", "core.hooksPath=" + os.devnull,
@@ -251,8 +263,7 @@ cat >"$stdin_capture"
 def chain_checks(tmp):
     repo = tmp / "chain-subject"
     repo.mkdir()
-    env = {**os.environ, "GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": os.devnull,
-           "GIT_OPTIONAL_LOCKS": "0"}
+    env = fixture_env(GIT_OPTIONAL_LOCKS="0")
 
     def git(*args):
         run = subprocess.run(["git", "-c", "core.hooksPath=" + os.devnull,
@@ -503,8 +514,7 @@ def chain_checks(tmp):
 def reference_boundary(tmp):
     repo = tmp / "reference-boundary-subject"
     repo.mkdir()
-    env = {**os.environ, "GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": os.devnull,
-           "GIT_OPTIONAL_LOCKS": "0"}
+    env = fixture_env(GIT_OPTIONAL_LOCKS="0")
 
     def git(*args):
         run = subprocess.run(["git", "-c", "core.hooksPath=" + os.devnull,
@@ -986,7 +996,7 @@ def delivery_report(tmp):
 def delivery_git_report(tmp):
     repo = tmp / "delivery-subject"
     repo.mkdir()
-    env = {**os.environ, "GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": os.devnull}
+    env = fixture_env()
 
     def git(*args):
         run = subprocess.run(["git", "-c", "core.hooksPath=" + os.devnull,
