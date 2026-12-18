@@ -29,7 +29,7 @@ function sides(patch) {
 test('the assignment recipe supplies both whole blobs in one literal-path patch', t => {
   const cwd = mkdtempSync(join(tmpdir(), 'focused-source-'));
   t.after(() => rmSync(cwd, {recursive: true, force: true}));
-  const env = {...process.env, LC_ALL: 'C', GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: '/dev/null'};
+  const env = {PATH: process.env.PATH, LC_ALL: 'C', GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: '/dev/null'};
   const run = (cmd, args, extra = {}) =>
     execFileSync(cmd, args, {cwd, encoding: 'utf8', env: {...env, ...extra}});
   const git = (...args) => run('git', ['-c', 'user.name=Fixture', '-c', 'user.email=test@example.invalid',

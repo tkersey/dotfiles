@@ -411,7 +411,9 @@ def direct_diff(words: list[str], target: str, head_sha: str | None) -> bool:
     # These flags change presentation but still produce the patch. Keep the
     # grammar small: unknown options cannot silently substitute other output.
     options = {"--exit-code", "--no-color", "--color=never", "--no-ext-diff", "--no-textconv",
-               "--patch", "-p", "--unified", "-U", "--full-index"}
+               "--patch", "-p", "--unified", "-U"}
+    if head_sha is not None:
+        options.add("--full-index")
     operands = [word for word in args if word not in options
                 and not re.fullmatch(r"(?:--unified=|-U)[0-9]+", word)]
     if target == "-":
@@ -526,7 +528,8 @@ def reference_observed(content: str, reference: str | None) -> bool:
 
 
 def standard(events: list[dict], target: str, level: str, problems: list[str], followups=(),
-             reference: str | None = None, unread_followups: bool = False, head_sha: str | None = None) -> dict:
+             reference: str | None = None, unread_followups: bool = False, head_sha: str | None = None,
+             *, invalid_head: bool = False) -> dict:
     terminal = next((i for i, e in enumerate(events) if e.get("type") == "result"), len(events))
     session = events[:terminal]
     # Reads and delivery stop at each stream's first result, which is the response being judged.
@@ -652,9 +655,10 @@ def standard(events: list[dict], target: str, level: str, problems: list[str], f
                   "and apply the caller's existing recovery rules" if problems else
                   "an unreadable --followup may hold this read: fix its path and rerun readback before resuming"
                   if unread_followups else
+                  "a corrected --head-sha may establish a read already in these streams" if invalid_head else
                   f"resume the same session with the bound launch settings, complete a direct foreground "
                   f"{wanted} and dependent reassessment, then pass the separate stream with --followup")
-        referable = (not problems and reference is None and REFERENCE_TARGET.fullmatch(target) and any(
+        referable = (not problems and not invalid_head and reference is None and REFERENCE_TARGET.fullmatch(target) and any(
             (read.get("unverified") and not read.get("path_limited")) or read.get("attributable") is False
             for read in evidence["diff_reads"]))
         offer = "supply an authenticated --reference-patch, or " if referable else ""
@@ -846,7 +850,8 @@ def main() -> None:
             base, _, suffix = target.partition("..")
             if (suffix != "HEAD" or not HEX.fullmatch(base) or not HEX.fullmatch(head_sha)
                     or len(base) != len(head_sha) or len(head_sha) not in (40, 64)):
-                argument.append("--head-sha requires full commit IDs of equal length and a <base>..HEAD target")
+                argument.append("--head-sha requires full commit IDs of equal length and a <base>..HEAD target. "
+                                "Fix the binding and rerun readback on the same streams")
                 head_sha = None
             else:
                 report["head_sha"] = head_sha
@@ -857,7 +862,8 @@ def main() -> None:
             report["transcript"] = located[0]
         followups = followup_streams(followup_paths, kind, sid, model, problems, argument, report, prompts, located)
         unread = any(entry.get("runtime") == {} for entry in report.get("followups", []))
-        report.update(standard(events, target, level, problems, followups, reference, unread, head_sha))
+        report.update(standard(events, target, level, problems, followups, reference, unread, head_sha,
+                               invalid_head=bool(named["--head-sha"]) and head_sha is None))
     else:
         try:
             prompt = Path(prompt_path).read_bytes()

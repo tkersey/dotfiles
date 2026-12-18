@@ -288,8 +288,29 @@ def chain_checks(tmp):
     assert run.returncode == 0 and "diff --git" in run.stdout
     expect(readback(tmp, "standard", events, target=target), "no successful correlated")
     expect(readback(tmp, "standard", events, target=target, head_sha=base), "no successful correlated")
-    expect(readback(tmp, "standard", events, target=target, head_sha=head[:12]), "full commit")
-    for command in (direct, f"git diff {base}..{head} -- a.txt", f"git diff {target} -- a.txt",
+    # Fixing the binding alone recovers the same captured read in either stream.
+    for original, followups in [(events, []), (observation("git status --short")[0], [as_followup(events)])]:
+        report = readback(tmp, "standard", original, target=target, head_sha=head[:12], followups=followups)
+        expect(report, "full commit")
+        advice = " ".join(report["problems"])
+        assert "rerun readback on the same streams" in advice and "resume the same session" not in advice, report
+        assert "head_sha" not in report and not report["diff_reads"], report
+        assert report["other_bash_requests"][-1]["command"] == direct, report
+        report = readback(tmp, "standard", original, target=target, head_sha=head, followups=followups)
+        expect(report)
+        assert report["head_sha"] == head and report["diff_reads"][0]["path_limited"], report
+        assert report["diff_reads"][0].get("followup") == (1 if followups else None), report
+    held = copy.deepcopy(events)
+    held[0]["claude_code_version"] = "2.1.200"
+    report = readback(tmp, "standard", held, target=target, head_sha=head[:12])
+    expect(report, "is not 2.1.287 or newer")
+    assert any("a --followup cannot clear" in p for p in report["problems"]), report
+
+    indexed, run = observation(f"git diff --full-index {target}")
+    assert run.returncode == 0 and "diff --git" in run.stdout
+    expect(readback(tmp, "standard", indexed, target=target), "no successful correlated")
+    expect(readback(tmp, "standard", indexed, target=target, head_sha=head))
+    for command in (f"git diff {base}..{head} -- a.txt", f"git diff {target} -- a.txt",
                     f"git diff --full-index --unified=20 {base} {head} -- a.txt"):
         events, run = observation(command)
         assert run.returncode == 0
@@ -308,11 +329,6 @@ def chain_checks(tmp):
     events, _ = observation(direct)
     events[3]["message"]["content"][0].update(is_error=True, exit_code=128)
     expect(readback(tmp, "standard", events, target=target, head_sha=head), "no successful correlated")
-    followup = as_followup(observation(direct)[0])
-    report = readback(tmp, "standard", observation("git status --short")[0],
-                      target=target, head_sha=head, followups=[followup])
-    expect(report)
-    assert report["diff_reads"][0]["followup"] == 1
 
     for command in [f"git diff {target} && git diff HEAD",
                     f"git diff {target} --stat; git diff {target}",
@@ -744,7 +760,7 @@ def runtime_evidence(tmp):
             ("git diff HEAD", PATCH, None), ("git diff @", PATCH, None), ("git diff --staged", PATCH, None),
             ("git diff --cached origin/HEAD", PATCH, None),
             ("git diff --stat origin/HEAD...HEAD", PATCH, held), ("git diff --output=/tmp/x HEAD", PATCH, held),
-            ("ls -la", PATCH, held),
+            ("git diff --full-index HEAD", PATCH, held), ("ls -la", PATCH, held),
             # A chain's output cannot be attributed to one read: the patch may come from a companion.
             ("git diff @...HEAD && git diff HEAD", PATCH, held), ("git diff origin/HEAD...HEAD; git diff .", PATCH, held),
             ("git diff --stat origin/HEAD...HEAD && git diff origin/HEAD...HEAD", PATCH, held)] + [
