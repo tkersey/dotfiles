@@ -10,7 +10,16 @@ are leads, not correctness evidence. Complete this one independent scope/lens
 request; Actuating dispatches the other reviews.
 
 Read the full base/head file and its diff, binding every read to the exact commits
-and literal paths. Establish each available side's extent. Use complete responses
+and literal paths. Start with the assignment's `focal_patch` when supplied.
+Read it once. Context lines belong to both sides, removals to the base and
+additions to the head. Respect the hunk coordinates and final-newline markers.
+When the bound patch spans both files and you received every range, it supplies
+the full source and diff. A pure addition or deletion has only one source
+side. Do not request another rendering of the same content. If the patch is
+absent or partial, read the exact diff and fill only the missing source ranges.
+A diffstat or two source snapshots alone cannot establish the patch.
+
+Establish each available side's extent. Use complete responses
 for small inputs; acquire large files and diffs in bounded, numbered line or byte
 ranges sized to the tool's actual output limits. Track delivered ranges and gaps
 in your existing working context, not a new report or durable coverage record.

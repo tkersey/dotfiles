@@ -227,10 +227,17 @@ read_tools=(Read Grep Glob
 
 ```bash
 uv run --no-project python -I "$skill_dir/scripts/readback.py" standard \
-  "$events" "$sid" "$selected_model" "$base..HEAD" "$level" "$readback_json"
+  "$events" "$sid" "$selected_model" "$base..HEAD" "$level" "$readback_json" --head-sha "$head"
 uv run --no-project python -I "$skill_dir/scripts/readback.py" custom \
   "$events" "$sid" "$selected_model" "$prompt" "$readback_json"
 ```
+
+For a committed range, pass the full Git commit IDs frozen before launch as
+`$base` and `$head`. Verify the same clean subject at admission, including after
+each resume. A mismatch holds the review. Never infer either ID from the
+reviewer's command. With `--head-sha`, readback also recognizes a patch naming
+both full IDs as separate operands or a range. It records the supplied head
+without resolving refs. Omitting the option retains the original matching rules.
 
 Optionally append `--reference-patch "$reference_patch"`: it lets a
 semicolon-hidden read count as patch delivery and adds the `delivery` report below.
@@ -252,7 +259,7 @@ caches, and `GIT_OPTIONAL_LOCKS=0` is not filesystem enforcement. If protected
 capture or its provenance is unavailable, omit the option and use the existing
 follow-up route below. Do not introduce an unsandboxed replay or widen permissions.
 
-For an explicitly bound current-diff review, omit the CLI target and pass `-` as
+For an explicitly bound current-diff review, omit the CLI target and `--head-sha`, and pass `-` as
 the helper's target instead of `$base..HEAD`; the recipe then has no target line and
 is recognized by its effort header and must name no review target. The helper cannot
 resolve that scope (upstream...HEAD plus uncommitted changes), so its read gate
@@ -458,7 +465,7 @@ Confidence is not evidence.
   ```bash
   uv run --no-project python -I "$skill_dir/scripts/readback.py" standard \
     "$events" "$sid" "$selected_model" "$base..HEAD" "$level" "$readback_json" \
-    --followup "$followup_events" --followup-prompt "$followup_prompt"
+    --head-sha "$head" --followup "$followup_events" --followup-prompt "$followup_prompt"
   ```
 
   stream-json does not echo a piped prompt, so with `--followup-prompt` (one per

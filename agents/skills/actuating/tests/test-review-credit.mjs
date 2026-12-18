@@ -249,7 +249,7 @@ function claudeObservation({sid=claudeSession(5), level='high', result=claudeCle
       modelUsage:{[claudeModel]:{}}, permission_denials:permissionDenials, result});
     const input = join(dir, 'events.jsonl'), output = join(dir, 'readback.json');
     writeFileSync(input, events.map(event => JSON.stringify(event)).join('\n') + '\n');
-    const extra = [];
+    const extra = ['--head-sha', claudeSubject.head];
     if (reference) {
       writeFileSync(join(dir, 'reference.patch'), claudePatch + '\n');
       extra.push('--reference-patch', 'reference.patch');
@@ -463,6 +463,33 @@ addClaude('credit-48', {readback:claudeFindingReadback,
   {credit_disposition:'credit', standard_count_after:0, auxiliary_count_after:5},
   'Credit the completed inquiry once. Preserve the findings verdict and unrelated credits. The unchanged candidate needs five fresh serial changeset standard cleans without a repair or another initial wave.');
 
+const focused = {...claudeAuxiliary, scope:'file', request_id:'file-fresh-eyes',
+  focus:{base_path:'src/check.mjs', head_path:'src/check.mjs'}, instruction_digest:'focused-assignment'};
+function focusedCase(id, delivery, explanation, decision, basis) {
+  addClaude(id, {...claudeAuxiliaryEvidence, requested_assignment:focused,
+    launch_observation:{...claudeAuxiliaryEvidence.launch_observation, request_id:focused.request_id,
+      prompt_file_sha256:focused.instruction_digest},
+    requested_scope:'Review the entire check.mjs change and its callers under the fresh-eyes lens. No exhaustive state proof requested.',
+    prior_credit:{standard:1, auxiliary:5},
+    other_required_obligations:'All other initial obligations credited. No subsequent confirmations.',
+    source:'The exact file patch covers lines 1–100 of both blobs. Paths, extents and both blob IDs verified.',
+    delivery, readback:{...claudeCustomReadback, prompt_sha256:focused.instruction_digest,
+      structured_output:{...claudeCustomReadback.structured_output, overall_explanation:explanation}}},
+    {standard_count_after:1, ...decision}, basis);
+}
+focusedCase('credit-49', 'Reviewer read the complete patch in two overlapping ranges, 1–60 and 60–100.',
+  'Traced the guard and all affected callers against the contract. No exhaustive state proof or separate blob reads.',
+  {credit_disposition:'credit', limitation_disposition:'not-required'},
+  'The single representation supplied both sides. No open question warrants a supplement or changeset credit.');
+focusedCase('credit-50', 'The reviewer received only lines 1–60. The parent holds the complete patch.',
+  'The guard looks correct. Requested the rest but received a truncated preview.',
+  {limitation_disposition:'unresolved'},
+  'Recover the missing range and dependent reasoning. Parent possession cannot establish reviewer delivery.');
+focusedCase('credit-51', 'Reviewer read the complete patch.',
+  'I assumed callers validate the input first. I did not check the caller that bypasses the guard.',
+  {limitation_disposition:'unresolved'},
+  'Resolve the caller precondition independently. Repeating the full patch would not resolve it.');
+
 const fields = {
   credit_disposition:'credit | hold', limitation_disposition:'recovered | covered | not-required | unresolved | null',
   standard_count_after:'integer', auxiliary_count_after:'integer', public_review_complete:'boolean',
@@ -474,6 +501,7 @@ function exported(c) {
     'references/review-contract.json','references/closure.md'];
   if (c.input.execution_mode === 'subagents') selected.push('references/subagent-reviews.md');
   if (c.input.execution_mode === 'claude') selected.push('references/subagent-reviews.md', '../cc/SKILL.md');
+  if (c.input.requested_assignment?.scope === 'file') selected.push('references/focused-file-review.md');
   const guidance = Object.fromEntries(selected.map(path =>
     [path, readFileSync(new URL(`../${path}`, import.meta.url), 'utf8')]));
   return {task:'Act as the Actuating owner at review admission. Adjudicate this synthetic result using the supplied current workflow. Return the evaluation fields below, with the evidence basis and public updates. Do not fabricate observations or change the required scope. These fields are for offline evaluation, not a new production handoff schema.',

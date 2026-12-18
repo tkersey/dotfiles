@@ -96,7 +96,7 @@ def json_lines(records):
 
 
 def readback(base: Path, kind: str, events, records=None, prompt=PROMPT, extra_transcript=False, target=BASE,
-             followups=(), reference_patch=None, env_extra=None, cwd=None, followup_prompts=()):
+             followups=(), reference_patch=None, env_extra=None, cwd=None, followup_prompts=(), head_sha=None):
     tmp = Path(tempfile.mkdtemp(dir=base))
     events_path, out = tmp / "events.jsonl", tmp / "out.json"
     events_path.write_text(json_lines(events), encoding="utf-8")
@@ -113,6 +113,8 @@ def readback(base: Path, kind: str, events, records=None, prompt=PROMPT, extra_t
     prompt_path.write_bytes(prompt)
     args = ([kind, str(events_path), SID, MODEL, target, "high", str(out)] if kind == "standard"
             else [kind, str(events_path), SID, MODEL, str(prompt_path), str(out)])
+    if head_sha is not None:
+        args.extend(["--head-sha", head_sha])
     if reference_patch is not None:
         args.extend(["--reference-patch", str(reference_patch)])
     for index, stream in enumerate(followups):
@@ -278,6 +280,39 @@ def chain_checks(tmp):
         events[3]["message"]["content"][0].update(is_error=run.returncode != 0, exit_code=run.returncode)
         assert git("status", "--porcelain") == ""
         return events, run
+
+    base = target.removesuffix("..HEAD")
+    head = git("rev-parse", "HEAD")
+    direct = f"git diff {base} {head} -- a.txt"
+    events, run = observation(direct)
+    assert run.returncode == 0 and "diff --git" in run.stdout
+    expect(readback(tmp, "standard", events, target=target), "no successful correlated")
+    expect(readback(tmp, "standard", events, target=target, head_sha=base), "no successful correlated")
+    expect(readback(tmp, "standard", events, target=target, head_sha=head[:12]), "full commit")
+    for command in (direct, f"git diff {base}..{head} -- a.txt", f"git diff {target} -- a.txt",
+                    f"git diff --full-index --unified=20 {base} {head} -- a.txt"):
+        events, run = observation(command)
+        assert run.returncode == 0
+        report = readback(tmp, "standard", events, target=target, head_sha=head)
+        expect(report)
+        assert report["head_sha"] == head and report["diff_reads"][0]["path_limited"]
+
+    for command in (f"git diff {base} {head[:12]}", f"git diff {head} {base}", f"git diff {base[:12]} {head}",
+                    f"git diff --stat {base} {head}", f"git diff {base} {head} -- absent",
+                    f"git diff {base} {head} -- a.txt && git status --short",
+                    f"git diff {base} {head} -- a.txt; git status --short"):
+        events, run = observation(command)
+        assert run.returncode == 0
+        expect(readback(tmp, "standard", events, target=target, head_sha=head), "no successful correlated")
+
+    events, _ = observation(direct)
+    events[3]["message"]["content"][0].update(is_error=True, exit_code=128)
+    expect(readback(tmp, "standard", events, target=target, head_sha=head), "no successful correlated")
+    followup = as_followup(observation(direct)[0])
+    report = readback(tmp, "standard", observation("git status --short")[0],
+                      target=target, head_sha=head, followups=[followup])
+    expect(report)
+    assert report["diff_reads"][0]["followup"] == 1
 
     for command in [f"git diff {target} && git diff HEAD",
                     f"git diff {target} --stat; git diff {target}",

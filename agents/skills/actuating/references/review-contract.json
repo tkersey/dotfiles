@@ -1,6 +1,6 @@
 {
-  "schema": "actuating-review-contract/v26",
-  "contract_id": "actuating-review-contract-v44",
+  "schema": "actuating-review-contract/v27",
+  "contract_id": "actuating-review-contract-v45",
   "closeout_review": {
     "default_policy": "standard",
     "standard": {
@@ -113,7 +113,8 @@
           "max_level_requires_explicit_selection": true,
           "native_command": "/review",
           "raw_text_adjudication_required": true,
-          "successful_target_diff_observation_required": true
+          "successful_target_diff_observation_required": true,
+          "explicit_commit_pair_requires_frozen_full_ids": true
         },
         "custom_review": {
           "applies_to": ["changeset-auxiliary", "file-standard", "file-auxiliary"],
@@ -187,6 +188,7 @@
     "exact_assignment_in_instruction_digest": true,
     "target": "same-complete-repository-base-head",
     "investigation": "whole-focal-file-and-causal-consequences",
+    "preferred_source": "verified-full-context-patch",
     "continue_after_first_finding": true,
     "phase": "initial-only",
     "file_by_lens_matrix": true,
@@ -427,6 +429,7 @@
       "credit_basis"
     ],
     "default_disposition": "hold",
+    "supplement_requires_missing_observation_or_material_question": true,
     "credit_requires": [
       "authentic current result",
       "no unresolved findings",

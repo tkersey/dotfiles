@@ -35,9 +35,9 @@ const coreHashes = {
 // Pin the authorized recovery/epoch revision; unchanged construction and acceptance remain protected.
 const reviewHashes = {
   // Authorized revision: Antigravity (agy) defaults to subagents; other hosts require explicit selection.
-  "Binding and owner authority": "46ea9ed18cf51f79fef6dbfecf38a11f15ede65a9c0ab1d666328cc7ac2ed699",
-  "Focused file reviews": "5b1bec665bf3332c0be22d05facf1fb0a0a814d13fdb3ec1f32657de07ae2de1",
-  "Review-credit admission": "4517652f2a242905b4579a3b27488eec7fdc43dc31f12682f7f76d3c437e8f94",
+  "Binding and owner authority": "0ea5477abb413ee30b796f859875995a3e058232e3ba92b190ec9c355bc64256",
+  "Focused file reviews": "a28cc6c98ced1fdbe9679318659d742393d074bd5e4a09c535b945486d8e2417",
+  "Review-credit admission": "104b2ba656781caaf66c5ee69e9072c5b42452a3359026fa3bf879f3761a0e19",
   "Candidate lifecycle and causal response": "706974af1d5546513d1ff228ca07e761bbaa9d2aec317cb572777cd98381a993",
   "Falsification and resumption": "9b0359eddd51ffbae1b67e9c69be9da40ef3fda1a618ac0ef6c4d48d655e1452",
   "Lens ownership and evaluation": "e1664a4d02474f1bc255921b0b317a3f2f0c194720625c8f503c40a61bccf3ef"
@@ -310,7 +310,7 @@ function check(src) {
   assert(!src[panelPath].includes('STOPPED (round-cap)') && !src[panelPath].includes('Edit-round cap'),
     'Consilium must converge until no findings or no agreement on findings without an edit-round cap');
   assert.equal(blob(src['review-closeout.md']), 'b66fa91a0e5bde06e963493931a953e8c69adc1a');
-  assert.equal(blob(src['references/review-contract.json']), 'c80a218229d3192cd5ec19696e74b6bf75a3b66b');
+  assert.equal(blob(src['references/review-contract.json']), '951d1d268ab98b24a4560f6e4d2571f630dee017');
   for (const route of ['(construction.md#construction-rules)',
     '(construction.md#simulation-first-correctness)',
     '(counterexamples.md#re-inject-confirmed-defects)',
