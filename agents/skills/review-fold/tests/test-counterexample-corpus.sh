@@ -597,6 +597,15 @@ unconfirmed() {
   grep -q '^no capture started[.] resolve unknown maintenance effects' "$fresh/reason"
   cmp "$fresh/reply" "$settlement"
 }
+replied() {
+  expected=$1
+  shift
+  settlement=$(mktemp "$fresh/settled.XXXXXX")
+  if step "$@" 2>"$fresh/reason"; then status=0; else status=$?; fi
+  test "$status" -eq "$expected"
+  cmp "$fresh/reply" "$settlement"
+}
+echo '{"schema":"ledger-workspace-context-error/v1","status":"blocked","error_code":"PreparationRequiresQuiescence"}' >"$fresh/quiescence.json"
 
 # The same checkout selects different stores in the two catalogs. Substitute
 # only the maintenance reply and let Ledger resolve the actual association.
@@ -613,6 +622,26 @@ unconfirmed() {
   step_catalog=custody
   cp "$fresh/context.json" "$fresh/reply"
   unconfirmed --ensure-owner
+)
+# A typed failure can report a selector. The other checkout resolves to the
+# custody store here and to the control store in its own catalog. A failure
+# naming the control store contradicts the first association. The same reply
+# stays actionable where the catalog agrees or holds no association, and so
+# does a failure without a selector.
+(
+  "$ledger_bin" context --catalog-root "$fresh/custody" --workspace "$fresh/other" |
+    "$jaq_bin" -e --arg root "$fresh_root" '.store_root == $root' >/dev/null
+  fresh_root= fresh_id= step_workspace=$fresh/other reply_status=3
+  "$jaq_bin" --arg root "$control_root" --arg id "$control_id" '
+    . + {store_root: $root, store_id: $id, native_args: ["--store-root", $root, "--store-id", $id]}
+  ' "$fresh/quiescence.json" >"$fresh/reply"
+  unconfirmed --ensure-owner
+  for step_catalog in control unregistered; do
+    replied 69 --ensure-owner
+  done
+  step_catalog=custody
+  cp "$fresh/quiescence.json" "$fresh/reply"
+  replied 69 --ensure-owner
 )
 (
   step_catalog=control fresh_root=$control_root fresh_id=$control_id
@@ -632,6 +661,27 @@ unconfirmed() {
   unconfirmed --reconcile-owner
   "$jaq_bin" 'del(.source_coverage)' "$fresh/checked.json" >"$fresh/reply"
   unconfirmed --reconcile-owner
+
+  # A reply can name its owner in three places. Another owner cannot confirm
+  # this reconciliation or type its failure. The selected definition can,
+  # and so can a reply that names no owner.
+  own=$("$jaq_bin" -r '.id' "$definition")
+  for named in '.preparation += {owner: $name}' '.owner_health += {definition_id: $name}' \
+    '.source_failure += {owner: $name}'; do
+    "$jaq_bin" --arg name learnings/protocol "$named" "$fresh/checked.json" >"$fresh/reply"
+    unconfirmed --reconcile-owner
+    "$jaq_bin" --arg name "$own" "$named" "$fresh/checked.json" >"$fresh/reply"
+    replied 0 --reconcile-owner
+    reply_status=3
+    "$jaq_bin" --arg name learnings/protocol "$named" "$fresh/quiescence.json" >"$fresh/reply"
+    unconfirmed --reconcile-owner
+    "$jaq_bin" --arg name "$own" "$named" "$fresh/quiescence.json" >"$fresh/reply"
+    replied 69 --reconcile-owner
+    reply_status=0
+  done
+  "$jaq_bin" 'del(.preparation) | del(.owner_health) | del(.source_failure)' \
+    "$fresh/checked.json" >"$fresh/reply"
+  replied 0 --reconcile-owner
 
   # A direct-ID success has no workspace provenance. The catalog still
   # distinguishes the two targets.
@@ -679,5 +729,35 @@ settlement=$fresh/confirmed.json
 step --ensure-owner --confirm-no-legacy-writers
 snapshot "$fresh/imported.json"
 "$jaq_bin" -e --arg id "$counterexample_id" '.data | map(.id) == [$id]' "$fresh/imported.json" >/dev/null
+
+# A second directory holds the same legacy history and no registration. Its
+# first preparation reports a pending selector that the catalog cannot
+# resolve yet. That refusal stays typed. The confirmed import then publishes
+# a store that the catalog selects and that keeps the original ID.
+mkdir "$fresh/pending"
+"$ledger_bin" transact --definition "$definition" --operation capture --repo "$fresh/pending" \
+  --input "submission=$valid" --format json >"$fresh/pending.json"
+find "$fresh/pending/.ledger" -type f -name '*.cas.lock.advisory' -delete
+fresh_root= fresh_id= step_workspace=$fresh/pending settlement=$fresh/unpublished.json
+if step --ensure-owner 2>"$fresh/reason"; then
+  exit 1
+else
+  test "$?" -eq 69
+fi
+"$jaq_bin" -e '
+  .error_code == "PreparationRequiresQuiescence" and (.store_root | type) == "string"
+' "$settlement" >/dev/null
+if "$ledger_bin" context --catalog-root "$fresh/custody" --workspace "$fresh/pending" \
+    >"$fresh/lookup" 2>&1; then
+  exit 1
+fi
+grep -q UnregisteredContext "$fresh/lookup"
+settlement=$fresh/published.json
+step --ensure-owner --confirm-no-legacy-writers
+fresh_root=$("$jaq_bin" -r '.store_root' "$settlement")
+fresh_id=$("$jaq_bin" -r '.store_id' "$settlement")
+snapshot "$fresh/published-basis.json"
+"$jaq_bin" -e --arg id "$counterexample_id" '.data | map(.id) == [$id]' \
+  "$fresh/published-basis.json" >/dev/null
 
 echo "review-fold counterexample corpus: pass"
