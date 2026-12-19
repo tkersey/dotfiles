@@ -101,7 +101,9 @@ or guess another selector.
 Run every Review Fold operation that can publish history through
 [review_fold_custody](#coordinated-custody), including preparation for a read.
 Keep the same catalog, definition, manifest and selected `workspace` (empty
-for ID access). Set `store_root` and `store_id` from the verified selector
+for ID access). Bind `workspace` to the workspace root itself. A success
+that names any other directory stays unconfirmed, so a subdirectory cannot
+stand in for its root. Set `store_root` and `store_id` from the verified selector
 even when the slot is absent. Leave unavailable fields empty on first
 preparation. Keep any selected ID. Give each invocation a fresh `settlement`
 path for the native context result.
@@ -266,9 +268,17 @@ is unresolved. The lock applies only to the directory itself. Distinct known
 roots can proceed together. Native writers inherit the locks through exit.
 Never nest calls or choose a different lock when one is unavailable.
 
+Custody preparation grants no provisioning. Both launches forbid interpreter
+downloads. The first only checks that uv can start its interpreter. A failure
+there proves that no helper code ran.
+
 ```bash
 review_fold_custody() {
-uv run --no-project python -I - "$ledger_path" "$PATH" "$ledger_home" "${workspace-}" \
+if ! uv run --no-project --no-python-downloads python -I -c pass; then
+  echo "no capture started. maintenance did not start. uv or its interpreter is unavailable" >&2
+  return 66
+fi
+uv run --no-project --no-python-downloads python -I - "$ledger_path" "$PATH" "$ledger_home" "${workspace-}" \
   "$counterexample_definition" "$counterexample_manifest" "${store_root-}" "${store_id-}" \
   "$settlement" "$@" <<'PY'
 import fcntl, hashlib, json, os, subprocess, sys
@@ -344,11 +354,18 @@ if (maintenance.returncode > 0 and owner.get("schema") == "ledger-workspace-cont
         and owner.get("status") == "blocked" and isinstance(owner.get("error_code"), str)
         and owner["error_code"].strip()):
     stop(69, "Ledger reported " + owner["error_code"] + ". See " + settlement)
+bound = owner.get("workspace_root")
+try:
+    elsewhere = bool(workspace) and bound is not None and not (
+        isinstance(bound, str) and os.path.isabs(bound)
+        and os.path.samefile(bound, workspace))
+except (OSError, ValueError):
+    elsewhere = True
 if (maintenance.returncode or owner.get("schema") != "ledger-workspace-context/v1"
         or not isinstance(target, str) or not os.path.isabs(target)
         or not isinstance(identity, str) or not identity
         or owner.get("native_args") != selector or owner.get("error_code")
-        or owner.get("authority_granted") is not False):
+        or owner.get("authority_granted") is not False or elsewhere):
     stop(70, unknown)
 if not capture:
     sys.exit(0)
@@ -384,21 +401,24 @@ The following statuses accompanied by `no capture started` apply before capture.
 
 - 64 indicates invalid arguments. Correct the invocation.
 - 66 indicates a setup failure before maintenance or a failure after confirmed
-  maintenance but before launching capture. Retain the reported stage and any
-  settlement. Correct the cause and start from owner access with fresh evidence.
+  maintenance but before launching capture. A failed launcher check is a
+  setup failure. Retain the reported stage and any settlement. Correct the
+  cause within existing authority and start from owner access with fresh evidence.
 - 75 indicates contention, changed inputs or stale evidence. Start again from
   the owner read and judge against a fresh projection before appending.
 - 69 preserves a typed Ledger failure. Follow owner access for that condition
   and retain any reported partial or uncertain effects.
 - 70 leaves maintenance unconfirmed. A missing, malformed or mismatched reply
-  cannot authorize a retry. Resolve the original effect through Ledger owner
-  access and a fresh projection before any dependent retry. Keep it blocked
-  while uncertain.
+  cannot authorize a retry. A success for another workspace is mismatched.
+  Resolve the original effect through Ledger owner access and a fresh
+  projection before any dependent retry. Keep it blocked while uncertain.
 
 A native capture result settles that attempt. Never replay it. A typed capture
 failure follows owner access and then a fresh projection. Any other exit
-without a native capture result leaves the effect unknown. Resolve it through
-owner access and a fresh projection before any retry.
+without a native capture result leaves the effect unknown. That includes a
+launcher failure after its check. A bare status, an empty settlement or
+silence cannot show that nothing ran. Resolve it through owner access and a
+fresh projection before any retry.
 
 The guarantee covers cooperating Review Fold sessions in personal custody
 that share a readable, lockable filesystem root and use this step for all

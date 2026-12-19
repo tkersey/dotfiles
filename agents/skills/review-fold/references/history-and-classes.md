@@ -36,11 +36,24 @@ If the source cannot settle that distinction, retain the uncertainty.
   without establishing that this particular trace occurred before. A disjoint
   mechanism or a newly adopted obligation does not establish that recurrence.
 
-Use `recurring` for a demonstrated prior and current instance at the stated
-scope. Missing unrelated history cannot undo that positive evidence. Use
-`first-observed` only within a specified, complete relevant horizon. Otherwise
-use `unknown` when a missing premise could change the answer. Absence in an
-incomplete history proves neither disjointness nor family completeness.
+Decide the status at a stated scope in this order. `current` and `prior` are
+true for a demonstrated instance now and earlier at that scope. `prior` is
+false when the compared history shows none. `coverage` is `complete` only when
+that comparison included all history relevant to the scope. History outside
+the scope is no input. Its gaps can neither undo positive evidence nor block
+a first occurrence. Leave undecided premises unknown.
+
+```js
+function recurrence({current, prior, coverage}) {
+  if (current !== true) return 'unknown';
+  if (prior === true) return 'recurring';
+  if (prior === false && coverage === 'complete') return 'first-observed';
+  return 'unknown';
+}
+```
+
+Absence in an incomplete history proves neither disjointness nor family
+completeness.
 
 ## Observational classes
 

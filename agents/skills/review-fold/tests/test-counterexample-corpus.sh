@@ -315,10 +315,33 @@ mkdir -p "$fresh/repo"
 # this dependency. All catalogs and subprocesses in this run share it.
 export fixture_gate=$tmp
 step_script=$fresh/step.sh
-sed -n '/^uv run --no-project python -I - /,/^PY$/p' \
-  "$skill_root/references/counterexample-corpus.md" |
-  sed 's|^gate = "/"$|gate = os.environ["fixture_gate"]|' >"$step_script"
+{
+  sed -n '/^review_fold_custody() {$/,/^}$/p' \
+    "$skill_root/references/counterexample-corpus.md" |
+    sed 's|^gate = "/"$|gate = os.environ["fixture_gate"]|'
+  echo 'review_fold_custody "$@"'
+} >"$step_script"
 grep -Fx 'gate = os.environ["fixture_gate"]' "$step_script" >/dev/null
+# Run every documented launch through a uv that never provisions. A launch
+# that leaves interpreter downloads enabled exits with an unexpected status.
+# A fault stands in for a uv that finds no interpreter.
+real_uv=$(command -v uv)
+step_sh=$(command -v sh)
+export real_uv
+mkdir "$fresh/launcher" "$fresh/no-uv"
+cat >"$fresh/launcher/uv" <<'EOF'
+#!/bin/sh
+case " $* " in
+  *' --no-python-downloads '*) ;;
+  *) echo 'fixture uv refuses a launch that may download an interpreter' >&2; exit 97 ;;
+esac
+case "${uv_fault-} $*" in
+  'check '*|'helper '*' -I - '*) echo 'error: No interpreter found' >&2; exit 2 ;;
+esac
+exec "$real_uv" "$@"
+EOF
+chmod +x "$fresh/launcher/uv"
+step_path=$fresh/launcher:$PATH
 git -C "$fresh/repo" init -q
 git -C "$fresh/repo" -c user.name=Fixture -c user.email=fixture@example.invalid \
   -c commit.gpgsign=false -c tag.gpgsign=false -c core.hooksPath=/dev/null \
@@ -328,9 +351,10 @@ git -C "$fresh/repo" -c user.name=Fixture -c user.email=fixture@example.invalid 
 step_ledger=$ledger_bin
 step() {
   ledger_path=$step_ledger LEDGER_BIN=$fresh/unselected fixture_ledger=$ledger_bin \
-    ledger_home=$fresh/custody workspace=$fresh/repo store_root=$fresh_root store_id=$fresh_id \
+    ledger_home=$fresh/custody workspace=${step_workspace-$fresh/repo} \
+    store_root=$fresh_root store_id=$fresh_id \
     counterexample_definition=$definition counterexample_manifest=$manifest \
-    settlement=$settlement sh "$step_script" "$@"
+    settlement=$settlement PATH=$step_path "$step_sh" "$step_script" "$@"
 }
 fresh_root= fresh_id= settlement=$fresh/context.json
 step --ensure-owner
@@ -495,6 +519,28 @@ refused 66 "$fresh/recovery.json" "$fresh/one.json" "$third"
 grep -q 'maintenance did not start.*missing-executable' "$fresh/reason"
 test ! -s "$settlement"
 
+# The launcher can fail before any helper code runs. Only its check proves
+# that, whether uv is absent or finds no interpreter. The same bare status
+# from the helper launch itself leaves the effect unknown.
+for fault in absent check; do
+  (
+    if [ "$fault" = absent ]; then step_path=$fresh/no-uv; else export uv_fault=$fault; fi
+    refused 66 "$fresh/recovery.json" "$fresh/one.json" "$third"
+    grep -q 'maintenance did not start.*unavailable' "$fresh/reason"
+    test ! -s "$settlement"
+  )
+done
+(
+  export uv_fault=helper
+  if append "$fresh/recovery.json" "$fresh/one.json" "$third" \
+      >"$fresh/refused.json" 2>"$fresh/reason"; then
+    exit 1
+  else
+    test "$?" -eq 2
+  fi
+  if grep -q 'no capture started' "$fresh/reason"; then exit 1; fi
+)
+
 # Losing the executable after projection preserves confirmed maintenance.
 step_ledger=$fresh/vanish
 cat >"$step_ledger" <<'EOF'
@@ -532,6 +578,18 @@ for reply in untyped missing malformed mismatched; do
   refused 70 "$fresh/recovery.json" "$fresh/one.json" "$third"
   cmp "$fresh/reply" "$settlement"
 done
+
+# With no selector yet, only the workspace can expose that success for the
+# other checkout. The same reply settles the workspace that it names.
+(
+  fresh_root= fresh_id= settlement=$fresh/elsewhere.json
+  if step --ensure-owner 2>"$fresh/reason"; then exit 1; else test "$?" -eq 70; fi
+  grep -q '^no capture started[.] resolve unknown maintenance effects' "$fresh/reason"
+  cmp "$fresh/reply" "$settlement"
+  step_workspace=$fresh/other/. settlement=$fresh/named.json
+  step --ensure-owner
+  cmp "$fresh/reply" "$settlement"
+)
 step_ledger=$ledger_bin
 settlement=$fresh/resolved.json
 step --ensure-owner

@@ -266,8 +266,31 @@ if (args.length === 1 && args[0] === '--list') {
   // These checks bind the fixture suite to the declared admission handoff;
   // they do not demonstrate that a model follows or benefits from the policy.
   const read = path => readFileSync(new URL(path, import.meta.url),'utf8');
-  const policy = read('../references/history-and-classes.md').split('```js\n')[1].split('```')[0];
-  const relation = runInNewContext(policy + '\nrelation', Object.create(null), {timeout:1000});
+  const policy = read('../references/history-and-classes.md').split('```js\n').slice(1)
+    .map(block => block.split('```')[0]).join('\n');
+  const {relation, recurrence} = runInNewContext(policy + '\n({relation, recurrence})',
+    Object.create(null), {timeout:1000});
+  // One current violation judged at one scope. History outside that scope is
+  // missing in every variant. The first two differ only in a demonstrated
+  // prior and the last two only in coverage of the relevant history.
+  const histories = [[true,false,'recurring'],[false,false,'unknown'],[false,true,'first-observed']]
+    .map(([prior,relevant,status]) => ({current:true, prior, relevant, unrelated:false, status}));
+  const judge = (decide, complete = h => h.relevant) => histories.map(h => decide(
+    {current:h.current, prior:h.prior, coverage:complete(h) ? 'complete' : 'incomplete'}));
+  const statuses = histories.map(h => h.status);
+  assert.deepEqual(judge(recurrence), statuses);
+  // Each wrong judgment must be visible. An unrelated gap blocks a first
+  // occurrence, any gap erases the demonstrated prior, or absence from an
+  // incomplete history proves a first occurrence.
+  for (const wrong of [
+    judge(recurrence, h => h.relevant && h.unrelated),
+    judge(premises => premises.coverage === 'complete' ? recurrence(premises) : 'unknown'),
+    judge(premises => premises.prior ? 'recurring' : 'first-observed')
+  ]) assert.notDeepEqual(wrong, statuses);
+  for (const gap of [{current:false},{current:false,prior:true},{current:undefined},
+    {prior:undefined},{coverage:'unknown'},{coverage:undefined}]) {
+    assert.equal(recurrence({current:true,prior:false,coverage:'complete',...gap}),'unknown',JSON.stringify(gap));
+  }
   // Same observation, two versions, one issued exclusion. A general alert
   // applies to both. Only covered behavior contradicts the issued assertion.
   const claim = {versions:[1]};
@@ -342,5 +365,5 @@ if (args.length === 1 && args[0] === '--list') {
     'A later passing retry does not erase an unexplained failure'
   ]) assert(normalized.includes(rule),rule);
   const count = cases.reduce((n,c) => n + Object.keys(judgments(c)).length,0);
-  console.log(`review-fold: ${probes} concrete probes, ${count} verdicts in ${cases.length} cases, seven discriminating pairs, elimination relations, model/coverage/preservation and admission checks passed. No model evaluation run.`);
+  console.log(`review-fold: ${probes} concrete probes, ${count} verdicts in ${cases.length} cases, seven discriminating pairs, recurrence statuses, elimination relations, model/coverage/preservation and admission checks passed. No model evaluation run.`);
 }
