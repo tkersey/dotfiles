@@ -114,6 +114,8 @@ def render(state):
 
     add((state.get("app") or {}).get("cli_version"), "status-metadata")
     add(" ".join(filter(None, [model.get("display_name"), model.get("reasoning_level")])), "status-model")
+    if model.get("service_tier") == "fast":
+        add("Fast", "status-mode")
     if cwd:
         directory = Path(cwd)
         if directory.is_relative_to(Path.home()):
