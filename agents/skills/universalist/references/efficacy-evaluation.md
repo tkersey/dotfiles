@@ -198,6 +198,15 @@ Check whether an answer both accepts safe sharing and separates genuinely
 different behavior. A smaller probe family earns credit only with a proof
 for that client. Treat the worked renaming example as exposed.
 
+## Matching occurrences
+
+For the three history cases added in 18.5.0, score which assignments the
+answer accepts and why. Vary when an assignment becomes binding, which
+names are private and whether the consumer sees individual recipients.
+A total can settle a totals-only question. A fixed commitment must survive
+every covered ending. Accept a direct argument from the existing owner.
+Treat the replay example as exposed and reserve fresh domains for transfer.
+
 ## Focused representation and algebra ablations
 
 `representation-evaluation-cases.json` retains eight eliminator-first, eight

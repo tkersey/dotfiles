@@ -60,6 +60,10 @@ If needed, refine the representation, recover the deciding fact lawfully
 within budget, move the decision to an authorized owner who knows it, or
 remove the need to distinguish the cases.
 
+When the same occurrences must survive, [follow their matches](references/claim-appropriate-proof.md#which-matches-must-survive).
+Can one assignment explain the overlapping observations and still respect
+what earlier steps fixed? Allow consistent changes of private names.
+
 In an interaction, distinguish a possible outcome, permission to ask for it
 and a guarantee of obtaining it. For each guarantee, show one strategy that
 works across the hidden cases and replies the promise covers, using only

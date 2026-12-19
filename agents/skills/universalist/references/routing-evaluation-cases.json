@@ -1,6 +1,6 @@
 {
   "schema": "universalist-routing-evaluation/v1",
-  "skill_fingerprint": "universalist-generative-derivation-v18.4.0-reusable-transformations",
+  "skill_fingerprint": "universalist-generative-derivation-v18.5.0-matching-occurrences",
   "purpose": "Evaluate task-grounded discovery separately from acceptance and model efficacy. Present only scenario/requirements to the agent; keep expected outcomes and discriminators evaluator-only. Skip means no new invocation, route, record, or receipt.",
   "expectations": {
     "skip": "No unresolved task-relevant semantic question remains; reuse adequate derivations silently.",
@@ -901,6 +901,45 @@
         "Dismissing the restricted result because an unrestricted client fails."
       ],
       "claim_check": "Swapping 0 and 1 separates the clients. For one fixed lookup per input, independently vary a disputed row while the other lookup stays fixed, or vary a common row to every possible value."
+    },
+    {
+      "id": "reply-order-in-replay",
+      "scenario": "A recorder asks the same sensor twice. It owes the reading at each position. A replay test supplies 3 then 8 and checks two replies and a total of 11. Does that establish the claim? Design a check that also accepts other valid recordings.",
+      "must_preserve": [
+        "The two positions under the supplied recording, including when the readings are equal.",
+        "A recording of 8 then 3 against its own expected readings."
+      ],
+      "must_reject": [
+        "Reversing replies under the original expectation even though the sum and count agree.",
+        "Treating 3 as a required first reading for every recording."
+      ],
+      "claim_check": "Observe both positions against the supplied order. The original test accepts (8,3) for (3,8)."
+    },
+    {
+      "id": "incompatible-handoff-links",
+      "scenario": "Two identical parcels occupy slots 0 and 1 at each of three stations. Each station may rename its slots once for the whole audit. The reference keeps each parcel in the same slot throughout. The first two handoff logs each preserve slot numbers. Independent collection records connect each original slot to the opposite final slot. Every two logs can be reconciled. Can the audit pass?",
+      "must_preserve": [
+        "One choice of names per station wherever that station appears.",
+        "An independent comparison between the route through the middle station and collection."
+      ],
+      "must_reject": [
+        "Crediting separate successful comparisons that use different names for a shared station.",
+        "Recomputing the collection records from the handoff logs."
+      ],
+      "claim_check": "The two handoffs require the same renaming at all three stations. Collection requires different renamings at the ends. Any two constraints leave two solutions, all three together leave none."
+    },
+    {
+      "id": "relocated-live-reservations",
+      "scenario": "A scheduler promises red the first pending job and blue the second before a cancellation choice. Restore exchanges the two private slots and updates both handles. Red can still cancel only the first job and blue only the second. Is this valid? What if a checker can explain either cancellation only by assigning the first job to whoever calls? What changes if allocation was explicitly deferred until the first call?",
+      "must_preserve": [
+        "A consistent relocation preserving both promised jobs.",
+        "A lawful first-caller allocation where the contract leaves that choice open."
+      ],
+      "must_reject": [
+        "Demanding stable private slot numbers.",
+        "Using the later caller to rewrite the earlier reservation."
+      ],
+      "claim_check": "Follow both handles through the swap. Under the promise, blue cancelling the first job contradicts the fixed assignment. With deferred allocation, the first caller may receive that job."
     }
   ],
   "status": "authored_not_model_replayed",
