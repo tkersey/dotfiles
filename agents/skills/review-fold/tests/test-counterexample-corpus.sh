@@ -717,6 +717,15 @@ echo '{"schema":"ledger-workspace-context-error/v1","status":"blocked","error_co
     "$fresh/checked.json" >"$fresh/reply"
   replied 0 --reconcile-owner
 
+  # A matching owner cannot clear a source error on either workspace path.
+  source_error='.source_failure = {owner: $name, error_code: "StoreSlotWithoutBinding"}'
+  "$jaq_bin" --arg name "$own" "$source_error" "$fresh/checked.json" >"$fresh/reply"
+  unconfirmed --reconcile-owner
+  "$jaq_bin" --arg name "$own" "$source_error" "$fresh/healthy.json" >"$fresh/reply"
+  unconfirmed --ensure-owner
+  "$jaq_bin" '.source_failure = {error_code: .error_code}' "$fresh/quiescence.json" >"$fresh/reply"
+  (reply_status=3; replied 69 --reconcile-owner)
+
   # A reported preparation confirms only an outcome that Ledger accepts on
   # success, for this store and without an error of its own. A typed refusal
   # that reports a failed preparation stays typed.
@@ -752,7 +761,7 @@ echo '{"schema":"ledger-workspace-context-error/v1","status":"blocked","error_co
   step_ledger=$fresh/blocked
   for change in '.workspace_root = $dir' '.git_common_dir = ($dir + "/.git")' \
     '.source_coverage = "checked"' '.cataloged = false' '.status = "blocked"' \
-    '.owner_health.healthy = false'; do
+    '.owner_health.healthy = false' '.source_failure = {error_code: "StoreSlotWithoutBinding"}'; do
     "$jaq_bin" --arg dir "$fresh/other" "$change" "$fresh/direct.json" >"$fresh/reply"
     unconfirmed capture "$fresh/recovery.json" "$fresh/imported.json" "$review"
   done

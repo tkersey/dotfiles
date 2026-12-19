@@ -431,11 +431,12 @@ cases = (
 def accepted(report):
     return report is None or (isinstance(report, dict)
         and report.get("outcome") in (None, "covered", "prepared", "empty")
-        and not report.get("error_code")
         and report.get("store_root") in (None, target)
         and report.get("store_id") in (None, identity))
 
-if (owner.get("schema") != selected["schema"] or owner.get("error_code")
+reports = (owner, owner.get("preparation"), owner.get("source_failure"))
+if (owner.get("schema") != selected["schema"]
+        or any(report.get("error_code") for report in reports if isinstance(report, dict))
         or owner.get("authority_granted") is not False or owner.get("status") == "blocked"
         or healthy is False or not any(cases) or not accepted(owner.get("preparation"))):
     stop(70, unknown)
@@ -503,6 +504,11 @@ carries one native success case for its effective selection.
 - Direct ID access, including archive repair, has no workspace or Git
   provenance and reports `not_checked`. It needs no health report and cannot
   stand in for workspace preparation.
+
+If Ledger exits successfully but reports a nonempty `error_code`,
+`preparation.error_code` or `source_failure.error_code`, keep the exact reply
+and return 70 before capture. A matching `source_failure.owner` alone reports
+no error. A typed refusal retains its error details and status 69.
 
 An explicitly unhealthy owner confirms nothing. A reply can omit `preparation`
 and any of its fields. A reported one must show an outcome that Ledger accepts
