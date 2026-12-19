@@ -1,33 +1,46 @@
 # Semantic Compression
 
-Semantic compression is the practice of presenting a large behavioral world by a smaller dense world of probes, observations, finite cases, or approximants.
+When could a smaller family of observations settle a larger question?
+Fix the admitted implementations, inputs and required observation. Look for
+two implementations agreeing on every probe yet differing where the contract
+matters. To prove sufficiency, show how **any** such disagreement would force
+a disagreement among the probes. Try reducing a smallest disagreement, or
+reconstruct each omitted answer from the observations and established laws.
 
-## Use when
+Distinguishing behaviors need not give an affordable reconstruction algorithm.
+If only an approximation is justified, state its domain, loss and evidence.
+For agent workflows include the continuation that uses the result, such as
+a later tool call needing the original cursor. A sample of successful runs
+cannot alone certify behavior across unobserved histories.
 
-- the direct semantic object is too large or high-dimensional;
-- algebraic syntax is too weak, too operational, or too infinitary;
-- public behavior can be certified by a meaningful probe family;
-- the codebase needs a small testable representation of a large semantics.
+## Bounded adaptive reads
 
-## Pattern
+Consider [replacing a stage](domain-algebra/algebra-driven-design.md#what-can-the-caller-replace)
+by an arbitrary finite table. Fix the other inputs. Two pure deterministic
+clients terminate and observe the table only by reading rows. Each reads
+at most `k` distinct rows on every path, possibly choosing later rows from
+earlier answers. Compare exact final results. From any fixed baseline it
+suffices to try every table changing at most `k` rows.
 
-```text
-Large behavior:
-  full system semantics
+Take a disagreeing table with the fewest changed rows, say `d`. On those
+rows independently choose baseline or changed values. On this cube of
+`2^d` tables the clients disagree only at the fully changed vertex.
+If `d > k`, each execution leaves at least one of the varying rows unread.
+Flipping an unread row preserves the entire execution. In fact each leaf
+fixes only the rows queried along that path, so it covers an even number of
+vertices. For either client the count of vertices giving any particular
+result is even. Yet the counts for the first client's result at the
+disagreement differ by one. Hence `d <= k`.
 
-Small probes:
-  observations / traces / finite tests / policy cases / expectations
+For `n` rows with `m` possible values each, the probe count is
+`sum(i=0..min(k,n), choose(n,i) * (m-1)^i)`. With four binary rows
+and two reads this gives 11 of 16 tables. Changing fewer rows can miss
+a client checking that two designated rows both changed.
 
-Reconstruction:
-  coherent probe family -> semantic artifact or accepted approximation
-
-Law:
-  reconstruction agrees with required observations
-
-Falsifier:
-  missing probe or incoherent probe family breaks reconstruction
-```
-
-## Agentic systems
-
-Agent behavior is often not well presented only by operations. Use algebraic syntax for actions, but use dense probes for competence, safety, policy, memory, trace quality, and tool correctness.
+The proof uses legality of the entire cube. For permutations of `{0,1}`,
+identity has no legal one-row change. Returning zero and reading row zero
+agree there and disagree on the swap. Check the actual access path,
+including metadata, and establish the bound independently of the probes.
+If comparing against an oracle, it too must satisfy the hypotheses.
+Effects, timing and other inputs need their own coverage. A proof of
+sufficiency grants no authority to omit required checks.

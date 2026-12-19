@@ -35,21 +35,22 @@ Could a different formulation eliminate a responsibility altogether?**
 Treat model-owned carriers, operations, axes, interpretations, typed holes,
 decompositions and proof strategies as hypotheses.
 Preserve accepted requirements, source-fixed choices, authority, effects and
-resource limits.
+resource limits. Check the direction of a rule. Requiring every match leaves
+nonmatches open unless another condition excludes them.
 
-**What must remain possible, who gets to choose, and when?** Ask which
-permitted continuation could distinguish cases the design treats alike.
-Work back to the information needed at the decision. Before discarding
-information, show how the proposed representation preserves required
-observations and choices through every permitted composition.
+**What can vary independently? What must stay related?** For each decision
+maker, hold their view fixed and vary the histories, replies and future
+choices the contract still permits. Which use would distinguish cases the
+design treats alike? Work back to the information needed when someone must
+act. Preserve required observations and choices through every permitted
+composition.
 If a caller can [replace an internal stage](references/domain-algebra/algebra-driven-design.md#what-can-the-caller-replace),
 hold the surrounding work fixed and vary the stage over the allowed choices.
 Once the choice is fixed, what history do the remaining uses still need?
 
-**Which combinations must still work?** When rules meet, derive the
+When rules meet, derive the
 [mixed cases](references/domain-algebra/algebra-driven-design.md#when-rules-meet)
-their separate checks leave open. Hold the parts fixed and vary how they
-can go together. Would the proposed summary invent a forbidden combination
+their separate checks leave open. Would a summary invent a forbidden combination
 or lose a required one? Distinguish preserving every option from
 providing one valid response.
 
@@ -64,13 +65,21 @@ When the same occurrences must survive, [follow their matches](references/claim-
 Can one assignment explain the overlapping observations and still respect
 what earlier steps fixed? Allow consistent changes of private names.
 
-In an interaction, distinguish a possible outcome, permission to ask for it
-and a guarantee of obtaining it. For each guarantee, show one strategy that
-works across the hidden cases and replies the promise covers, using only
-information, authority and resources available at each decision. A successful
-run for each case can require guessing. If the request arrives later, find
-one preparation that keeps all promised options open until then. Respect
-environmental choices and permitted refusals.
+**Who can choose, and when?** Distinguish a possible outcome, permission to
+ask for it and a guarantee of obtaining it. For each guarantee, show a
+strategy that works across the covered cases and replies using only the
+information, authority and resources available at each decision. With
+[separate decision makers](references/effects-and-coalgebras.md#separate-decision-makers),
+their local strategies must work together. A successful run for each case
+can require guessing.
+For a later request, find one preparation that keeps all promised options
+open. Respect environmental choices and permitted refusals.
+
+**When do the alternatives coincide?** Look for a permitted difference or
+prove why the distinction disappears for the required uses. Can that proof
+remove stored information, coordination or repeated work? Check effects,
+resources and rights separately where the proof leaves them open. Failure
+to find a difference leaves the question open.
 
 Use [continuations](references/effects-and-coalgebras.md#derive-state-from-continuations)
 to derive state, [common choices](references/mechanics/residuated-composition.md#finite-relational-witness-and-native-lowering)
@@ -79,8 +88,9 @@ to test a guarantee, or [chunk summaries](references/domain-algebra/algebra-driv
 to justify discarding information. These techniques are optional. Compare
 material alternatives under [consequential-boundary.md](references/consequential-boundary.md).
 Prefer a native realization. Stop when a supported correspondence, adequate
-incumbent or justified construction settles the question. Claim minimality
-only with proof.
+incumbent or justified construction settles the question. When claiming a
+[smallest design](references/mechanics/residuated-composition.md#how-many-keys-must-survive),
+say what “smallest” means and prove it.
 
 ## Semantic-derivation trigger (`UNI-BOUNDARY`)
 
@@ -175,8 +185,8 @@ adequate incumbent without manufacturing a challenger or change.
 ## Earn the nomination
 
 Inquiry is not acceptance. Before retaining a construction, establish its actual
-correspondence to the task, applicable laws and non-laws, distinguishing
-counterexample or proof, required-valid preservation, effects, feasibility, and
+correspondence to the task, applicable laws and non-laws, a deciding
+argument, required-valid preservation, effects, feasibility, and
 engineering dividend. The dividend may be a simpler representation or algorithm,
 removed coordination, a lawful transformation, a reusable proof, or a justified
 preservation result; it need not create a new boundary or public abstraction.
@@ -232,7 +242,8 @@ Do not load the whole corpus or every linked method at entry.
 | What mathematical structure is present, or what formulation could simplify the required behavior or proof? (`UNI-RECOGNIZE`) | `references/latent-structure-recognition.md` | establish the correspondence, discriminator, consequences, and limits; require a dividend for a proposed construction and a transition when material |
 | What operations, equations, carrier, or observation should be derived? | `references/domain-algebra/algebra-driven-design.md` | distinguish candidate laws from accepted requirements and preserve required uses |
 | Can a required composite and known context determine admissible missing behavior, or can components constrain each other? | `references/mechanics/residuated-composition.md` | establish the comparison, adjunction or narrower derivation, exactness if required, required-valid behavior, and effective realization |
-| Where could a categorical construction resolve the question? | `advanced-mechanics.md`, relevant selector/registry fragments and exact theory references | actual prerequisites and claim-appropriate witness before retention; no mandatory prior failed ordinary candidate |
+| Could fewer observations determine every required answer? | [Sufficient probes](references/semantic-compression.md) | show why every disagreement in the admitted class has a witness among the probes, or bound the evidence |
+| Where could a categorical construction resolve the question? | [Advanced mechanics](advanced-mechanics.md), relevant selector/registry fragments and exact theory references | actual prerequisites and claim-appropriate witness before retention; no mandatory prior failed ordinary candidate |
 | Plausible candidates materially differ (`UNI-CONSEQUENTIAL`) | `references/consequential-boundary.md` | complete native comparison before recommendation or affected mutation |
 | Which uncertain premise decides the question, or what correspondence transfers a model claim? Representation independence, universality, lawful transformation, or bounded approximation may also be live. | `references/claim-appropriate-proof.md` | use a deciding discriminator or discharge the actual claim's correspondence and proof obligations; no finished proof is required to inquire |
 | Can a context, summary, checkpoint view, or cached representation change without losing required meaning or authority? | [Mutable presentations of retained state](references/syntax-semantics-pivot.md#mutable-presentations-of-retained-state) | preserve the required judgments through sufficient evidence and established deciding premises; retain original identity where required without demanding redundant carriers |

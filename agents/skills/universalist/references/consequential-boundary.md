@@ -346,9 +346,9 @@ A context-relative boundary artifact satisfies every applicable law:
     context and invalidation policy.
 11. **Specialized coherence, when selected** — the chosen mechanic's boundary
     typing, composition, coherence, and interpretation laws hold.
-12. **Recognition fidelity, when used** — the current encoding satisfies the
-    claimed relation, the discriminating law rejects the nearest false friend,
-    and the transition preserves required observations.
+12. **Recognition fidelity, when used** — establish the claimed relation,
+    distinguish an incorrect account from an equivalent realization, and
+    preserve required observations through the transition.
 
 ## Claim-appropriate witness contract
 

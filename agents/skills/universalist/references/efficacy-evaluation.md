@@ -207,6 +207,27 @@ A total can settle a totals-only question. A fixed commitment must survive
 every covered ending. Accept a direct argument from the existing owner.
 Treat the replay example as exposed and reserve fresh domains for transfer.
 
+## Sufficiency and equivalence
+
+For the six cases added in 18.6.0, score what the answer permits, rules
+out or leaves open. Give the agent all operative requirements. Before
+grading, ask whether a different answer could meet the visible contract.
+For example, requiring every matching pair leaves mismatches open unless
+the converse is supplied. Keep the missing-premise control distinct from
+the exact agreement case. Include the nonmatching event rule when supplying
+the gate exercise. Bind both corrected exercises to their revised source.
+
+Use the cases and worked proofs as development material. For transfer,
+give a fresh ordinary task without naming the candidate, the law or the
+needed proof. Change one right or observation while holding the rest fixed.
+Can the agent remove work in one version, keep it where necessary and
+explain what changed? Vary who sees a deciding fact, which inputs may
+coexist, the permitted observations or the information available at import.
+Judge the actual construction against an independent example or proof.
+For a claim about the references, reuse the [paired comparison](#paired-contribution-ablation)
+and record which passages reached the decision. A receipt can validate
+the compatibility of listed clauses while omitting a relevant one.
+
 ## Focused representation and algebra ablations
 
 `representation-evaluation-cases.json` retains eight eliminator-first, eight

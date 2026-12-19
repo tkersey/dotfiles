@@ -223,7 +223,8 @@ Effectivity:
   the budget.
 
 Falsifier:
-  a nearby weaker or illegal construction fails observably.
+  identify what would violate a required equation, coverage or uniqueness.
+  A lawful equivalent realization may satisfy the same universal property.
 ```
 
 Opacity, a single public interpreter, canonical IDs, and removal of bypasses

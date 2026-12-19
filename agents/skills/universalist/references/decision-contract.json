@@ -4,7 +4,7 @@
     "skill": {
       "name": "universalist",
       "kind": "mixed",
-      "source_fingerprint": "universalist-generative-derivation-v18.5.0-matching-occurrences"
+      "source_fingerprint": "universalist-generative-derivation-v18.6.0-sufficiency"
     },
     "triggers": [
       {
@@ -191,6 +191,7 @@
         ],
         "success_signals": [
           "incomparable minima remain underdetermined",
+          "a minimum under a cost measure is distinguished from a representation recoverable from every adequate alternative",
           "supporting analysis contributes without independently selecting the requesting workflow's target",
           "required-valid behavior is preserved as well as invalid behavior excluded",
           "a complete sufficient interface removes evidenced caller knowledge or lifecycle work and localizes a supported change",
@@ -223,8 +224,8 @@
           "current encoding when present or requirement-bound first-use derivation",
           "carriers, operations, and observations relevant to the question",
           "candidate laws distinguished from requirements and known non-laws",
-          "nearest false friend",
-          "claim-appropriate argument, discriminating law, or counterexample",
+          "nearest plausible mistake and what would falsify the claim",
+          "claim-appropriate argument establishing a difference, a correspondence or the remaining uncertainty",
           "engineering dividend when recommending a construction or change",
           "transition witness when material"
         ],
@@ -241,6 +242,8 @@
           "one correspondence respects the assignments still binding across shared observations while allowing consistent private renaming",
           "reuse distinguishes further composition of a finished value from replacement of an internal computation over the permitted choices",
           "interaction distinguishes possible outcomes, authorized requests and outcomes each participant can guarantee at the required decision point",
+          "joint guarantees hold with a consistent strategy for each participant using only its own available information",
+          "a proved correspondence can eliminate work even when no permitted observation separates the competing formulations",
           "mixed operations distinguish what the old rules force, what remains open and what the proposed carrier cannot express",
           "an adequate incumbent survives without a manufactured alternative"
         ],
@@ -250,6 +253,7 @@
           "agreement on common inputs is credited as determining how extensions interact",
           "a possible outcome is credited as a participant's choice or an environmental choice is incorrectly assigned to the caller",
           "pairwise compatible decisions are assumed to supply one response valid for the whole group",
+          "an unstated converse is assumed or a proof of agreement is rejected for lacking a separating example",
           "a sufficient representation is called necessary without distinguishing evidence",
           "pattern selected by name",
           "a generic law checklist replaces the candidate concept's definition or an adoption prerequisite is mistaken for a necessary mathematical condition",
@@ -379,6 +383,7 @@
         "success_signals": [
           "ordinary dominance explicitly rejects unnecessary advanced machinery",
           "selected mechanics change the artifact or deciding proof",
+          "a reduced family of probes is complete only for the implementations, inputs and observations covered by its argument",
           "structure claims use laws and preservation without invented universality",
           "universal claims identify a diagram, competitors, maps, factorization equations, and a uniqueness argument",
           "realization strength and proof kind remain independent; bounded and sampled evidence is labelled",
@@ -398,6 +403,7 @@
         "failure_signals": [
           "decorative terminology",
           "retained mechanics without evidenced prerequisites",
+          "failing to find a difference is treated as a correspondence proof or a sufficient probe family is used to waive required verification",
           "opacity or a single interpreter is treated as a uniqueness proof",
           "an unrelated isomorphism replaces the operative decomposition or satisfying a nonunique equation is credited as preserving a chosen answer",
           "a coalgebra is assumed final or finite observations are called Yoneda without the correspondence",

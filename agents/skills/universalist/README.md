@@ -1,4 +1,4 @@
-# Universalist 18.5.0
+# Universalist 18.6.0
 
 Universalist uses algebraic and categorical knowledge to **recognize mathematical
 structure, formulate problems, and derive solutions**. A supported correspondence
@@ -39,6 +39,11 @@ When tracking the same work across a change, ask
 Two explanations can each fit a final result while disagreeing about
 who received an earlier reply.
 
+Sometimes a search for a difference yields a proof of agreement.
+For example, [a pointwise pair can account for every legal decomposition](references/mechanics/day-convolution.md#when-a-pair-suffices).
+The implementation can then omit the search. A requirement to recover
+the original sources can change that conclusion.
+
 Evidence suggests structures. Mathematics suggests hypotheses and
 discriminating questions. Candidate laws cannot silently replace accepted
 requirements. The carrier, operation vocabulary, interpretation, decomposition,
@@ -65,7 +70,10 @@ extra review lane, or separate discovery report are introduced.
 | What law-bearing formulation could simplify the task? | `references/latent-structure-recognition.md` |
 | What carrier, operations, equations, or observation should be derived? | `references/domain-algebra/algebra-driven-design.md` |
 | Can the required composite determine a missing component's admissible behavior? | `references/mechanics/residuated-composition.md` |
-| Which mathematical construction might resolve the question? | `advanced-mechanics.md`, the selector, and relevant registry/theory fragments |
+| Can one grouping replace another? | [Key size and recoverability](references/mechanics/residuated-composition.md#how-many-keys-must-survive) |
+| Can several participants jointly deliver a guarantee? | [Separate decision makers](references/effects-and-coalgebras.md#separate-decision-makers) |
+| Can fewer probes settle the claim? | [Semantic compression](references/semantic-compression.md) |
+| Which mathematical construction might resolve the question? | [Advanced mechanics](advanced-mechanics.md) and the [artifact selector](references/artifact-selection-by-unknown-location.md) |
 | Which materially different native realization should be retained? | `references/consequential-boundary.md` |
 | Which premise needs investigation, or what proof/correspondence does the actual claim need? | `references/claim-appropriate-proof.md` |
 | Do accumulation, feedback, adaptation, or recovery change the claim? | `references/system-dynamics.md` |
@@ -207,8 +215,11 @@ historical receipts and audit fixtures retain their original attribution.
 
 `references/efficacy-evaluation.md` separates routing, artifact correctness,
 workflow authority, prompt dependence, and incremental reference contribution.
-The routing corpus has 32 routing cases, 54 artifact cases and 11 workflow
-cases. Three [history cases](references/efficacy-evaluation.md#matching-occurrences)
+The routing corpus has 32 routing cases, 60 artifact cases and 11 workflow
+cases. Together with 20 representation cases this gives 80 artifact cases.
+Version 18.6.0 adds six [sufficiency cases](references/efficacy-evaluation.md#sufficiency-and-equivalence),
+makes the pairing and nonmatching event requirements explicit and replaces
+a routing prompt that supplied the challenger. Three [history cases](references/efficacy-evaluation.md#matching-occurrences)
 were added in 18.5.0. Three [reuse cases](references/efficacy-evaluation.md#replacing-a-computation)
 were added in 18.4.0. Four [extension cases](references/efficacy-evaluation.md#combining-rules)
 were added in 18.3.0. Eight [interaction and recovery cases](references/efficacy-evaluation.md#choices-and-recovery)

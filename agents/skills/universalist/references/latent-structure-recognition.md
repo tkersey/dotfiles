@@ -264,9 +264,11 @@ A theorem-card signal never proves the candidate. A recognized ordinary pattern 
 
 ### 5. Discriminate by law
 
-Use a source-grounded argument, inspection, law check, or counterexample that
-separates the live hypotheses. Sampled success does not prove a quantified law;
-use the evidence strength appropriate to the actual claim.
+Ask under which assumptions the accounts agree. Prove the correspondence
+for the admitted uses or exhibit a difference that matters to them. A useful
+falsifier can show where the correspondence would break if a premise changed.
+Keep that control outside the current contract when its premise is excluded.
+Sampled agreement alone leaves a quantified claim open.
 
 Typical discriminators:
 
@@ -298,7 +300,7 @@ Examples:
 
 - **stored data versus its eliminator** — does a consumer need only a fold, or also constructor inspection, original substructures, sharing, or durable identity? Multiple interpreters alone do not decide this.
 - **applicative versus monadic use** — can later operation shape be known before earlier results? Static use does not refute a lawful monad on the same carrier.
-- **pointwise versus Day composition** — does only the same index combine, or must every legal decomposition contribute?
+- **pointwise and Day composition** — if every legal decomposition contributes, can [reindexing reduce the result to a pair](mechanics/day-convolution.md#when-a-pair-suffices)?
 - **Reader parameter versus Tambara framing** — is there an actual context action with unit, associative framing, and endpoint naturality?
 - **commuting square versus double category** — do both arrow families independently compose, and do local squares paste in both directions?
 - **arbitrary merge versus pushout** — is there an explicit overlap with source maps and a universal compatibility obligation?
@@ -425,8 +427,8 @@ of dividend, not because that mathematical structure is absent.
 ## Worked derivation: compatibility without extra policy
 
 Assume immutable `A` and `B`, total tenant projections `p : A -> T` and
-`q : B -> T`, and a requirement to retain both values and admit every pair
-whose projections agree. Derive:
+`q : B -> T`, and a requirement to retain both values and admit exactly the
+pairs whose projections agree. Derive:
 
 ```text
 P = {(a,b) in A x B | p(a) = q(b)}

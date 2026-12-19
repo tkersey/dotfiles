@@ -40,6 +40,7 @@ The existing schema, root-receipt/status anchors, and Ledger operations are unch
 For promised choices, use the existing fields to identify who decides, when,
 what they can know and do, and which replies the guarantee covers. Include
 how the selected construction preserves those options or commitments.
+When control is distributed, show how the local decisions work together.
 
 For reuse, which parts can the caller still replace? State what preserves
 the required observations across those replacements and what can be
@@ -90,6 +91,8 @@ complete realization and transition fields only for the construction being propo
 ### Candidate general pattern:
 ### Encoding relation:
 ### Nearest false friend:
+If two realizations coincide, identify the assumption whose loss would
+matter. Keep the correspondence and its limits in the existing argument.
 ### Discriminating law:
 ### Generalization dividend:
 ### Transition witness:
@@ -105,6 +108,9 @@ complete realization and transition fields only for the construction being propo
 ## Signal and evidence:
 ## Ordinary candidate:
 ## Comparison universe and dominance relation:
+For a minimum, specify the order. A size optimum alone cannot justify
+migration from every adequate encoding. For a smaller probe family, explain
+why every relevant disagreement would still be detected.
 When caller burden distinguishes live candidates, include a representative use and
 supported change here: knowledge or choreography removed, change localized, and
 material cost tradeoffs. Count genuine information hiding, not concealed obligations.
