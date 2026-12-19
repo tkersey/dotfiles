@@ -311,9 +311,13 @@ done
 # refuse the stale second and admit distinct work judged on the fresh basis.
 fresh="$tmp/fresh"
 mkdir -p "$fresh/repo"
+# Give each suite its own common directory. Only the fixture substitutes
+# this dependency. All catalogs and subprocesses in this run share it.
+export fixture_gate=$tmp
 sed -n '/^uv run --no-project python -I - /,/^PY$/p' \
-  "$skill_root/references/counterexample-corpus.md" >"$fresh/step.sh"
-test -s "$fresh/step.sh"
+  "$skill_root/references/counterexample-corpus.md" |
+  sed 's|^gate = "/"$|gate = os.environ["fixture_gate"]|' >"$fresh/step.sh"
+grep -Fx 'gate = os.environ["fixture_gate"]' "$fresh/step.sh" >/dev/null
 git -C "$fresh/repo" init -q
 git -C "$fresh/repo" -c user.name=Fixture -c user.email=fixture@example.invalid \
   -c commit.gpgsign=false -c tag.gpgsign=false -c core.hooksPath=/dev/null \
@@ -346,8 +350,10 @@ append() {
 refused() {
   expected=$1
   shift
-  if append "$@" >"$fresh/refused.json" 2>/dev/null; then status=0; else status=$?; fi
-  test "$status" -eq "$expected" && test ! -s "$fresh/refused.json"
+  if append "$@" >"$fresh/refused.json" 2>"$fresh/reason"; then status=0; else status=$?; fi
+  test "$status" -eq "$expected"
+  test ! -s "$fresh/refused.json"
+  grep -q '^no capture started[.] ' "$fresh/reason"
 }
 snapshot "$fresh/empty.json"
 "$jaq_bin" '
@@ -381,7 +387,24 @@ done
   .store_id == $id and .store_root == $root
 ' "$fresh/read.json" >/dev/null
 
-# Interpose after the actual fresh project and before native transact. Both
+# A pending read in another catalog learns the same physical store only
+# after its first lookup. Its catalog parent differs from the first.
+other_catalog=$tmp/elsewhere/catalog
+if "$ledger_bin" context --catalog-root "$other_catalog" --workspace "$fresh/other" \
+    --read-only --definition "$definition" --owner-manifest "$manifest" \
+    >"$fresh/unresolved.json"; then
+  exit 1
+else
+  test "$?" -eq 3
+fi
+"$jaq_bin" -e '.error_code == "OwnerPreparationRequired" and .store_root == null' \
+  "$fresh/unresolved.json" >/dev/null
+"$ledger_bin" context --catalog-root "$other_catalog" --workspace "$fresh/other" \
+  --store-id "$fresh_id" --register-root "$fresh_root" >"$fresh/registered.json"
+"$jaq_bin" -e --arg root "$fresh_root" '.store_root == $root' "$fresh/registered.json" >/dev/null
+export other_catalog
+
+# Interpose after the actual fresh project and before native transact. All
 # pending reads must stop before maintenance. The same source must import
 # concurrently into a different initialized root.
 cat >"$fresh/interleave" <<'EOF'
@@ -390,13 +413,15 @@ set -eu
 if [ "$1" = transact ]; then
   base=${ledger_home%/custody}
   ledger_path=$fixture_ledger workspace=$base/other settlement=$base/import.json
-  for selection in attached unregistered; do
-    if [ "$selection" = unregistered ]; then store_root= store_id=; fi
-    if sh "$base/step.sh" --ensure-owner 2>/dev/null; then
+  for selection in attached unregistered alternate; do
+    if [ "$selection" != attached ]; then store_root= store_id=; fi
+    if [ "$selection" = alternate ]; then ledger_home=$other_catalog; fi
+    if sh "$base/step.sh" --ensure-owner 2>"$base/busy"; then
       exit 1
     else
       test "$?" -eq 75
     fi
+    grep -q '^no capture started[.] custody busy at ' "$base/busy"
     test ! -e "$settlement"
   done
   ledger_home=$base/control store_root=$control_root store_id=$control_id
@@ -444,7 +469,9 @@ lookup "$valid" "$fresh/one.json" |
 # The visible row refuses the same stale decision. A refreshed basis cannot
 # stand in for the one that was judged.
 refused 75 "$fresh/alias.json" "$fresh/empty.json" "$second"
+grep -q 'changed since the judged basis' "$fresh/reason"
 refused 75 "$fresh/alias.json" "$fresh/one.json" "$second"
+grep -q 'differs from the judged stream' "$fresh/reason"
 "$jaq_bin" '
   .record.witness_subject.input_state_or_trace =
     "replay a pending completion after restart without an admission token" |
@@ -454,6 +481,31 @@ refused 75 "$fresh/alias.json" "$fresh/one.json" "$second"
   .record.source_refs[0].summary = "Recovery property case 3 at the witnessed head."
 ' "$tmp/next-witness.json" >"$fresh/recovery.json"
 third=$(judge "$fresh/recovery.json" "$fresh/one.json")
+
+# A known launch failure differs from a lost reply after maintenance.
+(
+  fixture_gate=$fresh/missing-directory
+  refused 66 "$fresh/recovery.json" "$fresh/one.json" "$third"
+  grep -q 'maintenance did not start.*missing-directory' "$fresh/reason"
+  test ! -s "$settlement"
+)
+step_ledger=$fresh/missing-executable
+refused 66 "$fresh/recovery.json" "$fresh/one.json" "$third"
+grep -q 'maintenance did not start.*missing-executable' "$fresh/reason"
+test ! -s "$settlement"
+
+# Losing the executable after projection preserves confirmed maintenance.
+step_ledger=$fresh/vanish
+cat >"$step_ledger" <<'EOF'
+#!/bin/sh
+set -eu
+if [ "$1" = project ]; then rm "$0"; fi
+exec "$fixture_ledger" "$@"
+EOF
+chmod +x "$step_ledger"
+refused 66 "$fresh/recovery.json" "$fresh/one.json" "$third"
+grep -q 'maintenance succeeded' "$fresh/reason"
+"$jaq_bin" -e --arg id "$fresh_id" '.store_id == $id' "$settlement" >/dev/null
 
 # Only a typed context failure gets 69. Even a successful context from the
 # other store cannot confirm settlement here. Preserve the exact reply.

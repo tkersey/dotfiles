@@ -248,39 +248,41 @@ definition, revision and rows again before submitting the judged bytes.
 A read can import a matching history from another workspace between that
 comparison and capture. Use one lock interval for each publishing operation.
 Known stores take exclusive locks on their physical roots. First preparation
-can discover or create its root during the native call. To cover that interval
-even before the catalog exists, use the account's home directory as a shared
-lock for known roots and an exclusive lock for unresolved selection. This
-locks only the directory itself. Distinct known roots can proceed together.
-Native writers inherit the locks through exit. Never nest calls.
+can discover or create its root during the native call. Two catalogs can
+select the same store, so even an unresolved selection must exclude capture
+through another catalog.
+
+On one host, use the filesystem root directory (`/`) as a common advisory
+lock. Take it shared for a known physical root and exclusive while the target
+is unresolved. The lock applies only to the directory itself. Distinct known
+roots can proceed together. Native writers inherit the locks through exit.
+Never nest calls or choose a different lock when one is unavailable.
 
 ```bash
 review_fold_custody() {
 uv run --no-project python -I - "$ledger_path" "$PATH" "$ledger_home" "${workspace-}" \
   "$counterexample_definition" "$counterexample_manifest" "${store_root-}" "${store_id-}" \
   "$settlement" "$@" <<'PY'
-import fcntl, hashlib, json, os, pwd, subprocess, sys
+import fcntl, hashlib, json, os, subprocess, sys
 
 (ledger, path, home, workspace, definition, manifest, root, store,
- settlement, action, *args) = sys.argv[1:]
+ settlement, *args) = sys.argv[1:]
 os.environ["PATH"] = path
-
-def native(command, *args, **how):
-    return subprocess.run([ledger, command,
-        "--definition", definition, "--store-root", root, "--store-id", store,
-        *args, "--format", "json"], **how)
 
 def stop(status, reason):
     print("no capture started. " + reason, file=sys.stderr)
     sys.exit(status)
 
+if not args or (args[0] == "capture" and len(args) != 4):
+    stop(64, "check the operation and arguments")
+action = args.pop(0)
 capture = action == "capture"
 if capture:
     submission, basis, judged = args
     action, args = "--ensure-owner", []
 if (not os.path.isabs(ledger)
         or action not in ("--ensure-owner", "--repair-archive", "--reconcile-owner")
-        or args not in ([], ["--confirm-no-legacy-writers"])
+        or (args and (action != "--reconcile-owner" or args != ["--confirm-no-legacy-writers"]))
         or not (workspace or store) or (root and not store)
         or ((capture or action != "--ensure-owner") and not root)):
     stop(64, "check the Ledger path, operation and managed selector")
@@ -295,21 +297,26 @@ def lock(path, mode):
         stop(75, "custody busy at " + path)
     return fd
 
-gate = pwd.getpwuid(os.geteuid()).pw_dir
-if root and (capture or os.path.isdir(root)) and not os.path.samefile(root, gate):
-    locks = (lock(gate, fcntl.LOCK_SH), lock(root, fcntl.LOCK_EX))
-else:
-    locks = (lock(gate, fcntl.LOCK_EX),)
-if capture:
-    record, seen = (open(path, "rb").read() for path in (submission, basis))
-    if hashlib.sha256(record + seen).hexdigest() != judged:
-        stop(75, "the submission or basis differs from the judged stream")
-with open(settlement, "w+b") as outcome:
-    settled = subprocess.run([ledger, "context", action,
+gate = "/"
+try:
+    if root and (capture or os.path.isdir(root)) and not os.path.samefile(root, gate):
+        locks = (lock(gate, fcntl.LOCK_SH), lock(root, fcntl.LOCK_EX))
+    else:
+        locks = (lock(gate, fcntl.LOCK_EX),)
+    if capture:
+        record, seen = (open(path, "rb").read() for path in (submission, basis))
+        if hashlib.sha256(record + seen).hexdigest() != judged:
+            stop(75, "the submission or basis differs from the judged stream")
+    outcome = open(settlement, "w+b")
+    maintenance = subprocess.Popen([ledger, "context", action,
         "--catalog-root", home, *(["--workspace", workspace] if workspace else []),
         *(["--store-id", store] if store else []),
         "--definition", definition, "--owner-manifest", manifest, *args],
         stdout=outcome, pass_fds=locks)
+except OSError as error:
+    stop(66, "maintenance did not start. " + str(error))
+with outcome:
+    maintenance.wait()
     outcome.seek(0)
     try:
         owner = json.load(outcome)
@@ -324,11 +331,11 @@ if ((root and target is not None and target != root)
         or (store and identity is not None and identity != store)
         or owner.get("native_args") not in (None, [], selector)):
     stop(70, unknown)
-if (settled.returncode > 0 and owner.get("schema") == "ledger-workspace-context-error/v1"
+if (maintenance.returncode > 0 and owner.get("schema") == "ledger-workspace-context-error/v1"
         and owner.get("status") == "blocked" and isinstance(owner.get("error_code"), str)
         and owner["error_code"].strip()):
     stop(69, "Ledger reported " + owner["error_code"] + ". See " + settlement)
-if (settled.returncode or owner.get("schema") != "ledger-workspace-context/v1"
+if (maintenance.returncode or owner.get("schema") != "ledger-workspace-context/v1"
         or not isinstance(target, str) or not os.path.isabs(target)
         or not isinstance(identity, str) or not identity
         or owner.get("native_args") != selector or owner.get("error_code")
@@ -336,15 +343,28 @@ if (settled.returncode or owner.get("schema") != "ledger-workspace-context/v1"
     stop(70, unknown)
 if not capture:
     sys.exit(0)
-probe = native("project", "--projection", "custody-basis", capture_output=True)
-if probe.returncode:
-    stop(75, "fresh custody-basis failed " + probe.stdout.decode(errors="replace"))
-fresh, reviewed = json.loads(probe.stdout), json.loads(seen)
-if any(fresh.get(key) != reviewed.get(key)
-       for key in ("projection", "definition", "store", "data")):
-    stop(75, "custody or definition changed since the judged basis")
-sys.exit(native("transact", "--operation", "capture", "--input", "submission=-",
-                input=record, pass_fds=locks).returncode)
+
+def start(command, *args, **how):
+    return subprocess.Popen([ledger, command, "--definition", definition,
+        *selector, *args, "--format", "json"], **how)
+
+try:
+    probe = start("project", "--projection", "custody-basis", stdout=subprocess.PIPE)
+    projected, _ = probe.communicate()
+    if probe.returncode:
+        stop(75, "fresh custody-basis failed " + projected.decode(errors="replace"))
+    fresh, reviewed = json.loads(projected), json.loads(seen)
+    if not isinstance(fresh, dict) or not isinstance(reviewed, dict):
+        stop(75, "invalid custody basis")
+    if any(key not in fresh or fresh[key] != reviewed.get(key)
+           for key in ("projection", "definition", "store", "data")):
+        stop(75, "custody or definition changed since the judged basis")
+    writer = start("transact", "--operation", "capture", "--input", "submission=-",
+                   stdin=subprocess.PIPE, pass_fds=locks)
+except (OSError, ValueError) as error:
+    stop(66, "maintenance succeeded. " + str(error))
+writer.communicate(record)
+sys.exit(writer.returncode)
 PY
 }
 ```
@@ -353,6 +373,10 @@ Keep the context reply in `settlement` apart from capture output. Even a failed
 context operation may have published evidence or completed an interrupted write.
 The following statuses accompanied by `no capture started` apply before capture.
 
+- 64 indicates invalid arguments. Correct the invocation.
+- 66 indicates a setup failure before maintenance or a failure after confirmed
+  maintenance but before launching capture. Retain the reported stage and any
+  settlement. Correct the cause and start from owner access with fresh evidence.
 - 75 indicates contention, changed inputs or stale evidence. Start again from
   the owner read and judge against a fresh projection before appending.
 - 69 preserves a typed Ledger failure. Follow owner access for that condition
@@ -368,9 +392,12 @@ without a native capture result leaves the effect unknown. Resolve it through
 owner access and a fresh projection before any retry.
 
 The guarantee covers cooperating Review Fold sessions in personal custody
-that use this step for all maintenance and capture. Direct Ledger operations
-stay outside it. The locks create no files and grant no authority. An explicit
-no-maintenance constraint forbids this step and with it the append.
+that share a readable, lockable filesystem root and use this step for all
+maintenance and capture. An unresolved preparation can temporarily block
+unrelated stores on that host. Separate filesystem namespaces and direct
+Ledger operations are outside this guarantee. The locks create no files and
+grant no authority. An explicit no-maintenance constraint forbids this step
+and with it the append.
 
 Confirm the resulting ID from native output or fresh projection. An idempotent
 result can omit generated outputs. Retain the original source and record even
