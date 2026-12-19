@@ -21,6 +21,14 @@ relevant denominator. Count retries, unsuccessful candidates, coordination,
 and verification when the question concerns total episode cost. Unknown cost
 is unknown, not zero. Faster failure does not establish faster successful work.
 
+When a comparison selects attempts by something the intervention can
+change, keep the original groups visible. For example, a skill revision
+can change who opens it. Even within one model and task, success among
+readers can rise simply because struggling attempts stopped opening it.
+Report that association within its scope. To judge the effect of offering
+a version, compare all assigned attempts. To attribute an effect to reading,
+separate it from the reasons those attempts opened the skill.
+
 ## Preserve obligations before selecting
 
 Compare per-obligation transitions as well as any accepted aggregate. Check

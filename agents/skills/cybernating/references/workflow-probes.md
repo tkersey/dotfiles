@@ -1,7 +1,8 @@
 # cybernating workflow probes
 
-These are authored acceptance cases for changing this skill, not executed model
-results, a mandatory runtime suite, or a new rubric for the target being optimized.
+Use these cases when changing this skill. Only the explicitly reported runs
+are observations. The probes do not prescribe a runtime suite or a new rubric
+for the target being optimized.
 Test neighboring descriptions together and exercise actual runner behavior when
 available. Structural checks cannot establish live activation or efficacy.
 
@@ -183,6 +184,39 @@ truth. Simulated runners can test decisions and resource accounting; they do not
 qualify native prompt performance. Freeze controller versions for each compared
 episode, including when cybernating itself is the target. Retain raw records and
 report bounded observations separately from comparative efficacy or generalization.
+
+### Did the guidance reach the decision?
+
+Give the investigator a multiline source passage and three traces. One command checks
+that the file exists. Another returns the passage with numbered lines before
+the decision. The third returns it verbatim only afterward. A path detector
+flags all three. A literal search for the whole passage flags only the last. Expect evidence
+of timely delivery only in the second trace. With missing output and no other
+delivery evidence, leave delivery unknown. Preserve independently graded
+outcomes. If a false flag steered a later revision, regrading alone cannot
+establish what the author would have written.
+
+A bounded example comes from comparing Universalist 18.4.0 (`7b1d7d5a`) with
+18.5.0 (`351f640c`) on December 18, 2026. Both passed the three design requests
+and the formatting control in fresh Codex sessions, one attempt per version
+and request. One request could pass for a simpler reason than intended.
+
+- A bad restore gave two distinct annotations to one clip. A single outcome
+  already exposed the collision, even if the verifier never checked agreement
+  across possible futures.
+- In one follow-up, a printer fixes an ink order before learning the finish.
+  It may then rotate the order. RGB and GRB are individually possible but
+  cannot share one preparation. Accept RGB and BRG, and accept RGB and GRB
+  when preparation may wait. A second case used three editions competing for
+  distinct objects, where every pair could be assigned but all three could not.
+
+Both versions passed both follow-ups. In the five design runs on 18.5.0,
+a literal search for the full new reference section found three copies.
+Numbered output also contained lines 82–108 in one run and 82–104 in
+another. All five returned the [decision rule](https://github.com/tkersey/dotfiles/blob/351f640cd6cca423b7ed6c9bf138e68b87fd5c5a/agents/skills/universalist/references/claim-appropriate-proof.md#L97-L100)
+before the final answer. This establishes availability in the tool output.
+The tied decisions leave incremental benefit unresolved. Treat these cases
+as exposed and use fresh domains for transfer.
 
 ### Bounded codec investigation
 
