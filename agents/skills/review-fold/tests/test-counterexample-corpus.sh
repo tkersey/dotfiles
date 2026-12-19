@@ -730,6 +730,7 @@ echo '{"schema":"ledger-workspace-context-error/v1","status":"blocked","error_co
   # success, for this store and without an error of its own. A typed refusal
   # that reports a failed preparation stays typed.
   elsewhere=$("$jaq_bin" -r '.store_id' "$fresh/context.json")
+  apart=$("$jaq_bin" -r '.store_root' "$fresh/context.json")
   for outcome in covered prepared empty; do
     "$jaq_bin" --arg outcome "$outcome" '.preparation += {outcome: $outcome}' \
       "$fresh/checked.json" >"$fresh/reply"
@@ -737,8 +738,8 @@ echo '{"schema":"ledger-workspace-context-error/v1","status":"blocked","error_co
   done
   for report in '{outcome: "reconciliation-required"}' \
     '{outcome: "committed-with-later-failure"}' \
-    '{error_code: "PreparationBindingConflict"}' '{store_id: $id}'; do
-    "$jaq_bin" --arg id "$elsewhere" ".preparation += $report" \
+    '{error_code: "PreparationBindingConflict"}' '{store_id: $id}' '{store_root: $root}'; do
+    "$jaq_bin" --arg id "$elsewhere" --arg root "$apart" ".preparation += $report" \
       "$fresh/checked.json" >"$fresh/reply"
     unconfirmed --reconcile-owner
   done
@@ -746,6 +747,37 @@ echo '{"schema":"ledger-workspace-context-error/v1","status":"blocked","error_co
     .preparation = {outcome: "reconciliation-required"}' \
     "$fresh/quiescence.json" >"$fresh/reply"
   (reply_status=3; replied 69 --reconcile-owner)
+
+  # A preparation can locate its store as well. Each root or ID that it
+  # supplies must agree with the request, the reply and the catalog on either
+  # outcome. Let each of those hold the only other binding in turn, then the
+  # catalog with half a top-level pair, and vary one nested fact alone. A
+  # typed refusal that reports a partial effect stays typed when the supplied
+  # facts agree, whichever of them it leaves out.
+  "$jaq_bin" '.error_code = "PreparationRequiresAttention" |
+    .preparation = {outcome: "committed-with-later-failure"}' \
+    "$fresh/quiescence.json" >"$fresh/attention.json"
+  for binding in request reply lookup partial; do
+    (
+      reply_status=3 step_catalog=unregistered top='{}'
+      case "$binding" in
+        request) ;;
+        reply) fresh_root= fresh_id= top='{store_root: $root, store_id: $id}' ;;
+        lookup) fresh_root= fresh_id= step_catalog=control ;;
+        partial) fresh_root= fresh_id= step_catalog=control top='{store_id: $id}' ;;
+      esac
+      for nested in '{store_root: $root, store_id: $id}' '{store_root: $root}' '{store_id: $id}' \
+        '{store_root: $apart}' '{store_id: $elsewhere}'; do
+        "$jaq_bin" --arg root "$control_root" --arg id "$control_id" \
+          --arg apart "$apart" --arg elsewhere "$elsewhere" \
+          ". + $top | .preparation += $nested" "$fresh/attention.json" >"$fresh/reply"
+        case "$nested" in
+          *apart*|*elsewhere*) unconfirmed --ensure-owner ;;
+          *) replied 69 --ensure-owner ;;
+        esac
+      done
+    )
+  done
 
   # Direct selection admits neither workspace provenance nor source coverage.
   # Archive repair selects by ID even with a workspace in the environment.

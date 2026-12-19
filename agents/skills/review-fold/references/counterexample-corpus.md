@@ -374,16 +374,26 @@ if not isinstance(owner, dict) or not matches_workspace(owner) or names_other_ow
 target, identity = owner.get("store_root"), owner.get("store_id")
 selector = ["--store-root", target, "--store-id", identity]
 coverage = owner.get("source_coverage")
-if ((root and target is not None and target != root)
-        or (store and identity is not None and identity != store)
-        or (coverage == "checked" and not workspace)
+
+# A reply can locate its store at top level and in its preparation. Each
+# value supplied must agree with the request and with the other copy on
+# either outcome. A value left out is no conflict.
+located = {}
+for key, requested in (("store_root", root), ("store_id", store)):
+    copies = [part[key] for part in (owner, owner.get("preparation"))
+              if isinstance(part, dict) and part.get(key) is not None]
+    if any(copy != (requested or copies[0]) for copy in copies):
+        stop(70, unknown)
+    if copies:
+        located[key] = copies[0]
+if ((coverage == "checked" and not workspace)
         or owner.get("native_args") not in (None, [], selector)):
     stop(70, unknown)
 
 # A refusal can precede registration. Compare the facts it supplies when
 # the catalog has a binding. Success always needs a published selection.
-facts = ("store_root", "store_id", "repository_id", "git_common_dir")
-reported = {key: owner[key] for key in facts if owner.get(key) is not None}
+facts = ("repository_id", "git_common_dir")
+reported = {**located, **{key: owner[key] for key in facts if owner.get(key) is not None}}
 selected = None
 if not maintenance.returncode or reported:
     try:
@@ -427,12 +437,11 @@ cases = (
     not workspace and action != "--reconcile-owner" and coverage == "not_checked",
 )
 
-# A reported preparation must be one that Ledger accepts for this store.
+# A reported preparation must show an outcome that Ledger accepts on success.
+# Its store was compared above.
 def accepted(report):
     return report is None or (isinstance(report, dict)
-        and report.get("outcome") in (None, "covered", "prepared", "empty")
-        and report.get("store_root") in (None, target)
-        and report.get("store_id") in (None, identity))
+        and report.get("outcome") in (None, "covered", "prepared", "empty"))
 
 reports = (owner, owner.get("preparation"), owner.get("source_failure"))
 if (owner.get("schema") != selected["schema"]
@@ -480,7 +489,8 @@ The following statuses accompanied by `no capture started` apply before capture.
 - 75 indicates contention, changed inputs or stale evidence. Start again from
   the owner read and judge against a fresh projection before appending.
 - 69 preserves the reported blocker for this operation alone. A refusal may
-  omit identity details or precede registration. Follow owner access for that
+  omit identity details or precede registration. Any store it names agrees
+  with the request and any catalog binding. Follow owner access for that
   condition and retain any partial or uncertain effects.
 - 70 leaves maintenance unconfirmed. A missing, malformed or conflicting reply
   cannot authorize a retry. Neither can an unconfirmed publication, a success
@@ -512,9 +522,18 @@ no error. A typed refusal retains its error details and status 69.
 
 An explicitly unhealthy owner confirms nothing. A reply can omit `preparation`
 and any of its fields. A reported one must show an outcome that Ledger accepts
-on success, namely `covered`, `prepared` or `empty`, with no error and no
-other store. Any reported workspace and Git common directory must agree with
-the selection, even when a new Git family uses the same checkout path and store.
+on success, namely `covered`, `prepared` or `empty`, with no error. Any
+reported workspace and Git common directory must agree with the selection,
+even when a new Git family uses the same checkout path and store.
+
+A reply can locate its store at top level and again in
+`preparation.store_root` and `preparation.store_id`. On either outcome each
+value supplied must agree with the request, with the other copy and with any
+binding the catalog holds. A contradiction returns 70 with the exact reply,
+because a blocker attributed to another store establishes nothing for this
+operation. An omitted value is no conflict. A typed refusal that agrees keeps
+status 69 even when it precedes registration or reports a failed or partial
+preparation.
 
 A reply can name its owner in `preparation.owner`,
 `owner_health.definition_id` or `source_failure.owner`. Each one present must
