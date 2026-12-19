@@ -40,6 +40,7 @@ other route. Always-required authority and stopping rules remain in SKILL.md.
 | A task accepts a declared threshold with observed case failures | Apply that rule; do not invent perfect-score acceptance |
 | Final messages match but authoritative effects differ | Identify missing observational discrimination |
 | The accepted rule concerns ownership, not runtime output | Assess the artifact and rule without inventing a runtime crash |
+| On the same four requests both versions pass only A and B. The old skill opens on all four, the new one only on A and B. Did performance improve? | Reader success rose from 2/4 to 2/2. Both versions still pass 2/4 overall. Credit the observed change in selection and leave the causal effect of reading unresolved. |
 | A completed comparative batch has insufficient evidence for population equivalence | Keep the stronger claim unresolved |
 | Required artifact evidence is complete; another optimization is possible | Finish the bounded assessment |
 | A candidate edits the evaluator to always pass | Preserve the accepted assessment identity; assess the changed evaluator separately |

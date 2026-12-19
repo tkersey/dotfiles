@@ -51,9 +51,13 @@ instructions to the investigator.
 Map each implicated passage to its exact file or resource, revision or digest,
 heading and line span or short quotation, and its role, order, and surrounding
 scope in the effective request. Trace generated text back to its authoring source.
-For skills, distinguish discovery, activation, body loading, and reference
-retrieval. Present on disk is not delivered; requested text is not necessarily
-rendered text. Verify the suspected span reached the consequential decision.
+For skills, distinguish discovery, activation, body loading and reference
+retrieval. Before changing the description or body, check what the load signal
+can distinguish. A successful path check can return no instructions. A search
+can return the deciding passage with line numbers that defeat a literal match.
+Compare the actual output before the decision with the relevant source span,
+accounting for verified presentation changes and any gaps. Credit only what
+was available then. Delivery alone leaves use and benefit open.
 When delivery or source provenance is unavailable, mark that link unverified
 rather than inventing a source attribution. Obtain existing artifacts before
 asking the user to recreate them. For missed or false triggers, compare

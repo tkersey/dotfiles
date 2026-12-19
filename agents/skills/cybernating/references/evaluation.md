@@ -75,6 +75,17 @@ the skill and failures after correct selection. Measure the whole task when
 claiming utility. Keep repeated choices by one agent distinct from independent
 assignments.
 
+Compare outcomes under the assigned versions across the same requests.
+Filtering to runs that opened the skill can select different attempts even
+within one task and model. An unopened body can still have a visible description.
+If the distinction matters, vary the description with the body fixed or compare
+bodies under common delivery. Keep forced access separate from ordinary use.
+
+When a skill author gets both user requests and execution traces, which
+information changed the result? If the answer affects what to collect, give
+the comparator the same requests and vary access to the traces. Hold other
+feedback and revision opportunities fixed. Otherwise credit the bundle.
+
 ### Investigating the investigator
 
 When the investigation method itself is the target, compare complete
@@ -140,10 +151,13 @@ do not silently change the accepted contract.
 Give the evaluator revision its own identity. Compare its judgments against
 unchanged task evidence with independently supported outcomes where available;
 check the implicated false acceptances, false rejections, and protected controls.
-A higher score, calibration agreement, or another judge's agreement alone does
-not establish improvement. Apply development and confirmation exposure rules to
-evaluator authoring too; a case used to repair the method is development evidence
-for its successor. Unsupported distinctions remain unresolved.
+Could a weaker rule pass every case? If so, look for a case where that rule
+and the intended behavior disagree. Preserve a valid counterpart that the
+stronger check might reject. A higher score, agreement on calibration cases or agreement
+with another judge alone cannot establish improvement. Apply development
+and confirmation exposure rules to evaluator authoring too. A case used to
+repair the method is development evidence for its successor. Unsupported
+distinctions remain unresolved.
 
 Follow the corrected judgment to each decision it affected. Preserve original
 observations and judgments under their old identities.
