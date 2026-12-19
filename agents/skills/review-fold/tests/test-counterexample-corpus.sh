@@ -930,6 +930,60 @@ echo '{"schema":"ledger-workspace-context-error/v1","status":"blocked","error_co
     unconfirmed capture "$fresh/recovery.json" "$fresh/imported.json" "$review"
   )
 
+  # Each fact that the step reads is optional and has one type. Omitted,
+  # null or supplied with that type, it leaves a genuine reconciliation
+  # confirmed and a refusal for an unregistered checkout typed. A value of
+  # another type is no evidence, whether it tests false or true. Vary one
+  # fact alone on both replies. Each then stops before any catalog read.
+  untyped() { unconfirmed "$@"; test ! -e "$settlement.queries"; }
+  vary() {
+    for base in checked quiescence; do
+      "$jaq_bin" --arg own "$own" --arg root "$control_root" --arg id "$control_id" \
+        --arg dir "$fresh/unbound" "$1" "$fresh/$base.json" >"$fresh/reply"
+      case "$base" in
+        checked) (step_workspace=$fresh/other; $2 --reconcile-owner) ;;
+        *) (reply_status=3 fresh_root= fresh_id= step_workspace=$fresh/unbound; $3 --ensure-owner) ;;
+      esac
+    done
+  }
+  absent='{preparation: {owner: null, error_code: null, outcome: null, store_root: null,
+    store_id: null}, owner_health: {definition_id: null, definition_digest: null,
+    healthy: null, slots: null}, source_failure: {owner: null, error_code: null}}'
+  agreed='{store_root: $root, store_id: $id, native_args: ["--store-root", $root, "--store-id", $id],
+    repository_id: ("ledger-repository:" + $id), workspace_root: (.workspace_root // $dir),
+    git_common_dir: (.git_common_dir // ($dir + "/.git")),
+    source_coverage: (.source_coverage // "not_checked"), cataloged: (.cataloged // false),
+    authority_granted: false,
+    preparation: {owner: $own, outcome: "covered", store_root: $root, store_id: $id},
+    owner_health: {definition_id: $own, healthy: true, slots: [{name: "events"}]},
+    source_failure: {owner: $own}}'
+  for change in . ". + $absent" ". + $agreed"; do vary "$change" 'replied 0' 'replied 69'; done
+  for change in '. + {schema: w}' '. + {status: w}' '. + {error_code: w}' \
+    '. + {source_coverage: w}' '. + {cataloged: w}' '. + {authority_granted: w}' \
+    '. + {workspace_root: w}' '. + {git_common_dir: w}' '. + {store_root: w}' \
+    '. + {store_id: w}' '. + {native_args: w}' '. + {repository_id: w}' \
+    '.preparation += {owner: w}' '.preparation += {error_code: w}' \
+    '.preparation += {outcome: w}' '.preparation += {store_root: w}' \
+    '.preparation += {store_id: w}' '.owner_health += {definition_id: w}' \
+    '.owner_health += {definition_digest: w}' '.owner_health += {healthy: w}' \
+    '.owner_health += {slots: w}' '.owner_health += {slots: [{name: w}]}' \
+    '.owner_health += {slots: [{logical_ref: w}]}' '.owner_health += {slots: [{revision: w}]}' \
+    '.source_failure += {owner: w}' '.source_failure += {error_code: w}'; do
+    for wrong in 0 '[false]'; do vary "def w: $wrong; $change" untyped untyped; done
+  done
+  # An absolute root needs no ID on refusal. An array is no ID, empty or not.
+  vary '. + {store_root: $root, store_id: null}' unconfirmed 'replied 69'
+  for wrong in '[]' '["x"]'; do
+    vary ". + {store_root: \$root, store_id: $wrong}" untyped untyped
+  done
+  # A direct capture reads the same facts. A populated store and a current
+  # judgment cannot stand in for a typed health, status or error.
+  for change in '.owner_health += {healthy: [false]}' '.owner_health += {healthy: 0}' \
+    '. + {status: ["blocked"]}' '. + {error_code: 0}'; do
+    "$jaq_bin" "$change" "$fresh/direct.json" >"$fresh/reply"
+    untyped capture "$fresh/recovery.json" "$fresh/imported.json" "$review"
+  done
+
   # With nullable provenance the catalog still distinguishes the two targets.
   cp "$fresh/direct.json" "$fresh/reply"
   replied 0 --ensure-owner

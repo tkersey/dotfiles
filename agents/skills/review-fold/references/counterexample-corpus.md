@@ -374,40 +374,70 @@ def matches_workspace(reply):
     except (OSError, ValueError):
         return False
 
-if not isinstance(owner, dict) or not matches_workspace(owner):
+# Evidence can be omitted or null. A supplied fact needs its type before a
+# comparison, negative test, truth test or fallback reads it. Check here,
+# once, each fact that this step consumes. Other members are ignored.
+def text(value):
+    return isinstance(value, str)
+
+def flag(value):
+    return isinstance(value, bool)
+
+def ident(value):
+    return text(value) and value.strip() != "" and "\0" not in value
+
+def place(value):
+    return ident(value) and os.path.isabs(value)
+
+def supplied(**shape):
+    return lambda value: isinstance(value, dict) and all(
+        value.get(key) is None or holds(value[key]) for key, holds in shape.items())
+
+def each(check):
+    return lambda value: isinstance(value, list) and all(map(check, value))
+
+# A nonempty argument list gives the full native selector. The context scope
+# is ledger-repository:<store_id>.
+def native_selector(value):
+    return value == [] or (isinstance(value, list) and len(value) == 4
+        and value[::2] == ["--store-root", "--store-id"]
+        and place(value[1]) and ident(value[3]))
+
+qualifier = "ledger-repository:"
+def qualified(value):
+    return text(value) and value.startswith(qualifier) and ident(value[len(qualifier):])
+
+well_typed = supplied(
+    schema=text, status=text, error_code=text, source_coverage=text,
+    cataloged=flag, authority_granted=flag, workspace_root=text, git_common_dir=text,
+    store_root=place, store_id=ident, native_args=native_selector, repository_id=qualified,
+    preparation=supplied(owner=text, error_code=text, outcome=text,
+                         store_root=place, store_id=ident),
+    owner_health=supplied(definition_id=text, definition_digest=text, healthy=flag,
+                          slots=each(supplied(name=text, logical_ref=text, revision=text))),
+    source_failure=supplied(owner=text, error_code=text))
+
+if not well_typed(owner) or not matches_workspace(owner):
     stop(70, unknown)
-for part, key in (("preparation", "owner"), ("owner_health", "definition_id"),
-                  ("source_failure", "owner")):
-    report = owner.get(part)
-    if report is not None and (not isinstance(report, dict)
-            or report.get(key) not in (None, "review-fold/counterexample-corpus")):
+preparation, health, source = (owner.get(part) or {}
+                               for part in ("preparation", "owner_health", "source_failure"))
+for report, key in ((preparation, "owner"), (health, "definition_id"), (source, "owner")):
+    if report.get(key) not in (None, "review-fold/counterexample-corpus"):
         stop(70, unknown)
 target, identity = owner.get("store_root"), owner.get("store_id")
 selector = ["--store-root", target, "--store-id", identity]
-coverage = owner.get("source_coverage")
+coverage, scope = owner.get("source_coverage"), owner.get("repository_id")
 
 # A refusal can omit either top-level field even when it supplies a full
-# native selector. Compare every supplied fact before routing either result.
+# native selector. A reported scope supplies its ID for comparison alone and
+# never selects a store. Compare every supplied fact before routing either result.
 native = owner.get("native_args")
-arguments = {}
-if native not in (None, []):
-    if (not isinstance(native, list) or len(native) != 4
-            or native[::2] != ["--store-root", "--store-id"]
-            or not all(isinstance(s, str) and s.strip() and "\0" not in s for s in native[1::2])
-            or not os.path.isabs(native[1])):
-        stop(70, unknown)
-    arguments = {"store_root": native[1], "store_id": native[3]}
-# The context scope is ledger-repository:<store_id>. A reported scope
-# supplies that ID for comparison alone and never selects a store.
-scope, qualifier = owner.get("repository_id"), "ledger-repository:"
-if scope is not None and not (isinstance(scope, str) and scope.startswith(qualifier)
-                              and scope[len(qualifier):].strip()):
-    stop(70, unknown)
+arguments = {"store_root": native[1], "store_id": native[3]} if native else {}
 scoped = {"store_id": scope[len(qualifier):]} if scope else {}
 located = {}
 for key, requested in (("store_root", root), ("store_id", store)):
-    copies = [part[key] for part in (owner, owner.get("preparation"), arguments, scoped)
-              if isinstance(part, dict) and part.get(key) is not None]
+    copies = [part[key] for part in (owner, preparation, arguments, scoped)
+              if part.get(key) is not None]
     if any(copy != (requested or copies[0]) for copy in copies):
         stop(70, unknown)
     if copies:
@@ -453,16 +483,13 @@ if maintenance.returncode and workspace and selected is None:
     if "git_common_dir" in reported:
         check_checkout_family(reported.pop("git_common_dir"))
     if known_id and ("store_root" in reported or "repository_id" in reported):
-        if not isinstance(known_id, str):
-            stop(70, unknown)
         selected = lookup("--store-id", known_id)
 if selected is not None and any(selected.get(key) != value for key, value in reported.items()):
     stop(70, unknown)
 
 if maintenance.returncode:
     if (maintenance.returncode > 0 and owner.get("schema") == "ledger-workspace-context-error/v1"
-            and owner.get("status") == "blocked" and isinstance(owner.get("error_code"), str)
-            and owner["error_code"].strip()):
+            and owner.get("status") == "blocked" and (owner.get("error_code") or "").strip()):
         # Before publication neither lookup resolves, yet the catalog can
         # retain the registration. List stores only to compare a reported
         # root with every entry for that exact ID. Anything missing leaves
@@ -478,16 +505,15 @@ if maintenance.returncode:
         stop(69, "Ledger reported " + owner["error_code"] + ". See " + settlement)
     stop(70, unknown)
 
+# Typed arguments equal the selector only when the reply supplies both
+# top-level fields.
 if (selected is None or selected.get("schema") != "ledger-workspace-context/v1"
         or selected.get("cataloged") is False or owner.get("cataloged") is not True
-        or not isinstance(target, str) or not os.path.isabs(target)
-        or not isinstance(identity, str) or not identity or not owner.get("repository_id")
-        or native != selector or selected.get("native_args") != selector):
+        or scope is None or native != selector or selected.get("native_args") != selector):
     stop(70, unknown)
 
 # Identity alone cannot show that Ledger completed the preparation. Success
 # needs one native case for the effective selection.
-health = owner.get("owner_health") or {}
 healthy = health.get("healthy")
 cases = (
     # Checked coverage describes the selected source family. A plain
@@ -500,10 +526,8 @@ cases = (
     not workspace and action != "--reconcile-owner" and coverage == "not_checked",
 )
 
-preparation = owner.get("preparation") or {}
-reports = (owner, preparation, owner.get("source_failure") or {})
 if (owner.get("schema") != selected["schema"]
-        or any(report.get("error_code") for report in reports)
+        or any(report.get("error_code") for report in (owner, preparation, source))
         or owner.get("authority_granted") is not False or owner.get("status") == "blocked"
         or healthy is False or not any(cases)
         or preparation.get("outcome") not in (None, "covered", "prepared", "empty")):
@@ -546,8 +570,7 @@ if failure:
     stop(66, "maintenance succeeded. " + str(failure))
 
 def agrees(report, **facts):
-    return isinstance(report, dict) and all(
-        report.get(key) in (None, value) for key, value in facts.items())
+    return all(report.get(key) in (None, value) for key, value in facts.items())
 
 try:
     reviewed = json.loads(seen)
@@ -559,10 +582,8 @@ try:
     spec, slot = fresh["definition"], fresh["store"]
     if not agrees(health, definition_id=spec.get("id"), definition_digest=spec.get("digest")):
         stop(70, unknown)
-    slots = health.get("slots")
-    if slots is not None and (not isinstance(slots, list) or not all(
-            agrees(entry, name="events", logical_ref=slot.get("logical_ref"),
-                   revision=slot.get("revision")) for entry in slots)):
+    if not all(agrees(entry, name="events", logical_ref=slot.get("logical_ref"),
+                      revision=slot.get("revision")) for entry in health.get("slots") or []):
         stop(70, unknown)
     if any(fresh[key] != reviewed.get(key) for key in fields):
         stop(75, "custody or definition changed since the judged basis")
@@ -627,9 +648,20 @@ If Ledger exits successfully but reports a nonempty `error_code`,
 `preparation.error_code` or `source_failure.error_code`, keep the exact reply
 and return 70 before capture. A matching `source_failure.owner` alone reports
 no error. A typed refusal retains its error details and status 69. Require
-valid JSON with unique member names throughout the reply. Each of
-`source_failure`, `owner_health` and `preparation` may be absent, null or
-an object. Malformed evidence leaves either result unconfirmed at 70.
+valid JSON with unique member names throughout the reply. Malformed evidence
+leaves either result unconfirmed at 70.
+
+Every fact that the helper reads is optional evidence. It can be absent or
+null. A supplied fact needs its type before any comparison, negative test or
+fallback reads it. One check after decoding covers exactly those facts.
+`source_failure`, `owner_health` and `preparation` are objects. `cataloged`,
+`authority_granted` and `owner_health.healthy` are JSON booleans. A store ID
+is a nonblank string without NUL, wherever the reply supplies one, and a
+store root is such a string naming an absolute path. `native_args` is an
+empty list or the full selector. `owner_health.slots` is a list of objects.
+Every other fact read is a string. Members that the helper does not read are
+ignored. A value of another type is malformed evidence, whether it would
+test false or true.
 
 An explicitly unhealthy owner confirms nothing. A reply can omit `preparation`
 and any of its fields. A reported one must show an outcome that Ledger accepts
