@@ -2,7 +2,8 @@
 set -eu
 
 skill_root=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)
-ledger_bin=${LEDGER_BIN:-ledger}
+ledger_bin=$(command -v "${LEDGER_BIN:-ledger}")
+case "$ledger_bin" in /*) ;; *) ledger_bin=$PWD/$ledger_bin ;; esac
 jaq_bin=${JAQ_BIN:-jaq}
 definition="$skill_root/definitions/ledger/counterexample-corpus.json"
 manifest="$skill_root/migration.json"
@@ -308,18 +309,26 @@ done
 # exact case and the other a range, so native identity cannot merge them. Run
 # the documented locked append on a fresh store. It must admit the first,
 # refuse the stale second and admit distinct work judged on the fresh basis.
-sed -n '/^uv run --no-project python -I - /,/^PY$/p' \
-  "$skill_root/references/counterexample-corpus.md" >"$tmp/append.sh"
-test -s "$tmp/append.sh"
 fresh="$tmp/fresh"
 mkdir -p "$fresh/repo"
+sed -n '/^uv run --no-project python -I - /,/^PY$/p' \
+  "$skill_root/references/counterexample-corpus.md" >"$fresh/step.sh"
+test -s "$fresh/step.sh"
 git -C "$fresh/repo" init -q
 git -C "$fresh/repo" -c user.name=Fixture -c user.email=fixture@example.invalid \
   -c commit.gpgsign=false -c tag.gpgsign=false -c core.hooksPath=/dev/null \
   commit --allow-empty -qm fixture
-"$ledger_bin" context --catalog-root "$fresh/custody" --workspace "$fresh/repo" \
-  --ensure-owner --definition "$definition" --owner-manifest "$manifest" \
-  >"$fresh/context.json"
+
+# Bind the harness selection before uv runs. An ambient override must lose.
+step_ledger=$ledger_bin
+step() {
+  ledger_path=$step_ledger LEDGER_BIN=$fresh/unselected fixture_ledger=$ledger_bin \
+    ledger_home=$fresh/custody workspace=$fresh/repo store_root=$fresh_root store_id=$fresh_id \
+    counterexample_definition=$definition counterexample_manifest=$manifest \
+    settlement=$settlement sh "$fresh/step.sh" "$@"
+}
+fresh_root= fresh_id= settlement=$fresh/context.json
+step --ensure-owner
 fresh_root=$("$jaq_bin" -r '.store_root' "$fresh/context.json")
 fresh_id=$("$jaq_bin" -r '.store_id' "$fresh/context.json")
 snapshot() {
@@ -330,12 +339,9 @@ judge() {
   lookup "$1" "$2" | "$jaq_bin" -e '.existing_ids == []' >/dev/null &&
     cat "$1" "$2" | shasum -a 256 | cut -c 1-64
 }
-step_ledger=$ledger_bin
 append() {
-  ledger_home=$fresh/custody workspace=$fresh/repo store_root=$fresh_root store_id=$fresh_id \
-    counterexample_definition=$definition counterexample_manifest=$manifest \
-    submission=$1 custody_basis=$2 judged=$3 settlement=$fresh/settled.json \
-    LEDGER_BIN=$step_ledger sh "$tmp/append.sh"
+  settlement=$(mktemp "$fresh/settled.XXXXXX")
+  step capture "$@"
 }
 refused() {
   expected=$1
@@ -349,8 +355,67 @@ snapshot "$fresh/empty.json"
 ' "$valid" >"$fresh/alias.json"
 first=$(judge "$valid" "$fresh/empty.json")
 second=$(judge "$fresh/alias.json" "$fresh/empty.json")
+
+# The other clone can import the alias. Its first read predates attachment,
+# its second selects the very root where the first session will append.
+git clone -q "$fresh/repo" "$fresh/other"
+"$ledger_bin" context --catalog-root "$fresh/control" --workspace "$fresh/other" \
+  --initialize >"$fresh/control.json"
+"$ledger_bin" transact --definition "$definition" --operation capture --repo "$fresh/other" \
+  --input "submission=$fresh/alias.json" --format json >"$fresh/local.json"
+for selection in unregistered attached; do
+  if [ "$selection" = attached ]; then
+    "$ledger_bin" context --catalog-root "$fresh/custody" --workspace "$fresh/other" \
+      --store-id "$fresh_id" --attach-workspace >"$fresh/attached.json"
+  fi
+  if "$ledger_bin" context --catalog-root "$fresh/custody" --workspace "$fresh/other" \
+      --read-only --definition "$definition" --owner-manifest "$manifest" \
+      >"$fresh/read.json"; then
+    exit 1
+  else
+    test "$?" -eq 3
+  fi
+  "$jaq_bin" -e '.error_code == "OwnerPreparationRequired"' "$fresh/read.json" >/dev/null
+done
+"$jaq_bin" -e --arg id "$fresh_id" --arg root "$fresh_root" '
+  .store_id == $id and .store_root == $root
+' "$fresh/read.json" >/dev/null
+
+# Interpose after the actual fresh project and before native transact. Both
+# pending reads must stop before maintenance. The same source must import
+# concurrently into a different initialized root.
+cat >"$fresh/interleave" <<'EOF'
+#!/bin/sh
+set -eu
+if [ "$1" = transact ]; then
+  base=${ledger_home%/custody}
+  ledger_path=$fixture_ledger workspace=$base/other settlement=$base/import.json
+  for selection in attached unregistered; do
+    if [ "$selection" = unregistered ]; then store_root= store_id=; fi
+    if sh "$base/step.sh" --ensure-owner 2>/dev/null; then
+      exit 1
+    else
+      test "$?" -eq 75
+    fi
+    test ! -e "$settlement"
+  done
+  ledger_home=$base/control store_root=$control_root store_id=$control_id
+  sh "$base/step.sh" --ensure-owner
+fi
+exec "$fixture_ledger" "$@"
+EOF
+chmod +x "$fresh/interleave"
+control_root=$("$jaq_bin" -r '.store_root' "$fresh/control.json")
+control_id=$("$jaq_bin" -r '.store_id' "$fresh/control.json")
+export control_root control_id
+step_ledger=$fresh/interleave
 append "$valid" "$fresh/empty.json" "$first" >"$fresh/first.json"
+step_ledger=$ledger_bin
 "$jaq_bin" -e '.effects[0].result == "appended"' "$fresh/first.json" >/dev/null
+"$ledger_bin" project --definition "$definition" --projection custody-basis \
+  --store-root "$control_root" --store-id "$control_id" --format json >"$fresh/imported.json"
+lookup "$fresh/alias.json" "$fresh/imported.json" |
+  "$jaq_bin" -e '.existing_ids | length == 1' >/dev/null
 
 # Return that capture to its prepared journal, as if it was interrupted just
 # before publication. The stale second must be refused without a second row.
@@ -371,7 +436,7 @@ PY
 refused 75 "$fresh/alias.json" "$fresh/empty.json" "$second"
 "$jaq_bin" -e --arg id "$fresh_id" --arg root "$fresh_root" '
   .store_id == $id and .store_root == $root
-' "$fresh/settled.json" >/dev/null
+' "$settlement" >/dev/null
 snapshot "$fresh/one.json"
 "$jaq_bin" -e '.data | length == 1' "$fresh/one.json" >/dev/null
 lookup "$valid" "$fresh/one.json" |
@@ -380,20 +445,46 @@ lookup "$valid" "$fresh/one.json" |
 # stand in for the one that was judged.
 refused 75 "$fresh/alias.json" "$fresh/empty.json" "$second"
 refused 75 "$fresh/alias.json" "$fresh/one.json" "$second"
-third=$(judge "$tmp/next-witness.json" "$fresh/one.json")
-# A typed settlement failure blocks a valid append and stays apart from the
-# capture output. The same decision appends once settlement succeeds.
+"$jaq_bin" '
+  .record.witness_subject.input_state_or_trace =
+    "replay a pending completion after restart without an admission token" |
+  .record.observed_fact = "Recovery admitted the completion without the required token." |
+  .record.detection_boundary = "test:recovery-property" |
+  .record.independence_basis = "Restart and replay enter through the recovery path." |
+  .record.source_refs[0].summary = "Recovery property case 3 at the witnessed head."
+' "$tmp/next-witness.json" >"$fresh/recovery.json"
+third=$(judge "$fresh/recovery.json" "$fresh/one.json")
+
+# Only a typed context failure gets 69. Even a successful context from the
+# other store cannot confirm settlement here. Preserve the exact reply.
 cat >"$fresh/blocked" <<'EOF'
 #!/bin/sh
-echo '{"error_code":"TransactionCorrupt"}'
-exit 3
+test "$1" = context || exit 1
+cat "${ledger_home%/custody}/reply"
+exit "$reply_status"
 EOF
 chmod +x "$fresh/blocked"
 step_ledger=$fresh/blocked
-refused 69 "$tmp/next-witness.json" "$fresh/one.json" "$third"
-"$jaq_bin" -e '.error_code == "TransactionCorrupt"' "$fresh/settled.json" >/dev/null
+export reply_status=3
+echo '{"schema":"ledger-workspace-context-error/v1","status":"blocked","error_code":"TransactionCorrupt"}' >"$fresh/reply"
+refused 69 "$fresh/recovery.json" "$fresh/one.json" "$third"
+cmp "$fresh/reply" "$settlement"
+for reply in untyped missing malformed mismatched; do
+  case "$reply" in
+    untyped) echo '{"error_code":"TransactionCorrupt"}' >"$fresh/reply" ;;
+    missing) : >"$fresh/reply" ;;
+    malformed) reply_status=0; echo '{' >"$fresh/reply" ;;
+    mismatched) cp "$fresh/import.json" "$fresh/reply" ;;
+  esac
+  refused 70 "$fresh/recovery.json" "$fresh/one.json" "$third"
+  cmp "$fresh/reply" "$settlement"
+done
 step_ledger=$ledger_bin
-append "$tmp/next-witness.json" "$fresh/one.json" "$third" >"$fresh/distinct.json"
+settlement=$fresh/resolved.json
+step --ensure-owner
+snapshot "$fresh/resolved-basis.json"
+third=$(judge "$fresh/recovery.json" "$fresh/resolved-basis.json")
+append "$fresh/recovery.json" "$fresh/resolved-basis.json" "$third" >"$fresh/distinct.json"
 "$jaq_bin" -e '.effects[0].result == "appended"' "$fresh/distinct.json" >/dev/null
 snapshot "$fresh/two.json"
 "$jaq_bin" -e '.data | length == 2' "$fresh/two.json" >/dev/null

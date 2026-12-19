@@ -66,7 +66,9 @@ logical slot in Ledger personal custody
 ```
 
 Before the first Ledger command in the enclosing workflow, load `$ledger` and
-complete `$ledger ensure` with `--min-version 1.8.0` once.
+complete `$ledger ensure` with `--min-version 1.8.0` once. Bind `ledger_path`
+to the absolute executable from the ready result's `path`. Use it throughout
+and repeat bootstrap if the executable or environment changes.
 
 Resolve the personal context through Ledger's canonical-custody guidance and use
 its `native_args` for every corpus operation. Preserve existing repository IDs
@@ -82,7 +84,7 @@ counterexample_owner="$(realpath "${review_fold_skill_root:?Bind review_fold_ski
 counterexample_definition="$counterexample_owner/definitions/ledger/counterexample-corpus.json"
 counterexample_manifest="$counterexample_owner/migration.json"
 
-ledger context --catalog-root "$ledger_home" --workspace "<workspace-root>" \
+"$ledger_path" context --catalog-root "$ledger_home" --workspace "<workspace-root>" \
   --read-only --definition "$counterexample_definition" \
   --owner-manifest "$counterexample_manifest"
 ```
@@ -90,14 +92,33 @@ ledger context --catalog-root "$ledger_home" --workspace "<workspace-root>" \
 Use the known `--store-id` instead when no workspace is selected. The
 returned `native_args` select present, healthy custody without legacy-source
 discovery. Ledger's [owner access](../../ledger/references/canonical-custody.md#owner-access)
-owns the route for every other returned condition. Where maintenance is allowed
-that includes `--ensure-owner` with the same selection for preparation, native
-recovery and writer waiting, and exact archive restoration for a bound store
-without its slot. Perform only the route it prescribes for the returned
-condition and retain its result. Explicit no-maintenance constraints prevent
-those effects. Analysis or a false capture flag alone does not. A condition it
-leaves blocked stays a blocker while it holds, never permission to use a local
-store, invent empty history, or guess another selector.
+owns the route for every other returned condition. Perform only the prescribed
+maintenance and retain its result. Explicit no-maintenance constraints prevent
+those effects. Analysis or a false capture flag alone does not. Preserve other
+blockers while they hold. Never switch to a local store, invent empty history
+or guess another selector.
+
+Run every Review Fold operation that can publish history through
+[review_fold_custody](#coordinated-custody), including preparation for a read.
+Keep the same catalog, definition, manifest and selected `workspace` (empty
+for ID access). Set `store_root` and `store_id` from the verified selector
+even when the slot is absent. Leave unavailable fields empty on first
+preparation. Keep any selected ID. Give each invocation a fresh `settlement`
+path for the native context result.
+
+- Use `review_fold_custody --ensure-owner` for `OwnerPreparationRequired`,
+  `TransactionRecoveryRequired`, `EventStoreBusy` or `LockBusy`.
+  On success project directly with the returned `native_args`,
+  even if another owner read would still report an absent slot. If Ledger
+  requires the associated workspace, retain the ID and use that workspace.
+- For `StoreBindingWithoutSlot` follow Ledger's registration rules and use
+  `review_fold_custody --repair-archive` by verified ID. Only
+  `ArchiveRepairRequiresArchiveEvidence` with a selected workspace permits the
+  live-source fallback through `review_fold_custody --ensure-owner` with that
+  workspace and ID. Retry the owner read after restoration.
+- Use `review_fold_custody --reconcile-owner` with the verified ID and workspace
+  when a claim requires Ledger's stronger source coverage. Add
+  `--confirm-no-legacy-writers` only under Ledger's quiescence rules.
 
 ## Project before folding
 
@@ -108,7 +129,7 @@ context's stable `repository_id`. Read the whole corpus with `custody-basis`,
 which needs no scope:
 
 ```bash
-ledger project \
+"$ledger_path" project \
   --definition "$counterexample_definition" \
   --projection custody-basis \
   --store-root "<context.store_root>" --store-id "<context.store_id>" \
@@ -169,12 +190,12 @@ Counterexample admission established validity and current Goal relevance
 owner-issued evidence and original subject are exact
 ```
 
-Before the first semantic capture, run Ledger's `--ensure-owner` with the
-same selection, definition, and manifest. Healthy managed custody needs no
+Before judging the first append, run `review_fold_custody --ensure-owner`
+with the same selection, definition and manifest. Healthy managed custody needs no
 sibling scan. Its `source_coverage: not_checked` does not prove first occurrence,
 complete recurrence history, or legacy writer cutover. An admitted independent
-witness may still be captured under its original identity and authority; select
-Ledger's reconciliation route when the intended historical claim needs it.
+witness may still be captured under its original identity and authority. Use
+`review_fold_custody --reconcile-owner` when a historical claim needs it.
 Use the returned managed selector and retain the capture outcome separately.
 
 ### Resolve identity before append
@@ -194,7 +215,7 @@ on one stream to the [read-only lookup](../scripts/match-witness.jq). Keep
 once and never revise it afterwards.
 
 ```bash
-ledger validate --definition "$counterexample_definition" \
+"$ledger_path" validate --definition "$counterexample_definition" \
   --input "submission=$submission" --format json &&
   judged=$(cat "$submission" "$custody_basis" | shasum -a 256 | cut -c 1-64) &&
   cat "$submission" "$custody_basis" |
@@ -216,31 +237,33 @@ Older IDs depended on submitted object order, which stored rows need not
 retain. Never recompute those IDs. Direct `transact` alone cannot recognize
 old encodings or paraphrases.
 
-That comparison holds only at the projected revision. Another session can
-append before this one transacts. An interrupted capture can also stay
-invisible to projection until recovery completes it. Every Review Fold append
-therefore uses the step below, including a first capture and any retry. It
-takes an exclusive nonblocking lock on the managed store root that all
-checkouts of the selection share and requires the judged stream. Under that
-lock it settles custody first. It runs `--ensure-owner` with the same catalog
-root, verified store ID, definition and manifest, plus the selected workspace.
-Leave `workspace` empty when none is selected. It writes that result to
-`settlement`, apart from the capture output, and requires success on the
-judged store root and ID. Give each attempt its own `settlement` path. The
-step then requires a fresh `custody-basis` with the same definition, revision
-and rows. Only then does it give the judged submission bytes to the native
-capture, which inherits the lock until the transaction exits. Bind
-`store_root` and `store_id` from the selector that `--ensure-owner` returned.
+For every authorized append, including retries, bind `store_root` and
+`store_id` from the prepared selector. With a fresh `settlement` path run
+`review_fold_custody capture "$submission" "$custody_basis" "$judged"`.
+It settles interrupted writes with `--ensure-owner` and checks the full
+definition, revision and rows again before submitting the judged bytes.
+
+### Coordinated custody
+
+A read can import a matching history from another workspace between that
+comparison and capture. Use one lock interval for each publishing operation.
+Known stores take exclusive locks on their physical roots. First preparation
+can discover or create its root during the native call. To cover that interval
+even before the catalog exists, use the account's home directory as a shared
+lock for known roots and an exclusive lock for unresolved selection. This
+locks only the directory itself. Distinct known roots can proceed together.
+Native writers inherit the locks through exit. Never nest calls.
 
 ```bash
-uv run --no-project python -I - "$ledger_home" "${workspace-}" \
-  "$counterexample_definition" "$counterexample_manifest" "$store_root" "$store_id" \
-  "$submission" "$custody_basis" "$judged" "$settlement" <<'PY'
-import fcntl, hashlib, json, os, subprocess, sys
+review_fold_custody() {
+uv run --no-project python -I - "$ledger_path" "$PATH" "$ledger_home" "${workspace-}" \
+  "$counterexample_definition" "$counterexample_manifest" "${store_root-}" "${store_id-}" \
+  "$settlement" "$@" <<'PY'
+import fcntl, hashlib, json, os, pwd, subprocess, sys
 
-(home, workspace, definition, manifest, root, store,
- submission, basis, judged, settlement) = sys.argv[1:]
-ledger = os.environ.get("LEDGER_BIN") or "ledger"
+(ledger, path, home, workspace, definition, manifest, root, store,
+ settlement, action, *args) = sys.argv[1:]
+os.environ["PATH"] = path
 
 def native(command, *args, **how):
     return subprocess.run([ledger, command,
@@ -248,29 +271,71 @@ def native(command, *args, **how):
         *args, "--format", "json"], **how)
 
 def stop(status, reason):
-    print("no capture started: " + reason, file=sys.stderr)
+    print("no capture started. " + reason, file=sys.stderr)
     sys.exit(status)
 
-lock = os.open(root, os.O_RDONLY | os.O_DIRECTORY)
-try:
-    fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-except BlockingIOError:
-    stop(75, "another capture holds this store")
-record, seen = (open(path, "rb").read() for path in (submission, basis))
-if hashlib.sha256(record + seen).hexdigest() != judged:
-    stop(75, "the submission or basis differs from the judged stream")
-settled = subprocess.run([ledger, "context", "--ensure-owner",
-    "--catalog-root", home, *(["--workspace", workspace] if workspace else []),
-    "--store-id", store, "--definition", definition, "--owner-manifest", manifest],
-    stdout=subprocess.PIPE)
-with open(settlement, "wb") as outcome:
-    outcome.write(settled.stdout)
-try:
-    owner = json.loads(settled.stdout) if settled.returncode == 0 else {}
-except ValueError:
-    owner = {}
-if (owner.get("store_root"), owner.get("store_id")) != (root, store):
-    stop(69, "settlement did not confirm the judged store, see " + settlement)
+capture = action == "capture"
+if capture:
+    submission, basis, judged = args
+    action, args = "--ensure-owner", []
+if (not os.path.isabs(ledger)
+        or action not in ("--ensure-owner", "--repair-archive", "--reconcile-owner")
+        or args not in ([], ["--confirm-no-legacy-writers"])
+        or not (workspace or store) or (root and not store)
+        or ((capture or action != "--ensure-owner") and not root)):
+    stop(64, "check the Ledger path, operation and managed selector")
+if action == "--repair-archive":
+    workspace = ""
+
+def lock(path, mode):
+    fd = os.open(path, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        fcntl.flock(fd, mode | fcntl.LOCK_NB)
+    except BlockingIOError:
+        stop(75, "custody busy at " + path)
+    return fd
+
+gate = pwd.getpwuid(os.geteuid()).pw_dir
+if root and (capture or os.path.isdir(root)) and not os.path.samefile(root, gate):
+    locks = (lock(gate, fcntl.LOCK_SH), lock(root, fcntl.LOCK_EX))
+else:
+    locks = (lock(gate, fcntl.LOCK_EX),)
+if capture:
+    record, seen = (open(path, "rb").read() for path in (submission, basis))
+    if hashlib.sha256(record + seen).hexdigest() != judged:
+        stop(75, "the submission or basis differs from the judged stream")
+with open(settlement, "w+b") as outcome:
+    settled = subprocess.run([ledger, "context", action,
+        "--catalog-root", home, *(["--workspace", workspace] if workspace else []),
+        *(["--store-id", store] if store else []),
+        "--definition", definition, "--owner-manifest", manifest, *args],
+        stdout=outcome, pass_fds=locks)
+    outcome.seek(0)
+    try:
+        owner = json.load(outcome)
+    except ValueError:
+        owner = None
+unknown = "resolve unknown maintenance effects through owner access before retrying. See " + settlement
+if not isinstance(owner, dict):
+    stop(70, unknown)
+target, identity = owner.get("store_root"), owner.get("store_id")
+selector = ["--store-root", target, "--store-id", identity]
+if ((root and target is not None and target != root)
+        or (store and identity is not None and identity != store)
+        or owner.get("native_args") not in (None, [], selector)):
+    stop(70, unknown)
+if (settled.returncode > 0 and owner.get("schema") == "ledger-workspace-context-error/v1"
+        and owner.get("status") == "blocked" and isinstance(owner.get("error_code"), str)
+        and owner["error_code"].strip()):
+    stop(69, "Ledger reported " + owner["error_code"] + ". See " + settlement)
+if (settled.returncode or owner.get("schema") != "ledger-workspace-context/v1"
+        or not isinstance(target, str) or not os.path.isabs(target)
+        or not isinstance(identity, str) or not identity
+        or owner.get("native_args") != selector or owner.get("error_code")
+        or owner.get("authority_granted") is not False):
+    stop(70, unknown)
+if not capture:
+    sys.exit(0)
 probe = native("project", "--projection", "custody-basis", capture_output=True)
 if probe.returncode:
     stop(75, "fresh custody-basis failed " + probe.stdout.decode(errors="replace"))
@@ -279,33 +344,33 @@ if any(fresh.get(key) != reviewed.get(key)
        for key in ("projection", "definition", "store", "data")):
     stop(75, "custody or definition changed since the judged basis")
 sys.exit(native("transact", "--operation", "capture", "--input", "submission=-",
-                input=record, pass_fds=(lock,)).returncode)
+                input=record, pass_fds=locks).returncode)
 PY
+}
 ```
 
-Exit status 75 means this step started no capture and the decision is stale.
-The lock was held, or the judged files, definition or custody changed, and
-stderr names which. Settlement may already have completed an interrupted
-capture. That is custody maintenance recorded in `settlement`, not a capture
-by this attempt. Start again from the owner read, project, and judge the
-submission against the fresh basis before another attempt. A witness that is
-still new then appends.
+Keep the context reply in `settlement` apart from capture output. Even a failed
+context operation may have published evidence or completed an interrupted write.
+The following statuses accompanied by `no capture started` apply before capture.
 
-Exit status 69 means settlement did not succeed on the judged store. This step
-started no capture and nothing appends. `settlement` keeps the typed failure.
-Follow Ledger's
-[owner access](../../ledger/references/canonical-custody.md#owner-access) for
-that condition, which blocks the append while it holds. An explicit
-no-maintenance constraint forbids this step and with it the append.
+- 75 indicates contention, changed inputs or stale evidence. Start again from
+  the owner read and judge against a fresh projection before appending.
+- 69 preserves a typed Ledger failure. Follow owner access for that condition
+  and retain any reported partial or uncertain effects.
+- 70 leaves maintenance unconfirmed. A missing, malformed or mismatched reply
+  cannot authorize a retry. Resolve the original effect through Ledger owner
+  access and a fresh projection before any dependent retry. Keep it blocked
+  while uncertain.
 
 A native capture result settles that attempt. Never replay it. A typed capture
 failure follows owner access and then a fresh projection. Any other exit
 without a native capture result leaves the effect unknown. Resolve it through
 owner access and a fresh projection before any retry.
 
-The guarantee covers sessions that append only through this step on the same
-physical store root. Direct `transact` still works and stays outside it. The
-lock creates no file and grants no authority.
+The guarantee covers cooperating Review Fold sessions in personal custody
+that use this step for all maintenance and capture. Direct Ledger operations
+stay outside it. The locks create no files and grant no authority. An explicit
+no-maintenance constraint forbids this step and with it the append.
 
 Confirm the resulting ID from native output or fresh projection. An idempotent
 result can omit generated outputs. Retain the original source and record even
@@ -322,7 +387,7 @@ admission against its original witness subject. Retain the original semantic
 repository scope, law, observed fact, and provenance; inspect a known record or
 prior result and refresh the full basis before any retry. Resolve the original
 effect first. Never retry merely to discover whether it occurred. A retry
-appends only through the [locked step](#resolve-identity-before-append). Native
+appends only through the [locked step](#coordinated-custody). Native
 `captured_at` records the actual append time.
 
 A defect fixed since that admission may now be `already-excluded`; do not relabel

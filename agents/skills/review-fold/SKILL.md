@@ -84,8 +84,9 @@ original subjects. Obtain the Review
 Fold counterexample basis under Procedure step 1 before classification; do not
 treat stored rows as currently applicable without re-evaluation.
 
-Read [counterexample-corpus.md](references/counterexample-corpus.md) before the
-first corpus projection or capture in a workflow.
+Read [counterexample-corpus.md](references/counterexample-corpus.md) before
+the first corpus read or capture. Use its [coordinated custody step](references/counterexample-corpus.md#coordinated-custody)
+for every operation that can publish evidence, including preparation for a read.
 
 ## Effect authority
 
