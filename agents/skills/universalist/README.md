@@ -1,4 +1,4 @@
-# Universalist 18.4.0
+# Universalist 18.5.0
 
 Universalist uses algebraic and categorical knowledge to **recognize mathematical
 structure, formulate problems, and derive solutions**. A supported correspondence
@@ -33,6 +33,11 @@ check which combinations the separate rules leave open. Two filters can
 preserve every individual option while jointly forbidding some pairings.
 [Restricting the new answer](references/claim-appropriate-proof.md#restricting-a-recursive-solution)
 can establish that earlier behavior survives a change of recursion scheme.
+
+When tracking the same work across a change, ask
+[which matches must survive](references/claim-appropriate-proof.md#which-matches-must-survive).
+Two explanations can each fit a final result while disagreeing about
+who received an earlier reply.
 
 Evidence suggests structures. Mathematics suggests hypotheses and
 discriminating questions. Candidate laws cannot silently replace accepted
@@ -202,8 +207,9 @@ historical receipts and audit fixtures retain their original attribution.
 
 `references/efficacy-evaluation.md` separates routing, artifact correctness,
 workflow authority, prompt dependence, and incremental reference contribution.
-The routing corpus has 32 routing cases, 51 artifact cases and 11 workflow
-cases. Three [reuse cases](references/efficacy-evaluation.md#replacing-a-computation)
+The routing corpus has 32 routing cases, 54 artifact cases and 11 workflow
+cases. Three [history cases](references/efficacy-evaluation.md#matching-occurrences)
+were added in 18.5.0. Three [reuse cases](references/efficacy-evaluation.md#replacing-a-computation)
 were added in 18.4.0. Four [extension cases](references/efficacy-evaluation.md#combining-rules)
 were added in 18.3.0. Eight [interaction and recovery cases](references/efficacy-evaluation.md#choices-and-recovery)
 were added in 18.2.0. The two routing cases added in 18.0.8 cover checkpoint

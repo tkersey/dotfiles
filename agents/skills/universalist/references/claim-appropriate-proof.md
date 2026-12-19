@@ -79,6 +79,34 @@ required effect counts, ordering, failure, cost, and replay behavior separately
 from a result-distribution claim. Reuse native operations and evidence; these
 distinctions require no general probability framework or new effect protocol.
 
+## Which matches must survive?
+
+A replay can answer two identical requests in reverse order and still
+pass a check of their sum. If order matters, hold the requests fixed,
+exchange the replies and inspect what each call received. Accept the
+reversed transcript against its own ordered answers. If the consumer
+only needs the total, the sum can suffice.
+
+When comparing histories, start from what the contract binds. Follow a
+known occurrence to its recipient. Restrict the later match to the part
+that must persist. Does it agree with the earlier match there? Across
+several views, use one assignment on their overlaps. Check a composed
+route against an independently known association. Deriving the expected
+recipient from the very maps under test would guarantee agreement.
+
+An unresolved match can become clear later. A choice due before a reply
+must work across the permitted continuations that still look alike then.
+Hold what was known fixed and vary the later reply. Do the comparisons
+quietly change an earlier commitment to fit each ending?
+
+Allow private names to move together. Where a transfer changes the owner,
+check the authorized change and any promised history. Stop if the existing
+binding already establishes the relationship.
+
+[Blanchi et al.](https://arxiv.org/html/2612.28457v1#A2) use restriction
+of symmetries in a proof about games. The software contract determines
+which matches matter here.
+
 ## Premise-guided investigation
 
 When resolving uncertainty can change the construction or deciding proof, ask:

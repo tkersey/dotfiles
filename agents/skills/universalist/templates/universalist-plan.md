@@ -45,6 +45,10 @@ For reuse, which parts can the caller still replace? State what preserves
 the required observations across those replacements and what can be
 forgotten once a choice is fixed.
 
+When a comparison depends on matching occurrences, which earlier
+assignments still bind, and what establishes agreement on shared
+observations through later changes?
+
 Where rules interact, include what determines the mixed cases, which
 combinations must survive or stay excluded and why old results still hold
 where required.
