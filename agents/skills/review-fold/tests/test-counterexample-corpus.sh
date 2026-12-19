@@ -683,6 +683,19 @@ echo '{"schema":"ledger-workspace-context-error/v1","status":"blocked","error_co
     (reply_status=3; unconfirmed --ensure-owner)
   done
 
+  # Checked coverage describes the selected family. This checkout belongs
+  # to a Git family, so a reply without that identity or without the
+  # workspace describes something else. A healthy unchecked ensure can
+  # leave its provenance out.
+  for change in '.git_common_dir = null' '.workspace_root = null'; do
+    "$jaq_bin" "$change" "$fresh/checked.json" >"$fresh/reply"
+    unconfirmed --reconcile-owner
+    unconfirmed --ensure-owner
+  done
+  "$jaq_bin" '.workspace_root = null | .git_common_dir = null' \
+    "$fresh/healthy.json" >"$fresh/reply"
+  replied 0 --ensure-owner
+
   # A reply can name its owner in three places. Another owner cannot confirm
   # this reconciliation or type its failure. The selected definition can,
   # and so can a reply that names no owner.
@@ -704,6 +717,27 @@ echo '{"schema":"ledger-workspace-context-error/v1","status":"blocked","error_co
     "$fresh/checked.json" >"$fresh/reply"
   replied 0 --reconcile-owner
 
+  # A reported preparation confirms only an outcome that Ledger accepts on
+  # success, for this store and without an error of its own. A typed refusal
+  # that reports a failed preparation stays typed.
+  elsewhere=$("$jaq_bin" -r '.store_id' "$fresh/context.json")
+  for outcome in covered prepared empty; do
+    "$jaq_bin" --arg outcome "$outcome" '.preparation += {outcome: $outcome}' \
+      "$fresh/checked.json" >"$fresh/reply"
+    replied 0 --reconcile-owner
+  done
+  for report in '{outcome: "reconciliation-required"}' \
+    '{outcome: "committed-with-later-failure"}' \
+    '{error_code: "PreparationBindingConflict"}' '{store_id: $id}'; do
+    "$jaq_bin" --arg id "$elsewhere" ".preparation += $report" \
+      "$fresh/checked.json" >"$fresh/reply"
+    unconfirmed --reconcile-owner
+  done
+  "$jaq_bin" '.error_code = "PreparationRequiresAttention" |
+    .preparation = {outcome: "reconciliation-required"}' \
+    "$fresh/quiescence.json" >"$fresh/reply"
+  (reply_status=3; replied 69 --reconcile-owner)
+
   # Direct selection admits neither workspace provenance nor source coverage.
   # Archive repair selects by ID even with a workspace in the environment.
   cp "$fresh/checked.json" "$fresh/reply"
@@ -722,6 +756,18 @@ echo '{"schema":"ledger-workspace-context-error/v1","status":"blocked","error_co
     "$jaq_bin" --arg dir "$fresh/other" "$change" "$fresh/direct.json" >"$fresh/reply"
     unconfirmed capture "$fresh/recovery.json" "$fresh/imported.json" "$review"
   done
+
+  # Identity cannot show that workspace preparation ran. Direct access needs
+  # no health report. For a workspace the same unchecked reply confirms
+  # only a healthy owner.
+  "$jaq_bin" 'del(.owner_health)' "$fresh/direct.json" >"$fresh/reply"
+  replied 0 --ensure-owner
+  replied 0 --repair-archive
+  (
+    step_workspace=$fresh/other
+    unconfirmed --ensure-owner
+    unconfirmed capture "$fresh/recovery.json" "$fresh/imported.json" "$review"
+  )
 
   # With nullable provenance the catalog still distinguishes the two targets.
   cp "$fresh/direct.json" "$fresh/reply"
@@ -796,5 +842,54 @@ fresh_id=$("$jaq_bin" -r '.store_id' "$settlement")
 snapshot "$fresh/published-basis.json"
 "$jaq_bin" -e --arg id "$counterexample_id" '.data | map(.id) == [$id]' \
   "$fresh/published-basis.json" >/dev/null
+
+# Checked coverage describes one source family. A plain directory has no Git
+# identity and its reconciliation says so. Once the directory joins a Git
+# family attached to the same store, that reply describes another family.
+# Only a reconciliation of the new family confirms.
+settlement=$fresh/plain.json
+step --reconcile-owner --confirm-no-legacy-writers
+"$jaq_bin" -e '.source_coverage == "checked" and .git_common_dir == null' \
+  "$settlement" >/dev/null
+git -C "$fresh/pending" init -q
+git -C "$fresh/pending" -c user.name=Fixture -c user.email=fixture@example.invalid \
+  -c commit.gpgsign=false -c tag.gpgsign=false -c core.hooksPath=/dev/null \
+  commit --allow-empty -qm fixture
+"$ledger_bin" context --catalog-root "$fresh/custody" --workspace "$fresh/pending" \
+  --store-id "$fresh_id" --attach-workspace >"$fresh/attached.json"
+cp "$fresh/plain.json" "$fresh/reply"
+step_ledger=$tmp/fresh/blocked
+unconfirmed --reconcile-owner --confirm-no-legacy-writers
+step_ledger=$ledger_bin settlement=$fresh/family.json
+step --reconcile-owner --confirm-no-legacy-writers
+"$jaq_bin" -e '.source_coverage == "checked" and (.git_common_dir | type) == "string"' \
+  "$settlement" >/dev/null
+
+# An isolated store answers direct preparation without a health report or
+# coverage. A second catalog associates a directory holding earlier history
+# with that store. The direct reply cannot stand in for the workspace
+# preparation, which alone imports the row.
+fresh=$tmp/shared
+mkdir -p "$fresh/repo"
+"$ledger_bin" context --catalog-root "$fresh/isolated" --initialize >"$fresh/context.json"
+fresh_root=$("$jaq_bin" -r '.store_root' "$fresh/context.json")
+fresh_id=$("$jaq_bin" -r '.store_id' "$fresh/context.json")
+step_catalog=isolated step_workspace= settlement=$fresh/reply
+step --ensure-owner
+"$jaq_bin" -e '.source_coverage == "not_checked" and .workspace_root == null and
+  .owner_health.healthy != true' "$fresh/reply" >/dev/null
+"$ledger_bin" transact --definition "$definition" --operation capture --repo "$fresh/repo" \
+  --input "submission=$valid" --format json >"$fresh/local.json"
+"$ledger_bin" context --catalog-root "$fresh/custody" --workspace "$fresh/repo" \
+  --store-id "$fresh_id" --register-root "$fresh_root" >"$fresh/registered.json"
+step_catalog=custody step_workspace=$fresh/repo step_ledger=$tmp/fresh/blocked
+unconfirmed --ensure-owner
+snapshot "$fresh/unprepared.json"
+"$jaq_bin" -e '.data == []' "$fresh/unprepared.json" >/dev/null
+step_ledger=$ledger_bin settlement=$fresh/imported.json
+step --ensure-owner
+snapshot "$fresh/basis.json"
+"$jaq_bin" -e --arg id "$counterexample_id" '.data | map(.id) == [$id]' \
+  "$fresh/basis.json" >/dev/null
 
 echo "review-fold counterexample corpus: pass"

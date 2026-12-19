@@ -412,12 +412,32 @@ if (selected is None or selected.get("schema") != "ledger-workspace-context/v1"
         or owner.get("native_args") != selector or selected.get("native_args") != selector):
     stop(70, unknown)
 
+# Identity alone cannot show that Ledger completed the preparation. Success
+# needs one native case for the effective selection.
 health = owner.get("owner_health")
+healthy = health.get("healthy") if isinstance(health, dict) else None
+cases = (
+    # Checked coverage describes the selected source family. A plain
+    # directory has a workspace and no Git identity.
+    workspace and coverage == "checked" and owner.get("workspace_root") is not None
+    and owner.get("git_common_dir") == selected.get("git_common_dir"),
+    # A present healthy owner needs no source scan.
+    workspace and action == "--ensure-owner" and coverage == "not_checked" and healthy is True,
+    # Direct access has no source family and claims no coverage.
+    not workspace and action != "--reconcile-owner" and coverage == "not_checked",
+)
+
+# A reported preparation must be one that Ledger accepts for this store.
+def accepted(report):
+    return report is None or (isinstance(report, dict)
+        and report.get("outcome") in (None, "covered", "prepared", "empty")
+        and not report.get("error_code")
+        and report.get("store_root") in (None, target)
+        and report.get("store_id") in (None, identity))
+
 if (owner.get("schema") != selected["schema"] or owner.get("error_code")
         or owner.get("authority_granted") is not False or owner.get("status") == "blocked"
-        or (isinstance(health, dict) and health.get("healthy") is False)
-        or coverage not in ("checked", "not_checked")
-        or (action == "--reconcile-owner" and coverage != "checked")):
+        or healthy is False or not any(cases) or not accepted(owner.get("preparation"))):
     stop(70, unknown)
 if not capture:
     sys.exit(0)
@@ -462,19 +482,33 @@ The following statuses accompanied by `no capture started` apply before capture.
   omit identity details or precede registration. Follow owner access for that
   condition and retain any partial or uncertain effects.
 - 70 leaves maintenance unconfirmed. A missing, malformed or conflicting reply
-  cannot authorize a retry. Neither can an unconfirmed publication or a
-  reconciliation without evidence of coverage for the selected family.
+  cannot authorize a retry. Neither can an unconfirmed publication, a success
+  without its native success case below or a reported preparation that failed.
   Resolve the original effect through Ledger owner access and a fresh
   projection before any dependent retry. Keep it blocked while uncertain.
 
 The helper trusts the native invocation and Ledger's identity lookup. Success
-requires a published selector and its matching `repository_id`. A health report
-can be absent. An explicitly unhealthy owner cannot confirm readiness.
+requires a published selector and its matching `repository_id`. Identity alone
+cannot show that Ledger completed the preparation. A confirmed operation also
+carries one native success case for its effective selection.
 
-Workspace ensure can omit provenance. Any reported workspace and Git common
-directory must agree with the selection, even when a new Git family uses the
-same checkout path and store. Direct ID access, including archive repair,
-has no workspace or Git provenance and reports `not_checked` on success.
+- A workspace operation can report `checked` coverage of the selected source
+  family. That reply names the workspace and the same Git common directory as
+  the lookup. A plain directory has none. Its `checked` reply cannot confirm
+  the same path once it belongs to a Git family.
+- Workspace `--ensure-owner`, including the one inside capture, can instead
+  report `not_checked` for a present owner whose `owner_health.healthy` is
+  true. This case can omit workspace provenance. Reconciliation always needs
+  the `checked` case.
+- Direct ID access, including archive repair, has no workspace or Git
+  provenance and reports `not_checked`. It needs no health report and cannot
+  stand in for workspace preparation.
+
+An explicitly unhealthy owner confirms nothing. A reply can omit `preparation`
+and any of its fields. A reported one must show an outcome that Ledger accepts
+on success, namely `covered`, `prepared` or `empty`, with no error and no
+other store. Any reported workspace and Git common directory must agree with
+the selection, even when a new Git family uses the same checkout path and store.
 
 A reply can name its owner in `preparation.owner`,
 `owner_health.definition_id` or `source_failure.owner`. Each one present must
