@@ -561,7 +561,12 @@ cat >"$fresh/blocked" <<'EOF'
 #!/bin/sh
 test "$1" = context || exit 1
 if [ "$2" = --catalog-root ]; then
-  test -z "$store_root" && test "$#" -eq 5 && test "$4" = --workspace || exit 1
+  test "$#" -eq 5 && test "$3" = "$ledger_home" || exit 1
+  case "$4" in
+    --workspace) test -n "$workspace" && test "$5" = "$workspace" || exit 1 ;;
+    --store-id) test -n "$store_id" && test "$5" = "$store_id" || exit 1 ;;
+    *) exit 1 ;;
+  esac
   exec "$fixture_ledger" "$@"
 fi
 cat "${ledger_home%/*}/reply"
@@ -652,6 +657,10 @@ echo '{"schema":"ledger-workspace-context-error/v1","status":"blocked","error_co
   settlement=$fresh/checked.json
   step --reconcile-owner
   "$jaq_bin" -e '.source_coverage == "checked"' "$settlement" >/dev/null
+  settlement=$fresh/archive.json
+  step --repair-archive
+  "$jaq_bin" -e '.workspace_root == null and .git_common_dir == null and
+    .source_coverage == "not_checked"' "$settlement" >/dev/null
 
   # The same healthy reply confirms ensure but leaves reconciliation open.
   cp "$fresh/healthy.json" "$fresh/reply"
@@ -661,6 +670,18 @@ echo '{"schema":"ledger-workspace-context-error/v1","status":"blocked","error_co
   unconfirmed --reconcile-owner
   "$jaq_bin" 'del(.source_coverage)' "$fresh/checked.json" >"$fresh/reply"
   unconfirmed --reconcile-owner
+
+  # The path and store can survive a change of Git family. A scope from
+  # another store also conflicts even if the native selector still matches.
+  scope=$("$jaq_bin" -r '.repository_id' "$fresh/context.json")
+  for change in '.git_common_dir = $git' '.repository_id = $scope'; do
+    "$jaq_bin" --arg git "$fresh/repo/.git" --arg scope "$scope" \
+      "$change" "$fresh/checked.json" >"$fresh/reply"
+    unconfirmed --reconcile-owner
+    "$jaq_bin" --arg git "$fresh/repo/.git" --arg scope "$scope" \
+      "$change" "$fresh/quiescence.json" >"$fresh/reply"
+    (reply_status=3; unconfirmed --ensure-owner)
+  done
 
   # A reply can name its owner in three places. Another owner cannot confirm
   # this reconciliation or type its failure. The selected definition can,
@@ -683,13 +704,29 @@ echo '{"schema":"ledger-workspace-context-error/v1","status":"blocked","error_co
     "$fresh/checked.json" >"$fresh/reply"
   replied 0 --reconcile-owner
 
-  # A direct-ID success has no workspace provenance. The catalog still
-  # distinguishes the two targets.
+  # Direct selection admits neither workspace provenance nor source coverage.
+  # Archive repair selects by ID even with a workspace in the environment.
+  cp "$fresh/checked.json" "$fresh/reply"
+  unconfirmed --repair-archive
+  (step_workspace=; unconfirmed --ensure-owner)
+
+  # Vary one fact at a time on an otherwise usable capture selector.
   step_ledger=$ledger_bin step_workspace= settlement=$fresh/direct.json
   step --ensure-owner
   "$jaq_bin" -e '.workspace_root == null' "$settlement" >/dev/null
-  cp "$settlement" "$fresh/reply"
-  step_ledger=$fresh/blocked fresh_root= fresh_id= step_workspace=$fresh/other
+  review=$(judge "$fresh/recovery.json" "$fresh/imported.json")
+  step_ledger=$fresh/blocked
+  for change in '.workspace_root = $dir' '.git_common_dir = ($dir + "/.git")' \
+    '.source_coverage = "checked"' '.cataloged = false' '.status = "blocked"' \
+    '.owner_health.healthy = false'; do
+    "$jaq_bin" --arg dir "$fresh/other" "$change" "$fresh/direct.json" >"$fresh/reply"
+    unconfirmed capture "$fresh/recovery.json" "$fresh/imported.json" "$review"
+  done
+
+  # With nullable provenance the catalog still distinguishes the two targets.
+  cp "$fresh/direct.json" "$fresh/reply"
+  replied 0 --ensure-owner
+  fresh_root= fresh_id= step_workspace=$fresh/other
   step_catalog=custody
   unconfirmed --ensure-owner
   step_catalog=control settlement=$fresh/nullable.json

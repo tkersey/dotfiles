@@ -108,15 +108,16 @@ even when the slot is absent. Leave unavailable fields empty on first
 preparation. Keep any selected ID. Give each invocation a fresh `settlement`
 path for the native context result.
 
+Under the locks the helper confirms the selection with a
+[plain catalog lookup](../../ledger/references/storage-context.md#normal-selection).
+It uses the requested workspace even for a known store, or the requested ID
+for direct access. This checks identity alone. A pending registration can
+support a read before publication. It cannot confirm preparation for capture.
+
 - Use `review_fold_custody --ensure-owner` for `OwnerPreparationRequired`,
   `TransactionRecoveryRequired`, `EventStoreBusy` or `LockBusy`.
-  If the workspace had no verified store root, the helper confirms the returned
-  selector with a [read-only catalog lookup](../../ledger/references/storage-context.md#normal-selection).
-  This checks identity alone. On confirmation project directly with the returned
-  `native_args`. Skip a second owner check because the slot may still be absent.
-  A typed failure that reports a selector gets the same lookup. It stays
-  unconfirmed only when the catalog selects a different store. A pending
-  selector that the catalog cannot resolve yet keeps its typed condition.
+  On confirmation project directly with the returned `native_args`.
+  Skip a second owner check because the slot may still be absent.
   If Ledger requires the associated workspace, retain the ID and use that workspace.
 - For `StoreBindingWithoutSlot` follow Ledger's registration rules and use
   `review_fold_custody --repair-archive` by verified ID. Only
@@ -314,6 +315,8 @@ if (not os.path.isabs(ledger)
     stop(64, "check the Ledger path, operation and managed selector")
 if action == "--repair-archive":
     workspace = ""
+selection = ["--workspace", workspace] if workspace else ["--store-id", store]
+pin = ["--store-id", store] if workspace and store else []
 
 def lock(path, mode):
     fd = os.open(path, os.O_RDONLY | os.O_DIRECTORY)
@@ -335,8 +338,7 @@ try:
             stop(75, "the submission or basis differs from the judged stream")
     outcome = open(settlement, "w+b")
     maintenance = subprocess.Popen([ledger, "context", action,
-        "--catalog-root", home, *(["--workspace", workspace] if workspace else []),
-        *(["--store-id", store] if store else []),
+        "--catalog-root", home, *selection, *pin,
         "--definition", definition, "--owner-manifest", manifest, *args],
         stdout=outcome, pass_fds=locks)
 except OSError as error:
@@ -352,7 +354,9 @@ unknown = "resolve unknown maintenance effects through owner access before retry
 
 def matches_workspace(reply):
     bound = reply.get("workspace_root")
-    if not workspace or bound is None:
+    if not workspace:
+        return bound is None and reply.get("git_common_dir") is None
+    if bound is None:
         return True
     try:
         return (isinstance(bound, str) and os.path.isabs(bound)
@@ -369,36 +373,51 @@ if not isinstance(owner, dict) or not matches_workspace(owner) or names_other_ow
     stop(70, unknown)
 target, identity = owner.get("store_root"), owner.get("store_id")
 selector = ["--store-root", target, "--store-id", identity]
+coverage = owner.get("source_coverage")
 if ((root and target is not None and target != root)
         or (store and identity is not None and identity != store)
+        or (coverage == "checked" and not workspace)
         or owner.get("native_args") not in (None, [], selector)):
     stop(70, unknown)
+
+# A refusal can precede registration. Compare the facts it supplies when
+# the catalog has a binding. Success always needs a published selection.
+facts = ("store_root", "store_id", "repository_id", "git_common_dir")
+reported = {key: owner[key] for key in facts if owner.get(key) is not None}
 selected = None
-if workspace and not root and (target, identity) != (None, None):
+if not maintenance.returncode or reported:
     try:
         selected = json.loads(subprocess.check_output([
-            ledger, "context", "--catalog-root", home, "--workspace", workspace]))
-    except (OSError, ValueError, subprocess.CalledProcessError):
+            ledger, "context", "--catalog-root", home, *selection]))
+    except subprocess.CalledProcessError:
         pass
-    if isinstance(selected, dict) and any(
-            reported is not None and selected.get(key) != reported
-            for key, reported in (("store_root", target), ("store_id", identity))):
+    except (OSError, ValueError):
         stop(70, unknown)
-if (maintenance.returncode > 0 and owner.get("schema") == "ledger-workspace-context-error/v1"
-        and owner.get("status") == "blocked" and isinstance(owner.get("error_code"), str)
-        and owner["error_code"].strip()):
-    stop(69, "Ledger reported " + owner["error_code"] + ". See " + settlement)
-if (maintenance.returncode or owner.get("schema") != "ledger-workspace-context/v1"
-        or not isinstance(target, str) or not os.path.isabs(target)
-        or not isinstance(identity, str) or not identity
-        or owner.get("native_args") != selector or owner.get("error_code")
-        or owner.get("authority_granted") is not False
-        or (action == "--reconcile-owner" and owner.get("source_coverage") != "checked")):
+    else:
+        if (not isinstance(selected, dict) or not matches_workspace(selected)
+                or any(selected.get(key) != value for key, value in reported.items())):
+            stop(70, unknown)
+
+if maintenance.returncode:
+    if (maintenance.returncode > 0 and owner.get("schema") == "ledger-workspace-context-error/v1"
+            and owner.get("status") == "blocked" and isinstance(owner.get("error_code"), str)
+            and owner["error_code"].strip()):
+        stop(69, "Ledger reported " + owner["error_code"] + ". See " + settlement)
     stop(70, unknown)
-if workspace and not root and (
-        not isinstance(selected, dict) or not matches_workspace(selected)
-        or any(selected.get(key) != owner[key]
-               for key in ("schema", "store_root", "store_id", "native_args"))):
+
+if (selected is None or selected.get("schema") != "ledger-workspace-context/v1"
+        or selected.get("cataloged") is False or owner.get("cataloged") is not True
+        or not isinstance(target, str) or not os.path.isabs(target)
+        or not isinstance(identity, str) or not identity or not owner.get("repository_id")
+        or owner.get("native_args") != selector or selected.get("native_args") != selector):
+    stop(70, unknown)
+
+health = owner.get("owner_health")
+if (owner.get("schema") != selected["schema"] or owner.get("error_code")
+        or owner.get("authority_granted") is not False or owner.get("status") == "blocked"
+        or (isinstance(health, dict) and health.get("healthy") is False)
+        or coverage not in ("checked", "not_checked")
+        or (action == "--reconcile-owner" and coverage != "checked")):
     stop(70, unknown)
 if not capture:
     sys.exit(0)
@@ -439,18 +458,25 @@ The following statuses accompanied by `no capture started` apply before capture.
   cause within existing authority and start from owner access with fresh evidence.
 - 75 indicates contention, changed inputs or stale evidence. Start again from
   the owner read and judge against a fresh projection before appending.
-- 69 preserves a typed Ledger failure. Follow owner access for that condition
-  and retain any reported partial or uncertain effects.
-- 70 leaves maintenance unconfirmed. A missing, malformed or mismatched reply
-  cannot authorize a retry. This includes a conflicting workspace on a typed
-  failure, an unverified selector or missing reconciliation coverage. It also
-  includes any reply that names another owner or reports a selector other
-  than the store the catalog selects for an unresolved workspace.
+- 69 preserves the reported blocker for this operation alone. A refusal may
+  omit identity details or precede registration. Follow owner access for that
+  condition and retain any partial or uncertain effects.
+- 70 leaves maintenance unconfirmed. A missing, malformed or conflicting reply
+  cannot authorize a retry. Neither can an unconfirmed publication or a
+  reconciliation without evidence of coverage for the selected family.
   Resolve the original effect through Ledger owner access and a fresh
   projection before any dependent retry. Keep it blocked while uncertain.
 
-The helper trusts the native call it launched with the selected arguments
-and Ledger's identity lookup. A reply can name its owner in `preparation.owner`,
+The helper trusts the native invocation and Ledger's identity lookup. Success
+requires a published selector and its matching `repository_id`. A health report
+can be absent. An explicitly unhealthy owner cannot confirm readiness.
+
+Workspace ensure can omit provenance. Any reported workspace and Git common
+directory must agree with the selection, even when a new Git family uses the
+same checkout path and store. Direct ID access, including archive repair,
+has no workspace or Git provenance and reports `not_checked` on success.
+
+A reply can name its owner in `preparation.owner`,
 `owner_health.definition_id` or `source_failure.owner`. Each one present must
 be `review-fold/counterexample-corpus`, the ID of the selected definition.
 Ledger can omit all three, so their absence is no conflict. These checks
