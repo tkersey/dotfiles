@@ -117,8 +117,16 @@ path for the native context result.
   live-source fallback through `review_fold_custody --ensure-owner` with that
   workspace and ID. Retry the owner read after restoration.
 - Use `review_fold_custody --reconcile-owner` with the verified ID and workspace
-  when a claim requires Ledger's stronger source coverage. Add
-  `--confirm-no-legacy-writers` only under Ledger's quiescence rules.
+  when a claim requires Ledger's stronger source coverage.
+
+For existing history without qualified coordination, keep
+`PreparationRequiresQuiescence` blocked until you establish
+[actual writer quiescence](../../ledger/references/automatic-migration.md#automatic-owner-upgrade).
+A missing sidecar, a failure or a process listing cannot establish it.
+Only then use `review_fold_custody --ensure-owner --confirm-no-legacy-writers`
+or `review_fold_custody --reconcile-owner --confirm-no-legacy-writers`.
+This explicit assertion applies only to that context operation and grants
+no capture authority.
 
 ## Project before folding
 
@@ -282,7 +290,8 @@ if capture:
     action, args = "--ensure-owner", []
 if (not os.path.isabs(ledger)
         or action not in ("--ensure-owner", "--repair-archive", "--reconcile-owner")
-        or (args and (action != "--reconcile-owner" or args != ["--confirm-no-legacy-writers"]))
+        or (args and (action not in ("--ensure-owner", "--reconcile-owner")
+                      or args != ["--confirm-no-legacy-writers"]))
         or not (workspace or store) or (root and not store)
         or ((capture or action != "--ensure-owner") and not root)):
     stop(64, "check the Ledger path, operation and managed selector")

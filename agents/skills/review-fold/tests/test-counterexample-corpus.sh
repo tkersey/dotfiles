@@ -314,10 +314,11 @@ mkdir -p "$fresh/repo"
 # Give each suite its own common directory. Only the fixture substitutes
 # this dependency. All catalogs and subprocesses in this run share it.
 export fixture_gate=$tmp
+step_script=$fresh/step.sh
 sed -n '/^uv run --no-project python -I - /,/^PY$/p' \
   "$skill_root/references/counterexample-corpus.md" |
-  sed 's|^gate = "/"$|gate = os.environ["fixture_gate"]|' >"$fresh/step.sh"
-grep -Fx 'gate = os.environ["fixture_gate"]' "$fresh/step.sh" >/dev/null
+  sed 's|^gate = "/"$|gate = os.environ["fixture_gate"]|' >"$step_script"
+grep -Fx 'gate = os.environ["fixture_gate"]' "$step_script" >/dev/null
 git -C "$fresh/repo" init -q
 git -C "$fresh/repo" -c user.name=Fixture -c user.email=fixture@example.invalid \
   -c commit.gpgsign=false -c tag.gpgsign=false -c core.hooksPath=/dev/null \
@@ -329,7 +330,7 @@ step() {
   ledger_path=$step_ledger LEDGER_BIN=$fresh/unselected fixture_ledger=$ledger_bin \
     ledger_home=$fresh/custody workspace=$fresh/repo store_root=$fresh_root store_id=$fresh_id \
     counterexample_definition=$definition counterexample_manifest=$manifest \
-    settlement=$settlement sh "$fresh/step.sh" "$@"
+    settlement=$settlement sh "$step_script" "$@"
 }
 fresh_root= fresh_id= settlement=$fresh/context.json
 step --ensure-owner
@@ -540,5 +541,29 @@ append "$fresh/recovery.json" "$fresh/resolved-basis.json" "$third" >"$fresh/dis
 "$jaq_bin" -e '.effects[0].result == "appended"' "$fresh/distinct.json" >/dev/null
 snapshot "$fresh/two.json"
 "$jaq_bin" -e '.data | length == 2' "$fresh/two.json" >/dev/null
+
+# The only writer in this isolated workspace exits before we model legacy
+# history without advisory files. No other writer can start during import.
+fresh=$tmp/legacy
+mkdir -p "$fresh/repo"
+"$ledger_bin" context --catalog-root "$fresh/custody" --workspace "$fresh/repo" \
+  --initialize >"$fresh/context.json"
+fresh_root=$("$jaq_bin" -r '.store_root' "$fresh/context.json")
+fresh_id=$("$jaq_bin" -r '.store_id' "$fresh/context.json")
+"$ledger_bin" transact --definition "$definition" --operation capture --repo "$fresh/repo" \
+  --input "submission=$valid" --format json >"$fresh/local.json"
+find "$fresh/repo/.ledger" -type f -name '*.cas.lock.advisory' -delete
+settlement=$fresh/blocked.json
+if step --ensure-owner 2>"$fresh/reason"; then
+  exit 1
+else
+  test "$?" -eq 69
+fi
+grep -q '"PreparationRequiresQuiescence"' "$settlement"
+test ! -e "$fresh_root/.ledger/review-fold/counterexamples/events.jsonl"
+settlement=$fresh/confirmed.json
+step --ensure-owner --confirm-no-legacy-writers
+snapshot "$fresh/imported.json"
+"$jaq_bin" -e --arg id "$counterexample_id" '.data | map(.id) == [$id]' "$fresh/imported.json" >/dev/null
 
 echo "review-fold counterexample corpus: pass"
