@@ -559,12 +559,26 @@ grep -q 'maintenance succeeded' "$fresh/reason"
 # other store cannot confirm settlement here. Preserve the exact reply.
 cat >"$fresh/blocked" <<'EOF'
 #!/bin/sh
+if [ "$1" = project ]; then
+  test "$#" -eq 11 && test "$2" = --definition && test "$3" = "$counterexample_definition" &&
+    test "$4" = --store-root && test "$5" = "$store_root" &&
+    test "$6" = --store-id && test "$7" = "$store_id" &&
+    test "$8" = --projection && test "$9" = custody-basis &&
+    test "${10}" = --format && test "${11}" = json || exit 1
+  exec "$fixture_ledger" "$@"
+fi
 test "$1" = context || exit 1
 if [ "$2" = --catalog-root ]; then
-  test "$#" -eq 5 && test "$3" = "$ledger_home" || exit 1
-  case "$4" in
-    --workspace) test -n "$workspace" && test "$5" = "$workspace" || exit 1 ;;
-    --store-id) test -n "$store_id" && test "$5" = "$store_id" || exit 1 ;;
+  test "$3" = "$ledger_home" || exit 1
+  case "$# $4" in
+    '5 --workspace') test -n "$workspace" && test "$5" = "$workspace" || exit 1 ;;
+    '5 --store-id')
+      expected=$store_id
+      if [ -z "$expected" ] && [ -n "$workspace" ] && [ "$reply_status" = 3 ]; then
+        expected=$control_id
+      fi
+      test -n "$expected" && test "$5" = "$expected" || exit 1 ;;
+    '4 --list-stores') test -z "$workspace" && test "$reply_status" = 0 || exit 1 ;;
     *) exit 1 ;;
   esac
   exec "$fixture_ledger" "$@"
@@ -647,6 +661,38 @@ echo '{"schema":"ledger-workspace-context-error/v1","status":"blocked","error_co
   step_catalog=custody
   cp "$fresh/quiescence.json" "$fresh/reply"
   replied 69 --ensure-owner
+  sed 's/^{/{"error_code":"TransactionCorrupt",/' "$fresh/quiescence.json" >"$fresh/reply"
+  unconfirmed --ensure-owner
+)
+
+# The workspace is unregistered, but its proposed ID has a binding. Compare
+# the root independently of which source supplies the ID. Direct lookup
+# carries no Git provenance for this workspace.
+(
+  apart=$fresh_root
+  step_catalog=control step_workspace=$fresh/unbound fresh_root= reply_status=3
+  git init -q "$step_workspace"
+  if "$ledger_bin" context --catalog-root "$fresh/control" --workspace "$step_workspace" \
+      >"$fresh/unbound.json" 2>&1; then exit 1; fi
+  grep -q UnregisteredContext "$fresh/unbound.json"
+  for source in top preparation arguments request; do
+    fresh_id=
+    case "$source" in
+      top) fields='{store_id: $id, store_root: $root}' ;;
+      preparation) fields='{preparation: {store_id: $id}, store_root: $root}' ;;
+      arguments) fields='{native_args: ["--store-root", $root, "--store-id", $id]}' ;;
+      request) fresh_id=$control_id fields='{store_root: $root}' ;;
+    esac
+    for root in "$control_root" "$apart"; do
+      "$jaq_bin" --arg root "$root" --arg id "$control_id" --arg git "$step_workspace/.git" \
+        ".git_common_dir = \$git | . + $fields" "$fresh/quiescence.json" >"$fresh/reply"
+      if [ "$root" = "$control_root" ]; then
+        replied 69 --ensure-owner
+      else
+        unconfirmed --ensure-owner
+      fi
+    done
+  done
 )
 (
   step_catalog=control fresh_root=$control_root fresh_id=$control_id
@@ -723,6 +769,12 @@ echo '{"schema":"ledger-workspace-context-error/v1","status":"blocked","error_co
   unconfirmed --reconcile-owner
   "$jaq_bin" --arg name "$own" "$source_error" "$fresh/healthy.json" >"$fresh/reply"
   unconfirmed --ensure-owner
+  # The same final value cannot erase an earlier error in the original bytes.
+  "$jaq_bin" -c '.source_failure = {error_code: null}' "$fresh/checked.json" >"$fresh/reply"
+  replied 0 --reconcile-owner
+  sed 's/"source_failure":{/&"error_code":"StoreSlotWithoutBinding",/' \
+    "$settlement" >"$fresh/reply"
+  unconfirmed --reconcile-owner
   "$jaq_bin" '.source_failure = {error_code: .error_code}' "$fresh/quiescence.json" >"$fresh/reply"
   (reply_status=3; replied 69 --reconcile-owner)
 
@@ -757,6 +809,24 @@ echo '{"schema":"ledger-workspace-context-error/v1","status":"blocked","error_co
   "$jaq_bin" '.error_code = "PreparationRequiresAttention" |
     .preparation = {outcome: "committed-with-later-failure"}' \
     "$fresh/quiescence.json" >"$fresh/attention.json"
+  # Complete native arguments can supply either missing field on refusal.
+  # Success still requires the full top-level selector.
+  "$jaq_bin" --arg root "$control_root" --arg id "$control_id" '
+    .preparation += {store_root: $root, store_id: $id} |
+    . + {store_root: $root, store_id: $id, native_args: ["--store-root", $root, "--store-id", $id]}
+  ' "$fresh/attention.json" >"$fresh/located.json"
+  for omit in 'del(.store_id)' 'del(.store_root)'; do
+    "$jaq_bin" "$omit" "$fresh/located.json" >"$fresh/reply"
+    (reply_status=3; replied 69 --ensure-owner)
+    "$jaq_bin" "$omit" "$fresh/healthy.json" >"$fresh/reply"
+    unconfirmed --ensure-owner
+  done
+  for change in '.[1] = $apart' '.[3] = $elsewhere' '.[1] = null' '.[0] = "--repo"' '.[0:2]'; do
+    "$jaq_bin" --arg apart "$apart" --arg elsewhere "$elsewhere" \
+      ".native_args |= ($change)" "$fresh/located.json" >"$fresh/reply"
+    (reply_status=3; unconfirmed --ensure-owner)
+  done
+
   for binding in request reply lookup partial; do
     (
       reply_status=3 step_catalog=unregistered top='{}'
@@ -927,10 +997,30 @@ step_catalog=custody step_workspace=$fresh/repo step_ledger=$tmp/fresh/blocked
 unconfirmed --ensure-owner
 snapshot "$fresh/unprepared.json"
 "$jaq_bin" -e '.data == []' "$fresh/unprepared.json" >/dev/null
-step_ledger=$ledger_bin settlement=$fresh/imported.json
+# The same ID and physical root now have a workspace in this catalog.
+# Direct ensure cannot skip its import, even inside capture.
+step_workspace=
+review=$(judge "$valid" "$fresh/unprepared.json")
+unconfirmed --ensure-owner
+unconfirmed capture "$valid" "$fresh/unprepared.json" "$review"
+step_ledger=$ledger_bin settlement=$fresh/required.json
+if step --ensure-owner 2>"$fresh/reason"; then exit 1; else test "$?" -eq 69; fi
+"$jaq_bin" -e '.error_code == "OwnerPreparationRequiresWorkspace"' "$settlement" >/dev/null
+step_workspace=$fresh/repo settlement=$fresh/imported.json
 step --ensure-owner
 snapshot "$fresh/basis.json"
 "$jaq_bin" -e --arg id "$counterexample_id" '.data | map(.id) == [$id]' \
   "$fresh/basis.json" >/dev/null
+
+# A row now establishes presence for the very same unchecked reply. Capture
+# confirms maintenance too, then rejects the stale empty basis.
+step_workspace= settlement=$fresh/healthy.json
+step --ensure-owner
+cat "$fresh/reply" "$settlement" | "$jaq_bin" -es '.[1].owner_health.healthy == true and
+  (.[0] | del(.owner_health)) == (.[1] | del(.owner_health))' >/dev/null
+step_ledger=$tmp/fresh/blocked
+replied 0 --ensure-owner
+replied 75 capture "$valid" "$fresh/unprepared.json" "$review"
+grep -q 'changed since the judged basis' "$fresh/reason"
 
 echo "review-fold counterexample corpus: pass"

@@ -343,12 +343,19 @@ try:
         stdout=outcome, pass_fds=locks)
 except OSError as error:
     stop(66, "maintenance did not start. " + str(error))
+
+def unique_members(pairs):
+    obj = dict(pairs)
+    if len(obj) != len(pairs):
+        raise ValueError("duplicate member in maintenance reply")
+    return obj
+
 with outcome:
     maintenance.wait()
     outcome.seek(0)
     try:
-        owner = json.load(outcome)
-    except ValueError:
+        owner = json.load(outcome, object_pairs_hook=unique_members)
+    except (ValueError, RecursionError):
         owner = None
 unknown = "resolve unknown maintenance effects through owner access before retrying. See " + settlement
 
@@ -375,38 +382,56 @@ target, identity = owner.get("store_root"), owner.get("store_id")
 selector = ["--store-root", target, "--store-id", identity]
 coverage = owner.get("source_coverage")
 
-# A reply can locate its store at top level and in its preparation. Each
-# value supplied must agree with the request and with the other copy on
-# either outcome. A value left out is no conflict.
+# A refusal can omit either top-level field even when it supplies a full
+# native selector. Compare every supplied fact before routing either result.
+native = owner.get("native_args")
+arguments = {}
+if native not in (None, []):
+    if (not isinstance(native, list) or len(native) != 4
+            or native[::2] != ["--store-root", "--store-id"]
+            or not all(isinstance(s, str) and s.strip() and "\0" not in s for s in native[1::2])
+            or not os.path.isabs(native[1])):
+        stop(70, unknown)
+    arguments = {"store_root": native[1], "store_id": native[3]}
 located = {}
 for key, requested in (("store_root", root), ("store_id", store)):
-    copies = [part[key] for part in (owner, owner.get("preparation"))
+    copies = [part[key] for part in (owner, owner.get("preparation"), arguments)
               if isinstance(part, dict) and part.get(key) is not None]
     if any(copy != (requested or copies[0]) for copy in copies):
         stop(70, unknown)
     if copies:
         located[key] = copies[0]
-if ((coverage == "checked" and not workspace)
-        or owner.get("native_args") not in (None, [], selector)):
+if coverage == "checked" and not workspace:
     stop(70, unknown)
 
-# A refusal can precede registration. Compare the facts it supplies when
-# the catalog has a binding. Success always needs a published selection.
-facts = ("repository_id", "git_common_dir")
-reported = {**located, **{key: owner[key] for key in facts if owner.get(key) is not None}}
-selected = None
-if not maintenance.returncode or reported:
+def lookup(*query):
     try:
-        selected = json.loads(subprocess.check_output([
-            ledger, "context", "--catalog-root", home, *selection]))
+        result = json.loads(subprocess.check_output([
+            ledger, "context", "--catalog-root", home, *query]))
     except subprocess.CalledProcessError:
-        pass
+        return None
     except (OSError, ValueError):
         stop(70, unknown)
-    else:
-        if (not isinstance(selected, dict) or not matches_workspace(selected)
-                or any(selected.get(key) != value for key, value in reported.items())):
-            stop(70, unknown)
+    if not isinstance(result, dict):
+        stop(70, unknown)
+    return result
+
+# An unregistered workspace can still name a registered store. On refusal
+# alone, check that binding by ID without attributing workspace facts to it.
+facts = ("repository_id", "git_common_dir")
+reported = {**located, **{key: owner[key] for key in facts if owner.get(key) is not None}}
+selected = lookup(*selection) if not maintenance.returncode or reported else None
+if selected is not None and not matches_workspace(selected):
+    stop(70, unknown)
+known_id = store or located.get("store_id")
+if (maintenance.returncode and workspace and selected is None and known_id
+        and ("store_root" in reported or "repository_id" in reported)):
+    if not isinstance(known_id, str):
+        stop(70, unknown)
+    selected = lookup("--store-id", known_id)
+    reported.pop("git_common_dir", None)
+if selected is not None and any(selected.get(key) != value for key, value in reported.items()):
+    stop(70, unknown)
 
 if maintenance.returncode:
     if (maintenance.returncode > 0 and owner.get("schema") == "ledger-workspace-context-error/v1"
@@ -419,7 +444,7 @@ if (selected is None or selected.get("schema") != "ledger-workspace-context/v1"
         or selected.get("cataloged") is False or owner.get("cataloged") is not True
         or not isinstance(target, str) or not os.path.isabs(target)
         or not isinstance(identity, str) or not identity or not owner.get("repository_id")
-        or owner.get("native_args") != selector or selected.get("native_args") != selector):
+        or native != selector or selected.get("native_args") != selector):
     stop(70, unknown)
 
 # Identity alone cannot show that Ledger completed the preparation. Success
@@ -449,26 +474,51 @@ if (owner.get("schema") != selected["schema"]
         or owner.get("authority_granted") is not False or owner.get("status") == "blocked"
         or healthy is False or not any(cases) or not accepted(owner.get("preparation"))):
     stop(70, unknown)
-if not capture:
+
+needs_presence_or_isolation = not workspace and action == "--ensure-owner" and healthy is not True
+if not capture and not needs_presence_or_isolation:
     sys.exit(0)
 
-def start(command, *args, **how):
-    return subprocess.Popen([ledger, command, "--definition", definition,
-        *selector, *args, "--format", "json"], **how)
+def command(operation, *args):
+    return [ledger, operation, "--definition", definition, *selector, *args, "--format", "json"]
 
+# A row proves that the slot exists. Reuse this same projection for capture.
+# An empty or unavailable projection leaves only catalog isolation as proof.
+failure = None
 try:
-    probe = start("project", "--projection", "custody-basis", stdout=subprocess.PIPE)
-    projected, _ = probe.communicate()
-    if probe.returncode:
-        stop(75, "fresh custody-basis failed " + projected.decode(errors="replace"))
-    fresh, reviewed = json.loads(projected), json.loads(seen)
+    fresh = json.loads(subprocess.check_output(command("project", "--projection", "custody-basis")))
+except (OSError, ValueError, subprocess.CalledProcessError) as error:
+    fresh, failure = None, error
+
+rows = fresh.get("data") if isinstance(fresh, dict) else None
+if needs_presence_or_isolation and not (isinstance(rows, list) and rows):
+    catalog = lookup("--list-stores")
+    entries = catalog.get("stores") if catalog else None
+    if not isinstance(entries, list):
+        stop(70, unknown)
+    matches = [s for s in entries if isinstance(s, dict) and s.get("store_id") == identity]
+    if len(matches) != 1 or matches[0].get("store_root") != target:
+        stop(70, unknown)
+    aliases = matches[0].get("aliases")
+    if not isinstance(aliases, list) or any(
+            not isinstance(a, str) or a.startswith(("workspace:", "git-common-dir:")) for a in aliases):
+        stop(70, unknown)
+
+if not capture:
+    sys.exit(0)
+if isinstance(failure, subprocess.CalledProcessError):
+    stop(75, "fresh custody-basis failed " + failure.output.decode(errors="replace"))
+if failure:
+    stop(66, "maintenance succeeded. " + str(failure))
+try:
+    reviewed = json.loads(seen)
     if not isinstance(fresh, dict) or not isinstance(reviewed, dict):
         stop(75, "invalid custody basis")
     if any(key not in fresh or fresh[key] != reviewed.get(key)
            for key in ("projection", "definition", "store", "data")):
         stop(75, "custody or definition changed since the judged basis")
-    writer = start("transact", "--operation", "capture", "--input", "submission=-",
-                   stdin=subprocess.PIPE, pass_fds=locks)
+    writer = subprocess.Popen(command("transact", "--operation", "capture", "--input", "submission=-"),
+                              stdin=subprocess.PIPE, pass_fds=locks)
 except (OSError, ValueError) as error:
     stop(66, "maintenance succeeded. " + str(error))
 writer.communicate(record)
@@ -511,14 +561,23 @@ carries one native success case for its effective selection.
   report `not_checked` for a present owner whose `owner_health.healthy` is
   true. This case can omit workspace provenance. Reconciliation always needs
   the `checked` case.
-- Direct ID access, including archive repair, has no workspace or Git
-  provenance and reports `not_checked`. It needs no health report and cannot
-  stand in for workspace preparation.
+- Direct ID access reports `not_checked` with no workspace or Git provenance.
+  For direct `--ensure-owner`, including capture, a healthy owner suffices.
+  Without positive health, a fresh `custody-basis` row proves slot presence
+  without proving source coverage. Otherwise `context --list-stores` in the
+  selected catalog must show the same ID and root with no `workspace:` or
+  `git-common-dir:` aliases. A failed lookup or missing entry cannot establish
+  isolation. Archive repair needs neither check. Capture reuses the projection.
+  A failed projection leaves maintenance unconfirmed at 70 if it was needed
+  to prove presence. After confirmation, projection and launch failures keep
+  their own statuses.
 
 If Ledger exits successfully but reports a nonempty `error_code`,
 `preparation.error_code` or `source_failure.error_code`, keep the exact reply
 and return 70 before capture. A matching `source_failure.owner` alone reports
-no error. A typed refusal retains its error details and status 69.
+no error. A typed refusal retains its error details and status 69. Duplicate
+JSON member names anywhere in the maintenance reply leave it unconfirmed
+with status 70, even when the last value alone would pass.
 
 An explicitly unhealthy owner confirms nothing. A reply can omit `preparation`
 and any of its fields. A reported one must show an outcome that Ledger accepts
@@ -526,14 +585,17 @@ on success, namely `covered`, `prepared` or `empty`, with no error. Any
 reported workspace and Git common directory must agree with the selection,
 even when a new Git family uses the same checkout path and store.
 
-A reply can locate its store at top level and again in
-`preparation.store_root` and `preparation.store_id`. On either outcome each
-value supplied must agree with the request, with the other copy and with any
-binding the catalog holds. A contradiction returns 70 with the exact reply,
-because a blocker attributed to another store establishes nothing for this
-operation. An omitted value is no conflict. A typed refusal that agrees keeps
-status 69 even when it precedes registration or reports a failed or partial
-preparation.
+Compare the store root and ID across the request, top-level reply,
+`preparation`, `native_args` and catalog. A nonempty argument list must give
+the full native selector. A refusal may omit either top-level field. Success
+requires both fields and the matching arguments.
+
+If a refused workspace has no resolved association, check any reported root
+or repository scope against a known ID in the same catalog. This direct
+lookup can expose conflicting custody. It cannot establish workspace
+provenance or confirm success. A contradiction returns 70 with the exact
+reply. A consistent typed refusal keeps 69 even before registration or
+after a partial write.
 
 A reply can name its owner in `preparation.owner`,
 `owner_health.definition_id` or `source_failure.owner`. Each one present must
