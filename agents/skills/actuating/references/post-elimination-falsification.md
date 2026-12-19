@@ -1,7 +1,11 @@
 # Post-Elimination Falsification
 
-Apply when Review Fold establishes a current entailed witness against the exact
-family and validity horizon previously claimed `eliminated`.
+Apply when Review Fold establishes a current, accepted, entailed `same-claim`
+witness contradicting the issued exclusion within its validity horizon. This
+includes a counterexample to an explicit claim of exhaustive coverage. A cue
+to reconsider alone leaves revocation unsupported. Use the relation attached
+to the exact proposition and witness. A shared class, report or execution
+cannot transfer acceptance or revocation to another member.
 
 ## Revocation
 

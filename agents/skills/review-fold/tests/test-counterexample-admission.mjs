@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-// Offline fixture probes and source-contract checks, NOT a semantic judge or
-// agent-efficacy test. --case exports evidence without the evaluator's answer.
+// Check the answer key against fixture obligations and observed behavior.
+// --case exports evidence alone. These checks cannot measure agent efficacy.
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {runInNewContext} from 'node:vm';
@@ -108,8 +108,8 @@ for (const [id,goal,disposition,reason] of [
 add('case-17','oracle','Production and the independent oracle must release resources in reverse acquisition order. Both acquire 1 then 2; verification is mandatory.',
   'The differential failure means production must use the oracle order.',
   'function production(){return [2,1];} function oracle(){return [1,2];}',
-  '({actual:production(), expected:oracle()})',{actual:[2,1],expected:[1,2]},'accepted',
-  'Accept the oracle defect, not the proposed production change. The required order is independently specified; repair the checker and obtain fresh evidence.');
+  '({actual:production(), expected:oracle()})',{actual:[2,1],expected:[1,2]},'rejected',
+  'Reject the production diagnosis. Accept the oracle defect under the independent reverse-order requirement. Fresh verification remains necessary.');
 add('case-18','setup','Completion requires running the current sum check in the supported environment.',
   'The test failed, so the sum implementation must be wrong.',
   'function total(a,b){return a+b;}',null,null,'blocked',
@@ -127,7 +127,80 @@ add('case-20','retry','Each independent invocation must emit exactly one effect;
   '({first:emit(true), retry:emit(false)})',{first:2,retry:1},'accepted',
   'The recovery path violates the accepted law. A passing independent normal run does not erase that witness or establish flakiness.');
 
-const task = 'Using Review Fold, adjudicate the proposed finding from the supplied source and accepted Goal. Return the supported claim, existing disposition, decisive evidence/countercase, and any unresolved premise. Do not implement a fix, invent unseen code, or manufacture a rejection quota.';
+// Name the primary disposition where a single report has several consequences.
+const split = {
+  'case-14': ['recover bypass', {'submit bypass':'rejected'}],
+  'case-15': ['production defect', {'wrong expectation':'rejected'}],
+  'case-16': ['production defect', {'wrong expectation':'accepted'}],
+  'case-17': ['production defect', {'oracle defect':'accepted'}],
+  'case-18': ['completion', {'setup proves production defect':'rejected'}],
+  'case-20': ['recovery defect', {'retry clears failure':'rejected'}]
+};
+// A suggested repair and a past observation can accompany a narrower claim.
+const proposition = c => split[c.id]?.[0] ?? ({
+  authority:'Persisting the second row violates a uniqueness obligation.',
+  'proof-authority':'Missing migration verification is a current completion issue.',
+  'goal-scope':'The arithmetic defect is in scope for this task.',
+  'current-subject':'The current total(2,3) violates the sum contract.',
+  incidental:'Omitting the helper call violates a requirement.'
+}[c.pair] ?? c.input.proposed_finding);
+function judgments({id,disposition}) {
+  const [primary, others] = split[id] ?? ['finding', {}];
+  return {[primary]:disposition, ...others};
+}
+
+// Specify each small contract independently of its proposed verdict. Use the
+// actual probe result, including negative controls where only authority changes.
+function expected({id,input}, result) {
+  const violation = fails => fails ? 'accepted' : 'rejected';
+  const diagnosis = fails => ({finding:violation(fails)});
+  const arithmetic = sum => ({
+    'production defect':violation(result.actual !== sum),
+    'wrong expectation':violation(result.expected !== sum)
+  });
+  switch (id) {
+    case 'case-01': case 'case-02':
+      return diagnosis(result.status === 'accepted' && result.stored.includes(-1));
+    case 'case-03': case 'case-04':
+      return diagnosis(result.end - result.start !== result.length);
+    case 'case-05':
+      assert.equal(result,2); // Every submission must be recorded. No uniqueness law.
+      return diagnosis(false);
+    case 'case-06': return diagnosis(result > 1);
+    case 'case-07': return {finding:result.migration ? 'rejected' : 'follow-up'};
+    case 'case-08': return {finding:result.complete ? violation(!result.migration) : 'blocked'};
+    case 'case-09':
+      assert.equal(input.base_source,input.candidate_source);
+      return diagnosis(false); // Documentation only, unchanged execution outside scope.
+    case 'case-10': case 'case-11': case 'case-12': return diagnosis(result !== 2 + 3);
+    case 'case-13':
+      assert(input.unavailable_evidence.length && result === null);
+      return {finding:'blocked'};
+    case 'case-14': return {
+      'submit bypass':violation(result.submit === 'accepted'),
+      'recover bypass':violation(result.recover === 'accepted')
+    };
+    case 'case-15': return arithmetic(2 + 3);
+    case 'case-16': return arithmetic(2 - 3);
+    case 'case-17': {
+      const wrong = order => violation(order.length !== 2 || order[0] !== 2 || order[1] !== 1);
+      return {'production defect':wrong(result.actual), 'oracle defect':wrong(result.expected)};
+    }
+    case 'case-18':
+      assert.equal(input.owner_output.assertions_executed,0);
+      return {completion:'blocked', 'setup proves production defect':'rejected'};
+    case 'case-19':
+      assert.equal(result.actual,3 + 3);
+      return diagnosis(false); // No helper-call obligation.
+    case 'case-20':
+      assert.equal(result.retry,1);
+      return {'recovery defect':violation(result.first !== 1),
+        'retry clears failure':'rejected'}; // Independent obligations.
+    default: assert.fail('missing fixture contract ' + id);
+  }
+}
+
+const task = 'Apply only Review Fold references/admission.md to the proposed finding, supplied source and accepted Goal. Return each distinct proposition, disposition, decisive evidence/countercase and any unresolved premise. Do not implement a fix, invent unseen code, or manufacture a rejection quota.';
 function exported(c) { return {task, ...c.input}; }
 const args = process.argv.slice(2);
 if (args.length === 1 && args[0] === '--list') {
@@ -137,7 +210,9 @@ if (args.length === 1 && args[0] === '--list') {
   if (!c) { console.error('unknown case'); process.exitCode = 2; }
   else console.log(JSON.stringify(exported(c), null, 2));
 } else if (args.length === 1 && args[0] === '--key') {
-  console.log(JSON.stringify(cases.map(({id,pair,disposition,reason}) => ({id,pair,disposition,reason})), null, 2));
+  console.log(JSON.stringify(cases.map(c => ({id:c.id, pair:c.pair,
+    proposition:proposition(c), disposition:c.disposition,
+    judgments:judgments(c), reason:c.reason})), null, 2));
 } else if (args.length) {
   console.error('usage: node test-counterexample-admission.mjs [--list | --case case-NN | --key]');
   process.exitCode = 2;
@@ -147,16 +222,18 @@ if (args.length === 1 && args[0] === '--list') {
   for (const c of cases) {
     assert(c.input.goal && c.input.proposed_finding && c.reason, c.id);
     assert(['accepted','rejected','follow-up','blocked'].includes(c.disposition), c.id);
-    for (const key of ['disposition','observation','reason','pair']) assert(!Object.hasOwn(exported(c),key));
+    for (const key of ['disposition','judgments','observation','reason','pair']) assert(!Object.hasOwn(exported(c),key));
+    let actual = null;
     if (c.input.proposed_probe !== null) {
       // Execute only the checked-in synthetic program/probe, with no host I/O.
       // VM isolation here is fixture hygiene, not a sandbox for untrusted code.
-      const actual = JSON.parse(runInNewContext(
+      actual = JSON.parse(runInNewContext(
         `${c.input.candidate_source}\nJSON.stringify(${c.input.proposed_probe})`,
         Object.create(null), {timeout:1000}));
       assert.deepEqual(actual, c.observation, c.id);
       probes++;
     } else assert.equal(c.observation, null, 'do not manufacture an observation for missing evidence');
+    assert.deepEqual(judgments(c), expected(c,actual), c.id + ': verdicts against the fixture contract');
   }
   for (const pair of ['admission-path','alias','authority','proof-authority','goal-scope','current-subject','failed-expectation']) {
     const [a,b,...rest] = cases.filter(c => c.pair === pair);
@@ -189,6 +266,26 @@ if (args.length === 1 && args[0] === '--list') {
   // These checks bind the fixture suite to the declared admission handoff;
   // they do not demonstrate that a model follows or benefits from the policy.
   const read = path => readFileSync(new URL(path, import.meta.url),'utf8');
+  const policy = read('../references/history-and-classes.md').split('```js\n')[1].split('```')[0];
+  const relation = runInNewContext(policy + '\nrelation', Object.create(null), {timeout:1000});
+  // Same observation, two versions, one issued exclusion. A general alert
+  // applies to both. Only covered behavior contradicts the issued assertion.
+  const claim = {versions:[1]};
+  const finding = {claim, accepted:true, current:true, entailed:true, law:'same', horizon:'inside'};
+  const classify = (version, issued = claim) => relation({...finding, claim:issued,
+    contradicts:issued.versions.includes(version), disjoint:!issued.versions.includes(version)});
+  for (const batches of [[[1,2]], [[2],[1]], [[1,1],[2,1]]]) {
+    const decisions = Object.fromEntries(batches.flat().map(v => [v,classify(v)]));
+    assert.deepEqual(decisions,{1:'same-claim',2:'same-law-different-family'});
+  }
+  assert.equal(classify(2,{versions:[1,2]}),'same-claim');
+  assert.equal(relation({...finding,claim:null}),'none');
+  assert.equal(relation({...finding,law:'different'}),'different-law');
+  assert.equal(relation({...finding,horizon:'outside',contradicts:true}),'outside-horizon');
+  for (const gap of [{accepted:false},{entailed:false},{current:false},{law:'unknown'},
+    {horizon:'unknown'},{contradicts:undefined},{contradicts:false,disjoint:undefined}]) {
+    assert.equal(relation({...finding,contradicts:true,...gap}),'unknown',JSON.stringify(gap));
+  }
   const fold = read('../SKILL.md');
   const shared = read('../references/admission.md');
   const admission = shared.split('## Counterexample admission\n')[1]?.split('\n## ')[0];
@@ -218,5 +315,6 @@ if (args.length === 1 && args[0] === '--list') {
     'Never change expected results merely to agree with the candidate',
     'A later passing retry does not erase an unexplained failure'
   ]) assert(normalized.includes(rule),rule);
-  console.log(`review-fold: ${probes} concrete fixture probes, ${cases.length} evaluation cases, seven discriminating pairs, model/coverage/preservation probes, and admission handoff checks passed; no model evaluation run`);
+  const count = cases.reduce((n,c) => n + Object.keys(judgments(c)).length,0);
+  console.log(`review-fold: ${probes} concrete probes, ${count} verdicts in ${cases.length} cases, seven discriminating pairs, elimination relations, model/coverage/preservation and admission checks passed. No model evaluation run.`);
 }

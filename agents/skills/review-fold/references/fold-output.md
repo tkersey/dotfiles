@@ -1,7 +1,10 @@
 # Structured Fold Output
 
-Use when the caller requires the complete structured handoff. Preserve the
-existing field meanings; the representation grants no additional effect authority.
+Use only when the caller needs the full handoff. Omit inapplicable fields.
+A witness entry binds one proposition to its evidence. Cite shared facts once
+by reference. A singleton can carry an unresolved or refuted allegation without
+inventing an observed discrepancy. Summarize a shared value at class level
+only when all judgments agree. No decision is inherited from a class.
 
 ```yaml
 review_fold:
@@ -22,21 +25,19 @@ review_fold:
       law_authority: entailed | strengthening | preference |
         new-requirement | underdetermined
       authority_basis:
-      authority_action: none | follow-up | reject | reopen-goal | seek-authority
       law_boundary:
       current_owner_set: []
       owner_status: canonical | distributed | absent | contested | unknown
       discrepancy: excess | deficit | incoherence | partiality | misbinding
-      severity: critical | high | medium | low
-      disposition: accepted | rejected | blocked | follow-up
-      post_elimination_relation: none | same-claim |
-        same-law-different-family | outside-horizon | different-law | unknown
-      post_elimination_basis:
+      quotient_basis:
       witnesses:
         - reported_claim:
-          observed_fact: # established only; omit when unresolved
+          proposition:
+          disposition: accepted | rejected | blocked | follow-up
+          authority_action: none | follow-up | reject | reopen-goal | seek-authority
+          severity: critical | high | medium | low
+          observed_fact: # established only
           admission_basis: # decisive evidence, countercase result, limiting premise
-          # Optional, only when the source challenges a positive judgment:
           challenged_judgment:
           earliest_failed_premise:
           claim_strength_consequence:
@@ -53,24 +54,30 @@ review_fold:
               not-comparable | unknown
             basis:
           independence_basis:
-      family_hypothesis:
-        predicate_or_generator:
-        domain:
-        predicted_sibling_classes: []
-        prediction_basis:
-        claim_strength: proved | exhaustive-finite | bounded |
-          property-tested | sampled | hypothesized | unknown
-        family_basis:
-      quotient_basis:
-      recurrence:
-        status: first-observed | recurring | unknown
-        prior_evidence_refs: []
-      causal_hypothesis:
+          recurrence:
+            scope:
+            status: first-observed | recurring | unknown
+            prior_evidence_refs: []
+            basis:
+          post_elimination_relation: none | same-claim |
+            same-law-different-family | outside-horizon | different-law | unknown
+          post_elimination_basis:
+          reconsideration_basis:
+          counterexample_ids: []
+          capture_status: disabled | existing | captured | blocked | failed | uncertain
+  family_hypotheses:
+    - witness_refs: []
+      predicate_or_generator:
+      domain:
+      predicted_sibling_classes: []
+      prediction_basis:
+      claim_strength: proved | exhaustive-finite | bounded |
+        property-tested | sampled | hypothesized | unknown
+      family_basis:
   unresolved_questions: []
   handoff:
 ```
 
-Class IDs derive from law, boundary, discrepancy, and supported family
-hypothesis—not attempt, thread, file, reviewer, current owner, or proposed patch.
-Counterexample IDs derive from repository, Goal digest, accepted law, original
-witness subject, and observed fact.
+Resolve `witness_refs` by exact evidence and proposition within the fold.
+Keep [class identity](history-and-classes.md#observational-classes) separate
+from [durable witness identity](counterexample-corpus.md#capture-after-folding).

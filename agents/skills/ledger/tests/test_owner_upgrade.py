@@ -459,7 +459,18 @@ class OwnerUpgradeTests(unittest.TestCase):
 
     def test_healthy_owner_rejects_pending_managed_publication_for_all_selectors(self):
         context = self.ensure()
-        self.capture(context['native_args'])
+        original = self.capture(context['native_args'])
+        # Settle the successful Review Fold capture before injecting the sole
+        # pending transaction. Otherwise recovery can compact the committed
+        # journal first, making the byte comparison depend on directory order.
+        slot = Path(context['store_root']) / self.slot
+        admitted = slot.read_bytes()
+        reordered = self.root / 'reordered.json'
+        reordered.write_text(json.dumps(json.loads(self.packet.read_text()), sort_keys=True))
+        retry = self.capture(context['native_args'], reordered)
+        self.assertEqual(original['effects'][0]['result'], 'appended')
+        self.assertEqual(retry['effects'][0]['result'], 'idempotent')
+        self.assertEqual(slot.read_bytes(), admitted)
         pending = Path(context['store_root']) / '.ledger/.transactions/dtx-unresolved'
         pending.mkdir(parents=True)
         before = self.tree_bytes(self.root)
