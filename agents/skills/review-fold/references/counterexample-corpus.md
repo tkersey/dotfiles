@@ -101,7 +101,7 @@ or guess another selector.
 Run every Review Fold operation that can publish history through
 [review_fold_custody](#coordinated-custody), including preparation for a read.
 Keep the same catalog, definition, manifest and selected `workspace` (empty
-for ID access). Bind `workspace` to the workspace root itself. A success
+for ID access). Bind `workspace` to the workspace root itself. A reply
 that names any other directory stays unconfirmed, so a subdirectory cannot
 stand in for its root. Set `store_root` and `store_id` from the verified selector
 even when the slot is absent. Leave unavailable fields empty on first
@@ -110,16 +110,20 @@ path for the native context result.
 
 - Use `review_fold_custody --ensure-owner` for `OwnerPreparationRequired`,
   `TransactionRecoveryRequired`, `EventStoreBusy` or `LockBusy`.
-  On success project directly with the returned `native_args`,
-  even if another owner read would still report an absent slot. If Ledger
-  requires the associated workspace, retain the ID and use that workspace.
+  If the workspace had no verified store root, the helper confirms the returned
+  selector with a [read-only catalog lookup](../../ledger/references/storage-context.md#normal-selection).
+  This checks identity alone. On confirmation project directly with the returned
+  `native_args`. Skip a second owner check because the slot may still be absent.
+  If Ledger requires the associated workspace, retain the ID and use that workspace.
 - For `StoreBindingWithoutSlot` follow Ledger's registration rules and use
   `review_fold_custody --repair-archive` by verified ID. Only
   `ArchiveRepairRequiresArchiveEvidence` with a selected workspace permits the
   live-source fallback through `review_fold_custody --ensure-owner` with that
   workspace and ID. Retry the owner read after restoration.
 - Use `review_fold_custody --reconcile-owner` with the verified ID and workspace
-  when a claim requires Ledger's stronger source coverage.
+  when a claim requires Ledger's stronger source coverage. Reconciliation requires
+  `source_coverage: checked` for the observed source family. That snapshot alone
+  cannot establish complete history.
 
 For existing history without qualified coordination, keep
 `PreparationRequiresQuiescence` blocked until you establish
@@ -342,7 +346,18 @@ with outcome:
     except ValueError:
         owner = None
 unknown = "resolve unknown maintenance effects through owner access before retrying. See " + settlement
-if not isinstance(owner, dict):
+
+def matches_workspace(reply):
+    bound = reply.get("workspace_root")
+    if not workspace or bound is None:
+        return True
+    try:
+        return (isinstance(bound, str) and os.path.isabs(bound)
+                and os.path.samefile(bound, workspace))
+    except (OSError, ValueError):
+        return False
+
+if not isinstance(owner, dict) or not matches_workspace(owner):
     stop(70, unknown)
 target, identity = owner.get("store_root"), owner.get("store_id")
 selector = ["--store-root", target, "--store-id", identity]
@@ -354,19 +369,23 @@ if (maintenance.returncode > 0 and owner.get("schema") == "ledger-workspace-cont
         and owner.get("status") == "blocked" and isinstance(owner.get("error_code"), str)
         and owner["error_code"].strip()):
     stop(69, "Ledger reported " + owner["error_code"] + ". See " + settlement)
-bound = owner.get("workspace_root")
-try:
-    elsewhere = bool(workspace) and bound is not None and not (
-        isinstance(bound, str) and os.path.isabs(bound)
-        and os.path.samefile(bound, workspace))
-except (OSError, ValueError):
-    elsewhere = True
 if (maintenance.returncode or owner.get("schema") != "ledger-workspace-context/v1"
         or not isinstance(target, str) or not os.path.isabs(target)
         or not isinstance(identity, str) or not identity
         or owner.get("native_args") != selector or owner.get("error_code")
-        or owner.get("authority_granted") is not False or elsewhere):
+        or owner.get("authority_granted") is not False
+        or (action == "--reconcile-owner" and owner.get("source_coverage") != "checked")):
     stop(70, unknown)
+if workspace and not root:
+    try:
+        selected = json.loads(subprocess.check_output([
+            ledger, "context", "--catalog-root", home, "--workspace", workspace]))
+    except (OSError, ValueError, subprocess.CalledProcessError):
+        stop(70, unknown)
+    if (not isinstance(selected, dict) or not matches_workspace(selected)
+            or any(selected.get(key) != owner[key]
+                   for key in ("schema", "store_root", "store_id", "native_args"))):
+        stop(70, unknown)
 if not capture:
     sys.exit(0)
 
@@ -409,7 +428,8 @@ The following statuses accompanied by `no capture started` apply before capture.
 - 69 preserves a typed Ledger failure. Follow owner access for that condition
   and retain any reported partial or uncertain effects.
 - 70 leaves maintenance unconfirmed. A missing, malformed or mismatched reply
-  cannot authorize a retry. A success for another workspace is mismatched.
+  cannot authorize a retry. This includes a conflicting workspace on a typed
+  failure, an unverified selector or missing reconciliation coverage.
   Resolve the original effect through Ledger owner access and a fresh
   projection before any dependent retry. Keep it blocked while uncertain.
 

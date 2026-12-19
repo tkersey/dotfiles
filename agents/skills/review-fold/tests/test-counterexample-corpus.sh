@@ -349,9 +349,10 @@ git -C "$fresh/repo" -c user.name=Fixture -c user.email=fixture@example.invalid 
 
 # Bind the harness selection before uv runs. An ambient override must lose.
 step_ledger=$ledger_bin
+step_catalog=custody
 step() {
   ledger_path=$step_ledger LEDGER_BIN=$fresh/unselected fixture_ledger=$ledger_bin \
-    ledger_home=$fresh/custody workspace=${step_workspace-$fresh/repo} \
+    ledger_home=$fresh/$step_catalog workspace=${step_workspace-$fresh/repo} \
     store_root=$fresh_root store_id=$fresh_id \
     counterexample_definition=$definition counterexample_manifest=$manifest \
     settlement=$settlement PATH=$step_path "$step_sh" "$step_script" "$@"
@@ -559,7 +560,11 @@ grep -q 'maintenance succeeded' "$fresh/reason"
 cat >"$fresh/blocked" <<'EOF'
 #!/bin/sh
 test "$1" = context || exit 1
-cat "${ledger_home%/custody}/reply"
+if [ "$2" = --catalog-root ]; then
+  test -z "$store_root" && test "$#" -eq 5 && test "$4" = --workspace || exit 1
+  exec "$fixture_ledger" "$@"
+fi
+cat "${ledger_home%/*}/reply"
 exit "$reply_status"
 EOF
 chmod +x "$fresh/blocked"
@@ -567,6 +572,13 @@ step_ledger=$fresh/blocked
 export reply_status=3
 echo '{"schema":"ledger-workspace-context-error/v1","status":"blocked","error_code":"TransactionCorrupt"}' >"$fresh/reply"
 refused 69 "$fresh/recovery.json" "$fresh/one.json" "$third"
+cmp "$fresh/reply" "$settlement"
+# An omitted workspace leaves the typed condition intact. A conflicting one
+# cannot establish a need for quiescence here.
+"$jaq_bin" '.error_code = "PreparationRequiresQuiescence"' "$settlement" >"$fresh/reply"
+refused 69 "$fresh/recovery.json" "$fresh/one.json" "$third"
+"$jaq_bin" --arg other "$fresh/other" '.workspace_root = $other' "$settlement" >"$fresh/reply"
+refused 70 "$fresh/recovery.json" "$fresh/one.json" "$third"
 cmp "$fresh/reply" "$settlement"
 for reply in untyped missing malformed mismatched; do
   case "$reply" in
@@ -579,14 +591,58 @@ for reply in untyped missing malformed mismatched; do
   cmp "$fresh/reply" "$settlement"
 done
 
-# With no selector yet, only the workspace can expose that success for the
-# other checkout. The same reply settles the workspace that it names.
-(
-  fresh_root= fresh_id= settlement=$fresh/elsewhere.json
-  if step --ensure-owner 2>"$fresh/reason"; then exit 1; else test "$?" -eq 70; fi
+unconfirmed() {
+  settlement=$(mktemp "$fresh/settled.XXXXXX")
+  if step "$@" 2>"$fresh/reason"; then exit 1; else test "$?" -eq 70; fi
   grep -q '^no capture started[.] resolve unknown maintenance effects' "$fresh/reason"
   cmp "$fresh/reply" "$settlement"
-  step_workspace=$fresh/other/. settlement=$fresh/named.json
+}
+
+# The same checkout selects different stores in the two catalogs. Substitute
+# only the maintenance reply and let Ledger resolve the actual association.
+(
+  fresh_root= fresh_id=
+  unconfirmed --ensure-owner
+  step_workspace=$fresh/other/.
+  unconfirmed --ensure-owner
+  step_catalog=control settlement=$fresh/named.json
+  step --ensure-owner
+  cmp "$fresh/reply" "$settlement"
+
+  # Both checkouts select the same custody store. The reply names repo.
+  step_catalog=custody
+  cp "$fresh/context.json" "$fresh/reply"
+  unconfirmed --ensure-owner
+)
+(
+  step_catalog=control fresh_root=$control_root fresh_id=$control_id
+  step_ledger=$ledger_bin step_workspace=$fresh/other
+  settlement=$fresh/healthy.json
+  step --ensure-owner
+  "$jaq_bin" -e '.source_coverage == "not_checked"' "$settlement" >/dev/null
+  settlement=$fresh/checked.json
+  step --reconcile-owner
+  "$jaq_bin" -e '.source_coverage == "checked"' "$settlement" >/dev/null
+
+  # The same healthy reply confirms ensure but leaves reconciliation open.
+  cp "$fresh/healthy.json" "$fresh/reply"
+  step_ledger=$fresh/blocked settlement=$fresh/known.json
+  step --ensure-owner
+  cmp "$fresh/reply" "$settlement"
+  unconfirmed --reconcile-owner
+  "$jaq_bin" 'del(.source_coverage)' "$fresh/checked.json" >"$fresh/reply"
+  unconfirmed --reconcile-owner
+
+  # A direct-ID success has no workspace provenance. The catalog still
+  # distinguishes the two targets.
+  step_ledger=$ledger_bin step_workspace= settlement=$fresh/direct.json
+  step --ensure-owner
+  "$jaq_bin" -e '.workspace_root == null' "$settlement" >/dev/null
+  cp "$settlement" "$fresh/reply"
+  step_ledger=$fresh/blocked fresh_root= fresh_id= step_workspace=$fresh/other
+  step_catalog=custody
+  unconfirmed --ensure-owner
+  step_catalog=control settlement=$fresh/nullable.json
   step --ensure-owner
   cmp "$fresh/reply" "$settlement"
 )
