@@ -350,11 +350,14 @@ def unique_members(pairs):
         raise ValueError("duplicate member in maintenance reply")
     return obj
 
+def invalid_constant(token):
+    raise ValueError("invalid JSON constant " + token)
+
 with outcome:
     maintenance.wait()
     outcome.seek(0)
     try:
-        owner = json.load(outcome, object_pairs_hook=unique_members)
+        owner = json.load(outcome, object_pairs_hook=unique_members, parse_constant=invalid_constant)
     except (ValueError, RecursionError):
         owner = None
 unknown = "resolve unknown maintenance effects through owner access before retrying. See " + settlement
@@ -371,13 +374,14 @@ def matches_workspace(reply):
     except (OSError, ValueError):
         return False
 
-def names_other_owner(reply, own="review-fold/counterexample-corpus"):
-    return any(isinstance(reply.get(part), dict) and reply[part].get(key) not in (None, own)
-               for part, key in (("preparation", "owner"), ("owner_health", "definition_id"),
-                                 ("source_failure", "owner")))
-
-if not isinstance(owner, dict) or not matches_workspace(owner) or names_other_owner(owner):
+if not isinstance(owner, dict) or not matches_workspace(owner):
     stop(70, unknown)
+for part, key in (("preparation", "owner"), ("owner_health", "definition_id"),
+                  ("source_failure", "owner")):
+    report = owner.get(part)
+    if report is not None and (not isinstance(report, dict)
+            or report.get(key) not in (None, "review-fold/counterexample-corpus")):
+        stop(70, unknown)
 target, identity = owner.get("store_root"), owner.get("store_id")
 selector = ["--store-root", target, "--store-id", identity]
 coverage = owner.get("source_coverage")
@@ -423,6 +427,20 @@ def lookup(*query):
         stop(70, unknown)
     return result
 
+def check_checkout_family(common):
+    env = os.environ.copy()
+    for key in ("GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR", "GIT_INDEX_FILE"):
+        env.pop(key, None)
+    try:
+        path = subprocess.check_output([
+            "git", "-C", workspace, "rev-parse", "--path-format=absolute", "--git-common-dir"],
+            env=env, stderr=subprocess.DEVNULL)
+    except (OSError, subprocess.CalledProcessError):
+        return
+    actual = os.fsdecode(path.rstrip(b"\n"))
+    if os.path.isabs(actual) and os.path.isdir(actual) and os.path.realpath(actual) != common:
+        stop(70, unknown)
+
 # An unregistered workspace can still name a registered store. On refusal
 # alone, check that binding by ID without attributing workspace facts to it.
 facts = ("repository_id", "git_common_dir")
@@ -431,12 +449,13 @@ selected = lookup(*selection) if not maintenance.returncode or reported else Non
 if selected is not None and not matches_workspace(selected):
     stop(70, unknown)
 known_id = store or located.get("store_id")
-if (maintenance.returncode and workspace and selected is None and known_id
-        and ("store_root" in reported or "repository_id" in reported)):
-    if not isinstance(known_id, str):
-        stop(70, unknown)
-    selected = lookup("--store-id", known_id)
-    reported.pop("git_common_dir", None)
+if maintenance.returncode and workspace and selected is None:
+    if "git_common_dir" in reported:
+        check_checkout_family(reported.pop("git_common_dir"))
+    if known_id and ("store_root" in reported or "repository_id" in reported):
+        if not isinstance(known_id, str):
+            stop(70, unknown)
+        selected = lookup("--store-id", known_id)
 if selected is not None and any(selected.get(key) != value for key, value in reported.items()):
     stop(70, unknown)
 
@@ -468,8 +487,8 @@ if (selected is None or selected.get("schema") != "ledger-workspace-context/v1"
 
 # Identity alone cannot show that Ledger completed the preparation. Success
 # needs one native case for the effective selection.
-health = owner.get("owner_health")
-healthy = health.get("healthy") if isinstance(health, dict) else None
+health = owner.get("owner_health") or {}
+healthy = health.get("healthy")
 cases = (
     # Checked coverage describes the selected source family. A plain
     # directory has a workspace and no Git identity.
@@ -481,17 +500,13 @@ cases = (
     not workspace and action != "--reconcile-owner" and coverage == "not_checked",
 )
 
-# A reported preparation must show an outcome that Ledger accepts on success.
-# Its store was compared above.
-def accepted(report):
-    return report is None or (isinstance(report, dict)
-        and report.get("outcome") in (None, "covered", "prepared", "empty"))
-
-reports = (owner, owner.get("preparation"), owner.get("source_failure"))
+preparation = owner.get("preparation") or {}
+reports = (owner, preparation, owner.get("source_failure") or {})
 if (owner.get("schema") != selected["schema"]
-        or any(report.get("error_code") for report in reports if isinstance(report, dict))
+        or any(report.get("error_code") for report in reports)
         or owner.get("authority_granted") is not False or owner.get("status") == "blocked"
-        or healthy is False or not any(cases) or not accepted(owner.get("preparation"))):
+        or healthy is False or not any(cases)
+        or preparation.get("outcome") not in (None, "covered", "prepared", "empty")):
     stop(70, unknown)
 
 needs_presence_or_isolation = not workspace and action == "--ensure-owner" and healthy is not True
@@ -529,12 +544,27 @@ if isinstance(failure, subprocess.CalledProcessError):
     stop(75, "fresh custody-basis failed " + failure.output.decode(errors="replace"))
 if failure:
     stop(66, "maintenance succeeded. " + str(failure))
+
+def agrees(report, **facts):
+    return isinstance(report, dict) and all(
+        report.get(key) in (None, value) for key, value in facts.items())
+
 try:
     reviewed = json.loads(seen)
-    if not isinstance(fresh, dict) or not isinstance(reviewed, dict):
+    fields = ("projection", "definition", "store", "data")
+    if (not isinstance(fresh, dict) or not isinstance(reviewed, dict)
+            or any(key not in fresh for key in fields)):
         stop(75, "invalid custody basis")
-    if any(key not in fresh or fresh[key] != reviewed.get(key)
-           for key in ("projection", "definition", "store", "data")):
+    # Check the receipt against the live projection before judging staleness.
+    spec, slot = fresh["definition"], fresh["store"]
+    if not agrees(health, definition_id=spec.get("id"), definition_digest=spec.get("digest")):
+        stop(70, unknown)
+    slots = health.get("slots")
+    if slots is not None and (not isinstance(slots, list) or not all(
+            agrees(entry, name="events", logical_ref=slot.get("logical_ref"),
+                   revision=slot.get("revision")) for entry in slots)):
+        stop(70, unknown)
+    if any(fresh[key] != reviewed.get(key) for key in fields):
         stop(75, "custody or definition changed since the judged basis")
     writer = subprocess.Popen(command("transact", "--operation", "capture", "--input", "submission=-"),
                               stdin=subprocess.PIPE, pass_fds=locks)
@@ -596,9 +626,10 @@ its effective selection.
 If Ledger exits successfully but reports a nonempty `error_code`,
 `preparation.error_code` or `source_failure.error_code`, keep the exact reply
 and return 70 before capture. A matching `source_failure.owner` alone reports
-no error. A typed refusal retains its error details and status 69. Duplicate
-JSON member names anywhere in the maintenance reply leave it unconfirmed
-with status 70, even when the last value alone would pass.
+no error. A typed refusal retains its error details and status 69. Require
+valid JSON with unique member names throughout the reply. Each of
+`source_failure`, `owner_health` and `preparation` may be absent, null or
+an object. Malformed evidence leaves either result unconfirmed at 70.
 
 An explicitly unhealthy owner confirms nothing. A reply can omit `preparation`
 and any of its fields. A reported one must show an outcome that Ledger accepts
@@ -620,7 +651,10 @@ stored records are source provenance and take no part.
 If a refused workspace has no resolved association, check any reported root
 or repository scope against a known ID in the same catalog. This direct
 lookup can expose conflicting custody. It cannot establish workspace
-provenance or confirm success.
+provenance or confirm success. If the refusal names a Git common directory,
+compare it independently with the selected checkout's canonical common
+directory. Linked worktrees share that directory. An omitted value or
+unavailable Git result establishes no disagreement.
 
 A typed refusal before publication resolves through neither lookup. The
 catalog can still retain its registration. Only then, and only when the
@@ -641,6 +675,12 @@ be `review-fold/counterexample-corpus`, the ID of the selected definition.
 Ledger can omit all three, so their absence is no conflict. These checks
 reject contradictory evidence. A substitute reply that reports nothing
 different cannot be told apart.
+
+Before capture, compare any reported definition ID and digest with the fresh
+projection under the lock. Check any supplied name, logical reference and
+revision for the sole `events` slot. A contradiction leaves maintenance
+unconfirmed at 70. If the receipt agrees but the judged basis is stale,
+return 75.
 
 A native capture result settles that attempt. Never replay it. A typed capture
 failure follows owner access and then a fresh projection. Any other exit

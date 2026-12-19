@@ -633,6 +633,7 @@ replied() {
   settlement=$(mktemp "$fresh/settled.XXXXXX")
   if step "$@" 2>"$fresh/reason"; then status=0; else status=$?; fi
   test "$status" -eq "$expected"
+  if [ "$expected" = 69 ]; then grep -q '^no capture started[.] Ledger reported ' "$fresh/reason"; fi
   cmp "$fresh/reply" "$settlement"
 }
 # The wrapper notes each identity query of an attempt beside its settlement.
@@ -709,6 +710,21 @@ echo '{"schema":"ledger-workspace-context-error/v1","status":"blocked","error_co
       if listed; then exit 1; fi
     done
   done
+
+  # The ID resolves independently of this unregistered linked checkout.
+  # Only the checkout establishes which common directory agrees.
+  fresh_id= step_workspace=$fresh/linked
+  git -C "$fresh/repo" worktree add -q --detach "$step_workspace"
+  export GIT_DIR=$fresh/other/.git GIT_WORK_TREE=$fresh/other GIT_COMMON_DIR=$fresh/other/.git
+  "$jaq_bin" --arg root "$control_root" --arg id "$control_id" --arg dir "$step_workspace" \
+    --arg git "$fresh/repo/.git" '. + {store_root: $root, store_id: $id,
+      workspace_root: $dir, git_common_dir: $git}' "$fresh/quiescence.json" >"$fresh/reply"
+  replied 69 --ensure-owner
+  grep -qx -- '--store-id 0' "$settlement.queries"
+  "$jaq_bin" 'del(.git_common_dir)' "$settlement" >"$fresh/reply"
+  replied 69 --ensure-owner
+  "$jaq_bin" --arg git "$fresh/other/.git" '.git_common_dir = $git' "$settlement" >"$fresh/reply"
+  unconfirmed --ensure-owner
 )
 (
   step_catalog=control fresh_root=$control_root fresh_id=$control_id
@@ -778,6 +794,24 @@ echo '{"schema":"ledger-workspace-context-error/v1","status":"blocked","error_co
   "$jaq_bin" 'del(.preparation) | del(.owner_health) | del(.source_failure)' \
     "$fresh/checked.json" >"$fresh/reply"
   replied 0 --reconcile-owner
+
+  # Null reports are optional. Arrays cannot hide facts on either route.
+  "$jaq_bin" -c '. + {preparation:null, owner_health:null, source_failure:null}' \
+    "$fresh/checked.json" >"$fresh/reply"
+  replied 0 --reconcile-owner
+  nulls=$settlement
+  for change in '.source_failure = [{error_code:"StoreSlotWithoutBinding"}]' \
+    '.owner_health = [{healthy:false}]' '.preparation = []'; do
+    "$jaq_bin" "$change" "$nulls" >"$fresh/reply"
+    unconfirmed --reconcile-owner
+    "$jaq_bin" "$change" "$fresh/quiescence.json" >"$fresh/reply"
+    (reply_status=3; unconfirmed --ensure-owner)
+  done
+  # Invalid JSON constants also fail inside an otherwise valid object.
+  for value in NaN '{"detail":NaN}' '{"detail":Infinity}' '{"detail":-Infinity}'; do
+    sed "s/\"source_failure\":null/\"source_failure\":$value/" "$nulls" >"$fresh/reply"
+    unconfirmed --reconcile-owner
+  done
 
   # A matching owner cannot clear a source error on either workspace path.
   source_error='.source_failure = {owner: $name, error_code: "StoreSlotWithoutBinding"}'
@@ -915,6 +949,38 @@ append "$fresh/recovery.json" "$fresh/resolved-basis.json" "$third" >"$fresh/dis
 "$jaq_bin" -e '.effects[0].result == "appended"' "$fresh/distinct.json" >/dev/null
 snapshot "$fresh/two.json"
 "$jaq_bin" -e '.data | length == 2' "$fresh/two.json" >/dev/null
+
+# The genuine one-row receipt conflicts with the live two-row projection.
+# Use a third input judged on that projection so staleness cannot explain 70.
+(
+  settlement=$fresh/current.json
+  step --ensure-owner
+  cat "$fresh/resolved.json" "$settlement" "$fresh/two.json" | "$jaq_bin" -es '
+    .[1].owner_health as $now | .[2] as $basis |
+    $now.definition_digest == $basis.definition.digest and
+    $now.slots[0].name == "events" and $now.slots[0].logical_ref == $basis.store.logical_ref and
+    $now.slots[0].revision == $basis.store.revision and
+    .[0].owner_health.slots[0].revision != $basis.store.revision' >/dev/null
+  "$jaq_bin" '.record.witness_subject.input_state_or_trace =
+    "transition from paused to completed without the required admission token"' \
+    "$valid" >"$fresh/paused.json"
+  review=$(judge "$fresh/paused.json" "$fresh/two.json")
+  step_ledger=$fresh/blocked
+  cp "$fresh/resolved.json" "$fresh/reply"
+  replied 0 --ensure-owner
+  unconfirmed capture "$fresh/paused.json" "$fresh/two.json" "$review"
+  for change in '.owner_health.definition_digest = "other"' '.owner_health.slots[0].name = "other"' \
+    '.owner_health.slots[0].logical_ref = "other"' '.owner_health.slots = [false]'; do
+    "$jaq_bin" "$change" "$fresh/current.json" >"$fresh/reply"
+    unconfirmed capture "$fresh/paused.json" "$fresh/two.json" "$review"
+  done
+  # Current or omitted revision evidence leaves the older judgment stale.
+  for change in '.' 'del(.owner_health.slots[0].revision)' '.owner_health = {healthy:true}'; do
+    "$jaq_bin" "$change" "$fresh/current.json" >"$fresh/reply"
+    replied 75 capture "$fresh/recovery.json" "$fresh/resolved-basis.json" "$third"
+    grep -q '^no capture started[.] custody or definition changed since the judged basis' "$fresh/reason"
+  done
+)
 
 # The only writer in this isolated workspace exits before we model legacy
 # history without advisory files. No other writer can start during import.
