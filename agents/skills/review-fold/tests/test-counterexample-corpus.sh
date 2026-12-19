@@ -304,4 +304,98 @@ for field in repository_id goal_digest law_ref observed_fact witness_subject.rep
   "$jaq_bin" -e '.effects[0].result == "appended"' "$tmp/variant-result.json" >/dev/null
 done
 
+# Two sessions judge one execution against the same empty basis. One cites an
+# exact case and the other a range, so native identity cannot merge them. Run
+# the documented locked append on a fresh store. It must admit the first,
+# refuse the stale second and admit distinct work judged on the fresh basis.
+sed -n '/^uv run --no-project python -I - /,/^PY$/p' \
+  "$skill_root/references/counterexample-corpus.md" >"$tmp/append.sh"
+test -s "$tmp/append.sh"
+fresh="$tmp/fresh"
+mkdir -p "$fresh/repo"
+git -C "$fresh/repo" init -q
+git -C "$fresh/repo" -c user.name=Fixture -c user.email=fixture@example.invalid \
+  -c commit.gpgsign=false -c tag.gpgsign=false -c core.hooksPath=/dev/null \
+  commit --allow-empty -qm fixture
+"$ledger_bin" context --catalog-root "$fresh/custody" --workspace "$fresh/repo" \
+  --ensure-owner --definition "$definition" --owner-manifest "$manifest" \
+  >"$fresh/context.json"
+fresh_root=$("$jaq_bin" -r '.store_root' "$fresh/context.json")
+fresh_id=$("$jaq_bin" -r '.store_id' "$fresh/context.json")
+snapshot() {
+  "$ledger_bin" project --definition "$definition" --projection custody-basis \
+    --store-root "$fresh_root" --store-id "$fresh_id" --format json >"$1"
+}
+judge() {
+  lookup "$1" "$2" | "$jaq_bin" -e '.existing_ids == []' >/dev/null &&
+    cat "$1" "$2" | shasum -a 256 | cut -c 1-64
+}
+step_ledger=$ledger_bin
+append() {
+  ledger_home=$fresh/custody workspace=$fresh/repo store_root=$fresh_root store_id=$fresh_id \
+    counterexample_definition=$definition counterexample_manifest=$manifest \
+    submission=$1 custody_basis=$2 judged=$3 settlement=$fresh/settled.json \
+    LEDGER_BIN=$step_ledger sh "$tmp/append.sh"
+}
+refused() {
+  expected=$1
+  shift
+  if append "$@" >"$fresh/refused.json" 2>/dev/null; then status=0; else status=$?; fi
+  test "$status" -eq "$expected" && test ! -s "$fresh/refused.json"
+}
+snapshot "$fresh/empty.json"
+"$jaq_bin" '
+  .record.witness_subject.input_state_or_trace = "test:transition-property cases 17 through 17"
+' "$valid" >"$fresh/alias.json"
+first=$(judge "$valid" "$fresh/empty.json")
+second=$(judge "$fresh/alias.json" "$fresh/empty.json")
+append "$valid" "$fresh/empty.json" "$first" >"$fresh/first.json"
+"$jaq_bin" -e '.effects[0].result == "appended"' "$fresh/first.json" >/dev/null
+
+# Return that capture to its prepared journal, as if it was interrupted just
+# before publication. The stale second must be refused without a second row.
+# Settlement under the lock completes the first capture on the judged store.
+uv run --no-project python -I - "$fresh_root" <<'PY'
+import json, sys
+from pathlib import Path
+
+control = Path(sys.argv[1]) / ".ledger"
+[journal] = (control / ".transactions").glob("dtx-*/transaction.json")
+committed = journal.read_bytes()
+assert b'"state":"committed"' in committed
+for write in json.loads(committed)["writes"]:
+    (control / write["path"]).rename(journal.parent / write["staged_ref"])
+(journal.parent / "commit.json").unlink()
+journal.write_bytes(committed.replace(b'"state":"committed"', b'"state":"prepared"'))
+PY
+refused 75 "$fresh/alias.json" "$fresh/empty.json" "$second"
+"$jaq_bin" -e --arg id "$fresh_id" --arg root "$fresh_root" '
+  .store_id == $id and .store_root == $root
+' "$fresh/settled.json" >/dev/null
+snapshot "$fresh/one.json"
+"$jaq_bin" -e '.data | length == 1' "$fresh/one.json" >/dev/null
+lookup "$valid" "$fresh/one.json" |
+  "$jaq_bin" -e '.existing_ids | length == 1' >/dev/null
+# The visible row refuses the same stale decision. A refreshed basis cannot
+# stand in for the one that was judged.
+refused 75 "$fresh/alias.json" "$fresh/empty.json" "$second"
+refused 75 "$fresh/alias.json" "$fresh/one.json" "$second"
+third=$(judge "$tmp/next-witness.json" "$fresh/one.json")
+# A typed settlement failure blocks a valid append and stays apart from the
+# capture output. The same decision appends once settlement succeeds.
+cat >"$fresh/blocked" <<'EOF'
+#!/bin/sh
+echo '{"error_code":"TransactionCorrupt"}'
+exit 3
+EOF
+chmod +x "$fresh/blocked"
+step_ledger=$fresh/blocked
+refused 69 "$tmp/next-witness.json" "$fresh/one.json" "$third"
+"$jaq_bin" -e '.error_code == "TransactionCorrupt"' "$fresh/settled.json" >/dev/null
+step_ledger=$ledger_bin
+append "$tmp/next-witness.json" "$fresh/one.json" "$third" >"$fresh/distinct.json"
+"$jaq_bin" -e '.effects[0].result == "appended"' "$fresh/distinct.json" >/dev/null
+snapshot "$fresh/two.json"
+"$jaq_bin" -e '.data | length == 2' "$fresh/two.json" >/dev/null
+
 echo "review-fold counterexample corpus: pass"

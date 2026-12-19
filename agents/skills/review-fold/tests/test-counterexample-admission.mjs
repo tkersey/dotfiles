@@ -274,9 +274,35 @@ if (args.length === 1 && args[0] === '--list') {
   const finding = {claim, accepted:true, current:true, entailed:true, law:'same', horizon:'inside'};
   const classify = (version, issued = claim) => relation({...finding, claim:issued,
     contradicts:issued.versions.includes(version), disjoint:!issued.versions.includes(version)});
-  for (const batches of [[[1,2]], [[2],[1]], [[1,1],[2,1]]]) {
-    const decisions = Object.fromEntries(batches.flat().map(v => [v,classify(v)]));
-    assert.deepEqual(decisions,{1:'same-claim',2:'same-law-different-family'});
+  // Five sources report one discrepancy. r1 and r3 repeat a version 1 run, r2
+  // and r5 repeat a version 2 run and r4 is an independent version 1 trace.
+  // Every split and order must keep three witnesses, all sources and each
+  // witness's own relation. This bounded model checks the fixture, not an agent.
+  const reports = [['r1',1,'t1'],['r2',2,'t2'],['r3',1,'t1'],['r4',1,'t3'],['r5',2,'t2']]
+    .map(([source,version,trace]) => ({source,version,trace}));
+  const sameWitness = r => `v${r.version} ${r.trace}`;
+  const combine = key => (state,batch) => batch.reduce((next,r) => {
+    const prior = next[key(r)] ?? {relation:classify(r.version), sources:[]};
+    return {...next, [key(r)]:{...prior, sources:[...prior.sources,r.source].sort()}};
+  }, state);
+  const preserved = {
+    'v1 t1':{relation:'same-claim', sources:['r1','r3']},
+    'v1 t3':{relation:'same-claim', sources:['r4']},
+    'v2 t2':{relation:'same-law-different-family', sources:['r2','r5']}
+  };
+  const groups = state => Object.values(state).map(group => JSON.stringify(group)).sort();
+  assert.deepEqual([reports].reduce(combine(sameWitness),{}), preserved);
+  for (const order of [[[4,3],[2],[1,0]], [[2,1],[0,4,3]], [[0],[1],[2],[3],[4]]]) {
+    const batches = order.map(batch => batch.map(i => reports[i]));
+    assert.deepEqual(batches.reduce(combine(sameWitness),{}), preserved);
+    // Each wrong fold must be visible. One class lends its first relation to
+    // every member, a reviewer becomes a witness, or a batch boundary drops
+    // earlier sources.
+    for (const wrong of [
+      batches.reduce(combine(() => 'class'),{}),
+      batches.reduce(combine(r => r.source),{}),
+      Object.assign({}, ...batches.map(batch => combine(sameWitness)({},batch)))
+    ]) assert.notDeepEqual(groups(wrong), groups(preserved));
   }
   assert.equal(classify(2,{versions:[1,2]}),'same-claim');
   assert.equal(relation({...finding,claim:null}),'none');
