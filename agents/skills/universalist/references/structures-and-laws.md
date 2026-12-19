@@ -358,7 +358,10 @@ monadic composition   later computation structure depends on earlier results
 pointwise product     combine at one unchanged index
 ```
 
-Use one counterexample that distinguishes the selected construction from the nearest alternative.
+Determine whether a permitted observation separates the constructions or a
+law identifies them on this domain. For example, [Day convolution can reduce
+to pointwise pairing](mechanics/day-convolution.md#when-a-pair-suffices).
+Keep unsettled comparisons open.
 
 ## Freyd / premonoidal category
 

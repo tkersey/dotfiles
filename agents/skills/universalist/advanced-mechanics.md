@@ -5,7 +5,8 @@
 ## Inquiry and acceptance are different thresholds
 
 Use relevant mathematical knowledge to formulate a task-grounded question as
-well as to solve one. Consult the artifact selector or a focused registry fragment
+well as to solve one. Consult the [artifact selector](references/artifact-selection-by-unknown-location.md)
+or a focused [registry](references/universal-construction-registry.yaml) fragment
 when it can help discover the carrier, operation vocabulary, composition, typed
 hole, or deciding proof. A failed ordinary candidate, completed consequential
 comparison, and preidentified construction are not prerequisites for inquiry.

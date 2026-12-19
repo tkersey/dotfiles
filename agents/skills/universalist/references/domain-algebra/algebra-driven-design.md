@@ -485,8 +485,8 @@ only `P(z)` to each possible value. The right answer stays fixed, forcing
 `S` to be constant. Reversing sides forces `T` to be the same constant.
 Otherwise `P = Q`, and redirecting one common value to every target proves
 `S = T`. Either conclusion suffices. A program that can inspect the stage
-or query two rows can escape this argument. Establish the factorization
-before shrinking the test family.
+or query two rows can escape this argument. For [bounded adaptive reads](../semantic-compression.md#bounded-adaptive-reads),
+derive the probe family from what each execution can inspect.
 
 This derivation uses the two directions of composition in
 [Zhixuan Yang’s singleton renamings](https://gist.github.com/yangzhixuan/7f6c852ff97177c6a0b53cc229bde45c/a93f7e9534449a1bb4723cc233b6ddbf740cf229).

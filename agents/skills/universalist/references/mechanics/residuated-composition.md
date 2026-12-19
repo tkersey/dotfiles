@@ -148,6 +148,34 @@ satisfy the obligation and are incomparable; no greatest total
 function contains both. Do not broaden the implementable class
 silently to claim a greatest executable solution.
 
+### How many keys must survive?
+
+Suppose the encoder sees the full case and may choose any partition.
+A deterministic handler sees only the key and owes one permitted reply.
+Cases and replies are finite, each case allows at least one reply, and
+there are no other observations or constraints. Two questions lead to
+different constructions.
+
+**Fewest keys.** Find the smallest set of replies meeting every case's
+allowed set (a minimum hitting set). Assign each case to a selected reply
+it accepts. Conversely, the replies used by any adequate handler meet
+every set and number at most one per key. This proves the optimum in key
+count. It gives no efficiency guarantee for finding it.
+
+**A key derivable from every adequate key.** Join cases that share a
+permitted reply by an edge. Each edge can be merged in some adequate
+partition, leaving other cases separate. A coarsest adequate partition
+must therefore merge every connected component. It exists exactly when
+each component has a common reply. Then the components work, and every
+adequate block lies inside one component.
+
+For `A:{p}, B:{p,q}, C:{q,r}, D:{r}`, A and D force different replies.
+With two keys, B must join A and C must join D. Yet `A | BC | D` is
+adequate and its middle key cannot tell those two groups apart. Even a
+unique optimum by size can be impossible to recover from another design.
+If the consumer needs the exact menu instead, group by equal menus.
+Revisit the argument for future operations, restricted encoders or lookup.
+
 ### Common actions under uncertainty
 
 For a one-step guarantee over finite sets, let `K(v)` be the nonempty set

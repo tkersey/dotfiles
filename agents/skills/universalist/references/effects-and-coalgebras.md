@@ -264,6 +264,28 @@ the next decision with the information actually retained. Establish progress
 under the stated scheduling and failure assumptions. Safe steps alone can
 loop forever. Use the stated probability or fairness criterion where relevant.
 
+### Separate decision makers
+
+Can a plan that works with all the facts be implemented where decisions
+are made? In a finite deterministic one-step problem, give each actor one
+action variable per local view. Reuse it wherever that view recurs. Impose
+the required joint outcome for every allowed combination of views. A
+satisfying assignment gives local tables if those actions and tables are
+realizable. A conflict can identify which missing observation matters.
+
+Two devices see private bits `x` and `y`. All pairs occur. They cannot
+communicate and must emit bits with `a(x) XOR b(y) = x AND y`. Every input
+pair permits an answer. XOR the four equations together. Each local action
+appears twice and cancels, but the right side is one. No such local tables
+exist. If the required result is instead `x XOR y`, each can emit its own
+bit. For the original goal, an authorized timely message carrying `x`
+would let the first device emit zero and the second emit `x AND y`.
+
+Only the specified information boundary has been ruled out. Account for
+actual communication rights and timing. In continuing interactions use
+the [history and strategy](#who-can-choose-an-outcome) available at each
+decision, including progress and permitted refusals.
+
 ### Worked discriminator: current equality is not behavioral equality
 
 Suppose `NotSent` and `SentConfirmationUnknown` both display `pending`, but the

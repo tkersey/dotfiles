@@ -82,7 +82,7 @@ Given a monoidal category `(C, tensor, I)` and a suitable cocomplete monoidal ta
 F star G = Lan_tensor(F external-product G)
 ```
 
-Pointwise, schematically:
+For Set-valued descriptions with cartesian target product:
 
 ```text
 (F star G)(c)
@@ -94,13 +94,14 @@ Software reading:
 
 ```text
 To build a description at c:
-  enumerate every legal decomposition a tensor b -> c;
+  account for every legal decomposition a tensor b -> c;
   choose a description at a and one at b;
   combine their payloads;
   quotient presentations that differ only by coherent reindexing.
 ```
 
-Day convolution is the canonical colimit-preserving extension of base composition to the functor/presheaf completion. Atomic descriptions should obey:
+For other targets use the [copowers and coefficients](mechanics/day-convolution.md#4-completion-property)
+of the actual description category. Unit-valued atoms obey:
 
 ```text
 represent(a) star represent(b) ~= represent(a tensor b)
@@ -158,6 +159,8 @@ an effective representation or explicit approximation exists.
 ```
 
 Use a smaller construction when a pair, sequence, union, pullback, pushout, simple interface, or direct interpreter is already exact.
+An [exact reduction to a pair](mechanics/day-convolution.md#when-a-pair-suffices)
+can discharge the decomposition obligation without enumeration.
 
 ## Track A0 extension
 
@@ -360,6 +363,7 @@ Use one or more of:
 
 - finite support over grades;
 - sparse maps keyed by indices;
+- an exact reduction to pointwise combination;
 - bounded decomposition enumeration;
 - dynamic programming or memoization;
 - semiring aggregation;
@@ -386,7 +390,7 @@ failure/partiality behavior
 Reject or narrow the construction when:
 
 - no real index category or tensor can be named;
-- pointwise product already expresses the intended behavior;
+- an exact pointwise reduction meets every requirement the proposed extra machinery was meant to discharge;
 - a legal decomposition is omitted;
 - an illegal decomposition is admitted;
 - distinct semantic presentations collapse under the quotient;

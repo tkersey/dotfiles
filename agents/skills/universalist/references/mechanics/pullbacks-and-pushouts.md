@@ -176,13 +176,16 @@ requestTenant : Request -> TenantId
 principalTenant : Principal -> TenantId
 ```
 
-The pullback is the type of authorized request contexts whose request and principal name the same tenant.
+The pullback retains both values and establishes tenant agreement.
 
 ```text
-AuthorizedContext = Request x_TenantId Principal
+TenantMatchedContext = Request x_TenantId Principal
 ```
 
-This makes tenant agreement a constructor invariant rather than a repeated runtime branch.
+If the tenant projections are stable, the constructor can establish agreement
+once. Permission to perform the requested operation is a separate judgment.
+Two principals can share a tenant and have different permissions. Require the
+applicable authority at use, including any required revocation check.
 
 Falsifier: a request/principal pair with differing tenant IDs can be constructed or reaches the handler.
 

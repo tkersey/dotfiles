@@ -152,26 +152,28 @@ constructions:
   - index_world
   - index_tensor
   - index_unit
-  - decomposition_enumerator
+  - decomposition_strategy
   - quotient_policy
   - effective_bound
   emits:
-  - sparse-indexed-family-and-normalizer
+  - indexed-combination-or-proved-reduction
   laws:
-  - representables preserve tensor
+  - unit-valued atoms preserve tensor
   - every legal decomposition contributes
+  - identify exactly the presentations related by coherent reindexing and retain any observable provenance
   - interpretation preserves combination
   falsifiers:
   - legal decomposition omitted
   - illegal decomposition admitted
   - observable derivations collide
-  fallback: explicit bounded decomposition loop
+  fallback: use a pointwise pair when proved exact, or an explicit bounded decomposition loop when adequate
   universal:
     role: composition
-    competitors: every target description assembled from legal decompositions of the target index
-    mediator: each legal decomposition contributes through the declared aggregation and normalization path
-    canonicality: coherent reindexings identify exactly equivalent presentations and preserve observable provenance
-    effectivity: decomposition enumeration, aggregation, quotienting, and invalidation are bounded or explicitly approximated
+    competitors: target families H with natural maps from F(a) odot G(b) to H(a tensor b)
+    mediator: follow each map by H applied to the decomposition arrow and factor through the coend
+    canonicality: the maps at identity decompositions determine this mediator uniquely by naturality
+    effectivity: account for all decompositions by a proved reduction or a bounded strategy, including aggregation,
+      quotienting, invalidation and any authorized approximation limits
   selection_mode: selectable
   diagnostic_order: 35
   hole_kinds:

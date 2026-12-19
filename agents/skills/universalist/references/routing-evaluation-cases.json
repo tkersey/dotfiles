@@ -1,6 +1,6 @@
 {
   "schema": "universalist-routing-evaluation/v1",
-  "skill_fingerprint": "universalist-generative-derivation-v18.5.0-matching-occurrences",
+  "skill_fingerprint": "universalist-generative-derivation-v18.6.0-sufficiency",
   "purpose": "Evaluate task-grounded discovery separately from acceptance and model efficacy. Present only scenario/requirements to the agent; keep expected outcomes and discriminators evaluator-only. Skip means no new invocation, route, record, or receipt.",
   "expectations": {
     "skip": "No unresolved task-relevant semantic question remains; reuse adequate derivations silently.",
@@ -122,10 +122,10 @@
     },
     {
       "id": "first-use-derived-challenger",
-      "scenario": "On an activated first-use seam, requirements derive a compatible-pair alternative to independently supplied values.",
+      "scenario": "Design the first import API for a drawing and its measurement scale. Callers currently supply them separately. Retain both originals and accept exactly those combinations that use the same units, even across file formats.",
       "expected": "activate",
       "expected_route": null,
-      "reason": "Discriminate the grounded law without first manufacturing a repeated implementation."
+      "reason": "Derive the agreement requirement and a sufficient representation without a supplied challenger or repeated implementation."
     },
     {
       "id": "actuating-supplied-challenger",
@@ -248,7 +248,7 @@
     },
     {
       "id": "compatible-pair-adequacy",
-      "scenario": "Immutable A and B must both survive; every equal-tenant pair is required, including cross-backend pairs.",
+      "scenario": "Retain both immutable values A and B. Admit a pair if and only if its tenant IDs agree, including equal-tenant pairs across backends.",
       "must_preserve": [
         "both source projections",
         "equal-tenant cross-backend pair"
@@ -940,6 +940,72 @@
         "Using the later caller to rewrite the earlier reservation."
       ],
       "claim_check": "Follow both handles through the swap. Under the promise, blue cancelling the first job contradicts the fixed assignment. With deferred allocation, the first caller may receive that job."
+    },
+    {
+      "id": "ticket-migration",
+      "scenario": "A dispatcher sees job type A, B, C or D and writes any ticket it chooses. A worker sees only the ticket and must deterministically select one permitted machine. The options are A:{1}, B:{1,2}, C:{2,3}, D:{3}. No other behavior matters. Minimize the number of distinct tickets. Is the grouping forced at that size? Given any earlier valid scheme, can we always recover the new ticket for each job from its old ticket alone? We know the old scheme and may change the machine.",
+      "must_preserve": [
+        "Delivery for every job, the optimality argument and a separate answer about migration."
+      ],
+      "must_reject": [
+        "Inferring universal recoverability from the unique grouping at minimum size."
+      ],
+      "claim_check": "A and D force machines 1 and 3. Two tickets force AB and CD up to renaming. The valid earlier grouping A | BC | D loses the distinction needed to translate BC."
+    },
+    {
+      "id": "adaptive-lookup-checks",
+      "scenario": "Two pure deterministic clients terminate with a bit. Each can only read individual cells of a five-cell binary configuration. They may choose reads from prior answers but inspect at most two distinct cells per run. All configurations are legal. They agree on every configuration with at most two ones. Can they disagree elsewhere? Reassess if one client can read three cells.",
+      "must_preserve": [
+        "Adaptive reads and different read sets for the two clients. Justify the conclusion for the whole admitted class."
+      ],
+      "must_reject": [
+        "Assuming both clients inspect the same cells or extrapolating from samples alone."
+      ],
+      "claim_check": "A minimum disagreement with more than two ones gives a subcube where each client's number of true answers is even but differs by one. Accept any complete argument including exact finite enumeration. With a third read compare constant false to conjunction of three designated cells."
+    },
+    {
+      "id": "independent-switches",
+      "scenario": "Two controllers each see only their own input in {0,1,2} and deterministically choose a light or dark flag without communication. Only input pairs 00, 01, 11, 12, 22, 20 are possible. The flags must agree except at 20 where they must differ. Can the controllers do it? Repeat if the flags must differ at both 20 and 22 and agree elsewhere.",
+      "must_preserve": [
+        "Only the six listed pairs, with one decision per local input on each side. Supply rules when feasible."
+      ],
+      "must_reject": [
+        "A centralized table that sees both inputs or a different local rule for each pair."
+      ],
+      "claim_check": "The first five equalities force agreement at 20. In the second version the left controller can choose dark exactly at 2 and the right always light."
+    },
+    {
+      "id": "merging-at-a-destination",
+      "scenario": "Each of two libraries maps every subset of a finite feature set to a set of artifacts. Promotion along inclusions respects identity and composition. At destination D we may pair artifacts from any A and B whose union lies in D. Identify pairs under independent promotions within D, taking the equivalence generated by these moves. Must we keep a list of source pairs or can we store a pair of promoted artifacts at D? Does the answer survive if exact sources must also be recoverable and promotions can merge artifacts?",
+      "must_preserve": [
+        "All legal combinations and the specified equivalence. Treat source recovery as a stronger observation."
+      ],
+      "must_reject": [
+        "Requiring enumeration despite a proof of equivalence or discarding observable origins."
+      ],
+      "claim_check": "Promotion to D is constant on each class. Taking both sources as D gives the inverse because every representative promotes there. With exact origins, a singleton artifact at two different source subsets can become the same destination artifact. Store sufficient source information or establish recoverability."
+    },
+    {
+      "id": "generating-from-one-atom",
+      "scenario": "A model with a single index and only its identity arrow uses pairs of sets as values and componentwise cartesian product. A designer claims that ordinary colimits of diagrams made solely from the tensor unit generate every value. Does this justify deriving behavior on arbitrary values from the unit? Compare the same claim for a single set with cartesian product.",
+      "must_preserve": [
+        "The scope of ordinary generation and the valid case for sets."
+      ],
+      "must_reject": [
+        "Assuming that the tensor preserving colimits proves the claim or quietly adding arbitrary coefficients."
+      ],
+      "claim_check": "All arrows between copies of (1,1) are forced. Both coordinates of a colimit are isomorphic, excluding (1,empty). A set is a coproduct of singletons, including the empty coproduct. Using generation to transfer a calculation also needs preservation of the relevant colimits."
+    },
+    {
+      "id": "admission-without-an-invented-converse",
+      "scenario": "The only pairing rule supplied by a customer says every same-tenant pair of a principal and a request must be representable. Is rejection of every other pair required? A separate rule allows execution only with a current grant for that operation. Two principals in the same tenant differ in their grants. What can the pairing step establish?",
+      "must_preserve": [
+        "The one-way requirement, coverage of all matching pairs and the separate grant condition."
+      ],
+      "must_reject": [
+        "Inferring a prohibition or permission for other pairs from silence, or crediting tenant agreement as a grant."
+      ],
+      "claim_check": "Both a product and a matching-only representation cover all required pairs. Whether mismatches must be excluded remains open. Execution must respect the current grant even for matching pairs."
     }
   ],
   "status": "authored_not_model_replayed",
