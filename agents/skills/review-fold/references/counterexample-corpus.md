@@ -393,9 +393,16 @@ if native not in (None, []):
             or not os.path.isabs(native[1])):
         stop(70, unknown)
     arguments = {"store_root": native[1], "store_id": native[3]}
+# The context scope is ledger-repository:<store_id>. A reported scope
+# supplies that ID for comparison alone and never selects a store.
+scope, qualifier = owner.get("repository_id"), "ledger-repository:"
+if scope is not None and not (isinstance(scope, str) and scope.startswith(qualifier)
+                              and scope[len(qualifier):].strip()):
+    stop(70, unknown)
+scoped = {"store_id": scope[len(qualifier):]} if scope else {}
 located = {}
 for key, requested in (("store_root", root), ("store_id", store)):
-    copies = [part[key] for part in (owner, owner.get("preparation"), arguments)
+    copies = [part[key] for part in (owner, owner.get("preparation"), arguments, scoped)
               if isinstance(part, dict) and part.get(key) is not None]
     if any(copy != (requested or copies[0]) for copy in copies):
         stop(70, unknown)
@@ -437,6 +444,18 @@ if maintenance.returncode:
     if (maintenance.returncode > 0 and owner.get("schema") == "ledger-workspace-context-error/v1"
             and owner.get("status") == "blocked" and isinstance(owner.get("error_code"), str)
             and owner["error_code"].strip()):
+        # Before publication neither lookup resolves, yet the catalog can
+        # retain the registration. List stores only to compare a reported
+        # root with every entry for that exact ID. Anything missing leaves
+        # the refusal as reported.
+        if selected is None and known_id and "store_root" in reported:
+            listing = lookup("--list-stores") or {}
+            stores, pending = (listing.get(kind) if isinstance(listing.get(kind), list) else []
+                               for kind in ("stores", "pending"))
+            held = stores + [entry.get("registration") for entry in pending if isinstance(entry, dict)]
+            if any(isinstance(entry, dict) and entry.get("store_id") == known_id
+                   and entry.get("store_root") != reported["store_root"] for entry in held):
+                stop(70, unknown)
         stop(69, "Ledger reported " + owner["error_code"] + ". See " + settlement)
     stop(70, unknown)
 
@@ -540,18 +559,20 @@ The following statuses accompanied by `no capture started` apply before capture.
   the owner read and judge against a fresh projection before appending.
 - 69 preserves the reported blocker for this operation alone. A refusal may
   omit identity details or precede registration. Any store it names agrees
-  with the request and any catalog binding. Follow owner access for that
-  condition and retain any partial or uncertain effects.
+  with the request, its own scope and any catalog binding or retained
+  pending registration. It authorizes no retry or capture. Follow owner
+  access for that condition and retain any partial or uncertain effects.
 - 70 leaves maintenance unconfirmed. A missing, malformed or conflicting reply
   cannot authorize a retry. Neither can an unconfirmed publication, a success
   without its native success case below or a reported preparation that failed.
   Resolve the original effect through Ledger owner access and a fresh
   projection before any dependent retry. Keep it blocked while uncertain.
 
-The helper trusts the native invocation and Ledger's identity lookup. Success
-requires a published selector and its matching `repository_id`. Identity alone
-cannot show that Ledger completed the preparation. A confirmed operation also
-carries one native success case for its effective selection.
+The helper trusts the native invocation and Ledger's identity lookup and
+store listing. Success requires a published selector and its matching
+`repository_id`. Identity alone cannot show that Ledger completed the
+preparation. A confirmed operation also carries one native success case for
+its effective selection.
 
 - A workspace operation can report `checked` coverage of the selected source
   family. That reply names the workspace and the same Git common directory as
@@ -590,12 +611,29 @@ Compare the store root and ID across the request, top-level reply,
 the full native selector. A refusal may omit either top-level field. Success
 requires both fields and the matching arguments.
 
+The context scope is `ledger-repository:<store_id>`. A reported
+`repository_id` therefore supplies one more ID for the same comparison, even
+when every other source omits it. Any other form of scope conflicts. An
+absent scope does not. The scope never becomes a selector. Scopes inside
+stored records are source provenance and take no part.
+
 If a refused workspace has no resolved association, check any reported root
 or repository scope against a known ID in the same catalog. This direct
 lookup can expose conflicting custody. It cannot establish workspace
-provenance or confirm success. A contradiction returns 70 with the exact
-reply. A consistent typed refusal keeps 69 even before registration or
-after a partial write.
+provenance or confirm success.
+
+A typed refusal before publication resolves through neither lookup. The
+catalog can still retain its registration. Only then, and only when the
+refusal reports a root for a known ID, read `context --list-stores` in the
+selected catalog. Every cataloged or pending entry for that exact ID must
+hold the reported root, whether the pending state is `allocated` or
+`materialized`. Entries for other IDs decide nothing. A missing listing,
+catalog, entry, ID or root leaves the refusal as reported. The listing
+selects nothing and shows no publication, health or coverage.
+
+A contradiction returns 70 with the exact reply. A consistent typed refusal
+keeps 69 even before registration or after a partial write. Neither status
+authorizes a retry or capture. Only 69 attributes the blocker to the request.
 
 A reply can name its owner in `preparation.owner`,
 `owner_health.definition_id` or `source_failure.owner`. Each one present must

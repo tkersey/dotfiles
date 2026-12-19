@@ -575,13 +575,24 @@ if [ "$2" = --catalog-root ]; then
     '5 --store-id')
       expected=$store_id
       if [ -z "$expected" ] && [ -n "$workspace" ] && [ "$reply_status" = 3 ]; then
-        expected=$control_id
+        expected=${supplied_id-$control_id}
       fi
       test -n "$expected" && test "$5" = "$expected" || exit 1 ;;
-    '4 --list-stores') test -z "$workspace" && test "$reply_status" = 0 || exit 1 ;;
+    '4 --list-stores')
+      # Note every attempt. Success lists for direct ensure alone. A refusal
+      # lists only after a lookup of this attempt failed and none resolved.
+      echo "$4" >>"$settlement.queries"
+      if [ "$reply_status" = 0 ]; then
+        test -z "$workspace" || exit 1
+      else
+        grep -q ' [1-9]' "$settlement.queries" &&
+          ! grep -q ' 0$' "$settlement.queries" || exit 1
+      fi ;;
     *) exit 1 ;;
   esac
-  exec "$fixture_ledger" "$@"
+  if "$fixture_ledger" "$@"; then status=0; else status=$?; fi
+  echo "$4 $status" >>"$settlement.queries"
+  exit "$status"
 fi
 cat "${ledger_home%/*}/reply"
 exit "$reply_status"
@@ -624,6 +635,8 @@ replied() {
   test "$status" -eq "$expected"
   cmp "$fresh/reply" "$settlement"
 }
+# The wrapper notes each identity query of an attempt beside its settlement.
+listed() { grep -q '^--list-stores' "$settlement.queries" 2>/dev/null; }
 echo '{"schema":"ledger-workspace-context-error/v1","status":"blocked","error_code":"PreparationRequiresQuiescence"}' >"$fresh/quiescence.json"
 
 # The same checkout selects different stores in the two catalogs. Substitute
@@ -666,8 +679,8 @@ echo '{"schema":"ledger-workspace-context-error/v1","status":"blocked","error_co
 )
 
 # The workspace is unregistered, but its proposed ID has a binding. Compare
-# the root independently of which source supplies the ID. Direct lookup
-# carries no Git provenance for this workspace.
+# the root independently of which source supplies the ID. A scope alone
+# supplies it too. Direct lookup carries no Git provenance for this workspace.
 (
   apart=$fresh_root
   step_catalog=control step_workspace=$fresh/unbound fresh_root= reply_status=3
@@ -675,12 +688,13 @@ echo '{"schema":"ledger-workspace-context-error/v1","status":"blocked","error_co
   if "$ledger_bin" context --catalog-root "$fresh/control" --workspace "$step_workspace" \
       >"$fresh/unbound.json" 2>&1; then exit 1; fi
   grep -q UnregisteredContext "$fresh/unbound.json"
-  for source in top preparation arguments request; do
+  for source in top preparation arguments scope request; do
     fresh_id=
     case "$source" in
       top) fields='{store_id: $id, store_root: $root}' ;;
       preparation) fields='{preparation: {store_id: $id}, store_root: $root}' ;;
       arguments) fields='{native_args: ["--store-root", $root, "--store-id", $id]}' ;;
+      scope) fields='{repository_id: ("ledger-repository:" + $id), store_root: $root}' ;;
       request) fresh_id=$control_id fields='{store_root: $root}' ;;
     esac
     for root in "$control_root" "$apart"; do
@@ -691,6 +705,8 @@ echo '{"schema":"ledger-workspace-context-error/v1","status":"blocked","error_co
       else
         unconfirmed --ensure-owner
       fi
+      # The ID lookup resolved this refusal, so the listing stays unread.
+      if listed; then exit 1; fi
     done
   done
 )
@@ -946,6 +962,100 @@ if "$ledger_bin" context --catalog-root "$fresh/custody" --workspace "$fresh/pen
   exit 1
 fi
 grep -q UnregisteredContext "$fresh/lookup"
+
+# The catalog retains that registration and resolves neither the workspace
+# nor the ID. Only its listing can compare a refused root, and the scope
+# names the pending ID. Substitute the maintenance reply alone. The catalog
+# and its listing stay real.
+"$ledger_bin" context --catalog-root "$fresh/custody" --list-stores >"$fresh/listing.json"
+pending_root=$("$jaq_bin" -r '.store_root' "$fresh/unpublished.json")
+pending_id=$("$jaq_bin" -r --arg root "$pending_root" '
+  .pending[].registration | select(.store_root == $root) | .store_id
+' "$fresh/listing.json")
+test -n "$pending_id"
+"$jaq_bin" -e --arg scope "ledger-repository:$pending_id" '.repository_id == $scope' \
+  "$fresh/unpublished.json" >/dev/null
+if "$ledger_bin" context --catalog-root "$fresh/custody" --store-id "$pending_id" \
+    >"$fresh/lookup" 2>&1; then
+  exit 1
+fi
+grep -q SelectedStoreNotCataloged "$fresh/lookup"
+# The cataloged store of this catalog supplies another root, ID and scope.
+apart=$("$jaq_bin" -r '.store_root' "$fresh/context.json")
+elsewhere=$("$jaq_bin" -r '.store_id' "$fresh/context.json")
+(
+  step_ledger=$tmp/fresh/blocked reply_status=3 supplied_id=$pending_id
+  export supplied_id
+
+  # The genuine refusal stays attributed. Its scope names its own store, so
+  # the scope of another store contradicts it and an absent scope does not.
+  cp "$fresh/unpublished.json" "$fresh/reply"
+  replied 69 --ensure-owner
+  listed
+  "$jaq_bin" --arg id "$elsewhere" '.repository_id = ("ledger-repository:" + $id)' \
+    "$fresh/unpublished.json" >"$fresh/reply"
+  unconfirmed --ensure-owner
+  "$jaq_bin" 'del(.repository_id)' "$fresh/unpublished.json" >"$fresh/reply"
+  replied 69 --ensure-owner
+
+  # Let each source supply the pending ID in turn, a scope alone included,
+  # for a workspace and for direct access. The retained root keeps the typed
+  # refusal and any other root contradicts the registration. Then add a
+  # scope to each other source. Only the scope of the same ID agrees.
+  for source in top preparation arguments scope request direct; do
+    (
+      case "$source" in
+        top) fields='{store_id: $id, store_root: $root}' ;;
+        preparation) fields='{preparation: {store_id: $id, store_root: $root}}' ;;
+        arguments) fields='{native_args: ["--store-root", $root, "--store-id", $id]}' ;;
+        scope) fields='{repository_id: ("ledger-repository:" + $id), store_root: $root}' ;;
+        request) fresh_id=$pending_id fields='{store_root: $root}' ;;
+        direct) fresh_id=$pending_id step_workspace= fields='{store_root: $root}' ;;
+      esac
+      for root in "$pending_root" "$apart"; do
+        "$jaq_bin" --arg root "$root" --arg id "$pending_id" ". + $fields" \
+          "$tmp/fresh/quiescence.json" >"$fresh/reply"
+        if [ "$root" = "$pending_root" ]; then
+          replied 69 --ensure-owner
+        else
+          unconfirmed --ensure-owner
+        fi
+        listed
+      done
+      if [ "$source" != scope ]; then
+        for scope in "$pending_id" "$elsewhere"; do
+          "$jaq_bin" --arg root "$pending_root" --arg id "$pending_id" --arg scope "$scope" \
+            ". + $fields | .repository_id = (\"ledger-repository:\" + \$scope)" \
+            "$tmp/fresh/quiescence.json" >"$fresh/reply"
+          if [ "$scope" = "$pending_id" ]; then
+            replied 69 --ensure-owner
+          else
+            unconfirmed --ensure-owner
+          fi
+        done
+      fi
+    )
+  done
+
+  # Missing evidence decides nothing. Without both an ID and a root there
+  # is no comparison and no listing, even when the root belongs to another
+  # entry. A refusal before any selection reads nothing at all.
+  for fields in '{store_id: $id}' '{repository_id: ("ledger-repository:" + $id)}' \
+    '{store_root: $root}' '{}'; do
+    "$jaq_bin" --arg root "$apart" --arg id "$pending_id" ". + $fields" \
+      "$tmp/fresh/quiescence.json" >"$fresh/reply"
+    replied 69 --ensure-owner
+    if listed; then exit 1; fi
+  done
+  # An ID that this catalog never held and an absent catalog are compared
+  # and stay as reported. The other entry's root proves no association.
+  "$jaq_bin" --arg root "$apart" --arg id "$control_id" '. + {store_id: $id, store_root: $root}' \
+    "$tmp/fresh/quiescence.json" >"$fresh/reply"
+  (supplied_id=$control_id; replied 69 --ensure-owner; listed)
+  "$jaq_bin" --arg root "$apart" --arg id "$pending_id" '. + {store_id: $id, store_root: $root}' \
+    "$tmp/fresh/quiescence.json" >"$fresh/reply"
+  (step_catalog=unregistered; replied 69 --ensure-owner; listed)
+)
 settlement=$fresh/published.json
 step --ensure-owner --confirm-no-legacy-writers
 fresh_root=$("$jaq_bin" -r '.store_root' "$settlement")
@@ -953,6 +1063,24 @@ fresh_id=$("$jaq_bin" -r '.store_id' "$settlement")
 snapshot "$fresh/published-basis.json"
 "$jaq_bin" -e --arg id "$counterexample_id" '.data | map(.id) == [$id]' \
   "$fresh/published-basis.json" >/dev/null
+
+# Publication keeps the pending identity. The workspace lookup now resolves
+# the same refusals, so either outcome leaves the listing unread.
+test "$fresh_root" = "$pending_root"
+test "$fresh_id" = "$pending_id"
+(
+  step_ledger=$tmp/fresh/blocked reply_status=3 fresh_root= fresh_id=
+  for root in "$pending_root" "$apart"; do
+    "$jaq_bin" --arg root "$root" --arg id "$pending_id" '. + {store_id: $id, store_root: $root}' \
+      "$tmp/fresh/quiescence.json" >"$fresh/reply"
+    if [ "$root" = "$pending_root" ]; then
+      replied 69 --ensure-owner
+    else
+      unconfirmed --ensure-owner
+    fi
+    if listed; then exit 1; fi
+  done
+)
 
 # Checked coverage describes one source family. A plain directory has no Git
 # identity and its reconciliation says so. Once the directory joins a Git
