@@ -134,14 +134,21 @@ operation after validating the complete store.
 
 Use `custody-law-history` for a focused exact-law projection across every scope
 label in the store, `law-history` for one exact scope, and `record` for one known
-`CEX-*` identity.
+`CEX-*` identity. Follow references, obligations and distinguishing traces
+across names in `custody-basis`. Exact-law filters alone can miss a renamed law.
 
 ## Capture after folding
 
 Apply [Counterexample admission](../SKILL.md#counterexample-admission) before
 capture. A structured finding or prior admission is not validation of its content.
-Use existing authority/evidence references and bounded observed facts for the
-supported claim; retain the original allegation through its source reference.
+Use `authority_basis_refs` for the accepted requirement and `source_refs` and
+`evidence_refs` for recoverable evidence on the original subject. Keep attribution,
+the allegation and proposed fix out of `observed_fact`. State only the established
+consequence. In `input_state_or_trace` preserve the shortest complete distinguishing
+trace, including necessary preconditions and ordering. For long evidence cite an
+exact retrievable case or range. A clipped prefix or a temporary path alone loses
+the distinction. Name the material difference or shared origin in
+`independence_basis`. Another reviewer alone adds provenance.
 Do not persist rejected or unresolved claims as counterexamples, or add current
 adjudication state to the immutable schema.
 
@@ -167,20 +174,54 @@ witness may still be captured under its original identity and authority; select
 Ledger's reconciliation route when the intended historical claim needs it.
 Use the returned managed selector and retain the capture outcome separately.
 
+### Resolve identity before append
+
+For each admitted law and observation use the original repository scope, Goal
+digest, law reference, subject repository, artifact state ID, schema or
+environment, input or trace, and observed fact. Keep the original wording for
+the same fact and law. A material change in trace can distinguish witnesses
+with identical outcomes. Several laws proved by one run keep separate judgments
+and the shared source.
+
+Before appending, validate the submission and compare it with the successful
+full `custody-basis` result for that selector and definition. Use the current
+revision after preparation or intervening writes. Feed both JSON values
+on one stream to the [read-only lookup](../scripts/match-witness.jq).
+
+```bash
+ledger validate --definition "$counterexample_definition" \
+  --input "submission=$submission" --format json &&
+  cat "$submission" "$custody_basis" |
+  jaq -es -f "$counterexample_owner/scripts/match-witness.jq"
+```
+
+- Preserve all matching `existing_ids`, including legacy duplicates. Keep the
+  references together without appending, rewriting, or counting additional
+  independent witnesses. Verify any disputed match against the originals.
+- Empty results still require comparison with linked and differently worded
+  evidence. Reuse the original ID when the same witness is established across
+  aliases or paraphrases. Hold the dependent capture on unresolved identity,
+  lookup failure or uncertain prior effect. Only append an established new
+  witness under the existing authority rules.
+
+The v2 fingerprint frames each identity field as a canonical JSON string in
+fixed order. The display label, field order and attribution cannot change it.
+Older IDs depended on submitted object order, which stored rows need not
+retain. Never recompute those IDs. Direct `transact` alone cannot recognize
+old encodings or paraphrases.
+
 ```bash
 ledger transact \
   --definition "$counterexample_definition" \
   --operation capture \
   --store-root "<context.store_root>" --store-id "<context.store_id>" \
-  --input submission=<counterexample.json> \
+  --input "submission=$submission" \
   --format json
 ```
 
-The semantic identity derives from repository, Goal digest, accepted law,
-original witness subject, and observed fact. Reviewer, thread, file, suggested
-repair, detection site, and current family are not identity. Duplicate reports
-of the same semantic witness therefore do not become independent
-counterexamples.
+Confirm the resulting ID from native output or fresh projection. An idempotent
+result can omit generated outputs. Retain the original source and record even
+when later reports improve the explanation.
 
 Store exact references and bounded summaries, not full transcripts, logs,
 credentials, secrets, or speculative architecture.
@@ -191,8 +232,9 @@ With enclosing capture authority, complete a previously missed or interrupted su
 only after re-establishing that its original evidence and accepted Goal supported
 admission against its original witness subject. Retain the original semantic
 repository scope, law, observed fact, and provenance; inspect a known record or
-prior result before retrying an uncertain append. The original semantic identity
-makes the retry idempotent. Native `captured_at` records the actual append time.
+prior result and refresh the full basis before any retry. Resolve the original
+effect first. Never retry merely to discover whether it occurred. Native
+`captured_at` records the actual append time.
 
 A defect fixed since that admission may now be `already-excluded`; do not relabel
 it as currently applicable or discard its admitted historical witness for that
@@ -248,10 +290,12 @@ counterexample_corpus:
   missing_or_blocked_sources: []
 ```
 
-A capture failure never rewrites the owner evidence or makes the current fold
-false. It is visible semantic-memory loss. The requesting task may continue from
-the current in-context evidence only when it does not claim complete historical
-recurrence or elimination from the missing corpus.
+Distinguish disabled capture, existing IDs, confirmed append, a blocked
+submission, failure and uncertain outcome per witness. Only confirmed new captures belong
+in `captured_ids`. Across interruptions preserve the exact evidence, original
+admission and recoverable operation references in the caller's existing handoff
+within its permissions. Report any recovery gap. Continue independent analysis.
+Missing custody limits only historical claims that depend on it.
 
 ## Anti-ceremony falsifier
 

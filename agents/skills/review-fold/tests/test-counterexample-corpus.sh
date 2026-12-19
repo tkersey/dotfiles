@@ -96,6 +96,33 @@ counterexample_id=$(
 "$jaq_bin" -e '.valid == true and .effects[0].result == "idempotent"' \
   "$tmp/retry.json" >/dev/null
 
+lookup() {
+  cat "$1" "$2" | "$jaq_bin" -es -f "$skill_root/scripts/match-witness.jq"
+}
+
+# Reorder every object, change presentation and add an independent report of
+# the same execution. Both native retry and the lookup must keep one identity.
+"$jaq_bin" -S '
+  .record.witness_subject.artifact_state_label = "candidate A" |
+  .record.source_refs[0].ref = "cas:receipt:review-003#finding-2"
+' "$valid" >"$tmp/reordered.json"
+"$ledger_bin" transact --definition "$definition" --operation capture \
+  --store-root "$store_root" --store-id "$store_id" \
+  --input "submission=$tmp/reordered.json" --format json >"$tmp/reordered-result.json"
+"$jaq_bin" -e '.effects[0].result == "idempotent"' "$tmp/reordered-result.json" >/dev/null
+"$ledger_bin" project --definition "$definition" --projection custody-basis \
+  --store-root "$store_root" --store-id "$store_id" --format json >"$tmp/full.json"
+lookup "$tmp/reordered.json" "$tmp/full.json" |
+  "$jaq_bin" -e --arg id "$counterexample_id" '.existing_ids == [$id]' >/dev/null
+for invalid in '.projection = "basis"' '.data = []' '.exit_code = 1' 'del(.definition)' \
+  '.stats.records_scanned += 1' 'del(.data[0].id)'; do
+  "$jaq_bin" "$invalid" "$tmp/full.json" >"$tmp/incomplete.json"
+  if lookup "$valid" "$tmp/incomplete.json" >/dev/null 2>&1; then
+    echo "accepted invalid history $invalid" >&2
+    exit 1
+  fi
+done
+
 next_repo="$tmp/later-worktree"
 git -C "$repo" worktree add --detach "$next_repo" >/dev/null
 "$ledger_bin" context --catalog-root "$catalog" --workspace "$next_repo" \
@@ -230,5 +257,51 @@ expect_invalid malformed-goal-digest \
   '.record.goal_digest = "not-a-digest"'
 expect_invalid empty-observed-fact \
   '.record.observed_fact = ""'
+
+# Exercise the former writer against the fixture in two original key orders.
+# The native event writer reorders the body, so replay cannot recover input order.
+"$jaq_bin" '
+  .operations.capture.effects[0].event.derive |= (
+    .[1].fragments = [
+      {literal:"review-fold-counterexample/v1\n"}, {input_text:"/record/repository_id"},
+      {literal:"\n"}, {input_text:"/record/goal_digest"},
+      {literal:"\n"}, {input_text:"/record/law_ref"},
+      {literal:"\n"}, {input_json:"/record/witness_subject"},
+      {literal:"\n"}, {input_text:"/record/observed_fact"}
+    ] |
+    .[2].fragments[1] = {derived:"identity_hash"} |
+    [.[0], .[1], (.[1] + {name:"identity_hash",prefix_bytes:24}), .[2]]
+  )
+' "$definition" >"$tmp/v1.json"
+"$jaq_bin" -S . "$valid" >"$tmp/sorted.json"
+for source in "$valid" "$tmp/sorted.json"; do
+  "$ledger_bin" transact --definition "$tmp/v1.json" --operation capture \
+    --store-root "$store_root" --store-id "$store_id" \
+    --input "submission=$source" --format json >"$tmp/v1-result.json"
+  "$jaq_bin" -e '.effects[0].result == "appended"' "$tmp/v1-result.json" >/dev/null
+done
+"$ledger_bin" project --definition "$definition" --projection custody-basis \
+  --store-root "$store_root" --store-id "$store_id" --format json >"$tmp/mixed.json"
+lookup "$tmp/reordered.json" "$tmp/mixed.json" |
+  "$jaq_bin" -e --arg id "$counterexample_id" '
+    .existing_ids == ([$id,"CEX-8533917137200b38aca03ee4","CEX-0fd9376ea57adf1dc396a1fe"] | sort)
+  ' >/dev/null
+
+# Vary each material field alone. Agreement between lookup and the native
+# writer must also hold when the observed consequence is unchanged.
+for field in repository_id goal_digest law_ref observed_fact witness_subject.repository \
+  witness_subject.artifact_state_id witness_subject.schema_or_environment witness_subject.input_state_or_trace; do
+  "$jaq_bin" --arg field "$field" '
+    .record |= (getpath($field | split(".")) as $old |
+      setpath($field | split("."); if $field == "goal_digest" then "sha256:" + ("b"*64)
+                                 else $old + "\nsecond" end))
+  ' "$valid" >"$tmp/variant.json"
+  lookup "$tmp/variant.json" "$tmp/mixed.json" |
+    "$jaq_bin" -e '.existing_ids == []' >/dev/null
+  "$ledger_bin" transact --definition "$definition" --operation capture \
+    --store-root "$store_root" --store-id "$store_id" \
+    --input "submission=$tmp/variant.json" --format json >"$tmp/variant-result.json"
+  "$jaq_bin" -e '.effects[0].result == "appended"' "$tmp/variant-result.json" >/dev/null
+done
 
 echo "review-fold counterexample corpus: pass"
