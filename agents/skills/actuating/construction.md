@@ -51,6 +51,19 @@ the result from the [accepted source](#source-binding). Keep the accepted
 Goal, required observations, and effect authority fixed. If the obvious
 computation is too costly, use its meaning to derive one that fits.
 
+**Which states must we handle?** Before adding compatibility or recovery
+logic, persistent state or a restriction, trace the state to a supported
+producer, existing data or an external input. What must the next caller
+be able to do? Distinguish successful recovery from safe rejection. A
+removed writer or an unreleased format alone cannot retire a promise.
+Could preventing the state at its origin satisfy every required use,
+including obligations to existing data?
+
+If the answer changes the design, resolve it from the accepted source
+and actual callers first. If only the user can decide, present the shared
+choice and its consequences once for the affected cases. Preserve existing
+obligations meanwhile. Reuse the decision until its premises change.
+
 **What operations would make that result follow?** Use [`$universalist`](architecture.md)
 to characterize the abstraction by its uses. Show how to realize every
 required use within the constraints and why every admitted composition

@@ -291,6 +291,10 @@ Changing the head or frozen selection requires a newly bound initial inventory;
 recompute from the full bound base to the proved successor, not just the last fix.
 No file credit survives a head change merely because its own bytes are unchanged.
 
+When evaluating [a narrower file selection](../tests/auxiliary-discovery.md#compare-file-selection),
+freeze the proposed subset separately before dispatch. Run the full inventory
+above. The comparison cannot change reviewer inputs, findings or credit.
+
 ## Review-credit admission
 
 Before advancing a changeset standard count, completing an auxiliary or file/lens obligation, or
