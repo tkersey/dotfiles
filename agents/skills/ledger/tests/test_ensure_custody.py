@@ -848,7 +848,7 @@ class NativeMigrationTests(unittest.TestCase):
         review = SKILLS / 'review-fold/definitions/ledger/counterexample-corpus.json'
         review_packet = json.loads((SKILLS / 'review-fold/tests/fixtures/counterexample-capture-valid.json').read_bytes())
         self.native(['--repo', str(self.repo)], 'transact', '--operation', 'capture', '--input', 'submission=-',
-                    packet=review_packet, definition=review)
+                    '--param', 'expected_revision=absent', packet=review_packet, definition=review)
         before = self.snapshot(self.repo)
         negatives = self.native(['--repo', str(self.repo)], 'project', '--projection', 'current-records', definition=negative)['data']
         reviews = self.native(['--repo', str(self.repo)], 'project', '--projection', 'basis',

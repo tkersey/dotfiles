@@ -88,6 +88,16 @@ Do not infer a new correctness liability from an unavailable premise.
 
 ## Counterexample admission
 
+Decide one proposition at a time. Split a report wherever the law, subject,
+evidence or verdict can differ. Name the precise claim being judged alongside
+its disposition. Keep the original wording and link each judgment to the
+observation that supports or refutes it. Shared evidence can be cited once.
+
+For example, a report says both importers drop valid rows. If only the CSV
+trace establishes a loss, accept that violation. Reject the JSON allegation
+if the cited row survived, or leave it unresolved if the trace is unavailable.
+The CSV finding alone cannot decide either outcome for JSON.
+
 Review findings, failed assertions, differential mismatches, and verification
 failures use the same admission decision. An attributed native result or historical CAS receipt establishes what was
 reported; a test result establishes its recorded execution and disagreement,
@@ -98,6 +108,9 @@ establish each witness independently:
    protocol, or mandatory verification condition and its required observation.
    Derived obligations need a traceable basis, not a verbatim user sentence;
    preferences and optional strengthening do not become laws through severity.
+   Separate the source that requires the outcome from the source that shows
+   what happened. A candidate or its tests can illustrate a convention without
+   establishing that the Goal requires it.
 2. **Validity.** Trace the actual candidate, caller preconditions, permitted
    operations, environment, and observed consequence. Establish a feasible
    violation or the exact unmet mandatory proof obligation. Use the smallest
@@ -148,8 +161,8 @@ Admit only the supported claim after this examination. Separate established
 validity, its consequence for a mandatory completion obligation, and any proposed
 repair. A valid witness proves neither the suggested fix nor the whole causal
 family. Validate members before grouping; one proven consequence cannot admit
-an unvalidated sibling. Preserve the original allegation when accepting a
-narrower claim. Do not manufacture a replacement finding to save a refuted one;
+an unvalidated sibling. When narrowing, dispose of the excluded parts too.
+Do not manufacture a replacement finding to save a refuted one;
 a genuinely new issue needs its own evidence and provenance.
 
 Use existing dispositions: `accepted` for a validated relevant violation;

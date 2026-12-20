@@ -1,79 +1,116 @@
-# History and Observational Classes
-
-Read before grouping witnesses with uncertain causal identity, making a recurrence
-or first-occurrence claim, or relating evidence to an active eliminated claim.
-Admission and effect authority remain in [Review Fold](../SKILL.md).
+# History and observational classes
 
 ## Current applicability
 
+Re-evaluate each historical witness against the accepted Goal and current head.
+Retain its original admission, subject and sources even if it was mistaken.
 Only `still-present` and `transformed-applicable` establish current pressure.
-`already-excluded` is historical explanation. `not-comparable` and `unknown`
-cannot establish current recurrence, family coverage, or a post-elimination
-falsifier.
+For a transformation show how the original preconditions, operation and
+consequence map to the new subject. `already-excluded` is historical.
+`not-comparable` and `unknown` cannot prove current recurrence or falsification.
 
-A corpus row proves only that its original witness was admitted under its
-recorded Goal and subject. Re-evaluate validity and relevance before using it
-against current code; a spurious historical admission gains no current authority.
-Preserve the historical admission and provenance rather than rewriting them.
+Reuse a decision while its premises hold. A new guard may change reachability
+without changing the original fact. Changed authority may change entitlement
+without changing either execution. Recheck affected judgments, including any
+shared premise, against the full relevant basis. Preserve required fresh checks.
 
 ## Evidence horizon
 
-Use every currently available owner source relevant to the Goal, including the
-counterexample basis projection. When evidence needed to distinguish first
-occurrence from recurrence is unavailable:
+Compare exact prior owner evidence and the whole projected corpus. Follow
+linked IDs and compare obligations, boundaries, traces and consequences across
+law names and repository labels. A shared label can conceal changed authority.
+State what recurs and which prior subject establishes it.
 
-```text
-recurrence.status = unknown
+Compare who or what is bound, the required behavior, preconditions and allowed
+exceptions. Requiring a checker to enforce a rule is a distinct obligation
+from requiring production to obey it. Two production entry points may be
+covered by one law even when an exclusion covers only one. Use the issuance
+to distinguish family scope from horizon conditions such as version or time.
+If the source cannot settle that distinction, retain the uncertainty.
+
+- Separate another report of the same occurrence from independent evidence.
+- Distinguish a surviving violation from a return after demonstrated exclusion.
+  Two positive observations alone establish neither uninterrupted survival nor
+  an intervening fix. Record what is known about the interval.
+- A newly observed sibling may establish recurrence of a supported mechanism
+  without establishing that this particular trace occurred before. A disjoint
+  mechanism or a newly adopted obligation does not establish that recurrence.
+
+Decide the status at a stated scope in this order. `current` and `prior` are
+true for a demonstrated instance now and earlier at that scope. `prior` is
+false when the compared history shows none. `coverage` is `complete` only when
+that comparison included all history relevant to the scope. History outside
+the scope is no input. Its gaps can neither undo positive evidence nor block
+a first occurrence. Leave undecided premises unknown.
+
+```js
+function recurrence({current, prior, coverage}) {
+  if (current !== true) return 'unknown';
+  if (prior === true) return 'recurring';
+  if (prior === false && coverage === 'complete') return 'first-observed';
+  return 'unknown';
+}
 ```
 
-Do not infer `first-observed`, `recurring`, disjointness, or family completeness
-from absence in an incomplete corpus, memory, or summary.
+Absence in an incomplete history proves neither disjointness nor family
+completeness.
 
 ## Observational classes
 
-Group witnesses only when evidence supports:
+Keep three questions separate.
 
-```text
-same proposed law
-same law-authority classification
-compatible applicability and discrepancy
-plausible shared causal relation
-```
+1. **Same witness?** Combine duplicate reports of the same law, original
+   subject, trace and consequence. Keep all provenance. Name the material
+   difference for independence, such as input partition, transition, entry
+   point, producer, consumer, incident or schedule. Copied tests, more reviewers
+   and several symptoms of one execution add no independent runs. One run can
+   still decide several distinct obligations. Preserve the shared origin.
+2. **Same observation?** Group only independently judged members with the
+   same law and authority, boundary, compatible applicability and discrepancy.
+   Justify the comparison across the whole group, including any claimed shared
+   cause. Keep incompatible evidence separate. A singleton suffices when
+   grouping is uncertain. Distributed owners can share a class.
+3. **Same cause?** Attach hypotheses to the witnesses they explain. They can
+   overlap or span classes. If A and B share a parser and B and C share a cache,
+   neither explanation covers all three without further evidence. Preserve both
+   links. Distinguish observed members from predicted siblings and state what
+   would discriminate competing explanations.
 
-Observed witnesses support a family hypothesis; they do not define its complete
-extension.
-
-Independent witnesses differ materially in input partition, state or
-transition, admission path, producer or consumer, external incident, generator,
-or temporal trace. Duplicate reports, copied tests, repeated prose, and several
-failures from one root execution are not independent.
+Name a class by the shared law, authority, boundary and observable difference.
+Keep its ID local to the fold. A revised explanation alone cannot rename the
+observation. Reordering, splitting batches or adding a duplicate report must
+preserve the judgments and their consequences for the same combined evidence.
 
 ## Post-elimination relation
 
-When the input supplies an active `eliminated` claim:
+Compare each accepted, current, entailed violation to the exact issued claim.
+Preserve its issuance, law, domain and validity horizon. Check what the claim
+actually excludes. For example, a failure on a new entry point can contradict
+an explicit assertion of exhaustive coverage while leaving a narrower assertion
+about one entry point intact.
 
-```text
-same accepted law, inside the validity horizon, with exact evidence that the
-witness belongs to the claimed family or satisfies its reconsideration falsifier
-  -> same-claim
+Use the following decision in order. `contradicts` requires evidence that the
+observation and the issued assertion cannot both hold, either by family
+membership under the exclusion or by a stated falsifier that entails this
+contradiction. A cue to investigate can reopen the explanation without
+contradicting the assertion. Record that cue separately. Leave undecided
+premises unknown. No execution of this reference is required.
 
-same accepted law and horizon, with exact disjoint-family evidence
-  -> same-law-different-family
-
-same accepted law outside the horizon
-  -> outside-horizon
-
-different accepted law
-  -> different-law
-
-insufficient authority, applicability, family, or horizon evidence
-  -> unknown or non-current
+```js
+function relation({claim, accepted, current, entailed, law, horizon, contradicts, disjoint}) {
+  if (!claim) return 'none';
+  if (accepted !== true || current !== true || entailed !== true) return 'unknown';
+  if (law === 'different') return 'different-law';
+  if (law !== 'same') return 'unknown';
+  if (horizon === 'outside') return 'outside-horizon';
+  if (horizon !== 'inside') return 'unknown';
+  if (contradicts === true) return 'same-claim';
+  if (contradicts === false && disjoint === true) return 'same-law-different-family';
+  return 'unknown';
+}
 ```
 
-A strengthening or preference does not falsify the current Goal's claim. A new
-requirement reopens Goal authority rather than retroactively falsifying the old
-Goal.
-
-Review Fold reports the relation without revoking or preserving the claim.
-Only a current `entailed` `same-claim` falsifier supports revocation on this basis;
-the claim's authorized decision-maker adjudicates that consequence.
+Retain the reason for ineligibility or uncertainty. A new requirement reopens
+Goal authority without retroactive force. Only a supported `same-claim`
+falsifier warrants revocation on this basis. The authorized caller decides
+that consequence. A wider accepted Goal may still require action.

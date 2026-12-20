@@ -39,6 +39,10 @@
     "law": {
       "type": "string",
       "required": false
+    },
+    "expected_revision": {
+      "type": "string",
+      "required": false
     }
   },
   "inputs": {
@@ -529,73 +533,55 @@
                 "prefix_bytes": 64,
                 "fragments": [
                   {
-                    "literal": "review-fold-counterexample/v1\n"
-                  },
-                  {
-                    "input_text": "/record/repository_id"
+                    "literal": "review-fold-counterexample/v2"
                   },
                   {
                     "literal": "\n"
                   },
                   {
-                    "input_text": "/record/goal_digest"
+                    "canonical_input": "/record/repository_id"
                   },
                   {
                     "literal": "\n"
                   },
                   {
-                    "input_text": "/record/law_ref"
+                    "canonical_input": "/record/goal_digest"
                   },
                   {
                     "literal": "\n"
                   },
                   {
-                    "input_json": "/record/witness_subject"
+                    "canonical_input": "/record/law_ref"
                   },
                   {
                     "literal": "\n"
                   },
                   {
-                    "input_text": "/record/observed_fact"
-                  }
-                ],
-                "max_bytes": 1048576
-              },
-              {
-                "name": "identity_hash",
-                "op": "sha256",
-                "encoding": "hex",
-                "prefix_bytes": 24,
-                "fragments": [
-                  {
-                    "literal": "review-fold-counterexample/v1\n"
-                  },
-                  {
-                    "input_text": "/record/repository_id"
+                    "canonical_input": "/record/witness_subject/repository"
                   },
                   {
                     "literal": "\n"
                   },
                   {
-                    "input_text": "/record/goal_digest"
+                    "canonical_input": "/record/witness_subject/artifact_state_id"
                   },
                   {
                     "literal": "\n"
                   },
                   {
-                    "input_text": "/record/law_ref"
+                    "canonical_input": "/record/witness_subject/schema_or_environment"
                   },
                   {
                     "literal": "\n"
                   },
                   {
-                    "input_json": "/record/witness_subject"
+                    "canonical_input": "/record/witness_subject/input_state_or_trace"
                   },
                   {
                     "literal": "\n"
                   },
                   {
-                    "input_text": "/record/observed_fact"
+                    "canonical_input": "/record/observed_fact"
                   }
                 ],
                 "max_bytes": 1048576
@@ -608,7 +594,8 @@
                     "literal": "CEX-"
                   },
                   {
-                    "derived": "identity_hash"
+                    "derived": "fingerprint",
+                    "prefix_bytes": 24
                   }
                 ],
                 "max_bytes": 28
@@ -631,7 +618,8 @@
                 "derived": "fingerprint"
               }
             ]
-          }
+          },
+          "expected_revision_param": "expected_revision"
         }
       ]
     },

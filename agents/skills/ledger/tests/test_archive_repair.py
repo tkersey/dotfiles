@@ -1,3 +1,4 @@
+import hashlib
 import importlib.util
 import json
 import os
@@ -30,8 +31,8 @@ class ArchiveRepairTests(unittest.TestCase):
         self.definition = SKILLS / 'review-fold/definitions/ledger/counterexample-corpus.json'
         self.packet = SKILLS / 'review-fold/tests/fixtures/counterexample-capture-valid.json'
         self.binary = os.environ['LEDGER_BIN']
-        self.capture()
         self.slot = self.store / '.ledger/review-fold/counterexamples/events.jsonl'
+        self.capture()
         self.original = self.slot.read_bytes()
         self.archive = self.store / 'legacy-archive/fixture'
         snapshot = custody.inventory([self.store], [], slots=['review-fold/counterexamples/events.jsonl'])
@@ -40,8 +41,10 @@ class ArchiveRepairTests(unittest.TestCase):
         self.archived_slot = self.archive / 'worktree-0/.ledger/review-fold/counterexamples/events.jsonl'
 
     def capture(self, packet=None, *, success=True):
+        revision = 'sha256:' + hashlib.sha256(self.slot.read_bytes()).hexdigest() if self.slot.exists() else 'absent'
         result = subprocess.run([self.binary, 'transact', '--definition', str(self.definition),
                                  *self.context['native_args'], '--operation', 'capture',
+                                 '--param', 'expected_revision=' + revision,
                                  '--input', 'submission=' + str(packet or self.packet), '--format', 'json'],
                                 capture_output=True, timeout=15)
         if success:
@@ -226,7 +229,8 @@ class ArchiveRepairTests(unittest.TestCase):
         packet = json.loads(self.packet.read_text())
         packet['record']['observed_fact'] += ' Independent local extension.'
         captured = subprocess.run([self.binary, 'transact', '--definition', str(self.definition),
-            '--repo', str(workspace), '--operation', 'capture', '--input', 'submission=-', '--format', 'json'],
+            '--repo', str(workspace), '--operation', 'capture', '--input', 'submission=-',
+            '--param', 'expected_revision=sha256:' + hashlib.sha256(self.original).hexdigest(), '--format', 'json'],
             input=json.dumps(packet).encode(), capture_output=True, timeout=15)
         self.assertEqual(captured.returncode, 0, captured.stdout + captured.stderr)
         local_before = local.read_bytes()

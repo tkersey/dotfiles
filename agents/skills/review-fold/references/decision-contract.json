@@ -4,7 +4,7 @@
     "skill": {
       "name": "review-fold",
       "kind": "mixed",
-      "source_fingerprint": "review-fold-counterexample-corpus-v1-source-authority"
+      "source_fingerprint": "review-fold-witness-judgments-v3"
     },
     "triggers": [
       {
@@ -91,7 +91,7 @@
       },
       {
         "route_id": "RF-BLOCK",
-        "description": "Block when evidence, authority, applicability, provenance, class basis, or required corpus custody is unknown.",
+        "description": "Block only the judgment or effect that depends on a missing premise.",
         "aliases": [
           "blocked"
         ],
@@ -118,12 +118,14 @@
         ],
         "success_signals": [
           "claims, facts, repairs, and transport status are separate",
+          "each disposition binds one proposition to its witness, including a narrowed or refuted part",
           "historical provenance is preserved",
           "current applicability is judged separately",
           "clean source is representable"
         ],
         "failure_signals": [
           "review prose selects work",
+          "a checker violation transfers acceptance to a production diagnosis",
           "historical evidence is rebound to the current head",
           "unknown evidence is treated as current",
           "a durable Review Fold or applicability snapshot is created"
@@ -180,7 +182,7 @@
           "current owner set",
           "witness subjects",
           "applicability",
-          "family hypothesis",
+          "family hypotheses when supported",
           "independence bases",
           "exact evidence references"
         ],
@@ -190,11 +192,13 @@
           "observed witnesses do not define the complete family",
           "predicted siblings are distinguished from observed examples",
           "recurrence uses exact projected and current evidence",
-          "incomplete historical evidence yields unknown recurrence"
+          "recurrence names its scope and remains unknown when decisive evidence is missing",
+          "overlapping hypotheses preserve independently adjudicated members across batch and report order"
         ],
         "failure_signals": [
           "file or reviewer identity defines a class",
           "duplicates count as independent witnesses",
+          "pairwise similarities are treated as a joint causal explanation",
           "newly found siblings are called prior predictions",
           "absence in incomplete history is labeled first-observed",
           "Review Fold selects architecture"
@@ -219,6 +223,7 @@
         ],
         "success_signals": [
           "current entailed same-claim relation is reported only inside the validity horizon",
+          "each accepted witness contradicts the issued assertion before qualifying as same-claim",
           "same-law disjoint families do not falsify the scoped claim",
           "strengthening does not retroactively falsify the Goal",
           "new requirement requests Goal reopening",
@@ -229,6 +234,7 @@
           "post-elimination relation is inferred from memory",
           "different-law finding is merged into the old family",
           "same law alone revokes a family-scoped claim",
+          "a reconsideration cue or class verdict substitutes for a contradiction",
           "out-of-horizon evidence is treated as falsifying the claim"
         ],
         "rationale": "Review Fold reports the falsifier relation; the enclosing task owns its architectural consequence."
@@ -252,7 +258,10 @@
           "current applicability and accepted disposition before capture"
         ],
         "success_signals": [
-          "each independent current entailed accepted witness receives one immutable CEX identity",
+          "authorized new admissions receive one immutable CEX identity per distinct law and witness",
+          "field order and presentation changes preserve identity and legacy matches retain their original IDs",
+          "Ledger appends only against the missing slot or exact revision used to judge the witness",
+          "disabled, failed and uncertain captures remain distinct from confirmed writes",
           "duplicate reports do not become independent counterexamples",
           "stored rows preserve source facts and semantic admission only",
           "current applicability, class, family, recurrence, owner, cut, carrier, route, and closure are recomputed",
@@ -265,7 +274,9 @@
           "Execution transcripts or suggested patches are copied into the corpus",
           "a stored family, owner, cut, carrier, route, or closure verdict becomes authority",
           "capture occurs for strengthening, preference, new requirement, underdetermined, rejected, or non-current evidence",
+          "a fresh revision is attached to an earlier judgment after import, recovery or another append",
           "one semantic witness is duplicated by reviewer or thread identity",
+          "a truncated trace or lost reference erases a material distinction",
           "corpus failure is silently ignored while complete historical claims are made",
           "routine custody preparation waits for migration approval or corpus-write authority",
           "a failed managed operation falls back to a retired repo-local store, or preparation overrides an explicit file/custody-maintenance constraint",

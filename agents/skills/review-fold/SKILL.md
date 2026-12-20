@@ -84,8 +84,10 @@ original subjects. Obtain the Review
 Fold counterexample basis under Procedure step 1 before classification; do not
 treat stored rows as currently applicable without re-evaluation.
 
-Read [counterexample-corpus.md](references/counterexample-corpus.md) before the
-first corpus projection or capture in a workflow.
+Read [counterexample-corpus.md](references/counterexample-corpus.md) before
+the first corpus read or capture. Ledger owns custody and recovery. Bind each
+[conditional append](references/counterexample-corpus.md#conditional-append)
+to the state used to judge that witness.
 
 ## Effect authority
 
@@ -132,12 +134,15 @@ this entrypoint still owns full Review Fold inputs, procedure, and effects.
 
 ## Output
 
-Return the disposition, law-authority basis, decisive evidence and countercase,
+For each distinct proposition and witness return the disposition, law-authority
+basis, decisive evidence and countercase,
 original witness subject, current applicability, unresolved premises, and exact
 projected/captured corpus IDs. Keep allegations separate from established facts:
 
 ```yaml
 reported_claim:
+proposition: # exact claim being decided, including any narrowing
+disposition: accepted | rejected | blocked | follow-up
 observed_fact: # established only; omit when unresolved
 admission_basis: # decisive evidence, countercase result, limiting premise
 ```
@@ -156,32 +161,24 @@ all decision-relevant evidence without populating inapplicable schema fields.
    the existing missing-source fields. An unsupported assertion of incomplete
    history does not satisfy this step. False capture authority does not waive it;
    admission-reference reuse alone does not invoke this workflow.
-2. Preserve every current and historical witness's original subject.
-3. Separate reported claim, established fact, suggested repair, and transport
-   status; do not copy an allegation into `observed_fact` as proof of itself.
-4. Attribute the proposed law and classify its Goal authority.
-5. Apply Counterexample admission to each proposed witness, establishing validity,
-   current applicability, Goal relevance, and the decisive countercase result.
-6. Assign disposition from that evidence; keep unresolved premises explicit.
-7. Name detection boundaries and exact owner evidence supporting the disposition.
-8. Quotient only independently adjudicated witnesses whose law, authority,
-   applicability, discrepancy, and causal evidence agree.
-9. Permit one class to span owner sites when distributed ownership may be the
-   defect.
-10. State the family only as a hypothesis. Distinguish predicted siblings from
-    observed witnesses.
-11. Compare exact prior owner evidence and projected counterexamples to classify
-    recurrence. Incomplete history yields `unknown`, never `first-observed`.
-12. If an eliminated claim is supplied, classify exact relation to its law,
-    family, validity horizon, and reconsideration falsifier. Do not revoke or
-    preserve the claim; the authorized decision-maker owns that effect.
-13. When `corpus_write_authorized` is true, capture each independent witness
-    that passed Counterexample admission, whose current applicability is
-    `still-present` or `transformed-applicable`, law authority is `entailed`, and
-    disposition is `accepted`. For a missed or interrupted original submission, follow
-    [delayed capture](references/counterexample-corpus.md#delayed-capture) without
-    misrepresenting its current applicability. Otherwise retain evidence in context.
-14. Return the fold and corpus IDs directly.
+2. Preserve each original subject, detection boundary and exact source. Separate
+   allegations, established facts, suggested repairs and transport status.
+3. Apply Counterexample admission separately to each proposition on each
+   witness. Decide authority, validity, current relevance and countercase before
+   assigning a disposition. Keep unresolved premises local to their consequences.
+4. Compare each judgment with relevant history and any supplied elimination
+   claim under [History and classes](#history-and-classes). Preserve different
+   relations even among witnesses with the same observed discrepancy.
+5. Combine duplicate reports and group observations only as far as justified.
+   Grouping must preserve every judgment, source and independent witness.
+6. When `corpus_write_authorized` is true, capture each independent witness
+   that passed Counterexample admission, whose current applicability is
+   `still-present` or `transformed-applicable`, law authority is `entailed`, and
+   disposition is `accepted`. [Resolve identity](references/counterexample-corpus.md#resolve-identity-before-append)
+   first and reuse existing IDs. For a missed or interrupted original submission,
+   follow [delayed capture](references/counterexample-corpus.md#delayed-capture)
+   without misrepresenting current applicability. Otherwise retain evidence in context.
+7. Return the fold and corpus IDs directly.
 
 A clean source may return an empty `classes` list and performs no capture.
 
@@ -197,24 +194,16 @@ evidence intact but makes dependent historical claims incomplete.
 
 ## History and classes
 
-Re-evaluate every historical witness against the current Goal and head. Only
-`still-present` and `transformed-applicable` establish current pressure;
-`already-excluded` is historical, and unknown or incomparable evidence cannot
-establish recurrence or a post-elimination falsifier. An incomplete history yields
-`recurrence.status = unknown`, never first occurrence or family completeness.
-Duplicate reports are not independent witnesses; grouping requires compatible law,
-authority, applicability, discrepancy, and supported causal evidence. Classes and
-family hypotheses do not select architecture or define a family's whole extension.
+Re-evaluate historical witnesses against the current Goal and head. Only
+`still-present` and `transformed-applicable` can establish current pressure.
+Missing evidence leaves dependent claims unknown. First occurrence requires
+complete relevant history. A class cannot supply a member's disposition,
+recurrence, family membership or post-elimination relation.
 
-Class IDs derive from law, boundary, discrepancy, and supported family
-hypothesis—not attempt, thread, file, reviewer, current owner, or proposed patch.
-This semantic identity rule applies to concise and structured folds alike.
-
-Read [history-and-classes.md](references/history-and-classes.md) before grouping
-whose causal identity is uncertain, asserting recurrence or first occurrence, or
-relating evidence to an active eliminated claim. Review Fold reports the
-supported relation only; the enclosing task retains revocation, architecture,
-and completion decisions.
+Read [history-and-classes.md](references/history-and-classes.md) before grouping,
+judging recurrence or relating evidence to an eliminated claim. Its distinctions
+apply equally to concise and structured returns. Review Fold reports the
+supported relation. The enclosing task retains revocation and closure.
 
 ## Guardrails
 
