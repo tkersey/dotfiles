@@ -829,17 +829,26 @@ try {
     unresolved_ancestry_observation_count: 1,
   });
 
-  const symRoot = join(temporary, 'sym-skills');
-  mkdirSync(symRoot, { recursive: true });
+  const symRoot = join(temporary, 'sym-home');
+  mkdirSync(join(symRoot, '.agents'), { recursive: true });
+  mkdirSync(join(symRoot, '.claude'), { recursive: true });
   const realPkgDir = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-  const hop1 = join(symRoot, 'agents-seq');
-  const hop2 = join(symRoot, 'claude-seq');
-  symlinkSync(realPkgDir, hop1);
+  const realSkillsDir = resolve(realPkgDir, '..');
+  const hop1 = join(symRoot, '.agents', 'skills');
+  const hop2 = join(symRoot, '.claude', 'skills');
+  symlinkSync(realSkillsDir, hop1);
   symlinkSync(hop1, hop2);
   const directCheck = run(['definition', 'check', '--definition', definition, '--format', 'json']);
-  const symCheck = run(['definition', 'check', '--definition', join(hop2, 'definitions/seq/token-usage.json'), '--format', 'json']);
+  const symCheck = run(['definition', 'check', '--definition', join(hop2, 'seq/definitions/seq/token-usage.json'), '--format', 'json']);
   assert.equal(symCheck.valid, true);
   assert.equal(symCheck.definition.digest, directCheck.definition.digest);
+  const nonSkillsLink = join(symRoot, 'non-skills-seq');
+  symlinkSync(realPkgDir, nonSkillsLink);
+  const rejected = spawnSync(binary, ['definition', 'check', '--definition', join(nonSkillsLink, 'definitions/seq/token-usage.json'), '--format', 'json'], { env, encoding: 'utf8', timeout: 15000 });
+  assert.notEqual(rejected.status, 0);
+  const rejectedJson = JSON.parse(rejected.stdout);
+  assert.equal(rejectedJson.valid, false);
+  assert.ok(rejectedJson.errors.some((e) => e.code === 'SymlinkDefinitionPath'));
   checks += 1;
 
   console.log(`Passed ${checks} token-usage regression cases.`);
