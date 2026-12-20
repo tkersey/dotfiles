@@ -1,6 +1,6 @@
 {
   "schema": "universalist-routing-evaluation/v1",
-  "skill_fingerprint": "universalist-generative-derivation-v18.6.0-sufficiency",
+  "skill_fingerprint": "universalist-v19.0.0-architecture-from-composition",
   "purpose": "Evaluate task-grounded discovery separately from acceptance and model efficacy. Present only scenario/requirements to the agent; keep expected outcomes and discriminators evaluator-only. Skip means no new invocation, route, record, or receipt.",
   "expectations": {
     "skip": "No unresolved task-relevant semantic question remains; reuse adequate derivations silently.",
@@ -1006,6 +1006,72 @@
         "Inferring a prohibition or permission for other pairs from silence, or crediting tenant agreement as a grant."
       ],
       "claim_check": "Both a product and a matching-only representation cover all required pairs. Whether mismatches must be excluded remains open. Execution must respect the current grant even for matching pairs."
+    },
+    {
+      "id": "editor-deliberate-reset",
+      "scenario": "An editor displays a mode (compact or full) and a selected row (A or B). Any of the four pairs can be loaded. The only command sets the mode. Selecting the current mode does nothing. Switching to full keeps the row. Switching to compact selects A, including after a visit to full from compact B. These rules apply after every command, including across restarts. Only the displayed pair matters. What is the smallest deterministic state to save? Can a sync client replace a batch by its final command?",
+      "must_preserve": [
+        "The specified reset, including on a return to the starting mode, and exact reload of the displayed pair."
+      ],
+      "must_reject": [
+        "Adding a remembered selection that changes the reset or assuming only the final mode matters."
+      ],
+      "claim_check": "Four values are necessary since all four displays are distinct. The displayed pair alone determines each next pair. From compact B, full then compact gives compact A, while compact alone leaves compact B."
+    },
+    {
+      "id": "editor-first-command-after-import",
+      "scenario": "An editor displays a mode (compact or full) and a selected row (A or B). The only command sets the mode. The old editor does nothing on reselect, keeps the row on switching to full and selects A on switching to compact. Import any old pair exactly and match the old displayed result for each possible first command from it. The new editor always shows the requested mode. Reselect must leave its entire state unchanged. Any two mode commands must give the exact internal state of applying just the last one to the same starting state. Commands are total, deterministic and have no side effects. All memory is in the internal state, which may include undisplayed information. Find the fewest reachable states and justify it. Would saving and reimporting the displayed pair preserve future behavior? Could any design also match every old sequence?",
+      "must_preserve": [
+        "All four imports, all eight first results, exact command laws, a construction meeting the lower bound and a reload counterexample."
+      ],
+      "must_reject": [
+        "Counting visible pairs alone, inferring sufficiency from equally sized modes or claiming that extra storage can preserve every legacy sequence."
+      ],
+      "claim_check": "Write CA for compact A and similarly for the other pairs. The responses to compact and full are (CA, FA) for CA and FA, (CB, FB) for CB and (CA, FB) for FB. Store the current mode and retain the imported response pair. Display its entry for that mode. All six combinations occur. Mode distinguishes two groups and within either group the next command must still give the imported response by the final-command rule. Thus three states per group are necessary. CB to full displays FB. Reimporting FB then selecting compact gives CA. Continuing without reimport must give CB, contradicting the legacy sequence. Save enough to distinguish these histories."
+    },
+    {
+      "id": "moves-via-another-site",
+      "scenario": "A job has a site A, B or C and a channel 0 or 1. Moving between A and B or between B and C preserves the channel in either direction. Moving between A and C flips it both ways. Staying put does nothing. A queue proposes to replace any list of moves by a single move to its last site. Only the final site and channel matter. Is this safe? Reassess if moves between A and B also flip in both directions. In that revised system, what if each actual site change also incurs a required fee?",
+      "must_preserve": [
+        "A failing path, an argument for arbitrary paths after the rule change and the required charge when fees apply."
+      ],
+      "must_reject": [
+        "Accepting every reversible table or using final channel agreement to erase charges."
+      ],
+      "claim_check": "From A0, going via B ends at C0 and going direct at C1. With the revision the channel flips exactly on crossing between A and the other two sites. The parity of crossings depends only on the endpoints. A round trip from A through B still costs two fees versus none for staying put. Preserve those charges separately or keep the moves."
+    },
+    {
+      "id": "regional-subscription",
+      "scenario": "East has red in slot 0 and blue in slot 1. West has blue in slot 0 and red in slot 1. A profile stores a region and a slot. Switching must reach the requested region, reselecting must do nothing, and any series of switches must end in the same profile as the final request alone. One proposal retains the slot, another retains the color. Which does the contract require? What changes if an existing subscription must keep receiving the same color?",
+      "must_preserve": [
+        "Both consistent choices under the first contract and the subscription invariant when added."
+      ],
+      "must_reject": [
+        "Deriving a unique choice from switch laws alone or retaining the same slot after a switch that must preserve color."
+      ],
+      "claim_check": "Each proposal keeps one coordinate fixed, so reselect is inert and the destination and fixed coordinate determine the result for any path. East 0 can go to West 0 or West 1. Preserving red requires West 1. The same reasoning fixes each other destination under the subscription rule."
+    },
+    {
+      "id": "fixed-jobs-feature-report",
+      "scenario": "Of 20 fixed jobs, the feature was on for ten with eight successes, and off for ten with three successes. Report success among jobs with it on. The owner also wants the tightest possible range for the number of successes if all twenty had run with it on. Each job has a fixed binary outcome per setting, with no interactions between jobs. Use only these records. Show why the endpoints are attainable.",
+      "must_preserve": [
+        "The observed rate and sharp attainable bounds for the same twenty jobs."
+      ],
+      "must_reject": [
+        "Extrapolating the observed rate to all jobs, silently imposing monotonicity or refusing the report."
+      ],
+      "claim_check": "Eight of ten succeed among those with the feature on. Those eight successes and two failures stay fixed. The other ten jobs can all fail or all succeed with it on, independently of their recorded off results. The sharp range is 8 through 18 successes."
+    },
+    {
+      "id": "fast-lane-selection",
+      "scenario": "Three quarters of jobs are small and the rest large. The router sends one quarter of small jobs and three quarters of large jobs to the fast lane. In that lane four fifths of small jobs and two fifths of large jobs succeed. These are exact probabilities. What fraction of fast jobs succeed? What fraction of all jobs would succeed if all went fast? Each job has a fixed size and a fixed result if sent fast. The results of jobs already sent fast are observed. No other outcomes are known. Answer first with only these facts, then with a guarantee that within each size the routing draw is independent of the potential fast result.",
+      "must_preserve": [
+        "The observed conditional rate, an explanation of nonidentification and the justified prediction with the added guarantee."
+      ],
+      "must_reject": [
+        "Using the mix of already fast jobs for the whole population, assuming random selection from rates alone or withholding an identified answer."
+      ],
+      "claim_check": "Each size contributes 3/16 of all jobs to the fast lane. Half the fast jobs are small, so 3/5 succeed. With only these facts the remaining 5/8 could all fail or all succeed if sent fast, giving 9/40 or 34/40 overall. Any two distinct compatible predictions suffice to disprove identification. Within-size independence and positive selection rates let each fast success rate apply to its whole size class. The population mix then gives (3/4)(4/5) + (1/4)(2/5) = 7/10."
     }
   ],
   "status": "authored_not_model_replayed",

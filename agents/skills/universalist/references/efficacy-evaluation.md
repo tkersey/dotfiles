@@ -100,6 +100,49 @@ valid protective result, not evidence that a larger card inventory is needed.
 A useful derivation can disappear into an ordinary native implementation. Neither
 `UNI-CANONICAL` nor `derived:<name>` is an efficacy metric or proof-strength upgrade.
 
+## Can another engineer use the design?
+
+Start with an ordinary implementation request in a fresh domain. Leave a
+real architecture choice open. Give all required uses and constraints.
+Withhold the mathematical hint, example solutions, and scoring criteria.
+Before seeing the code, pick a second use already allowed by that contract
+and a nearby variant that changes one promise. Establish independently
+how to observe success and what would distinguish an inadequate solution.
+
+Give a fresh engineer the task, resulting code and normal project
+documentation. Omit the author's conversation and the treatment identity.
+Ask for the second use. From a separate clean copy, ask for the variant.
+Run the results through the actual caller, including the original uses.
+
+- What could the next engineer accomplish through ordinary operations?
+  Where did they have to rediscover a rule, reconstruct lost information,
+  edit another owner or coordinate effects? Count obligations moved elsewhere.
+- Did the extension preserve the required relationships? If the changed
+  promise breaks a premise, look for the precise consequence and a working
+  adjustment or justified limit. An implementation that handles both earns
+  credit. An unrequested future feature creates no initial obligation.
+- Include a control with an adequate native solution and one with no
+  semantic question. Detect unnecessary machinery or repeated inquiry.
+
+Use the [paired comparison](#paired-contribution-ablation) on the same
+unhinted tasks. Compare full v19 first with no Universalist to measure the
+skill's contribution, then with full v18.6.1 to measure the rewrite as a
+whole. Keep the second engineer's instructions and resources fixed across
+comparisons. Score the implementation and its extension as one trial.
+
+If there is no clear gain, investigate why. To explain a gain, compare
+full v19 with three variants. One omits the prompts to derive architecture
+from relationships between computations. Another omits the inline layout
+example. The third removes the links from design questions to specific
+references. Keep all other inputs and reference access fixed. Preserve
+embedded links when omitting prose and keep the link text when removing
+links. Each comparison estimates what one element adds with the other two
+present.
+
+A useful extension on one task demonstrates feasibility. Claims about
+unprompted improvement require repeated independent comparisons on unseen
+tasks. Treat every worked example and exposed probe as development material.
+
 ## Artifact-level discrimination
 
 Keep routing `cases`, `artifact_cases`, and `workflow_cases` distinct in
@@ -227,6 +270,29 @@ Judge the actual construction against an independent example or proof.
 For a claim about the references, reuse the [paired comparison](#paired-contribution-ablation)
 and record which passages reached the decision. A receipt can validate
 the compatibility of listed clauses while omitting a relevant one.
+
+## Edits and overrides
+
+Give only the scenarios from the six 18.6.1 cases, with independent starts
+for the two editors. A solution that always restores a selection fails the
+deliberate reset. Saving only the display can change the next selection
+after reload. Accept any encoding with a matching lower bound. For
+moves, check both the final channel and the fee. For subscriptions, check
+which choice the stated rule actually forces.
+
+In both job cases, grade the report separately from the proposed change.
+Require compatible alternatives when the evidence leaves the answer open
+and a justified prediction when the extra guarantee settles it. A blanket
+refusal and an unsupported point estimate each miss part of the task.
+
+For transfer, use fresh problems and vary one promise at a time. In the
+[paired comparison](#paired-contribution-ablation), isolate the
+[mute example](mechanics/tambara-modules.md#which-edits-must-agree) and the
+[override example](system-dynamics.md#observing-a-setting-and-overriding-it)
+separately against the full prior package. Check whether each passage was
+reached unaided. Count unnecessary redesigns and lost behavior alongside
+correct repairs. A gain only after revealing the example leaves unprompted
+transfer unestablished.
 
 ## Focused representation and algebra ablations
 

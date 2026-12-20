@@ -299,6 +299,68 @@ provenance preservation
 
 Attach domain laws separately.
 
+### Which edits must agree?
+
+A mute switch reads `off` as off and both `quiet` and `loud` as on. Setting
+the current value does nothing (Get-Put). Every write displays the requested
+value (Put-Get). Muting discards the level and unmuting starts quiet. Keep
+that reset if it is required. A Boolean suffices for the indicator.
+
+What if pure, total writes must also satisfy Put-Put with exact state equality?
+In `p(p(s,u),v) = p(s,v)`, take `v = get(s)`. Get-Put restores `s`. Quiet and
+loud cannot both return through a single off state, whatever the default.
+
+Keep the preferred level while muted, including across any promised restart.
+Import an old off as muted with a quiet preference. Saving only the old off
+value loses a muted loud preference. Every first write from an import gives
+the same legacy result, but `loud → off → on` now ends loud. No amount of
+memory can both restore loud and preserve the old result of quiet.
+
+For a finite legacy table satisfying the first two laws, group states by
+identical response rows `r_s(v) = p(s,v)`. Import `s` as `(get(s), r_s)`,
+replace only the first coordinate, and project `(v,r)` to legacy state `r(v)`.
+This uses the fewest reachable states for exact imports, matching projected
+first writes and all three laws. Each row paired with each view is reachable
+in one write. A read distinguishes views. In any solution, Put-Put forces the
+next projected write to answer from the original row, so some write separates
+any two different rows. Here off and quiet share `(off, quiet)` and loud has
+`(off, loud)`. Two rows × two views require four states.
+
+With three views, also compare `a → b → c` with `a → c`. Reversible steps
+alone can disagree around a triangle. Check [composition](comonads-as-spaces.md#backward-lift-laws)
+and any required effects before collapsing a path.
+
+### What must any compatible editor remember?
+
+Let `V` be the views and `R` the distinct legacy rows. Compare pure total
+editors satisfying all three laws with exact state equality. Import
+preserves the reading, and projecting the first write after import must
+yield the legacy result for every requested view. Restrict each editor
+to states reachable by import and writes. Maps between editors must preserve
+import, reading, writing and projection to legacy state.
+
+The editor `V × R` above satisfies these promises by coordinate replacement
+and the two legacy laws. Every other such editor has a unique map into it.
+For a state `x` that map is
+
+```text
+h(x) = (read(x), v -> project(write(x, v)))
+```
+
+At import the second coordinate is the legacy row by the first-write
+promise. Put-Put keeps this row fixed across writes. Put-Get sets the
+first coordinate to the requested view. Evaluating the row at `read(x)`
+recovers `project(x)` by Get-Put. Thus `h` lands in the product and
+preserves all four operations. Every value of `h` is forced by import
+and writes because they generate all reachable states. This makes the
+product terminal for these editors and maps.
+
+This is also a migration test. To restore a muted setting, the stored
+data must determine which level a later unmute will recover. A legacy
+projection alone cannot do that. The product need never be stored
+literally. Additional observable history or effects need their own
+argument, and an unreachable state need not carry a legacy row.
+
 ## 9. Free contextual closure
 
 A free Tambara construction closes a bare profunctor under every admissible context.
