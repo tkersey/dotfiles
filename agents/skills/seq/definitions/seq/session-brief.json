@@ -1,0 +1,448 @@
+{
+  "schema": "seq-observation-definition/v1",
+  "id": "seq/session-brief",
+  "requires": {
+    "abi": "seq-observation-abi/v1",
+    "operators": [
+      "scan",
+      "filter",
+      "derive",
+      "project",
+      "top-k",
+      "sort"
+    ]
+  },
+  "parameters": {
+    "excerpt_bytes": {
+      "type": "integer",
+      "required": false,
+      "default": 400
+    },
+    "recent_turns": {
+      "type": "integer",
+      "required": false,
+      "default": 12
+    },
+    "max_file_ops": {
+      "type": "integer",
+      "required": false,
+      "default": 100
+    }
+  },
+  "selectors": [
+    "path"
+  ],
+  "relations": [
+    {
+      "name": "sessions",
+      "fields": [
+        "session_id",
+        "path",
+        "source_adapter",
+        "originator",
+        "start_time",
+        "end_time",
+        "cwd",
+        "workspace_paths_json",
+        "git_branch",
+        "git_commit_hash",
+        "model",
+        "thread_name",
+        "first_user_prompt",
+        "last_user_prompt",
+        "turn_count",
+        "is_ongoing",
+        "status_reason",
+        "spawned_worker_count",
+        "artifact_paths_json",
+        "lineage_conflict"
+      ]
+    },
+    {
+      "name": "turns",
+      "fields": [
+        "session_id",
+        "turn_id",
+        "turn_index",
+        "started_at",
+        "completed_at",
+        "status",
+        "status_reason",
+        "user_message",
+        "final_answer",
+        "tool_count",
+        "has_compaction",
+        "error",
+        "aborted_reason",
+        "spawned_worker_count",
+        "origin",
+        "source_adapter"
+      ]
+    },
+    {
+      "name": "tool_lifecycle",
+      "fields": [
+        "call_id",
+        "session_id",
+        "turn_index",
+        "started_at",
+        "completed_at",
+        "kind",
+        "tool_name",
+        "file_op",
+        "touched_paths_json",
+        "lifecycle_status",
+        "exit_code",
+        "declared_line",
+        "source_adapter"
+      ]
+    }
+  ],
+  "inputs": [],
+  "pipeline": [
+    {
+      "op": "scan",
+      "relation": "sessions",
+      "as": "session_rows"
+    },
+    {
+      "op": "project",
+      "input": "session_rows",
+      "as": "summary_rows",
+      "fields": [
+        "session_id",
+        "path",
+        "source_adapter",
+        "originator",
+        "start_time",
+        "end_time",
+        "cwd",
+        "workspace_paths_json",
+        "git_branch",
+        "git_commit_hash",
+        "model",
+        "thread_name",
+        "first_user_prompt",
+        "last_user_prompt",
+        "turn_count",
+        "is_ongoing",
+        "status_reason",
+        "spawned_worker_count",
+        "artifact_paths_json",
+        "lineage_conflict"
+      ]
+    },
+    {
+      "op": "scan",
+      "relation": "turns",
+      "as": "turn_rows"
+    },
+    {
+      "op": "top-k",
+      "input": "turn_rows",
+      "as": "recent_turn_rows",
+      "by": [
+        {
+          "field": "turn_index",
+          "direction": "desc"
+        }
+      ],
+      "limit": "recent_turns"
+    },
+    {
+      "op": "sort",
+      "input": "recent_turn_rows",
+      "as": "ordered_turns",
+      "by": [
+        {
+          "field": "turn_index",
+          "direction": "asc"
+        }
+      ]
+    },
+    {
+      "op": "derive",
+      "input": "ordered_turns",
+      "as": "turn_brief_rows",
+      "fields": [
+        {
+          "name": "user_prefix",
+          "type": "string",
+          "nullable": true,
+          "expr": {
+            "op": "text-prefix",
+            "args": [
+              {
+                "field": "user_message"
+              },
+              {
+                "param": "excerpt_bytes"
+              }
+            ]
+          }
+        },
+        {
+          "name": "user_suffix",
+          "type": "string",
+          "nullable": true,
+          "expr": {
+            "op": "text-suffix",
+            "args": [
+              {
+                "field": "user_message"
+              },
+              {
+                "param": "excerpt_bytes"
+              }
+            ]
+          }
+        },
+        {
+          "name": "user_truncated",
+          "type": "boolean",
+          "nullable": false,
+          "expr": {
+            "op": "ne",
+            "args": [
+              {
+                "op": "text-prefix",
+                "args": [
+                  {
+                    "field": "user_message"
+                  },
+                  {
+                    "param": "excerpt_bytes"
+                  }
+                ]
+              },
+              {
+                "field": "user_message"
+              }
+            ]
+          }
+        },
+        {
+          "name": "answer_prefix",
+          "type": "string",
+          "nullable": true,
+          "expr": {
+            "op": "text-prefix",
+            "args": [
+              {
+                "field": "final_answer"
+              },
+              {
+                "param": "excerpt_bytes"
+              }
+            ]
+          }
+        },
+        {
+          "name": "answer_suffix",
+          "type": "string",
+          "nullable": true,
+          "expr": {
+            "op": "text-suffix",
+            "args": [
+              {
+                "field": "final_answer"
+              },
+              {
+                "param": "excerpt_bytes"
+              }
+            ]
+          }
+        },
+        {
+          "name": "answer_truncated",
+          "type": "boolean",
+          "nullable": false,
+          "expr": {
+            "op": "ne",
+            "args": [
+              {
+                "op": "text-prefix",
+                "args": [
+                  {
+                    "field": "final_answer"
+                  },
+                  {
+                    "param": "excerpt_bytes"
+                  }
+                ]
+              },
+              {
+                "field": "final_answer"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "op": "scan",
+      "relation": "tool_lifecycle",
+      "as": "tool_rows"
+    },
+    {
+      "op": "derive",
+      "input": "tool_rows",
+      "as": "tool_flags",
+      "fields": [
+        {
+          "name": "has_file_op",
+          "type": "boolean",
+          "nullable": false,
+          "expr": {
+            "op": "not",
+            "args": [
+              {
+                "op": "is-null",
+                "args": [
+                  {
+                    "field": "file_op"
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "op": "filter",
+      "input": "tool_flags",
+      "as": "file_tool_rows",
+      "where": [
+        {
+          "field": "has_file_op",
+          "op": "exact",
+          "value": true
+        }
+      ]
+    },
+    {
+      "op": "top-k",
+      "input": "file_tool_rows",
+      "as": "recent_file_ops",
+      "by": [
+        {
+          "field": "declared_line",
+          "direction": "desc",
+          "nulls": "last"
+        },
+        {
+          "field": "call_id",
+          "direction": "desc",
+          "nulls": "last"
+        }
+      ],
+      "limit": "max_file_ops"
+    },
+    {
+      "op": "sort",
+      "input": "recent_file_ops",
+      "as": "file_op_rows",
+      "by": [
+        {
+          "field": "declared_line",
+          "direction": "asc",
+          "nulls": "last"
+        },
+        {
+          "field": "call_id",
+          "direction": "asc",
+          "nulls": "last"
+        }
+      ]
+    }
+  ],
+  "projections": {
+    "summary": {
+      "relation": "summary_rows",
+      "schema": "seq-session-brief-summary/v1",
+      "fields": [
+        "session_id",
+        "path",
+        "source_adapter",
+        "originator",
+        "start_time",
+        "end_time",
+        "cwd",
+        "workspace_paths_json",
+        "git_branch",
+        "git_commit_hash",
+        "model",
+        "thread_name",
+        "first_user_prompt",
+        "last_user_prompt",
+        "turn_count",
+        "is_ongoing",
+        "status_reason",
+        "spawned_worker_count",
+        "artifact_paths_json",
+        "lineage_conflict"
+      ],
+      "renderers": [
+        "json"
+      ]
+    },
+    "turns": {
+      "relation": "turn_brief_rows",
+      "schema": "seq-session-brief-turns/v1",
+      "fields": [
+        "session_id",
+        "turn_id",
+        "turn_index",
+        "started_at",
+        "completed_at",
+        "status",
+        "status_reason",
+        "tool_count",
+        "has_compaction",
+        "error",
+        "aborted_reason",
+        "spawned_worker_count",
+        "origin",
+        "user_prefix",
+        "user_suffix",
+        "user_truncated",
+        "answer_prefix",
+        "answer_suffix",
+        "answer_truncated",
+        "source_adapter"
+      ],
+      "renderers": [
+        "json"
+      ]
+    },
+    "file-ops": {
+      "relation": "file_op_rows",
+      "schema": "seq-session-brief-file-ops/v1",
+      "fields": [
+        "call_id",
+        "session_id",
+        "turn_index",
+        "started_at",
+        "completed_at",
+        "kind",
+        "tool_name",
+        "file_op",
+        "touched_paths_json",
+        "lifecycle_status",
+        "exit_code",
+        "declared_line",
+        "source_adapter"
+      ],
+      "renderers": [
+        "json"
+      ]
+    }
+  },
+  "bounds": {
+    "max_rows": 100000,
+    "max_output_bytes": 1048576,
+    "max_fold_states": 1,
+    "max_input_bytes": 68719476736
+  }
+}

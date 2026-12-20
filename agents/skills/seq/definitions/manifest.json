@@ -7,6 +7,14 @@
       "path": "seq/message-search.json"
     },
     {
+      "id": "seq/session-brief",
+      "path": "seq/session-brief.json"
+    },
+    {
+      "id": "seq/session-catalog",
+      "path": "seq/session-catalog.json"
+    },
+    {
       "id": "seq/session-summary",
       "path": "seq/session-summary.json"
     },

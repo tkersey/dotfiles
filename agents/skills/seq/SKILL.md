@@ -2,14 +2,17 @@
 name: seq
 description: >-
   Query past Codex, Claude Code, Antigravity, Pi, and OpenCode session
-  transcripts with the `seq` CLI: find a session by ID or text, search messages
-  and tool calls, summarize what a session or turn did, count tokens and turns,
-  and attribute work to subagents or workers, stating sources and limits. Use
-  when the user asks "what did that session do?", "find where we discussed X",
-  "which commands ran?", "how many tokens did this use?", "what did the
-  subagents do?", or wants an evidence report from past sessions or rollouts.
+  transcripts with the `seq` CLI: find related sessions across harnesses to
+  continue prior work without a manual handoff, find a session by ID or text,
+  search messages and tool calls, summarize what a session or turn did, count
+  tokens and turns, and attribute work to subagents or workers, stating sources
+  and limits. Use when the user asks to continue or pick up prior work from
+  another harness or session, "what did that session do?", "find where we
+  discussed X", "which commands ran?", "how many tokens did this use?", "what
+  did the subagents do?", or wants an evidence report from past sessions or
+  rollouts.
 metadata:
-  version: "3.3.0"
+  version: "3.4.0"
 ---
 
 # Seq
@@ -103,8 +106,13 @@ messages. Tool results pair positionally with preceding tool declarations.
 
 Subagent attribution uses `.system_generated/subagents/<child>.json` sidecars
 (`control_parent_session_id`, `parent_session_id: null`, `root_session_id`).
-Single-agent roots lack file-backed `cwd`; under `--repo`, report any
-`antigravity_root_cwd_unavailable` limitation. Account for Antigravity
+Seq 1.10.0+ also reads `<app_dir>/conversation_summaries.db` (read-only
+SQLite3/WAL, without mutating the database or creating `-shm`) for workspace
+URIs (`cwd` and `workspace_paths_json`), fallback titles, and fallback previews,
+and discovers regular `.md` artifacts under `brain/<uuid>/`
+(`artifact_paths_json`). Under `--repo`, report any
+`antigravity_root_cwd_unavailable`, `antigravity_summary_db_unavailable`, or
+`antigravity_summary_db_schema_unsupported` limitations. Account for Antigravity
 `per-request` token rows (including `CHECKPOINT` compaction records) with
 `token-usage.json`, never by summing turn or session fields. If a sandbox denies
 read access to any corpus root (`AccessDenied` / `SessionRootUnavailable`),
@@ -154,7 +162,9 @@ seq observe \
 
 Require Seq major version 1, `seq-observation-abi/v1`, and
 `seq-observation-result/v2` in `result_schemas`. Search excerpts additionally
-require the advertised `derive` operator version 3 or newer (`text-prefix`):
+require the advertised `derive` operator version 3 or newer (`text-prefix`),
+and `session-brief.json` requires `derive` version 4 or newer (`text-suffix`,
+Seq 1.10.0+):
 
 ```bash
 seq version
@@ -185,7 +195,9 @@ For `observe`, `--path` cannot be combined with `--root` or `--session-id`.
 
 | Need | Command |
 | --- | --- |
-| Find a path from an ID | `seq find-session --session-id <id> --format json` |
+| Warm/check local session index | `seq index refresh --source all --format json`; `seq index status --source all --format json` |
+| Discover recent repo sessions across harnesses | `seq sessions --source all --repo <dir> --roots-only --exclude-current --last 7d --format json` |
+| Find a path from an ID or prompt | `seq find-session (--session-id <id> \| --prompt <text>) [--source all] [--repo <dir>] [--roots-only] [--exclude-current] --format json` |
 | Inspect one session | `seq session-detail --path <rollout> --format json` |
 | Inspect turns, tools, or edges | `seq turns`, `seq tool-lifecycle`, or `seq session-graph`, with `--path <rollout> --format json` |
 | Discover fields | `seq datasets --format json`; `seq dataset-schema --dataset <name> --format json` |
@@ -217,6 +229,8 @@ CLI access. Seq owns reusable physical analyses under:
 
 | Definition | Accepted selection | Projection |
 | --- | --- | --- |
+| `session-catalog.json` | `root`, `path`, `session-id`, `repo`, `since`, `until`, `last`; supports `--source all`, `--roots-only`, `--exclude-current` | `rows` (most recent `limit` sessions with `source_adapter`, prompt previews, workspaces, artifacts) |
+| `session-brief.json` | `path` only; resolve the target session via `sessions`/`find-session`/`session-catalog` first | `summary`, `turns` (`text-prefix` + `text-suffix` per recent turn), `file-ops` |
 | `message-search.json`, `tool-search.json` | `path`, `root`, `session-id`, `repo`, `since`, `until`, `last` | `rows`; `rows-raw` for necessary payloads |
 | `session-summary.json`, `turn-report.json` | `path` only; resolve an ID through `find-session` first | `rows` |
 | `turn-metrics.json` | `path`, `root`, `session-id`, `repo`, `since`, `until`, `last` | `summary` |
@@ -285,6 +299,45 @@ Domain observations live with their owners. For example, `$tune` owns skill
 decision audits. Resolve an existing owning definition for other higher-level
 questions before querying; Seq compiles passive data and does not invent a
 missing owner's vocabulary, source governance, or conclusions.
+
+## Continuing work across harnesses
+
+When picking up work started in another local harness (Codex, Claude Code,
+Antigravity, or Pi) without a manual handoff:
+
+1. **Discover candidates across harnesses and worktrees.** Run
+   `seq sessions --source all --repo <repo> --roots-only --exclude-current --last 7d --format json`
+   (or `session-catalog.json` when you need a bounded `top-k` catalog). `--repo`
+   matches sibling Git worktrees and same-`origin` checkouts automatically.
+   If the index is cold, `seq sessions` populates it incrementally; run
+   `seq index refresh --source all` to warm all harness buckets at once.
+2. **Read a bounded continuation brief before raw transcripts.** Pick the
+   target session's `path` (matching on `first_user_prompt`, `last_user_prompt`,
+   `thread_name`, `git_branch`, `end_time`, and `cwd`) and run
+   `session-brief.json` with `--path <path>` on `--projection turns` (opening
+   prefix + closing suffix of recent turns, `has_compaction`, errors, worker
+   counts) and `--projection file-ops` (cross-harness `read`/`edit`/`write`/
+   `delete` paths). If `artifact_paths_json` lists Antigravity `brain/<uuid>/*.md`
+   artifacts (plans, walkthroughs, task notes), read the relevant ones directly.
+3. **Drill selectively.** Only inspect full turn text, specific `message-search`
+   or `tool-search` hits, or linked worker transcripts (`session-graph`) where
+   the brief shows truncation, errors, compaction, or unresolved decisions.
+4. **Reconcile against the live workspace (mandatory).** A transcript is
+   historical evidence, not current repository state. Before editing or acting
+   on any claim from a prior session, check live `git status`, `git branch`,
+   `git log`, `git diff`, and the actual files on disk (including sibling
+   worktrees if `cwd` differed). Live repository state and fresh verification
+   always supersede transcript claims.
+5. **Do not transfer authority.** User approvals, test passes, review sign-offs,
+   or "done" claims from a prior session do not grant action, publication, or
+   closure authority in the current session or current tree. Re-verify material
+   claims against the current state and obtain fresh user authorization when
+   required.
+6. **Preserve boundaries and uncertainty.** Explicitly note compaction
+   boundaries (`has_compaction: true`), non-linear branches (Claude/Pi),
+   uninspected worker sessions (`spawned_worker_count > 0`, `lineage_conflict`),
+   truncated excerpts, and parser warnings. Separate direct tool/file evidence
+   from an agent's narrative summary.
 
 ## Evidence discipline
 
