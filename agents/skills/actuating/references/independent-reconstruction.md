@@ -1,7 +1,8 @@
 # Independent reconstruction
 
 Use when [architecture selection](../architecture.md) requires reconstruction
-after a guarantee fails to establish required behavior, when explicitly requested,
+after a material construction premise is refuted or a guarantee fails to
+establish required behavior, when explicitly requested,
 or when Actuating judges that deriving a design or explanation without the
 accumulated rationale could materially improve a task-relevant decision. The user
 need not name the technique.

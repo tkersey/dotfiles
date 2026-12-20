@@ -74,5 +74,31 @@ function checkSuccessPremiseControls(src) {
   return controls;
 }
 
+// Calibrate the two-writer discriminator in construction-comparison.md.
+// The second claim runs while the first is held. Both modes are permitted.
+function checkOverlappingClaims() {
+  const perMode = (store, mode) => store + '/' + mode;
+  const perStore = store => store;
+  const global = () => 'all';
+  function overlaps(key, store, mode) {
+    const held = new Set();
+    function claim(target, via) {
+      const id = key(target, via);
+      if (held.has(id)) return false;
+      held.add(id);
+      return true;
+    }
+    assert(claim('a', 'direct'));
+    return claim(store, mode);
+  }
+  const outcomes = key => [
+    overlaps(key, 'a', 'direct'), overlaps(key, 'a', 'queued'), overlaps(key, 'b', 'direct')
+  ];
+  assert.deepEqual(outcomes(perMode), [false, true, true]);
+  assert.deepEqual(outcomes(global), [false, false, false]);
+  assert.deepEqual(outcomes(perStore), [false, false, true]);
+}
+
+checkOverlappingClaims();
 const controls = checkSuccessPremiseControls(sources);
 console.log(`actuating: success-premise source contract and ${controls} mutation controls passed; model behavior not evaluated`);

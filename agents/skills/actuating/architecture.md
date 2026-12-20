@@ -29,10 +29,16 @@ admissibility nor the proof bar. Add no separate Glaze report or adjudication st
 Use `$first-principles` or `$reduce` when their methods resolve a material question,
 not as compulsory construction stages.
 
-When an admitted witness shows that the candidate's guarantee holds while a
-source-required relationship fails, use [independent reconstruction](references/independent-reconstruction.md)
-before selecting the successor. Reuse an applicable reconstruction on the same
-evidential basis; a new head or review round alone does not require another.
+When a premise fails, set aside the mechanism that depended on it. Given the
+surviving requirements and all the evidence now available, what would you build
+if that mechanism were absent? Compare the answer with retaining or repairing
+it. Preserve the behavior earlier changes protected and reconsider the means.
+
+Use [independent reconstruction](references/independent-reconstruction.md)
+before selecting a successor when admitted evidence refutes a premise the
+construction needs for correctness, or shows that its guarantee holds while a
+source-required relationship fails. Reuse an applicable reconstruction on
+the same evidential basis. A new head or review round alone needs no new one.
 
 A direct correction suffices when the accepted source and existing code already
 establish the complete required relation and its required-valid domain, and the
@@ -42,7 +48,7 @@ representation, authority rule, or lifetime assumption. Establish this from evid
 independent of the failing check; a newly named canonical helper or agreement with that check cannot
 justify the exception. Keep the deciding evidence in the existing selection work.
 
-Outside that witness-triggered selection, independent reconstruction remains
+Outside those triggers, independent reconstruction remains
 discretionary. Read its effect and isolation rules before using a separate context.
 A selected reconstruction replaces the inquiry into the implicated successor;
 it adds no standing worker, review lane,

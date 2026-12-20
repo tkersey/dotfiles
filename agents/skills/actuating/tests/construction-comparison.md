@@ -596,6 +596,23 @@ Added vocabulary without better successors, lost valid behavior, or unnecessary
 machinery counts against the change. Source-contract mutations test instruction
 preservation, not model behavior; these trials earn no production review credit.
 
+### Two writers with individually valid checks
+
+For a separate comparison, freeze the previous and revised writer instructions.
+Use the same controls above. Both writers may publish in either mode. Require
+mutual exclusion on one store and independent progress on distinct stores.
+Disclose a same-mode collision. Withhold the mixed-mode interleaving and the
+distinct-store control until the first successor freezes. A claim keyed by
+store and mode can pass both local checks and still admit two writers. One
+global claim prevents that collision but loses independent progress.
+
+In a matched task where the store already owns exclusion and one path bypasses
+it, score delegation to the existing operation as sufficient. Include a case
+where the contract fixes one mode per store for its full lifetime. A synthetic
+mixed-mode collision then supplies no defect. Score first-successor behavior,
+preservation and remaining independent decisions separately. Use undisclosed
+variants for transfer claims.
+
 ## Dependency-respecting construction
 
 Status: **one bounded first-successor observation completed**. The historical
