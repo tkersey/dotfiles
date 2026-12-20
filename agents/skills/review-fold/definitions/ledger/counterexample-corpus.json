@@ -39,6 +39,10 @@
     "law": {
       "type": "string",
       "required": false
+    },
+    "expected_revision": {
+      "type": "string",
+      "required": false
     }
   },
   "inputs": {
@@ -614,7 +618,8 @@
                 "derived": "fingerprint"
               }
             ]
-          }
+          },
+          "expected_revision_param": "expected_revision"
         }
       ]
     },

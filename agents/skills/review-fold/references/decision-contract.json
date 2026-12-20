@@ -4,7 +4,7 @@
     "skill": {
       "name": "review-fold",
       "kind": "mixed",
-      "source_fingerprint": "review-fold-witness-judgments-v2"
+      "source_fingerprint": "review-fold-witness-judgments-v3"
     },
     "triggers": [
       {
@@ -260,6 +260,7 @@
         "success_signals": [
           "authorized new admissions receive one immutable CEX identity per distinct law and witness",
           "field order and presentation changes preserve identity and legacy matches retain their original IDs",
+          "Ledger appends only against the missing slot or exact revision used to judge the witness",
           "disabled, failed and uncertain captures remain distinct from confirmed writes",
           "duplicate reports do not become independent counterexamples",
           "stored rows preserve source facts and semantic admission only",
@@ -273,6 +274,7 @@
           "Execution transcripts or suggested patches are copied into the corpus",
           "a stored family, owner, cut, carrier, route, or closure verdict becomes authority",
           "capture occurs for strengthening, preference, new requirement, underdetermined, rejected, or non-current evidence",
+          "a fresh revision is attached to an earlier judgment after import, recovery or another append",
           "one semantic witness is duplicated by reviewer or thread identity",
           "a truncated trace or lost reference erases a material distinction",
           "corpus failure is silently ignored while complete historical claims are made",

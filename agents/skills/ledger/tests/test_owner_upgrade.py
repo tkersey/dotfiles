@@ -1,3 +1,4 @@
+import hashlib
 import importlib.util
 import json
 import os
@@ -33,8 +34,13 @@ class OwnerUpgradeTests(unittest.TestCase):
         self.slot = Path('.ledger/review-fold/counterexamples/events.jsonl')
 
     def capture(self, selector, packet=None):
+        params = []
+        if self.definition.name == 'counterexample-corpus.json':
+            slot = Path(selector[1]) / self.slot
+            revision = 'sha256:' + hashlib.sha256(slot.read_bytes()).hexdigest() if slot.exists() else 'absent'
+            params = ['--param', 'expected_revision=' + revision]
         result = subprocess.run([self.binary, 'transact', '--definition', str(self.definition),
-            *selector, '--operation', 'capture', '--input', 'submission=' + str(packet or self.packet),
+            *selector, '--operation', 'capture', *params, '--input', 'submission=' + str(packet or self.packet),
             '--format', 'json'], capture_output=True, timeout=15)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         return json.loads(result.stdout)
@@ -471,11 +477,15 @@ class OwnerUpgradeTests(unittest.TestCase):
         self.assertEqual(original['effects'][0]['result'], 'appended')
         self.assertEqual(retry['effects'][0]['result'], 'idempotent')
         self.assertEqual(slot.read_bytes(), admitted)
+        guard = Path(context['store_root']) / '.ledger/.preparation.cas.lock.advisory'
+        # A 1.11 capture creates this empty guard. Both writers have exited.
+        # Model an older managed store so recovery still has to create it.
+        self.assertEqual(guard.read_bytes(), b'')
+        guard.unlink()
         pending = Path(context['store_root']) / '.ledger/.transactions/dtx-unresolved'
         pending.mkdir(parents=True)
         before = self.tree_bytes(self.root)
         directories = {str(path.relative_to(self.root)) for path in self.root.rglob('*') if path.is_dir()}
-        guard = Path(context['store_root']) / '.ledger/.preparation.cas.lock.advisory'
         self.assertFalse(guard.exists())
         expected = dict(before)
         for repo in (self.repo, None):
@@ -705,8 +715,16 @@ class OwnerUpgradeTests(unittest.TestCase):
         version = subprocess.run([legacy, 'version'], capture_output=True, text=True, check=True).stdout.strip()
         self.assertEqual(version, '1.5.5')
 
+        # Recreate the pre-1.11 definition for the old writer and reader.
+        # The current owner must still prepare and read their history unchanged.
+        previous = json.loads(self.definition.read_bytes())
+        del previous['parameters']['expected_revision']
+        del previous['operations']['capture']['effects'][0]['expected_revision_param']
+        historical = self.root / 'previous.json'
+        historical.write_text(json.dumps(previous, indent=2) + '\n')
+
         def capture(selector, packet=self.packet):
-            return subprocess.run([legacy, 'transact', '--definition', str(self.definition), *selector,
+            return subprocess.run([legacy, 'transact', '--definition', str(historical), *selector,
                 '--operation', 'capture', '--input', 'submission=' + str(packet), '--format', 'json'],
                 capture_output=True, timeout=15)
 
@@ -731,7 +749,7 @@ class OwnerUpgradeTests(unittest.TestCase):
         self.assertEqual(target.read_bytes(), original)
         self.assertEqual((self.repo / self.slot).read_bytes(), original)
         repository = json.loads(self.packet.read_text())['record']['repository_id']
-        projection = subprocess.run([legacy, 'project', '--definition', str(self.definition),
+        projection = subprocess.run([legacy, 'project', '--definition', str(historical),
             *context['native_args'], '--projection', 'basis', '--param', 'repository=' + repository,
             '--payload-only', '--format', 'json'], capture_output=True, timeout=15)
         self.assertEqual(projection.returncode, 0, projection.stdout + projection.stderr)
@@ -889,7 +907,7 @@ class OwnerUpgradeTests(unittest.TestCase):
         identity = None
         retained = None
         with patch.dict(os.environ, {'LEDGER_PREPARATION_FAULT': 'capture'}):
-            for attempt in range(100):
+            for _ in range(100):
                 failed = subprocess.run(custody.owner_command(self.repo, self.definition, binary=probe),
                                         capture_output=True, timeout=20)
                 self.assertEqual(failed.returncode, 99, failed.stdout + failed.stderr)
@@ -918,11 +936,8 @@ class OwnerUpgradeTests(unittest.TestCase):
                                  (self.repo / '.ledger' / first_write['path']).read_bytes())
                 files['native-transaction-record'] = files.pop(str(record.relative_to(roots[0])))
                 files['native-selected-stage'] = files.pop(str(staged[0].relative_to(roots[0])))
-                recovery_lock = '.ledger/.transactions/.recovery.advisory'
-                if attempt == 0:
-                    self.assertNotIn(recovery_lock, files)
-                else:
-                    self.assertEqual(files.pop(recovery_lock), 0)
+                # Ledger 1.11 locks recovery before staging even the first import.
+                self.assertEqual(files['.ledger/.transactions/.recovery.advisory'], 0)
                 if retained is None:
                     retained = files
                 self.assertEqual(files, retained)
