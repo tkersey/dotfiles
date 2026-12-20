@@ -4,7 +4,7 @@
     "skill": {
       "name": "actuating",
       "kind": "mixed",
-      "source_fingerprint": "actuating-construction-core-v67"
+      "source_fingerprint": "actuating-construction-core-v68"
     },
     "triggers": [
       {
@@ -336,18 +336,20 @@
           "a source-grounded discriminator challenges whether the mechanism guarantee can hold while the required law fails before enforcement is extended",
           "model adequacy, permitted-operation preservation, and sanctioned-path participation remain distinct",
           "when information loss is a live explanation, compare source-permitted cases with the same available deciding information but no common required-valid decision, accounting for authorized recovery; do not infer inadequacy from different histories alone",
-          "repeated stable obligations justify considering authoritative mechanical enforcement that removes independent interpretation; sufficient local corrections and protected exact-subject checks remain valid",
+          "distinguish contract guarantees, premises enforced throughout their required lifetime and permitted variation. Challenge the relationship with local checks still true when that distinction could change the decision",
+          "compare adequate constructions by remaining independent decisions, coordination and proof across owners, including costs moved elsewhere. Sufficient local corrections and protected exact-subject checks remain valid",
           "a successor addresses why an earlier repair or check missed the case, preserving prior guarantees and discriminating an unfamiliar permitted variation from valid behavior when reach remains uncertain",
           "a supported sibling retaining the enabling freedom reopens the broader Goal decision even when the narrower elimination claim remains true",
           "the smallest adequate semantic boundary is considered between a local exception and a broad redesign",
           "uncertain subsequent preservation is discriminated through a source-permitted operation that can overwrite, invalidate, or reinterpret a premise, or settled by adequate native evidence without inventing another writer",
-          "accepted evidence that the candidate guarantee holds while the source-required relationship fails selects independent reconstruction before successor selection; reuse applicable reconstruction or an existing source-backed complete executable definition that covers the domain and required-valid behavior without new interpretation, representation, authority, or lifetime assumptions",
+          "admitted evidence refuting a necessary construction premise or showing that the candidate guarantee holds while the source-required relationship fails selects independent reconstruction before successor selection. Reuse applicable reconstruction or an existing source-backed complete executable definition that covers the domain and required-valid behavior without new interpretation, representation, authority, or lifetime assumptions",
           "reconstruction starts in a separate read-only context with the accepted source, code, full factual witnesses and failed results; retain its initial derivation before revealing the incumbent rationale and preferred fix",
           "unavailable isolation and authority or resource limits remain explicit limitations; reconstruction grants no mutation, review credit, additional review inventory, or proof",
           "the incumbent and suggested remedies remain candidates in the canonical construction decision; admission establishes a discrepancy without selecting a patch or enlarging effect authority"
         ],
         "failure_signals": [
           "one special case per finding",
+          "a hypothetical variation outside the accepted contract drives a repair",
           "mandatory local-repair-first or refactor-everything default",
           "restoration label bypasses family or path proof",
           "hypothesized family or sampled siblings called universal proof",
@@ -388,6 +390,7 @@
           "applicable inquiry is reused only across witnesses covered by the same supported causal mechanism; new causal distinctions reopen the explanation",
           "canonical Glaze then Metanoetic instructions share one context; encouragement does not change admissibility or proof",
           "inquiry needs no identified incumbent, advance challenger, or finished comparison",
+          "when a premise fails, derive from surviving requirements and current evidence without assuming the dependent mechanism, then compare retention, repair or replacement",
           "one activation limits duplicate injection while its evidence remains applicable; new stagnation evidence requires fresh shared Glaze then Metanoetic activation",
           "recent attempt history and last supported progress are compared after failed or inconclusive terminal required verification, after a candidate-invalidating screen return or closed invalidated review epoch, and before the next correction or broad retry",
           "a failed predicted remedy, materially repeated obstruction after correction, cycling, accumulating compensators, or successive attempts without deciding evidence or progress requires fresh shared activation even without an admitted product liability",
@@ -484,6 +487,7 @@
           "standard policy holds pending adjudication, credits adequate resolved inquiry separately from clean credit, and resets only the changeset standard streak for a credited findings-bearing changeset standard",
           "explicit Consilium selection replaces the standard review sequence and invokes Consilium's review mode with its default amalgamated review rubric unless the caller supplies different instructions",
           "Consilium finding admission requires every configured seat's individual assessment, explicit majority support for the same claim, and Review Fold evidence; finding votes grant no whole-head approval",
+          "the panel writer receives the required relationship, valid behavior and deciding evidence within the edit grant. Only a newly established fact admitted for the assignment can defeat a prior discretionary premise under Consilium's supersession rule. The parent still proves the assembled successor and all votes start fresh",
           "standard policy: every credited file/lens request completes its own causal inquiry beyond the first supported finding; all available initial findings inform one cumulative basis even after supersession",
           "standard policy: reviewers independently inspect verified source and contracts, reusing equivalent content within each request and recovering only missing observations or unresolved material reasoning",
           "standard policy: file standard uses the selected mode with file focus and earns only its exact file/lens credit",

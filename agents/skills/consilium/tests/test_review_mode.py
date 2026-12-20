@@ -663,6 +663,41 @@ class ConsiliumReviewModeTests(unittest.TestCase):
             found = probe([first, draft, second], "H2")
             self.assertEqual({new[0] for _, new in found}, expected, (a, b, c, candidate))
 
+    def test_supersession_covers_only_the_refuted_panel_decision(self) -> None:
+        reversals = rules(SKILL_MD, "## Edits and commits").reversals
+        panel = SimpleNamespace(head_sha="H0", actuating_supersession=True)
+        standalone = SimpleNamespace(head_sha="H0", actuating_supersession=False)
+        earlier = SimpleNamespace(head_sha="H0")
+        history = [SimpleNamespace(commit=h) for h in ("H1", "H2")]
+        parents = {"H1": "H0", "H2": "H1"}
+        old, new = "per-mode", "per-store"
+        edits = {("H0", "H1"): [old, "keep retries"], ("H1", "H2"): [new]}
+
+        def probe(proposed, evidence, *, rounds=history[:1], head="H1", kickoff=panel):
+            def changes(a, b):
+                return proposed if b == "proposal" else edits[a, b]
+
+            def undoes(before, after):
+                return (before, after) in {(old, new), (new, old), ("keep retries", "drop retries")}
+
+            return reversals(kickoff, rounds, head, "proposal", parents.get, changes, undoes,
+                             supersessions=evidence)
+
+        evidence = {("H1", old, "H1", new, "H1")}
+        self.assertEqual(probe([new], evidence), [])
+        for kickoff in (standalone, earlier):
+            self.assertEqual(probe([new], evidence, kickoff=kickoff), [(old, new)])
+        self.assertEqual(probe([new], set()), [(old, new)])
+        self.assertEqual(probe([new, "drop retries"], evidence), [("keep retries", "drop retries")])
+        self.assertIsNone(probe([new], evidence, rounds=[]))
+        for i in range(5):
+            wrong = ["H1", old, "H1", new, "H1"]
+            wrong[i] = "H0"
+            self.assertEqual(probe([new], {tuple(wrong)}), [(old, new)])
+        # The original fact predates H2. Reusing it cannot justify switching back.
+        recycled = {("H2", new, "H2", old, "H1")}
+        self.assertEqual(probe([old], recycled, rounds=history, head="H2"), [(new, old)])
+
     def test_kickoff_does_not_move_with_review_or_publication(self) -> None:
         skill = normalize(read(SKILL_MD))
         for clause in ("Keep `kickoff.head_sha` immutable", "chain from `kickoff.head_sha` through `C`",

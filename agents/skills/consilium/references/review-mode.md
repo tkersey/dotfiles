@@ -77,7 +77,8 @@ Supply and freeze these inputs before Round 1 (see
    requests before dispatch. Convergence has no fixed edit-round cap. Use the selected
    [standalone decision](../SKILL.md#standalone-convergence) or
    [Actuating panel](../SKILL.md#actuating-panel) to determine the
-   [stopping status](../SKILL.md#stopping-conditions). Bind required validation commands
+   [stopping status](../SKILL.md#stopping-conditions). Only the Actuating panel binds
+   [evidence for supersession](#evidence-for-supersession) at kickoff. Bind required validation commands
    and any seat, effort or fallback overrides under the
    [kickoff rules](../SKILL.md#freeze-kickoff-parameters).
 4. **Review guidance:** default [review-rubric.md](review-rubric.md) (with
@@ -464,3 +465,27 @@ Any other caller that needs a governed panel must first have its own panel,
 finding-admission, and credit contract explicitly bound in Consilium. It never
 inherits the Actuating-specific rules above. Until then it uses standalone
 review mode, whose result discharges no review obligation of that caller.
+
+### Evidence for supersession
+
+Derive `kickoff.actuating_supersession` from frozen governance. It is true
+only for an Actuating panel bound to this rule at kickoff. Standalone runs
+and earlier campaigns retain the original stop on every reversal.
+For each [net undo](../SKILL.md#edits-and-commits), derive `(b, old, C, new, first)`
+from the existing evidence only when all of the following hold.
+
+- The earlier commit `b` chose a discretionary means `old`. Identify the premise
+  it needed and the fact that falsifies it. That fact must support a current
+  assigned liability through finding cross-review and Review Fold admission.
+- `first` is the campaign head when that fact was first established. It must
+  be `b` or a later head. Repeating a witness, relabeling a finding, or changing
+  preferences cannot make evidence new.
+- On `C`, Actuating's [construction decision](../../actuating/construction.md#construction-decision)
+  shows why the proposed replacement `new` resolves that discrepancy within
+  scope, preserves earlier required behavior and respects all surviving
+  counterevidence. Never reinstate a choice whose defeat still applies.
+
+Recompute for the actual proposal, including cleanup and validation changes.
+Any unsupported undo still stops the campaign. Supersession removes only
+that decision's reversal veto. It cannot revive a stopped campaign, restore
+writer eligibility, change authority, or carry votes to a successor.

@@ -88,13 +88,21 @@ implementation, its model, an oracle, or a claimed justification; establish whic
 before treating its proposed remedy as necessary. Do not silently assume a missing
 premise, transfer it to callers, or reject required-valid behavior to avoid it.
 
-Prefer constructions that make required relationships consequences of permitted
-operations over ones that repeatedly ask callers to reconstruct them. When a
-stable obligation repeatedly needs interpretation or verification, consider
-enforcing it at the existing owner so subsequent uses inherit it. Retire a
-decision only when its consequence follows from that construction. Compare
-with an adequate local correction, including construction and maintenance cost,
-required-valid behavior and residual proof. Reuse alone does not justify generalization.
+For premises the result depends on, distinguish what the accepted contract
+fixes, what the implementation enforces for the necessary lifetime, and what
+can still vary. Resolve unknowns that affect the choice. Can two individually
+valid operations disagree about the same resource, or can a later step undo
+the guarantee? Where adequacy turns on a permitted variation, vary it while
+keeping local checks true. Use a source argument or an authorized experiment.
+Establish that the source permits the case before treating it as a defect.
+
+When a permitted choice can break the law, look for an operation that rules
+out the conflicting outcome while preserving required choices. Prefer enforcing
+the relationship at its owner. Compare adequate designs by what callers still have to
+decide, synchronize and prove independently, including work moved elsewhere.
+Retire a decision only when its consequence follows from the construction.
+Weigh the remaining proof against construction and maintenance cost. A local
+correction can win. Reuse alone does not justify generalization.
 
 When a failure escapes an earlier repair or check, choose the successor from
 the reason it escaped. Did a permitted path bypass the owner, did the owner

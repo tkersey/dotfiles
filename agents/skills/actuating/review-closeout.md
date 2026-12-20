@@ -47,10 +47,17 @@ Open each review round only on a locally proved, reviewable head. Require eviden
 reviewing seat inspected the complete patch and commit log. Before Review Fold admits a finding,
 apply the panel's [per-finding majority](../consilium/SKILL.md#actuating-finding-cross-review).
 Review Fold owns admission on that head and the [panel decision](../consilium/SKILL.md#actuating-panel)
-consumes its open liabilities. Give the writer the resulting
-[construction assignment](construction.md#construction-decision). The parent
-owns validation and commits. Apply full Actuating proof and applicable defect
-re-injection before a successor enters review or publication.
+consumes its open liabilities. Use the [construction decision](construction.md#construction-decision)
+to give the writer the [assignment](construction.md#construction-working-set)
+for its eligible liabilities. Lead with the required relationship, behavior to
+preserve and deciding evidence, including any permitted variation that defeats
+the proposed means. Keep edits within the grant. Only the panel's
+[supersession rule](../consilium/references/review-mode.md#evidence-for-supersession)
+can permit undoing an earlier campaign decision.
+
+The parent owns validation and commits. Check the assembled result against the
+whole assignment, including earlier guarantees. Apply full Actuating proof and
+applicable defect re-injection before a successor enters review or publication.
 
 Close the review obligation only on Consilium's verified `CONVERGED` result
 for the exact final head, with every active seat accounted for, adequate review

@@ -1,6 +1,6 @@
 {
   "schema": "actuating-review-contract/v27",
-  "contract_id": "actuating-review-contract-v45",
+  "contract_id": "actuating-review-contract-v46",
   "closeout_review": {
     "default_policy": "standard",
     "standard": {
@@ -15,6 +15,7 @@
       "seats_from": "agents/skills/consilium/SKILL.md#freeze-kickoff-parameters",
       "panel_rules_ref": "agents/skills/consilium/SKILL.md#actuating-panel",
       "finding_admission_ref": "agents/skills/consilium/SKILL.md#actuating-finding-cross-review",
+      "supersession_ref": "agents/skills/consilium/references/review-mode.md#evidence-for-supersession",
       "required_result": "CONVERGED",
       "result_owner": "consilium"
     }

@@ -25,7 +25,7 @@ const section = (source, heading) => {
 };
 const coreHashes = {
   'Source binding': '660e5ed6a07454e5559ceb583b62137f66d52ef94558018f9e6b111e7a3c2518',
-  'Construction decision': 'e95b781662727408dcfd68d9db7384da775f8e6e13d36e44b83667250a13185e',
+  'Construction decision': 'cd91ccbc2e2b6998480687cb8cdd1180de0c51fba8028d69de02ba8d8d22db18',
   'Proof acceptance': '8cefa9c1e82aa83b5c54737a9bbcb77d70d1442c916f434473d22679b82b0fc9',
   'Comments in code': '9dfab826dd63fbdd4ac448cbf0d7c690edef00145282604d9f0737c39edc39bf',
   'Realization and common proof obligations': '8f782e151a2c48cca2da1506830376ad597b689fde6985014f30c466f87be6e3',
@@ -161,6 +161,14 @@ function check(src) {
   assert.equal(consilium.default_instructions_ref, 'agents/skills/consilium/references/review-rubric.md');
   assert.equal(consilium.caller_override_supported, true);
   assert.equal(consilium.panel_rules_ref, 'agents/skills/consilium/SKILL.md#actuating-panel');
+  const supersession = 'references/review-mode.md#evidence-for-supersession';
+  assert.equal(consilium.supersession_ref, 'agents/skills/consilium/' + supersession);
+  assert(section(src[panelPath], 'Edits and commits').includes('(' + supersession + ')'));
+  assert(src['../consilium/references/review-mode.md'].includes('\n### Evidence for supersession\n'));
+  const handoff = section(src['review-closeout.md'], 'Consilium review');
+  assert(handoff.includes('(construction.md#construction-working-set)') &&
+    handoff.includes('(construction.md#construction-decision)') &&
+    handoff.includes('(../consilium/' + supersession + ')'));
   assert(section(src['review-closeout.md'], 'Consilium review').includes('(' + panelPath + '#actuating-panel)'));
   assert(section(src['review-closeout.md'], 'Consilium review').includes('(../consilium/references/review-mode.md)'));
   assert(section(src['review-closeout.md'], 'Consilium review').includes('(../consilium/references/review-rubric.md)'));
@@ -309,8 +317,8 @@ function check(src) {
   // supersession, and convergence sections stay hash-protected in test-composition-contract.sh.
   assert(!src[panelPath].includes('STOPPED (round-cap)') && !src[panelPath].includes('Edit-round cap'),
     'Consilium must converge until no findings or no agreement on findings without an edit-round cap');
-  assert.equal(blob(src['review-closeout.md']), 'b66fa91a0e5bde06e963493931a953e8c69adc1a');
-  assert.equal(blob(src['references/review-contract.json']), '951d1d268ab98b24a4560f6e4d2571f630dee017');
+  assert.equal(blob(src['review-closeout.md']), '41646e0ccb2bd77e7d91c1e198a5f6def41d4396');
+  assert.equal(blob(src['references/review-contract.json']), '0a036b47c2754f3cc9bde68ece4035cb50a2f088');
   for (const route of ['(construction.md#construction-rules)',
     '(construction.md#simulation-first-correctness)',
     '(counterexamples.md#re-inject-confirmed-defects)',

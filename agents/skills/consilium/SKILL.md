@@ -188,8 +188,8 @@ Otherwise use active current keys. A missing review takes priority. An objection
 
 Derive repair capacity from the [writer assignments](#writer-assignments) for the open liabilities.
 Rotate among eligible writers, preferring one other than the author. Give one writer Actuating's
-construction assignment for its eligible liabilities. A new finding may be assigned to its
-reporter when the edit boundary permits it. Inspect each writer report against its assignment and edits.
+[construction assignment](../actuating/review-closeout.md#consilium-review) for its eligible liabilities.
+A reporter may take a new finding within the edit grant. Inspect each writer report against its assignment and edits.
 Discard or repair unassigned edits and take the shared commit path for an in-scope change.
 Follow [edits and commits](#edits-and-commits) before dispatch and after return.
 Apply [assignment evidence](#assignment-evidence) to count a decline only for a liability in that assignment.
@@ -354,25 +354,25 @@ def consequences(exit_code, action, role, report, C, returned, granted, assigned
 
 ## Edits and commits
 
-Compare each proposed **net** change to changes committed in earlier rounds of this campaign.
-Use only the ordered rounds of this campaign and each commit's actual Git parent. Require the complete
-chain from `kickoff.head_sha` through `C`. Recover missing or inconsistent evidence (`None`),
-including an uncertain parent or attribution, before authorizing any edit or commit.
-If that fails, report `HALTED (blocked)`. `changes` compares
-clauses and design decisions between two subjects. `undoes` requires evidence that the
-proposed change would revert or re-flip the earlier decision, including semantic reversals
-with different wording. Identify both transitions and the commitment reversed.
-A shared file, issue or changed line alone is insufficient.
+Compare the **net** proposal with this campaign's ordered commits using actual Git parents.
+Require the complete chain from `kickoff.head_sha` through `C`. Recover missing or inconsistent
+evidence (`None`), including parent or attribution, before authorizing any edit or commit.
+If that fails, report `HALTED (blocked)`. Compare clauses and design decisions (`changes`).
+For `undoes`, establish both transitions and the commitment reversed, even across rewording.
+A shared line, file or issue is insufficient. Every undo is a reversal unless the Actuating
+panel establishes [supersession](references/review-mode.md#evidence-for-supersession).
 
 ```python
-def reversals(kickoff, rounds, C, proposal, parent, changes, undoes):
+def reversals(kickoff, rounds, C, proposal, parent, changes, undoes, *, supersessions=()):
     commits = [r.commit for r in rounds if r.commit is not None]
     parents = [parent(h) for h in commits]
     if parents + [C] != [kickoff.head_sha] + commits:
         return None
     proposed = tuple(changes(C, proposal))
-    return [(old, new) for a, b in zip(parents, commits)
-            for old in changes(a, b) for new in proposed if undoes(old, new)]
+    panel = getattr(kickoff, "actuating_supersession", False) is True
+    return [(old, new) for i, (a, b) in enumerate(zip(parents, commits))
+            for old in changes(a, b) for new in proposed if undoes(old, new)
+            and not (panel and any((b, old, C, new, first) in supersessions for first in commits[i:]))]
 ```
 
 Check before writer dispatch on the proposed repair and before commit on the actual change.
@@ -536,8 +536,8 @@ Always end in one explicit status:
 - `CONVERGED (degraded quorum K/N)` — `K >= 2` active seats converged; name the `N - K` unavailable
   seat(s) and reason. Never report it as `N/N` consensus.
 - `REVIEWED (read-only)` — review-only run completed with no edits.
-- `STOPPED (oscillation / policy-split)` — in a convergence run, an edit would revert or re-flip an
-  earlier round, a seat maintained a contested blocker, an unavailable objector triggered the
+- `STOPPED (oscillation / policy-split)` — an edit would cause a [reversal](#edits-and-commits)
+  in a convergence run, a seat maintained a contested blocker, an unavailable objector triggered the
   [unavailable-objector rule](#availability-and-degraded-quorum), an established binding defect
   lacked majority support, or every eligible seat declined an open blocker; list the open blockers
   (including any outstanding Review Fold liabilities with source and original label) and present

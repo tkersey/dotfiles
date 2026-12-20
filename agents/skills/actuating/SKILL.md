@@ -17,9 +17,10 @@ description: >-
 
 ## Mission
 
-Realize the accepted behavior, not the incumbent design. Establish the complete
-required relationship and preserve required-valid behavior; a repaired example
-or excluded family does not discharge a broader Goal.
+Make the required relationship the unit of work. Derive what must hold whenever
+a fact, authority or effect is granted, even on an error path, and what must
+remain possible. Use findings to challenge that construction. Keep the whole
+obligation active through repair, delegation and verification.
 
 For every current applicable liability admitted by Review Fold, reconsider
 correctness by construction before selecting its response, beginning with the
