@@ -91,3 +91,5 @@
 	directory = /Users/tk/actions-runners/protean-macos/_work/protean/protean
 	directory = /Users/tk/actions-runners/paredros-macos/_work/paredros/paredros
 
+[credential "https://codeberg.org/ziglang/aro"]
+	provider = generic
