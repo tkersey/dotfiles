@@ -25,11 +25,11 @@ const section = (source, heading) => {
 };
 const coreHashes = {
   'Source binding': '660e5ed6a07454e5559ceb583b62137f66d52ef94558018f9e6b111e7a3c2518',
-  'Construction decision': 'cd91ccbc2e2b6998480687cb8cdd1180de0c51fba8028d69de02ba8d8d22db18',
-  'Proof acceptance': '8cefa9c1e82aa83b5c54737a9bbcb77d70d1442c916f434473d22679b82b0fc9',
+  'Construction decision': '6f1796e4da81e766139ea75e870974d14ab3497b1ec7640494506b9b0cedac57',
+  'Proof acceptance': '3f8e38938b0717bfa2df666a8838b1fca193f0e72b3614d84b2713c523f54eb5',
   'Comments in code': '9dfab826dd63fbdd4ac448cbf0d7c690edef00145282604d9f0737c39edc39bf',
   'Realization and common proof obligations': '8f782e151a2c48cca2da1506830376ad597b689fde6985014f30c466f87be6e3',
-  'Construction Working Set': '9300b75d546be886357451cb430ba503ec3c38a2f04791db146d0d7e2891cf27',
+  'Construction Working Set': '236d767f19794a3ad75e80149866f0dfdb628390a0ae343ef584afc83ebc26c5',
   'Completion': 'dc56a54f2fd79d07f4d801b030cbf5b5a1ec6758be7a8c72eae0e8c2f630f58f'
 };
 // Pin the authorized recovery/epoch revision; unchanged construction and acceptance remain protected.
@@ -47,6 +47,7 @@ const closureHash = "5925802633d03fb7b3fe1d9d07c262406789c2af86e1992588a0a2a62a2
 function checkPremiseIntegration(src) {
   const reference = '../universalist/references/claim-appropriate-proof.md';
   for (const [path, owner, target] of [
+    ['construction.md', 'Construction decision', 'Universal witness contract'],
     ['construction.md', 'Proof acceptance', 'Claim-directed correspondence'],
     ['recurrence.md', 'Progress before another iteration', 'Premise-guided investigation']
   ]) {
@@ -318,7 +319,7 @@ function check(src) {
   assert(!src[panelPath].includes('STOPPED (round-cap)') && !src[panelPath].includes('Edit-round cap'),
     'Consilium must converge until no findings or no agreement on findings without an edit-round cap');
   assert.equal(blob(src['review-closeout.md']), '41646e0ccb2bd77e7d91c1e198a5f6def41d4396');
-  assert.equal(blob(src['references/review-contract.json']), '0a036b47c2754f3cc9bde68ece4035cb50a2f088');
+  assert.equal(blob(src['references/review-contract.json']), 'c9de2277769c9858c09fb0ff267eef16ff5fd556');
   for (const route of ['(construction.md#construction-rules)',
     '(construction.md#simulation-first-correctness)',
     '(counterexamples.md#re-inject-confirmed-defects)',
@@ -417,6 +418,7 @@ const mutations = [
   ['closed-epoch decision route lost', 'review-closeout.md', 'After closing an invalidated epoch, return through the\n[construction decision](construction.md#construction-decision)', 'After closing an invalidated epoch, return through the\n[construction decision](construction.md#missing)'],
   ['screen decision route lost', 'review-closeout.md', 'invalidates the candidate and returns through the\n[construction decision](construction.md#construction-decision)', 'invalidates the candidate and returns through the\n[construction decision](construction.md#missing)'],
   ['counterexample decision route lost', 'counterexamples.md', 'Return through the [construction decision](construction.md#construction-decision)', 'Return through the [construction decision](construction.md#missing)'],
+  ['universal witness link lost', 'construction.md', '#universal-witness-contract)', '#missing-witness)'],
   ['correspondence link lost', 'construction.md', '#claim-directed-correspondence)', '#missing-correspondence)'],
   ['premise link lost', 'recurrence.md', '#premise-guided-investigation)', '#missing-investigation)'],
   ['canonical method missing', '../universalist/references/claim-appropriate-proof.md', '## Premise-guided investigation\n', '## Missing method\n'],

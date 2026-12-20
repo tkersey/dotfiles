@@ -4,7 +4,7 @@
     "skill": {
       "name": "actuating",
       "kind": "mixed",
-      "source_fingerprint": "actuating-construction-core-v68"
+      "source_fingerprint": "actuating-construction-core-v69"
     },
     "triggers": [
       {
@@ -328,7 +328,7 @@
           "actual exact-head proof and compensator dispositions"
         ],
         "success_signals": [
-          "selection removes, derives, or lawfully controls the enabling independent choice across its source-derived domain, not only the reported path",
+          "the construction removes, derives or controls the enabling choice across the required domain. Different causes can share a solution when it discharges each obligation, and one witness can constrain multiple operations",
           "a local correction may restore an adequate family mechanism without forced redesign",
           "a mechanism change may win without disproving every possible local repair",
           "plausible subtractive alternatives are tested when redundancy is evidenced",
@@ -349,6 +349,7 @@
         ],
         "failure_signals": [
           "one special case per finding",
+          "a shared solution erases a distinct obligation or authority, or a shared cause is required before considering a common operation",
           "a hypothetical variation outside the accepted contract drives a repair",
           "mandatory local-repair-first or refactor-everything default",
           "restoration label bypasses family or path proof",
@@ -362,7 +363,7 @@
           "an ordinary finding, architecture question, or doctrine invocation alone makes reconstruction compulsory",
           "reuse, generality, or representation refinement is imposed without a deciding semantic or economic opportunity, or an information collision is inferred despite a common permitted decision or sufficient authorized recovery"
         ],
-        "rationale": "The required law determines the repair domain; a causal explanation removes the independently repeatable mistake within that domain."
+        "rationale": "Causes explain failures. The required uses determine which guarantees an operation must provide."
       },
       {
         "clause_id": "ACT-METANOETIC-ADMISSIBILITY-001",
@@ -387,7 +388,7 @@
         ],
         "success_signals": [
           "every current applicable admitted liability triggers shared Glaze-primed Metanoetic reconsideration before response selection, beginning with the first finding, with no required order relative to Universalist",
-          "applicable inquiry is reused only across witnesses covered by the same supported causal mechanism; new causal distinctions reopen the explanation",
+          "reuse a causal diagnosis only for witnesses explained by the same supported mechanism. Reopen it for new causal distinctions",
           "canonical Glaze then Metanoetic instructions share one context; encouragement does not change admissibility or proof",
           "inquiry needs no identified incumbent, advance challenger, or finished comparison",
           "when a premise fails, derive from surviving requirements and current evidence without assuming the dependent mechanism, then compare retention, repair or replacement",
@@ -441,6 +442,8 @@
         ],
         "success_signals": [
           "grounded semantic inquiry begins without a preidentified owner, axis, or typed hole",
+          "required uses are realizable within the constraints and every admitted composition upholds the contract, including on failure and through later use",
+          "a representative use exposes the decisions the caller inherits or still must make. A universal claim carries its own witness",
           "source authority determines the domain instead of a model-authored list",
           "independent seams are split and recomposed with proof",
           "new unaccounted sanctioned source elements invalidate coverage under either proof representation",
@@ -449,6 +452,7 @@
         ],
         "failure_signals": [
           "a preidentified owner, axis, or typed hole is required before semantic inquiry",
+          "the implementation excludes invalid outcomes by making a required use unavailable, or a caller must reconstruct a guarantee claimed by the operation",
           "compact nomination substitutes for executed construction proof",
           "an ordinary or restoration label waives applicable changed-boundary obligations",
           "native proof assumed from opacity or a passing build without coverage and transition evidence",
@@ -586,7 +590,7 @@
           "a mechanical check establishes rest reachability through ordinary inputs under stated source-required environment assumptions; observed table membership is kept distinct from evidence that the real code implements the exits and feasible guards the check relies on, and from required eventual progress",
           "law coverage holds in both directions before reviewability, executable where the accepted source has stable clause identifiers in the repository; coverage is not taken as proof that a check is adequate",
           "optimizations agree with independent slow counterparts on required observations in tests and in the simulator",
-          "construction rules govern the state, transitions, and interfaces the Goal builds or changes as construction means, with retained history, required compatibility spellings, and prediction surfaces bounded as stated",
+          "construction rules protect source-required meaning, history, compatibility and outcomes. An implementation convention cannot create a gating law",
           "every confirmed defect is re-injected before a head carrying its fix becomes reviewable or is published; a miss first extends the generator or oracle; every re-injected defect pins a seed and trace that fail on the defective version and pass with the fix",
           "a defect the simulator cannot be extended to express receives the ordinary control and leaves that law's simulation evidence unresolved, blocking dependent reviewability and completion until the simulator expresses it or the user accepts the gap",
           "the pre-epoch screen observes the complete patch, records screen_disposition, binds its exact head, opens no epoch, and earns no credit; the initial inventory and five-clean convergence are unchanged; a summary-only patch observation holds every changeset standard",

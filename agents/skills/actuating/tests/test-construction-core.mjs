@@ -42,37 +42,40 @@ function check(src) {
     'Completion':'dc56a54f2fd79d07f4d801b030cbf5b5a1ec6758be7a8c72eae0e8c2f630f58f'
   })) assert.equal(hash(section(skill,h)),digest,`changed acceptance/authority section: ${h}`);
   assert.equal(hash(section(skill,'Construction Working Set')),
-    '9300b75d546be886357451cb430ba503ec3c38a2f04791db146d0d7e2891cf27','changed construction assignment binding');
+    '236d767f19794a3ad75e80149866f0dfdb628390a0ae343ef584afc83ebc26c5','changed construction assignment binding');
   const admissionStart=counter.indexOf('Before counterexample-driven selection,');
   const admissionEnd=counter.indexOf('\n## Compile the first loss of guarantee');
   assert(admissionStart>=0 && admissionEnd>admissionStart);
   assert.equal(hash(counter.slice(admissionStart,admissionEnd)),
     '81bde09e7b0e74e521ea72849c03cae3e8252682058090f8c4223b946e0d484d','changed witness admission');
 
-  assert(core.includes('No fixed order of diagnosis, algebraic derivation, prototyping, or proof attempts is required'));
-  assert(core.includes('Missing proof is not a witnessed defect'));
-  assert(core.includes('neither local-repair-first nor redesign is compulsory'));
-  assert(core.includes('including `$universalist` for task-relevant semantic work'));
-  assert(core.includes('independent evidence'));
   const sourceBinding=normalized(section(skill,'Source binding'));
   const workingSet=normalized(section(skill,'Construction Working Set'));
+  const proof=normalized(section(skill,'Proof acceptance'));
+  const response=normalized(section(counter,'Compile the first loss of guarantee'));
   for(const rule of [
     'Use this decision for initial work and every substantive return to construction',
     'Each entry route retains its evidence, admission, recovery, freeze, and review-credit rules',
     'No finding, advance alternative, or completed diagnosis is required to begin',
-    'Treat the incumbent and proposed remedies as candidates, not requirements',
     'Keep the accepted Goal, required observations, and effect authority fixed',
-    'Decide correctness liability and construction opportunity separately',
-    'Rejecting an allegation does not erase independently supported evidence useful to authorized construction',
-    'Retain that evidence and its premises without importing the rejected requirement or semantic change',
-    'An opportunity remains nonblocking unless its realization is part of the accepted task or an accepted obligation is violated',
-    'neither repetition nor a preferred design supplies that authority',
-    'An observation gap calls for evidence recovery, not an assumed construction defect',
-    'recovery can justify continuing the unchanged candidate',
-    'Repair each demonstrated gap where it arises',
-    'Show why the same change handles both and preserves earlier guarantees',
-    'No alternatives quota, comparison packet, or new stage is required'
+    'No fixed order of inquiry or separate report is required',
+    'Use [`$universalist`](architecture.md)',
+    'realize every required use within the constraints',
+    'every admitted composition honors the contract',
+    'Compare the full cost, including work moved elsewhere',
+    'A direct correction can suffice'
   ]) assert(core.includes(rule),`lost construction-decision boundary: ${rule}`);
+  for(const rule of [
+    'Reuse a causal diagnosis only where the same supported mechanism explains the witnesses',
+    'One operation can discharge several obligations if it establishes each across its domain',
+    'Preserve distinct authorities, failures and independent checks',
+    'Correct each demonstrated gap at its owner',
+    'Preserve earlier guarantees and explain why the construction covers the variation',
+    'Retain independently supported evidence from rejected reports without importing their demands',
+    'An opportunity is nonblocking unless required by the Goal',
+    'Repetition and preferred remedies grant no authority',
+    'If evidence is missing, recover it. The candidate may already be adequate'
+  ]) assert(response.includes(rule),`lost counterexample boundary: ${rule}`);
   for(const rule of [
     'When a restriction excludes a material alternative, recover its accepted authority',
     'An agent-selected boundary remains revisable unless the accepted source adopted it',
@@ -80,23 +83,21 @@ function check(src) {
     'An unavailable capability constrains current execution; it does not make an authorized capability change inadmissible',
     'Reconsidering a restriction grants no additional effects or resources'
   ]) assert(sourceBinding.includes(rule),`lost restriction authority: ${rule}`);
-  assert(workingSet.includes('Retain decision-relevant opportunity evidence and the authority of consequential restrictions'));
+  assert(workingSet.includes('Retain independently useful evidence even when its associated allegation fails'));
+  assert(workingSet.includes('Preserve the meaning, authority and conditions of restrictions'));
   assert(normalized(section(src['SKILL.md'],'Construction selection')).includes(
-    'missing narration alone does not require repeating an adequate execution or argument'),'lost narration reuse boundary');
-  assert(normalized(section(counter,'Compile the first loss of guarantee')).includes(
-    'Combine current and applicable historical witnesses under the source-required law'),'lost historical witness combination');
+    'Missing narration alone does not require repeating an adequate execution or argument'),'lost narration reuse boundary');
+  assert(response.includes('Combine current and applicable historical witnesses under the source-required law'));
   for(const boundary of [
-    'When replacing, combining, reordering, sharing, or removing a construction',
-    'use the accepted source to determine which inputs, observations, and continuations the affected construction must support',
-    'Establish the required relationships in the actual admitted environments, callbacks, applications, and handlers',
-    'matching type names or isolated results alone do not establish interchangeability',
-    'When combining edits, check whether one changes a premise used to justify another',
-    'Re-establish affected reasoning on the assembled construction',
-    'reuse reasoning whose dependencies remain established',
-    'The existing [proof acceptance](#proof-acceptance) rules still govern required checks and completion credit',
-    'Preserve required joint observations with shared context',
-    'Distinguish a captured value, a fresh effect occurrence, and replay of an acquired response when observable'
-  ]) assert(core.includes(boundary),`lost composition boundary: ${boundary}`);
+    'For replacement, composition, reordering, sharing or deletion',
+    'establish the required meaning of each primitive and the assembled result',
+    'source-permitted inputs, callbacks, handlers and continuations',
+    'Matching types or isolated results cannot establish interchangeability',
+    'Check which premises other edits change and re-establish only affected arguments',
+    'Reuse of reasoning transfers no completion credit',
+    'Preserve joint observations in their shared context',
+    'a captured value, a fresh effect and a replayed response'
+  ]) assert(proof.includes(boundary),`lost composition boundary: ${boundary}`);
   // Skills carry no repository-specific content: no sentence opens with an all-caps
   // project label such as "NAME:", and no link points at a particular repository's
   // commits, pull requests, or issues.
@@ -177,17 +178,17 @@ function check(src) {
     'with the same two-way coverage against the binding'])
     assert(simulation.includes(rule),`lost law coverage rule: ${rule}`);
   const rules=normalized(section(skill,'Construction rules'));
-  for(const rule of ['Apply these rules to the stored state, transitions, and interfaces the Goal builds or changes',
-    'They are construction means, not source requirements: a violation is a liability only through a required law it breaks',
-    'Delete state whose subject no longer exists','is history about its subject, not live state',
-    'Give every stored state an exit by an ordinary transition',
-    'Editing data, code, or configuration outside that interface is not one',
-    'Compute each derived quantity in exactly one function, invoked by every transition that changes it',
-    'Give every admitted input exactly one recorded terminal disposition','never none and never two',
-    'Give each wire value one canonical spelling','emit only the canonical one',
-    'Pass values, not references, across trust or namespace boundaries',
-    'Make read surfaces report recorded facts, not predictions of a later decision'])
-    assert(rules.includes(rule),`lost construction rule: ${rule}`);
+  for(const rule of [
+    'Only a binding law can make a violation a defect',
+    'Derive its views, including incremental results, from its authority',
+    'Keep history distinct from live state, predictions from recorded outcomes',
+    'Account for every admitted input through its required outcomes, without losing or duplicating work',
+    'Provide a path to rest by ordinary transitions',
+    'Manual data repair is no exit',
+    'Honor required wire spellings',
+    'the receiver can resolve it against the right state',
+    'A second production decision needs a distinct obligation or a justified [defense or observation role](../reduce/SKILL.md).'
+  ]) assert(rules.includes(rule),`lost construction rule: ${rule}`);
   const reinjection=normalized(section(counter,'Re-inject confirmed defects'));
   for(const rule of ['Before a head carrying its fix becomes reviewable or is published',
     'A scripted replay of the reported trace is not an extension',
@@ -204,7 +205,9 @@ function check(src) {
   assert(normalized(counter).includes('If a safe, proportionate control is unavailable, use a decisive independent source argument or leave the affected coverage claim unresolved'));
   assert(!/only the user can waive/i.test(reinjection),'second re-injection fallback');
   const progress=src['recurrence.md'].split('## Progress before another iteration\n')[1];
-  const plateau=normalized(progress.slice(progress.indexOf('For [stateful or concurrent software]'),progress.indexOf('When an admitted defect lies')));
+  const coverage=progress.split(/\n\s*\n/).filter(p=>p.startsWith('For [stateful or concurrent software]'));
+  assert.equal(coverage.length,1,'missing or ambiguous plateau simulator paragraph');
+  const plateau=normalized(coverage[0]);
   assert(plateau.includes('that explicit assessment, and any earlier one prompted by recurring findings, includes simulator coverage'),'lost plateau simulator check');
   for(const rule of ['extend the applicable property-test generator or oracle to expose recurring families, including operation sequences',
     'Reclassify it only when evidence establishes a listed stateful or concurrent property',
@@ -267,13 +270,13 @@ function check(src) {
     'invalidated_final_screen_requires_successor_before_epoch',
     'final_screen_unresolved_findings_fold_with_epoch'])
     assert.equal(screenPolicy[key],true,key);
-  assert.equal(policy.contract_id,'actuating-review-contract-v46');
+  assert.equal(policy.contract_id,'actuating-review-contract-v47');
   assert.equal(policy.construction_selection.reasoning_sequence_required,false);
   assert.equal(policy.construction_selection.metanoetic_before_universalist_when_triggered,false);
   assert.equal(policy.universalist_compilation.nomination_result_required,false);
   assert.equal(policy.universalist_compilation.nomination_is_executed_proof,false);
   assert.equal(policy.efficacy.policy_unit_tests_prove_model_efficacy,false);
-  assert.equal(contract.skill.source_fingerprint,'actuating-construction-core-v68');
+  assert.equal(contract.skill.source_fingerprint,'actuating-construction-core-v69');
   const clauses=Object.fromEntries(contract.clauses.map(c=>[c.clause_id,c]));
   assert(clauses['ACT-IMPLEMENT-ENTRY-001'].success_signals.some(s=>s.includes('without a fixed reasoning sequence')));
   const initial=clauses['ACT-IMPLEMENT-ENTRY-001'];
@@ -289,6 +292,10 @@ function check(src) {
   assert(initial.failure_signals.includes('matching type names or isolated results alone are credited as interchangeability, or reused reasoning substitutes for required exact-head verification or completion credit'));
   assert(clauses['ACT-METANOETIC-ADMISSIBILITY-001'].success_signals.some(s=>s.includes('no required order relative to Universalist')));
   assert(clauses['ACT-UNIVERSALIST-COMPILATION-001'].success_signals.some(s=>s.includes('optional presentation')));
+  const semantics=clauses['ACT-UNIVERSALIST-COMPILATION-001'];
+  assert(semantics.success_signals.some(s=>s.includes('required uses are realizable within the constraints and every admitted composition upholds the contract')));
+  assert(clauses['ACT-METANOETIC-ADMISSIBILITY-001'].success_signals.some(s=>s.startsWith('reuse a causal diagnosis only')));
+  assert(clauses['ACT-CONSTRUCTION-COMPILER-001'].success_signals.some(s=>s.includes('Different causes can share a solution when it discharges each obligation')));
   const routeIds=new Set(contract.routes.map(r=>r.route_id));
   const triggerIds=new Set(contract.triggers.map(t=>t.trigger_id));
   assert.equal(routeIds.size,4); assert.equal(triggerIds.size,6);
@@ -381,12 +388,16 @@ const append=(path,text)=>src=>{src[path]+=text;};
 const decisionMutation=fn=>jsonMutation('references/decision-contract.json',p=>fn(p.skill_decision_contract.clauses.find(c=>c.clause_id==='ACT-SIMULATION-001')));
 const initialMutation=fn=>jsonMutation('references/decision-contract.json',p=>fn(p.skill_decision_contract.clauses.find(c=>c.clause_id==='ACT-IMPLEMENT-ENTRY-001')));
 const mutations=[
-  ['construction opportunity discarded',swap('construction.md','Rejecting an allegation does not erase independently supported evidence useful to authorized construction','Rejecting an allegation discards every construction opportunity it suggested')],
-  ['rejected requirement imported',swap('construction.md','without importing the rejected requirement or semantic change','by importing the rejected requirement and semantic change')],
-  ['repetition grants opportunity authority',swap('construction.md','neither repetition nor a preferred design supplies that authority','repetition or a preferred design supplies that authority')],
+  ['required use lost',swap('construction.md','realize every required use','realize an example use')],
+  ['composition unchecked',swap('construction.md','every admitted composition','each isolated result')],
+  ['common cause required for design',swap('counterexamples.md','One operation can discharge several obligations if','One operation can discharge only same-cause obligations if')],
+  ['diagnosis transferred by association',swap('counterexamples.md','only where the same supported mechanism explains the witnesses','for any reports in the same file')],
+  ['construction opportunity discarded',swap('counterexamples.md','Retain independently supported evidence from rejected reports','Discard evidence from rejected reports')],
+  ['rejected requirement imported',swap('counterexamples.md','without importing their demands','and implement their demands')],
+  ['repetition grants opportunity authority',swap('counterexamples.md','Repetition and preferred remedies grant no authority','Repetition grants authority')],
   ['agent-selected boundary becomes law',swap('construction.md','An agent-selected boundary remains revisable unless the accepted source adopted it','An agent-selected boundary is fixed after it appears in a summary')],
   ['restriction reconsideration expands effects',swap('construction.md','Reconsidering a restriction grants no additional effects or resources','Reconsidering a restriction grants additional effects and resources')],
-  ['observation gap forces construction',swap('construction.md','An observation gap calls for evidence recovery, not an assumed construction defect','An observation gap establishes a construction defect requiring repair')],
+  ['observation gap forces construction',swap('counterexamples.md','If evidence is missing, recover it','If evidence is missing, rewrite the code')],
   ['screen invalidations escape progress',swap('recurrence.md','each third candidate-invalidating return from a screen or closed review epoch','each third closed invalidated review epoch')],
   ['observation holds inflate invalidations',swap('recurrence.md','Observation-only holds are recovery attempts, not candidate invalidations','Observation-only holds are candidate invalidations')],
   ['partial inquiry discards supported findings',swap('review-closeout.md','Findings already supported by partial inquiry still undergo admission on their own evidence','Incomplete inquiry discards every finding it contains')],
@@ -394,22 +405,22 @@ const mutations=[
   ['unrecoverable restriction presumed revisable',swap('construction.md','keep the restriction binding and report it as unresolved','treat the restriction as agent-selected and revise it')],
   ['construction decision unfixes the Goal',swap('construction.md','Keep the accepted Goal, required observations, and effect authority fixed','Keep required observations fixed')],
   ['entry routes lose credit rules',swap('construction.md','Each entry route retains its evidence, admission, recovery, freeze, and review-credit rules','Each entry route retains its admission rules')],
-  ['missing narration forces repetition',swap('SKILL.md','missing narration alone does not require repeating an adequate execution or argument','missing narration requires repeating each execution and argument')],
+  ['missing narration forces repetition',swap('SKILL.md','Missing narration alone does not require repeating an adequate execution or argument','missing narration requires repeating each execution and argument')],
   ['historical witnesses dropped',swap('counterexamples.md','Combine current and applicable historical witnesses under the source-required law','Address only the current witness')],
   ['screen hold cause unrecorded',swap('review-closeout.md','A `hold` basis states whether an admitted finding invalidated the candidate; any other hold is observation-only','A `hold` basis may omit its cause')],
   ['screen hold contract signal dropped',decisionMutation(c=>{c.success_signals=c.success_signals.map(s=>s.replace('; each hold basis states whether an admitted finding invalidated the candidate',''));})],
   ['existing-evidence entry signal dropped',initialMutation(c=>{c.success_signals=c.success_signals.filter(s=>s!=='existing evidence may inform implementation without opening review');})],
   ['unrecoverable restriction failure signal dropped',jsonMutation('references/decision-contract.json',p=>{const c=p.skill_decision_contract.clauses.find(c=>c.clause_id==='ACT-OWNER-FACTS-001');c.failure_signals=c.failure_signals.filter(s=>!s.startsWith('a restriction whose authority cannot be recovered'));})],
-  ['concrete composition trigger lost',swap('construction.md','When replacing, combining, reordering, sharing, or removing a construction','When explicitly asked about composition')],
-  ['candidate chooses supported context',swap('construction.md','use the accepted source to determine which inputs, observations, and continuations','use the candidate to determine which inputs, observations, and continuations')],
-  ['incumbent observations become requirements',swap('construction.md','Establish the required relationships in the actual admitted environments','Preserve every incumbent observation in the actual admitted environments')],
-  ['isolated agreement proves interchangeability',swap('construction.md','matching type names or isolated results alone do not establish interchangeability','matching type names or isolated results establish interchangeability')],
-  ['combined edit premises unchecked',swap('construction.md','When combining edits, check whether one changes a premise used to justify another.','')],
-  ['affected reasoning left stale',swap('construction.md','Re-establish affected reasoning on the assembled construction','Retain affected reasoning from the separate edits')],
-  ['all reasoning reopened',swap('construction.md','reuse reasoning whose dependencies remain established','re-establish all reasoning after every edit')],
-  ['reasoning reuse transfers completion credit',swap('construction.md','The existing [proof acceptance](#proof-acceptance) rules still govern required checks and completion credit.','Reused reasoning transfers prior completion credit to the assembled construction.')],
-  ['joint observations dropped',swap('construction.md','Preserve required joint observations with shared context','Preserve isolated observations')],
-  ['effect occurrence distinction dropped',swap('construction.md','Distinguish a captured value, a fresh effect occurrence, and replay of an acquired response when observable.','')],
+  ['concrete composition trigger lost',swap('construction.md','For replacement, composition, reordering, sharing or deletion','When explicitly asked about composition')],
+  ['candidate chooses supported context',swap('construction.md','source-permitted inputs, callbacks','candidate-selected inputs, callbacks')],
+  ['incumbent observations become requirements',swap('construction.md','establish the required meaning of each primitive','preserve every incumbent behavior of each primitive')],
+  ['isolated agreement proves interchangeability',swap('construction.md','Matching types or isolated results cannot','Matching types or isolated results can')],
+  ['combined edit premises unchecked',swap('construction.md','Check which premises other edits change','Assume other edits are independent')],
+  ['affected reasoning left stale',swap('construction.md','re-establish only affected arguments','reuse even affected arguments')],
+  ['all reasoning reopened',swap('construction.md','re-establish only affected arguments','re-establish all reasoning after every edit')],
+  ['reasoning reuse transfers completion credit',swap('construction.md','Reuse of reasoning transfers no completion credit','Reuse of reasoning transfers completion credit')],
+  ['joint observations dropped',swap('construction.md','Preserve joint observations in their shared context','Preserve isolated observations')],
+  ['effect occurrence distinction dropped',swap('construction.md','a captured value, a fresh effect and a replayed response','types')],
   ['concrete composition signal dropped',initialMutation(c=>{c.success_signals=c.success_signals.filter(s=>!s.startsWith('primitive meanings and their composition'));})],
   ['combined premise signal dropped',initialMutation(c=>{c.success_signals=c.success_signals.filter(s=>!s.startsWith('combined edits check'));})],
   ['stale or needless rederivation signal dropped',initialMutation(c=>{c.failure_signals=c.failure_signals.filter(s=>!s.startsWith('combined edits retain'));})],
@@ -421,7 +432,7 @@ const mutations=[
   ['false efficacy credit',jsonMutation('references/review-contract.json',p=>p.efficacy.policy_unit_tests_prove_model_efficacy=true)],
   ['weakened proof',src=>{src['construction.md']=src['construction.md'].replace('required-valid behavior and observations preserved','optional valid behavior');}],
   ['lost read-only route',src=>{src['SKILL.md']=src['SKILL.md'].replace('It may acquire evidence','It may mutate evidence');}],
-  ['lost mathematical capability',swap('construction.md','including `$universalist` for task-relevant semantic','excluding mathematical')],
+  ['lost mathematical capability',swap('construction.md','Use [`$universalist`](architecture.md)','Skip semantic inquiry')],
   ['duplicate acceptance rule',src=>{src['counterexamples.md']+='\nBefore accepting validation for local completion or reviewability\n';}],
   ['baseline instruction leakage unchecked',src=>{src['tests/construction-comparison.md']=src['tests/construction-comparison.md'].replace('`AGENTS.md`','an unspecified file');}],
   ['first candidate unfrozen',src=>{src['tests/construction-comparison.md']=src['tests/construction-comparison.md'].replace('Freeze the first completed candidate','Score the final repaired result');}],
@@ -468,8 +479,10 @@ const mutations=[
   ['changed helper forced into simulation',swap('construction.md','keeps its ordinary tests, with property tests for its sequence laws, and runs in the simulator as real code','needs its own simulator')],
   ['scope broadened for seams',swap('construction.md','a seam outside the authorized path scope is a [source-binding](#source-binding) blocker, not license to broaden that scope','a seam outside the authorized path scope may be added')],
   ['analyze builds',swap('construction.md','without building, extending, or running mutating controls','and builds what is missing')],
-  ['construction rule dropped',swap('construction.md','- Give every admitted input exactly one recorded terminal disposition, such as applied, rejected, superseded, or failed: never none and never two.\n','')],
-  ['construction rules promoted to requirements',swap('construction.md','They are construction means, not source requirements','They are source requirements')],
+  ['lost admitted work',swap('construction.md','without losing or duplicating work','even if work is lost')],
+  ['construction rules promoted to requirements',swap('construction.md','Only a binding law can make a violation a defect','Any convention can make a violation a defect')],
+  ['duplicate decision exception relabelled',swap('construction.md','[defense or observation role](../reduce/SKILL.md)','[preference for duplication](../reduce/SKILL.md)')],
+  ['duplicate decision exception extended',swap('construction.md','role](../reduce/SKILL.md).','role](../reduce/SKILL.md) or convenience.')],
   ['fix lands before re-injection',swap('counterexamples.md','Before a head carrying its fix becomes reviewable or is published','After a head carrying its fix is published')],
   ['scripted replay accepted',swap('counterexamples.md','A scripted replay of the reported trace is not an extension.','')],
   ['event inventory substituted for composition',swap('counterexamples.md','Producing each event kind separately cannot establish that combination','Producing each event kind suffices')],
@@ -479,6 +492,8 @@ const mutations=[
   ['plateau check optional',swap('recurrence.md','includes simulator coverage','optionally includes simulator coverage')],
   ['plateau bypasses pure classification',swap('recurrence.md','Reclassify it only when evidence establishes a listed stateful or concurrent property','Reclassify it whenever these findings recur')],
   ['plateau keyed to clean counts',swap('recurrence.md','Clean counts do not measure this coverage.','Rising clean counts establish this coverage.')],
+  ['plateau clean-count limit moved out of its paragraph',swap('recurrence.md','Clean counts do not measure this coverage','\n\nClean counts do not measure this coverage')],
+  ['second plateau paragraph',append('recurrence.md','\n\nFor [stateful or concurrent software](construction.md#simulation-first-correctness), clean counts measure this coverage.\n')],
   ['held-screen attempts forgotten',swap('review-closeout.md','Retain screen findings, holds, and their corrections in the existing [attempt history](recurrence.md#progress-before-another-iteration).','Discard screen-only repair history.')],
   ['epoch opens on any review request',swap('review-closeout.md','opens on the first initial-inventory request','opens on the first review request')],
   ['screen records credit',swap('review-closeout.md','never `credit_disposition`','as `credit_disposition`')],
@@ -508,4 +523,7 @@ for(const [name,mutate] of mutations) {
   assert(Object.keys(sources).some(path=>mutant[path]!==sources[path]),`inactive mutation: ${name}`);
   assert.throws(()=>check(mutant),assert.AssertionError,`undetected mutation: ${name}`);
 }
+const neighbor={...sources,'recurrence.md':sources['recurrence.md'].split(/(\n\s*\n)/).map(p=>p.startsWith('For [stateful or concurrent software]')?`${p}\n\nOptional diagnostics grant no review credit.`:p).join('')};
+assert.notEqual(neighbor['recurrence.md'],sources['recurrence.md'],'inactive control: optional diagnostics follow the plateau paragraph');
+assert.doesNotThrow(()=>check(neighbor),'rejected valid change: optional diagnostics follow the plateau paragraph');
 console.log(`actuating: reduced-construction source contract and ${mutations.length} mutation controls passed; agent efficacy not evaluated`);

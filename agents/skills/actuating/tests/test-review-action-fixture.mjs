@@ -258,9 +258,9 @@ test('canonical admission and construction routing keep effect and evaluation gu
   assert.equal(createHash('sha256').update(counter.slice(start, end)).digest('hex'),
     '81bde09e7b0e74e521ea72849c03cae3e8252682058090f8c4223b946e0d484d');
   const normalized = counter.replace(/\s+/g, ' ');
-  for (const phrase of ['independently established evidence', 'separately supported, authorized obligation',
+  for (const phrase of ['independently supported evidence', 'separately supported, authorized obligation',
     'delegation, resumption, and compaction', 'including test expectations, check selection, compatibility, and completion claims',
-    'no open review epoch', 'optional techniques, not an intervention quota or acceptance gate']) assert(normalized.includes(phrase), phrase);
+    'no open review epoch', 'Extra comparisons are optional']) assert(normalized.includes(phrase), phrase);
   const comparison = readFileSync(resolve(here, 'construction-comparison.md'), 'utf8');
   for (const phrase of ['authored, not model-replayed', 'First diagnose the supplied unchanged workflow',
     'Decision-to-effect fidelity', 'not a security sandbox', 'not untouched holdouts',

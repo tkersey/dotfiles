@@ -2,5 +2,5 @@ policy:
   allow_implicit_invocation: true
 interface:
   display_name: "Actuating"
-  short_description: "Realize required behavior with justified constructions"
+  short_description: "Build software that fulfills its purpose by construction"
   default_prompt: "Use $actuating for the requested task. Follow the selected route and completion boundary in SKILL.md."
