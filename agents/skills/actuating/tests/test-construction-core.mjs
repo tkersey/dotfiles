@@ -187,7 +187,7 @@ function check(src) {
     'Manual data repair is no exit',
     'Honor required wire spellings',
     'the receiver can resolve it against the right state',
-    'A second production decision needs a distinct obligation or a justified'
+    'A second production decision needs a distinct obligation or a justified [defense or observation role](../reduce/SKILL.md).'
   ]) assert(rules.includes(rule),`lost construction rule: ${rule}`);
   const reinjection=normalized(section(counter,'Re-inject confirmed defects'));
   for(const rule of ['Before a head carrying its fix becomes reviewable or is published',
@@ -205,7 +205,9 @@ function check(src) {
   assert(normalized(counter).includes('If a safe, proportionate control is unavailable, use a decisive independent source argument or leave the affected coverage claim unresolved'));
   assert(!/only the user can waive/i.test(reinjection),'second re-injection fallback');
   const progress=src['recurrence.md'].split('## Progress before another iteration\n')[1];
-  const plateau=normalized(progress.slice(progress.indexOf('For [stateful or concurrent software]'),progress.indexOf('When an admitted defect lies')));
+  const coverage=progress.split(/\n\s*\n/).filter(p=>p.startsWith('For [stateful or concurrent software]'));
+  assert.equal(coverage.length,1,'missing or ambiguous plateau simulator paragraph');
+  const plateau=normalized(coverage[0]);
   assert(plateau.includes('that explicit assessment, and any earlier one prompted by recurring findings, includes simulator coverage'),'lost plateau simulator check');
   for(const rule of ['extend the applicable property-test generator or oracle to expose recurring families, including operation sequences',
     'Reclassify it only when evidence establishes a listed stateful or concurrent property',
@@ -479,6 +481,8 @@ const mutations=[
   ['analyze builds',swap('construction.md','without building, extending, or running mutating controls','and builds what is missing')],
   ['lost admitted work',swap('construction.md','without losing or duplicating work','even if work is lost')],
   ['construction rules promoted to requirements',swap('construction.md','Only a binding law can make a violation a defect','Any convention can make a violation a defect')],
+  ['duplicate decision exception relabelled',swap('construction.md','[defense or observation role](../reduce/SKILL.md)','[preference for duplication](../reduce/SKILL.md)')],
+  ['duplicate decision exception extended',swap('construction.md','role](../reduce/SKILL.md).','role](../reduce/SKILL.md) or convenience.')],
   ['fix lands before re-injection',swap('counterexamples.md','Before a head carrying its fix becomes reviewable or is published','After a head carrying its fix is published')],
   ['scripted replay accepted',swap('counterexamples.md','A scripted replay of the reported trace is not an extension.','')],
   ['event inventory substituted for composition',swap('counterexamples.md','Producing each event kind separately cannot establish that combination','Producing each event kind suffices')],
@@ -488,6 +492,8 @@ const mutations=[
   ['plateau check optional',swap('recurrence.md','includes simulator coverage','optionally includes simulator coverage')],
   ['plateau bypasses pure classification',swap('recurrence.md','Reclassify it only when evidence establishes a listed stateful or concurrent property','Reclassify it whenever these findings recur')],
   ['plateau keyed to clean counts',swap('recurrence.md','Clean counts do not measure this coverage.','Rising clean counts establish this coverage.')],
+  ['plateau clean-count limit moved out of its paragraph',swap('recurrence.md','Clean counts do not measure this coverage','\n\nClean counts do not measure this coverage')],
+  ['second plateau paragraph',append('recurrence.md','\n\nFor [stateful or concurrent software](construction.md#simulation-first-correctness), clean counts measure this coverage.\n')],
   ['held-screen attempts forgotten',swap('review-closeout.md','Retain screen findings, holds, and their corrections in the existing [attempt history](recurrence.md#progress-before-another-iteration).','Discard screen-only repair history.')],
   ['epoch opens on any review request',swap('review-closeout.md','opens on the first initial-inventory request','opens on the first review request')],
   ['screen records credit',swap('review-closeout.md','never `credit_disposition`','as `credit_disposition`')],
@@ -517,4 +523,7 @@ for(const [name,mutate] of mutations) {
   assert(Object.keys(sources).some(path=>mutant[path]!==sources[path]),`inactive mutation: ${name}`);
   assert.throws(()=>check(mutant),assert.AssertionError,`undetected mutation: ${name}`);
 }
+const neighbor={...sources,'recurrence.md':sources['recurrence.md'].split(/(\n\s*\n)/).map(p=>p.startsWith('For [stateful or concurrent software]')?`${p}\n\nOptional diagnostics grant no review credit.`:p).join('')};
+assert.notEqual(neighbor['recurrence.md'],sources['recurrence.md'],'inactive control: optional diagnostics follow the plateau paragraph');
+assert.doesNotThrow(()=>check(neighbor),'rejected valid change: optional diagnostics follow the plateau paragraph');
 console.log(`actuating: reduced-construction source contract and ${mutations.length} mutation controls passed; agent efficacy not evaluated`);
