@@ -124,11 +124,21 @@ Run the results through the actual caller, including the original uses.
 - Include a control with an adequate native solution and one with no
   semantic question. Detect unnecessary machinery or repeated inquiry.
 
-Use the [paired comparison](#paired-contribution-ablation) above. Compare
-the 18.6.1 and revised entry points with equal reference access to isolate
-the framing change. Compare the revised entry alone and with focused
-references to test library value. Keep the second engineer's instructions
-and resources fixed across arms. Score the resulting pair as one trial.
+Use the [paired comparison](#paired-contribution-ablation) on the same
+unhinted tasks. Compare full v19 first with no Universalist to measure the
+skill's contribution, then with full v18.6.1 to measure the rewrite as a
+whole. Keep the second engineer's instructions and resources fixed across
+comparisons. Score the implementation and its extension as one trial.
+
+If there is no clear gain, investigate why. To explain a gain, compare
+full v19 with three variants. One omits the prompts to derive architecture
+from relationships between computations. Another omits the inline layout
+example. The third removes the links from design questions to specific
+references. Keep all other inputs and reference access fixed. Preserve
+embedded links when omitting prose and keep the link text when removing
+links. Each comparison estimates what one element adds with the other two
+present.
+
 A useful extension on one task demonstrates feasibility. Claims about
 unprompted improvement require repeated independent comparisons on unseen
 tasks. Treat every worked example and exposed probe as development material.
