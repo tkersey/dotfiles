@@ -1,6 +1,6 @@
 {
   "schema": "actuating-review-contract/v27",
-  "contract_id": "actuating-review-contract-v47",
+  "contract_id": "actuating-review-contract-v48",
   "closeout_review": {
     "default_policy": "standard",
     "standard": {
@@ -343,6 +343,7 @@
   },
   "construction_selection": {
     "objective": "adequacy-by-construction",
+    "support_boundary_ref": "agents/skills/actuating/construction.md#construction-decision",
     "cumulative_causal_basis_before_candidate_selection": true,
     "discriminator_selected_before_implementation": true,
     "mechanical_defect_requires_no_invented_sibling_quota": true,
@@ -542,6 +543,7 @@
     "policy_unit_tests_prove_model_efficacy": false,
     "held_out_requires_witness_not_supplied_to_implementing_run": true,
     "new_review_lane_or_runtime_score_required": false,
-    "comparison_ref": "agents/skills/actuating/tests/construction-comparison.md"
+    "comparison_ref": "agents/skills/actuating/tests/construction-comparison.md",
+    "file_selection_comparison_ref": "agents/skills/actuating/tests/auxiliary-discovery.md#compare-file-selection"
   }
 }

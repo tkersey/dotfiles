@@ -25,18 +25,18 @@ const section = (source, heading) => {
 };
 const coreHashes = {
   'Source binding': '660e5ed6a07454e5559ceb583b62137f66d52ef94558018f9e6b111e7a3c2518',
-  'Construction decision': '6f1796e4da81e766139ea75e870974d14ab3497b1ec7640494506b9b0cedac57',
+  'Construction decision': 'd8e11dd56bd088fe2e2c29f36ddb85fe4a63428bd4d4368dd96b214e39df6d4d',
   'Proof acceptance': '3f8e38938b0717bfa2df666a8838b1fca193f0e72b3614d84b2713c523f54eb5',
   'Comments in code': '9dfab826dd63fbdd4ac448cbf0d7c690edef00145282604d9f0737c39edc39bf',
   'Realization and common proof obligations': '8f782e151a2c48cca2da1506830376ad597b689fde6985014f30c466f87be6e3',
   'Construction Working Set': '236d767f19794a3ad75e80149866f0dfdb628390a0ae343ef584afc83ebc26c5',
   'Completion': 'dc56a54f2fd79d07f4d801b030cbf5b5a1ec6758be7a8c72eae0e8c2f630f58f'
 };
-// Pin the authorized recovery/epoch revision; unchanged construction and acceptance remain protected.
+// The file selection comparison is offline. Protect the full dispatch and credit rules.
 const reviewHashes = {
   // Authorized revision: Antigravity (agy) defaults to subagents; other hosts require explicit selection.
   "Binding and owner authority": "0ea5477abb413ee30b796f859875995a3e058232e3ba92b190ec9c355bc64256",
-  "Focused file reviews": "a28cc6c98ced1fdbe9679318659d742393d074bd5e4a09c535b945486d8e2417",
+  "Focused file reviews": "f66097775fe268def23d1493b8516e5d8115671196ea0ab0098b72b74d2345a2",
   "Review-credit admission": "104b2ba656781caaf66c5ee69e9072c5b42452a3359026fa3bf879f3761a0e19",
   "Candidate lifecycle and causal response": "706974af1d5546513d1ff228ca07e761bbaa9d2aec317cb572777cd98381a993",
   "Falsification and resumption": "9b0359eddd51ffbae1b67e9c69be9da40ef3fda1a618ac0ef6c4d48d655e1452",
@@ -319,7 +319,7 @@ function check(src) {
   assert(!src[panelPath].includes('STOPPED (round-cap)') && !src[panelPath].includes('Edit-round cap'),
     'Consilium must converge until no findings or no agreement on findings without an edit-round cap');
   assert.equal(blob(src['review-closeout.md']), '41646e0ccb2bd77e7d91c1e198a5f6def41d4396');
-  assert.equal(blob(src['references/review-contract.json']), 'c9de2277769c9858c09fb0ff267eef16ff5fd556');
+  assert.equal(blob(src['references/review-contract.json']), 'd24487f2d455053e56c1649e8bf4469fc396c96f');
   for (const route of ['(construction.md#construction-rules)',
     '(construction.md#simulation-first-correctness)',
     '(counterexamples.md#re-inject-confirmed-defects)',

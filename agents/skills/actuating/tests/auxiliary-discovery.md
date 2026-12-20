@@ -183,6 +183,72 @@ unknown entries alongside measured subtotals; unknown is not zero. Summed review
 execution durations are not concurrent wall time. Whole-episode cost is inclusive
 and reported separately, never added to its constituent review costs.
 
+### Compare file selection
+
+Use this optional comparison with a standard review. Before dispatch, rank and
+freeze the full selection as usual. In the existing evaluation context, bind
+the proposal to that initial batch, subject and Goal. Keep its evidence out of
+reviewer inputs. **Run all six changeset reviews and all six lenses on each
+selected file.** The proposed omissions have no effect on dispatch, recovery,
+adjudication, credit, resets or the five-clean requirement.
+
+Use `proposeFileSelection(plan)` from `review-discovery-audit.mjs` before
+seeing results. Epoch 1 keeps every file. On a successor reassess every
+current focus against the full base-to-head change. Omit a file in the
+comparison only when all four judgments support omission.
+
+| Field | Evidence needed for omission |
+| --- | --- |
+| `prior_adequate` | All six prior inquiries for this file were adequate. A new focus has no such basis. |
+| `behavior_stable` | Supported behavior, including failure and recovery, is unchanged since that inquiry. |
+| `dependencies_stable` | Relevant callers, callees, data, contracts and interactions still justify that reasoning. Identical file bytes alone are insufficient. |
+| `material_risk` | False. Keep risks of silent wrong answers, lost state, false success, or unresolved recurring failures even on stable paths. |
+
+Record the evidence for these judgments at `evidence_ref`. Use `null` for
+unknowns, which keep the file. For example, a changed callee keeps an
+unchanged caller when it can affect the result. A previously reviewed
+formatting helper with stable inputs and no material risk can be omitted.
+
+Pass the same plan as `input.file_selection` in the ordinary audit. Include
+the full ordered list from the frozen review context, using the same unique
+`focus` strings as the attempts. Preserve both paths of a rename in the
+referenced evidence. For example, a plan for a single eligible focus is
+
+```json
+{
+  "subject_id": "subject-001",
+  "subject_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "goal_sha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+  "epoch": 2,
+  "batch_id": "batch-1",
+  "evidence_ref": "synthetic:before-dispatch",
+  "files": [
+    {"focus": "format.mjs", "prior_adequate": true, "behavior_stable": true,
+     "dependencies_stable": true, "material_risk": false}
+  ]
+}
+```
+
+Use one initial row per assigned scope and lens. Under `report_ref` keep
+every attempt, replacement and supplement. Include all admitted witnesses
+and the total effort of those calls, using `null` for an unknown total.
+For instance, a 20 s timeout and 30 s replacement cost 50 s together.
+
+Compare the full initial batch with the retained reviews on that same
+revision. `lost_witnesses` lists admitted findings reported only by omitted
+reviews, even if several reported the same one or a later confirmation
+rediscovered it. Keep partial discoveries. `unresolved_attempts` limits the
+comparison. Preserve incomplete inventories in the study as inconclusive.
+The helper checks the supplied inventory and bindings. Verify the timing,
+provenance and underlying judgments independently.
+
+Record observed wall time, if available, as `batches[0].elapsed_ms`. The
+result separates it from retained and omitted reviewer effort. Overlap and
+contention prevent inferring elapsed savings from omitted calls. Reject or
+revise a rule that loses a material finding. Require fresh, independently
+assessed cases and comparable end-to-end costs before recommending adoption.
+No comparison changes the policy automatically.
+
 ### Deciding controls and live evaluation
 
 The tests reuse [the existing codec case](construction-comparison.md#executable-codec-development-case)

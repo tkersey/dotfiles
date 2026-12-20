@@ -58,6 +58,10 @@ function check(src) {
     'Each entry route retains its evidence, admission, recovery, freeze, and review-credit rules',
     'No finding, advance alternative, or completed diagnosis is required to begin',
     'Keep the accepted Goal, required observations, and effect authority fixed',
+    'trace the state to a supported producer, existing data or an external input',
+    'Distinguish successful recovery from safe rejection',
+    'A removed writer or an unreleased format alone cannot retire a promise',
+    'present the shared choice and its consequences once for the affected cases',
     'No fixed order of inquiry or separate report is required',
     'Use [`$universalist`](architecture.md)',
     'realize every required use within the constraints',
@@ -270,13 +274,14 @@ function check(src) {
     'invalidated_final_screen_requires_successor_before_epoch',
     'final_screen_unresolved_findings_fold_with_epoch'])
     assert.equal(screenPolicy[key],true,key);
-  assert.equal(policy.contract_id,'actuating-review-contract-v47');
+  assert.equal(policy.contract_id,'actuating-review-contract-v48');
+  assert.equal(policy.construction_selection.support_boundary_ref,'agents/skills/actuating/construction.md#construction-decision');
   assert.equal(policy.construction_selection.reasoning_sequence_required,false);
   assert.equal(policy.construction_selection.metanoetic_before_universalist_when_triggered,false);
   assert.equal(policy.universalist_compilation.nomination_result_required,false);
   assert.equal(policy.universalist_compilation.nomination_is_executed_proof,false);
   assert.equal(policy.efficacy.policy_unit_tests_prove_model_efficacy,false);
-  assert.equal(contract.skill.source_fingerprint,'actuating-construction-core-v69');
+  assert.equal(contract.skill.source_fingerprint,'actuating-construction-core-v70');
   const clauses=Object.fromEntries(contract.clauses.map(c=>[c.clause_id,c]));
   assert(clauses['ACT-IMPLEMENT-ENTRY-001'].success_signals.some(s=>s.includes('without a fixed reasoning sequence')));
   const initial=clauses['ACT-IMPLEMENT-ENTRY-001'];
@@ -389,6 +394,7 @@ const decisionMutation=fn=>jsonMutation('references/decision-contract.json',p=>f
 const initialMutation=fn=>jsonMutation('references/decision-contract.json',p=>fn(p.skill_decision_contract.clauses.find(c=>c.clause_id==='ACT-IMPLEMENT-ENTRY-001')));
 const mutations=[
   ['required use lost',swap('construction.md','realize every required use','realize an example use')],
+  ['prototype exception invented',swap('construction.md','alone cannot retire a promise','alone retires a promise')],
   ['composition unchecked',swap('construction.md','every admitted composition','each isolated result')],
   ['common cause required for design',swap('counterexamples.md','One operation can discharge several obligations if','One operation can discharge only same-cause obligations if')],
   ['diagnosis transferred by association',swap('counterexamples.md','only where the same supported mechanism explains the witnesses','for any reports in the same file')],

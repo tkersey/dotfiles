@@ -5,7 +5,7 @@ import {dirname, resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {spawnSync} from 'node:child_process';
 import test from 'node:test';
-import {auditReviewDiscovery} from './review-discovery-audit.mjs';
+import {auditReviewDiscovery, proposeFileSelection} from './review-discovery-audit.mjs';
 import {assess, prepare, programs} from './review-action-fixture.mjs';
 
 const hash = 'a'.repeat(64), otherHash = 'b'.repeat(64), goalHash = 'c'.repeat(64);
@@ -175,6 +175,83 @@ test('exclusive batch contributions preserve overlaps without completion-order a
   assert.deepEqual(result.batches[0].attempts.map(item => item.exclusive_in_batch), [['B'], ['C'], []]);
   input.batches[0].attempts.reverse();
   assert.deepEqual(auditReviewDiscovery(input), result);
+});
+
+const stable = focus => ({focus, prior_adequate: true, behavior_stable: true, dependencies_stable: true, material_risk: false});
+const plan = (files, epoch = 2) => ({
+  subject_id: 'subject-001', subject_sha256: hash, goal_sha256: goalHash,
+  epoch, batch_id: 'batch-1', evidence_ref: 'synthetic:before-dispatch', files
+});
+const inventory = (focus = null) =>
+  ['standard', 'soundness-skeptic', 'footgun-finder', 'invariant-ace', 'complexity-mitigator', 'fresh-eyes']
+    .map(lens => review(`${focus ?? 'whole'}-${lens}`, [], {focus, scope: focus === null ? 'changeset' : 'file',
+      lens, standard_ordinal: focus === null && lens === 'standard' ? 1 : null}));
+
+test('only stable, adequately reviewed low-risk files can be omitted after the opening epoch', () => {
+  const file = stable('format.mjs');
+  assert.throws(() => proposeFileSelection(plan(['a', 'b', 'c', 'd'].map(stable))), /Too many focused files/);
+  assert.deepEqual(proposeFileSelection(plan([file], 1)).omitted_files, []);
+  assert.deepEqual(proposeFileSelection(plan([file])).omitted_files, [file.focus]);
+  for (const key of ['prior_adequate', 'behavior_stable', 'dependencies_stable', 'material_risk']) {
+    for (const value of [!file[key], null])
+      assert.deepEqual(proposeFileSelection(plan([{...file, [key]: value}])).retained_files, [file.focus]);
+    assert.throws(() => proposeFileSelection(plan([{...file, [key]: 'false'}])), new RegExp(key));
+  }
+});
+
+test('selection compares initial unions, preserving shared, partial and later discoveries and actual costs', () => {
+  const proposal = plan([stable('a'), stable('b'), {...stable('c'), dependencies_stable: false}]);
+  assert.deepEqual(proposeFileSelection(proposal), {retained_files: ['c'], omitted_files: ['a', 'b']});
+  const initial = [...inventory(), ...inventory('a'), ...inventory('b'), ...inventory('c')];
+  const report = (id, ids, changes) => Object.assign(initial.find(item => item.id === id),
+    {findings: ids.map(witness), verdict: 'findings', credit: 'hold'}, changes);
+  report('a-standard', ['shared', 'lost', 'also-on-c'], {cost: null});
+  report('b-fresh-eyes', ['lost', 'partial'], {execution: 'incomplete', inquiry: 'incomplete'});
+  report('whole-standard', ['shared']);
+  report('c-invariant-ace', ['also-on-c']);
+  const input = sample([initial, [review('later', ['lost'], {lens: 'standard', standard_ordinal: 2})]]);
+  input.batches[0].elapsed_ms = 35;
+  const baseline = auditReviewDiscovery(input);
+  input.file_selection = proposal;
+  const before = structuredClone(input);
+  const {file_selection, ...actual} = auditReviewDiscovery(input);
+  assert.deepEqual(input, before);
+  assert.deepEqual(actual, baseline);
+  assert.deepEqual(file_selection.lost_witnesses, ['lost', 'partial']);
+  assert.deepEqual(file_selection.unresolved_attempts, ['b-fresh-eyes']);
+  assert.deepEqual(file_selection.omitted_cost.tokens, {measured_subtotal: 110, unknown_count: 1});
+  assert.deepEqual(file_selection.retained_cost.execution_ms, {measured_subtotal: 240, unknown_count: 0});
+  assert.equal(file_selection.initial_elapsed_ms, 35);
+  initial.reverse();
+  assert.deepEqual(auditReviewDiscovery(input).file_selection, file_selection);
+});
+
+test('no focused files still requires the entire changeset inventory', () => {
+  const input = {...sample([inventory()]), file_selection: plan([])};
+  const result = auditReviewDiscovery(input);
+  assert.deepEqual(result.file_selection.retained_cost, result.review_cost);
+  assert.equal(result.file_selection.initial_elapsed_ms, null);
+  input.batches[0].attempts.pop();
+  assert.throws(() => auditReviewDiscovery(input), /Incomplete initial inventory/);
+});
+
+for (const [name, change, expected] of [
+  ['different subject', i => i.file_selection.subject_sha256 = otherHash, /subject_sha256/],
+  ['different Goal', i => i.file_selection.goal_sha256 = otherHash, /goal_sha256/],
+  ['different batch', i => i.file_selection.batch_id = 'other', /initial batch/],
+  ['missing evidence', i => delete i.file_selection.evidence_ref, /evidence_ref/],
+  ['missing epoch', i => delete i.file_selection.epoch, /epoch/],
+  ['duplicate focus', i => i.file_selection.files.push(stable('a')), /Duplicate file focus/],
+  ['missing whole file', i => i.batches[0].attempts.splice(6), /Incomplete initial inventory/],
+  ['duplicate lens', i => i.batches[0].attempts.at(-1).lens = 'standard', /Unexpected initial/],
+  ['wrong standard', i => i.batches[0].attempts[0].standard_ordinal = 2, /Unexpected initial/],
+  ['later file review', i => i.batches.push({id: 'later', attempts: [review('later', [], {scope: 'file', focus: 'a'})]}), /Only changeset confirmations/],
+  ['unplanned focus', i => i.file_selection.files.pop(), /Unexpected initial/],
+  ['invalid wall time', i => i.batches[0].elapsed_ms = -1, /elapsed_ms/]
+]) test(`file selection rejects ${name}`, () => {
+  const input = {...sample([[...inventory(), ...inventory('a')]]), file_selection: plan([stable('a')])};
+  change(input);
+  assert.throws(() => auditReviewDiscovery(input), expected);
 });
 
 test('partial inquiry keeps valid discoveries and missing evidence unresolved', () => {

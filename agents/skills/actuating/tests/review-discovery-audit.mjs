@@ -103,6 +103,67 @@ function episode(value, subject) {
     cost: sumCosts([cost(value.cost, 'episode.cost')])};
 }
 
+const reviewPolicy = () => JSON.parse(readFileSync(new URL('../references/review-contract.json', import.meta.url), 'utf8'));
+
+// Only pre-dispatch evidence enters the proposal. Unknowns keep the file.
+export function proposeFileSelection(plan) {
+  return selectFiles(plan, reviewPolicy());
+}
+
+function selectFiles(plan, policy) {
+  object(plan, 'file_selection');
+  if (!Number.isSafeInteger(plan.epoch) || plan.epoch < 1) fail('file_selection.epoch must be positive');
+  const files = array(plan.files, 'file_selection.files');
+  if (files.length > policy.focused_file_reviews.maximum_files) fail('Too many focused files');
+  const retained_files = [], omitted_files = [], seen = new Set();
+  for (const file of files) {
+    object(file, 'file');
+    const focus = text(file.focus, 'file.focus');
+    unique(seen, focus, 'file focus');
+    for (const key of ['prior_adequate', 'behavior_stable', 'dependencies_stable', 'material_risk'])
+      choice(file[key], [true, false, null], `file.${key}`);
+    const omit = plan.epoch > 1 && file.prior_adequate && file.behavior_stable
+      && file.dependencies_stable && file.material_risk === false;
+    (omit ? omitted_files : retained_files).push(focus);
+  }
+  return {retained_files, omitted_files};
+}
+
+function compareFileSelection(plan, subject, batches, costs, elapsed_ms = null) {
+  const policy = reviewPolicy();
+  const selection = selectFiles(plan, policy);
+  bindReviewedSubject(plan, subject, 'file_selection');
+  const evidence_ref = text(plan.evidence_ref, 'file_selection.evidence_ref');
+  const initial = batches[0];
+  if (text(plan.batch_id, 'file_selection.batch_id') !== initial?.id) fail('Expected the initial batch');
+  if (elapsed_ms !== null && (!Number.isFinite(elapsed_ms) || elapsed_ms < 0))
+    fail('Initial elapsed_ms must be nonnegative or null');
+
+  // Check the frozen inventory, including files with no reports.
+  const scopes = [null, ...plan.files.map(file => file.focus)];
+  const pending = new Map(scopes.map(focus => [focus, new Set(policy.required_lenses.map(lens => lens.name))]));
+  const retained = [], omitted = [], unresolved = [];
+  for (const attempt of initial.attempts) {
+    if (!pending.get(attempt.focus)?.delete(attempt.lens) ||
+        (attempt.standard_ordinal !== null && attempt.standard_ordinal !== 1))
+      fail(`Unexpected initial assignment: ${attempt.id}`);
+    if (attempt.execution !== 'complete' || attempt.inquiry !== 'adequate' || attempt.verdict === 'unavailable')
+      unresolved.push(attempt.id);
+    (selection.omitted_files.includes(attempt.focus) ? omitted : retained).push(attempt);
+  }
+  if ([...pending.values()].some(lenses => lenses.size)) fail('Incomplete initial inventory');
+  if (batches.slice(1).some(batch => batch.attempts.some(item => item.standard_ordinal === null)))
+    fail('Only changeset confirmations may follow the initial inventory');
+
+  // Two omitted reviews can share a witness that no retained review found.
+  const found = new Set(retained.flatMap(item => item.reported_witnesses));
+  return {...selection, epoch: plan.epoch, batch_id: initial.id, evidence_ref,
+    lost_witnesses: initial.new_witnesses.filter(id => !found.has(id)),
+    unresolved_attempts: unresolved, initial_elapsed_ms: elapsed_ms,
+    retained_cost: sumCosts(retained.map(item => costs.get(item.id))),
+    omitted_cost: sumCosts(omitted.map(item => costs.get(item.id)))};
+}
+
 export function auditReviewDiscovery(input) {
   object(input, 'input');
   const evidence_kind = choice(input.evidence_kind, ['synthetic', 'observed'], 'evidence_kind');
@@ -127,7 +188,7 @@ export function auditReviewDiscovery(input) {
     });
   }
   const seen = new Set(), attemptIds = new Set(), batchIds = new Set(), ordinals = new Set();
-  const evidence = new Map(), attempts = [], costs = [];
+  const evidence = new Map(), attempts = [], costs = new Map();
   const remember = ({id, evidence_ref}) => {
     if (!evidence.has(id)) evidence.set(id, new Set());
     evidence.get(id).add(evidence_ref);
@@ -168,7 +229,7 @@ export function auditReviewDiscovery(input) {
         ...(findings.length ? ['reported_findings'] : [])
       ];
       findings.forEach(item => { remember(item); found.add(item.id); });
-      costs.push(cost(entry.cost, `${path}.cost`));
+      costs.set(attemptId, cost(entry.cost, `${path}.cost`));
       const reported_witnesses = ordered(findings.map(item => item.id));
       const outcome = findings.length ? 'findings' : execution === 'incomplete' || inquiry === 'incomplete' ? 'incomplete'
         : inquiry === 'unknown' || verdict === 'unavailable' ? 'unknown' : credit === 'hold' ? 'held' : verdict;
@@ -205,13 +266,16 @@ export function auditReviewDiscovery(input) {
   const credited_clean_misses = attempts.filter(item => item.credited_clean).map(item => ({
     id: item.id, witnesses: allWitnesses.filter(witness => witness.missed_by.includes(item.id)).map(witness => witness.id)
   })).filter(item => item.witnesses.length).sort((a, b) => a.id.localeCompare(b.id));
-  return {evidence_kind, subject: identity, batches, witnesses: allWitnesses,
+  const result = {evidence_kind, subject: identity, batches, witnesses: allWitnesses,
     residual: {
       status: allWitnesses.length ? 'witnesses_present' : auditScope === 'bounded' ? 'none_in_audited_scope' : 'unknown',
       audit_scope: auditScope, audit_ref: auditRef,
       audited_unreported_witnesses: ordered([...auditIds].filter(id => !seen.has(id))), credited_clean_misses
     },
-    review_cost: sumCosts(costs), episode: episode(input.episode ?? null, identity)};
+    review_cost: sumCosts([...costs.values()]), episode: episode(input.episode ?? null, identity)};
+  if (input.file_selection != null)
+    result.file_selection = compareFileSelection(input.file_selection, identity, batches, costs, input.batches[0]?.elapsed_ms);
+  return result;
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

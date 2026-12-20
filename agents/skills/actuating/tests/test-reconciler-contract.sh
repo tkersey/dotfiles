@@ -26,9 +26,9 @@ const c = json('references/review-contract.json');
 const d = json('references/decision-contract.json').skill_decision_contract;
 const names = ['standard','soundness-skeptic','footgun-finder','invariant-ace','complexity-mitigator','fresh-eyes'];
 assert.equal(c.schema, 'actuating-review-contract/v27');
-assert.equal(c.contract_id, 'actuating-review-contract-v47');
+assert.equal(c.contract_id, 'actuating-review-contract-v48');
 assert.equal(d.contract_version, 'SKDC-v1');
-assert.equal(d.skill.source_fingerprint, 'actuating-construction-core-v69');
+assert.equal(d.skill.source_fingerprint, 'actuating-construction-core-v70');
 const closeout = c.closeout_review;
 assert.equal(closeout.default_policy, 'standard');
 assert.equal(closeout.consilium.explicit_selection, 'review-closeout with consilium');
@@ -163,6 +163,11 @@ assert.equal(c.review_credit.supplement_requires_missing_observation_or_material
 assert.equal(c.focused_file_reviews.lenses, 'required_lenses');
 assert.equal(c.focused_file_reviews.file_by_lens_matrix, true);
 assert.equal(c.focused_file_reviews.maximum_files, 3);
+assert.equal(c.focused_file_reviews.rank_by, 'substantive-non-test-code-additions-plus-deletions-descending');
+assert.equal(c.focused_file_reviews.successor_reselects_from_full_bound_base, true);
+assert.equal(c.review_scheduling.all_selected_files_required, true);
+assert.equal(c.efficacy.file_selection_comparison_ref, 'agents/skills/actuating/tests/auxiliary-discovery.md#compare-file-selection');
+assert(text('tests/auxiliary-discovery.md').includes('### Compare file selection\n'));
 for (const mode of Object.values(execution.modes)) {
   assert.equal(mode.file_standard.custom_instructions,true);
   assert.equal(mode.file_standard.native_default,false);
