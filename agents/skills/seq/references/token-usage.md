@@ -48,10 +48,12 @@ and every descendant Seq read, following `control_parent_session_id` and falling
 back to `parent_session_id` when no control parent is recorded. The control
 parent selects workers and the history parent records ancestry; they may differ
 legitimately. Which descendants Seq reads depends on the adapter and selector:
-Codex reads the selected lineage for either selector. With the Claude corpus
-selected (`--source claude-code` or a Claude `--root`; Seq's default corpus is
-Codex), a Claude `--session-id` also reads its linked workers, and a Claude
-`--path` reads only that transcript.
+Codex reads the selected lineage for either selector. With the Claude corpus selected (`--source claude-code` or a Claude `--root`;
+Seq's default corpus is Codex), a Claude `--session-id` or `--path` reads its
+linked session family. With the Antigravity corpus selected (`--source
+antigravity` or an Antigravity `--root` or canonical `--path`), Seq reads the
+selected conversation and its transitively linked `subagents/<child>.json`
+family, counting the seed and every descendant it read.
 Workers without recorded linkage are never included. Report worker inclusion
 from the sessions actually read (`corpus.sessions`), not from the selector. For
 an exact-session question, use a checked variant that selects only the seed
@@ -177,7 +179,17 @@ cumulative accounting.
 
 Adapters differ only in the evidence they supply. Claude transcripts with
 request records mark `here`, `elsewhere`, or `unplaced`; older transcripts
-without them leave authorship null. From Seq 1.8.0, Codex CLI 0.166 and later
+without them leave authorship null. Antigravity transcripts (`seq 1.9.0+`,
+`antigravity-transcript-jsonl/v1`) emit one per-request row per
+`PLANNER_RESPONSE` and usage-bearing `CHECKPOINT` compaction record, keyed
+`<conversation_id>:step-<step_index>` and marked `here` (or `unplaced` on
+lineage conflict), with normalized `input_tokens = raw.input_tokens +
+raw.cache_read_tokens`, `cached_input_tokens = raw.cache_read_tokens`,
+`cache_creation_input_tokens = null`, and `reasoning_output_tokens = null`. For
+per-request sessions with `sessions.lineage_conflict: true` (such as a missing
+or corrupt worker parent sidecar), `token-usage.json` increments
+`unresolved_ancestry_observation_count` and returns `verdict: "unavailable"`.
+From Seq 1.8.0, Codex CLI 0.166 and later
 rollouts emit one final per-request row per `token_usage_record`, keyed
 `<thread_id>:<response_id>` and marked `here` when the thread is the rollout's
 own. In a rollout with records, Seq drops a `token_count` snapshot only when a
@@ -190,7 +202,7 @@ progress, so that session's usage is unavailable rather than guessed.
 
 ```bash
 seq_definition_root="$seq_skill_root/definitions/seq"
-for source in codex claude-code; do
+for source in codex claude-code antigravity; do
   seq observe \
     --definition "$seq_definition_root/token-usage.json" \
     --source "$source" \
@@ -201,11 +213,15 @@ for source in codex claude-code; do
 done
 ```
 
-One observation reads one adapter's corpus. `--source codex|claude-code` selects
-that adapter's default root; without one Seq reads the Codex corpus, which
-includes both default Codex directories. For usage across agents, run once per
-source as above, report each source's verdict and scope, and add totals only
-when every verdict is `valid`. Seq 1.6.2 excludes Claude Code workflow
+One observation reads one adapter's corpus. `--source codex|claude-code|antigravity`
+selects that adapter's default root; without one Seq reads the Codex corpus,
+which includes both default Codex directories. For usage across agents, run once
+per source as above, report each source's `corpus.adapter`, `corpus.digest`,
+`sessions`, `verdict`, and `limitations`, and add shared totals
+(`input_tokens`, `cached_input_tokens`, `output_tokens`, `total_tokens`) only
+when every counted verdict is `valid` (leaving `cache_creation_input_tokens` and
+`reasoning_output_tokens` null whenever any counted adapter reports null). Seq
+1.6.2 excludes Claude Code workflow
 `journal.jsonl` files from the Claude corpus; Seq 1.6.1 rejects a whole Claude
 corpus that contains them (`UnclassifiedSessionFormat`) for every observation,
 while `--session-id` and `--path` selections still read. Use Seq 1.6.2 or newer
