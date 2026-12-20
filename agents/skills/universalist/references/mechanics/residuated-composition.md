@@ -7,6 +7,48 @@ searching for a realization, where the actual composition supports
 such a derivation. This is an available constructive move, not a
 mandatory pass, new route, card, or implementation substrate.
 
+## What operation would let the caller stop coordinating?
+
+A client checks whether a new record belongs in a log. Other clients can
+append or import while it decides. Holding a client lock across the check
+and the append works only if every writer participates. What would have
+to be true of a single operation at the store?
+
+For the same bound slot, let `s` be the revision the client judged and `t`
+the revision the store protects at publication. Include a missing slot as
+an observable state. Suppose the following rule must hold for all pairs
+of observations. Leave the request type open.
+
+```text
+passes(expect(s), t) = (s == t)
+```
+
+If two distinct observations yield the same request, use the first as
+`t`. One check must pass and the other fail. The store cannot do both.
+The client must therefore convey every revision distinction, including
+absence. Conversely the observation itself suffices for this check.
+
+```text
+appendIf(slot, Absent | Revision(token), record)
+```
+
+Token equality must match the required revision equality. If any intervening
+publication invalidates a decision, restoring the original bytes must still
+change the token. Even a return to absence then needs `Absent(generation)`.
+
+An unconditional append cannot express expected absence. Two clients can
+both see absence, then one can publish before the other. Require the
+store to compare after recovery and protect the binding and checked state
+through publication against **every** competing writer. On conflict,
+reconsider the record against fresh evidence. Resolve an uncertain outcome
+before retrying. Admission and authorization remain separate.
+
+Change the promise. If only the chosen record's key must still be free,
+unrelated appends needn't invalidate a decision. An atomic insert by key
+can suffice when the key captures the actual identity rule and no other
+fact can change admission. The stronger revision guard could reject
+required concurrent writes. Derive the check from what the decision uses.
+
 ## Composition in both directions
 
 Name the typed composition, comparison, admitted competitors, and

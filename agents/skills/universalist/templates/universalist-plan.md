@@ -32,6 +32,10 @@ The existing schema, root-receipt/status anchors, and Ledger operations are unch
 ## Material decision delta: preservation / owner / admitted-domain / representation / composition / compatibility / migration / effects / failure-semantics / proof / obstruction
 ## Mechanic: ordinary / card:<id> / derived:<name>
 ## Disposition rationale and evidence:
+When deriving a design, show which relationship between computations
+constrains the implementation. What does it let the caller change, and
+what premise would change that conclusion? Reuse the deciding evidence.
+
 ## Owner:
 ## Source / target worlds:
 ## Preserved / forgotten / generated / observed:

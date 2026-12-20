@@ -1,7 +1,7 @@
 {
   "name": "universalist",
-  "version": "18.6.1",
-  "description": "Task-grounded algebraic and categorical recognition and derivation across the theory corpus, native realization, claim-bound acceptance, 56 optional construction cards, and standalone-only durability.",
+  "version": "19.0.0",
+  "description": "Derive software architecture from relationships between computations using algebra and category theory. Realize the resulting operations and laws in native code.",
   "private": true,
   "unified_mechanics": true,
   "custom_subagents": true,

@@ -4,7 +4,7 @@
     "skill": {
       "name": "universalist",
       "kind": "mixed",
-      "source_fingerprint": "universalist-generative-derivation-v18.6.1-edits-and-overrides"
+      "source_fingerprint": "universalist-v19.0.0-architecture-from-composition"
     },
     "triggers": [
       {
@@ -230,6 +230,8 @@
           "transition witness when material"
         ],
         "success_signals": [
+          "a required relationship between computations determines or constrains an operation, representation, owner or proof before the architecture is fixed",
+          "a change permitted by the contract exposes what must agree, which choices must survive or where order matters in the implementation",
           "requirements and concrete evidence suggest structures while mathematical knowledge suggests task-relevant hypotheses",
           "focused references may formulate a question before a construction or its prerequisites are established",
           "recognition identifies the subject, mathematical parameters, and structural operations at the claimed level; only justified consequences transfer",
@@ -255,6 +257,8 @@
           "pairwise compatible decisions are assumed to supply one response valid for the whole group",
           "an unstated converse is assumed or a proof of agreement is rejected for lacking a separating example",
           "a sufficient representation is called necessary without distinguishing evidence",
+          "a property of the chosen implementation is claimed to force that architecture without deriving the necessity from required uses",
+          "an equivalence is imposed across a change of meaning or an effect whose order the caller can observe",
           "pattern selected by name",
           "a generic law checklist replaces the candidate concept's definition or an adoption prerequisite is mistaken for a necessary mathematical condition",
           "new abstraction machinery adopted without dividend",

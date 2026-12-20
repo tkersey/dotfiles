@@ -31,6 +31,41 @@ argument. See Riehl, [Category Theory in Context, chapter 2](https://emilyriehl.
 Full faithfulness or representation-independence claims need their corresponding
 hypotheses; do not inherit them from a category-shaped API name.
 
+## When can a layout be data?
+
+Two services disagree about where to convert a row's values. One converts
+at the source, the other after choosing output columns. Can the layout
+library support both without depending on a particular converter?
+
+Fix finite input positions `P` and output positions `Q`. Use sets and total
+functions. A row over `X` is `x : P -> X`. A layout supplies `L_X(x) : Q -> X`.
+Agreement for every pointwise conversion `f : X -> Y` means
+
+```text
+L_Y(f ∘ x) = f ∘ L_X(x)
+```
+
+Both row functors act by postcomposition. Give the layout an unusual
+payload. Put each input's own index in that column. The output
+`r = L_P(id_P)` has type `Q -> P`. Taking the conversion to be the row
+`x` itself forces `L_X(x) = x ∘ r`. Conversely any such `r` works by
+associativity, and applying its layout to `id_P` recovers `r`. These are
+the inverse maps in the Yoneda correspondence above.
+
+Store one checked input index per output. Given a second layout `s : R -> Q`,
+the combined index at `k` is `r[s[k]]`. Repetitions and omissions are legal
+under this law. [Conservation](../domain-algebra/algebra-driven-design.md#derive-the-operation-carrier-from-a-required-law)
+can narrow the choices. Which columns a customer ordered still comes from
+the customer. A required audit of each read can rule out skipping the
+intermediate work even when values agree.
+
+Now allow only bijections between payload types. On three inputs take the
+first value if the first two agree and the third otherwise. This commutes
+with every bijective renaming and selects the third on the index row. But
+merge `a` and `b` while keeping `c` distinct. Layout on `(a,b,c)` then
+conversion returns the image of `c`. Conversion first returns the image
+of `a`. A single fixed routing index cannot implement that policy.
+
 ## Deferred maps versus Coyoneda
 
 ```text

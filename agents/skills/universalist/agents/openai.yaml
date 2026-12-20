@@ -1,7 +1,13 @@
 interface:
   display_name: "Universalist"
-  short_description: "Recognize structure and derive solutions"
+  short_description: "Derive software architecture from how computations compose"
   brand_color: "#6D5EF6"
-  default_prompt: "Use $universalist to recognize mathematical structure and formulate or derive solutions to task-relevant semantic questions. Do not wait for duplication, a named boundary defect, a failed ordinary candidate, or a preidentified typed hole. Derive candidate laws, operations, carriers, observations, and discriminators from required behavior and concrete evidence; theories may suggest hypotheses but cannot certify them. Recognition may finish with a supported correspondence, consequences, and limits without nominating a code change. Compare native realizations when a construction is needed and retain only supported claims. Reuse adequate derivations and skip purely mechanical work. In supporting analysis, contribute within the existing inquiry without independently selecting, executing, or creating standalone durability. Preserve Architectonic's read-only nomination contract when that workflow is selected."
+  default_prompt: >-
+    Use $universalist to derive the design from the computations that must
+    work together. What can change independently? What must still agree,
+    remain possible or happen in order? Solve for the missing operation,
+    representation or owner. Test the deciding premise against the actual
+    requirements. Show the consequence in the simplest adequate implementation
+    or argument. Respect the requesting workflow's scope and authority.
 policy:
   allow_implicit_invocation: true

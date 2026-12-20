@@ -330,6 +330,37 @@ With three views, also compare `a → b → c` with `a → c`. Reversible steps
 alone can disagree around a triangle. Check [composition](comonads-as-spaces.md#backward-lift-laws)
 and any required effects before collapsing a path.
 
+### What must any compatible editor remember?
+
+Let `V` be the views and `R` the distinct legacy rows. Compare pure total
+editors satisfying all three laws with exact state equality. Import
+preserves the reading, and projecting the first write after import must
+yield the legacy result for every requested view. Restrict each editor
+to states reachable by import and writes. Maps between editors must preserve
+import, reading, writing and projection to legacy state.
+
+The editor `V × R` above satisfies these promises by coordinate replacement
+and the two legacy laws. Every other such editor has a unique map into it.
+For a state `x` that map is
+
+```text
+h(x) = (read(x), v -> project(write(x, v)))
+```
+
+At import the second coordinate is the legacy row by the first-write
+promise. Put-Put keeps this row fixed across writes. Put-Get sets the
+first coordinate to the requested view. Evaluating the row at `read(x)`
+recovers `project(x)` by Get-Put. Thus `h` lands in the product and
+preserves all four operations. Every value of `h` is forced by import
+and writes because they generate all reachable states. This makes the
+product terminal for these editors and maps.
+
+This is also a migration test. To restore a muted setting, the stored
+data must determine which level a later unmute will recover. A legacy
+projection alone cannot do that. The product need never be stored
+literally. Additional observable history or effects need their own
+argument, and an unreachable state need not carry a legacy row.
+
 ## 9. Free contextual closure
 
 A free Tambara construction closes a bare profunctor under every admissible context.

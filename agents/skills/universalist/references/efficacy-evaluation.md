@@ -100,6 +100,39 @@ valid protective result, not evidence that a larger card inventory is needed.
 A useful derivation can disappear into an ordinary native implementation. Neither
 `UNI-CANONICAL` nor `derived:<name>` is an efficacy metric or proof-strength upgrade.
 
+## Can another engineer use the design?
+
+Start with an ordinary implementation request in a fresh domain. Leave a
+real architecture choice open. Give all required uses and constraints.
+Withhold the mathematical hint, example solutions, and scoring criteria.
+Before seeing the code, pick a second use already allowed by that contract
+and a nearby variant that changes one promise. Establish independently
+how to observe success and what would distinguish an inadequate solution.
+
+Give a fresh engineer the task, resulting code and normal project
+documentation. Omit the author's conversation and the treatment identity.
+Ask for the second use. From a separate clean copy, ask for the variant.
+Run the results through the actual caller, including the original uses.
+
+- What could the next engineer accomplish through ordinary operations?
+  Where did they have to rediscover a rule, reconstruct lost information,
+  edit another owner or coordinate effects? Count obligations moved elsewhere.
+- Did the extension preserve the required relationships? If the changed
+  promise breaks a premise, look for the precise consequence and a working
+  adjustment or justified limit. An implementation that handles both earns
+  credit. An unrequested future feature creates no initial obligation.
+- Include a control with an adequate native solution and one with no
+  semantic question. Detect unnecessary machinery or repeated inquiry.
+
+Use the [paired comparison](#paired-contribution-ablation) above. Compare
+the 18.6.1 and revised entry points with equal reference access to isolate
+the framing change. Compare the revised entry alone and with focused
+references to test library value. Keep the second engineer's instructions
+and resources fixed across arms. Score the resulting pair as one trial.
+A useful extension on one task demonstrates feasibility. Claims about
+unprompted improvement require repeated independent comparisons on unseen
+tasks. Treat every worked example and exposed probe as development material.
+
 ## Artifact-level discrimination
 
 Keep routing `cases`, `artifact_cases`, and `workflow_cases` distinct in
