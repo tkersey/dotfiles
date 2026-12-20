@@ -1,4 +1,4 @@
-# Universalist 18.6.0
+# Universalist 18.6.1
 
 Universalist uses algebraic and categorical knowledge to **recognize mathematical
 structure, formulate problems, and derive solutions**. A supported correspondence
@@ -215,8 +215,10 @@ historical receipts and audit fixtures retain their original attribution.
 
 `references/efficacy-evaluation.md` separates routing, artifact correctness,
 workflow authority, prompt dependence, and incremental reference contribution.
-The routing corpus has 32 routing cases, 60 artifact cases and 11 workflow
-cases. Together with 20 representation cases this gives 80 artifact cases.
+The routing corpus has 32 routing cases, 66 artifact cases and 11 workflow
+cases. Together with 20 representation cases this gives 86 artifact cases.
+Version 18.6.1 adds two worked examples and six [cases on edits and overrides](references/efficacy-evaluation.md#edits-and-overrides).
+Activation, decision rules and the 56 construction cards are unchanged.
 Version 18.6.0 adds six [sufficiency cases](references/efficacy-evaluation.md#sufficiency-and-equivalence),
 makes the pairing and nonmatching event requirements explicit and replaces
 a routing prompt that supplied the challenger. Three [history cases](references/efficacy-evaluation.md#matching-occurrences)

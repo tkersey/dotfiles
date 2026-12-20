@@ -4,7 +4,7 @@
     "skill": {
       "name": "universalist",
       "kind": "mixed",
-      "source_fingerprint": "universalist-generative-derivation-v18.6.0-sufficiency"
+      "source_fingerprint": "universalist-generative-derivation-v18.6.1-edits-and-overrides"
     },
     "triggers": [
       {

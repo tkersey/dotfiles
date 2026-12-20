@@ -228,6 +228,29 @@ For a claim about the references, reuse the [paired comparison](#paired-contribu
 and record which passages reached the decision. A receipt can validate
 the compatibility of listed clauses while omitting a relevant one.
 
+## Edits and overrides
+
+Give only the scenarios from the six 18.6.1 cases, with independent starts
+for the two editors. A solution that always restores a selection fails the
+deliberate reset. Saving only the display can change the next selection
+after reload. Accept any encoding with a matching lower bound. For
+moves, check both the final channel and the fee. For subscriptions, check
+which choice the stated rule actually forces.
+
+In both job cases, grade the report separately from the proposed change.
+Require compatible alternatives when the evidence leaves the answer open
+and a justified prediction when the extra guarantee settles it. A blanket
+refusal and an unsupported point estimate each miss part of the task.
+
+For transfer, use fresh problems and vary one promise at a time. In the
+[paired comparison](#paired-contribution-ablation), isolate the
+[mute example](mechanics/tambara-modules.md#which-edits-must-agree) and the
+[override example](system-dynamics.md#observing-a-setting-and-overriding-it)
+separately against the full prior package. Check whether each passage was
+reached unaided. Count unnecessary redesigns and lost behavior alongside
+correct repairs. A gain only after revealing the example leaves unprompted
+transfer unestablished.
+
 ## Focused representation and algebra ablations
 
 `representation-evaluation-cases.json` retains eight eliminator-first, eight

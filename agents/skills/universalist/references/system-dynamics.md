@@ -41,6 +41,22 @@ A stock/flow diagram, differential equation, simulation, or second report is not
 required. Keep the resulting mechanism, discriminator, and assumptions in the
 existing candidate argument.
 
+### Observing a setting and overriding it
+
+A controller normally sets `X = U` for a fair bit `U`. Its output `Y` follows
+either the setting `X` or the input `U`, with an independent flip one time
+in four. Both wirings agree on every ordinary run given the same inputs and
+flips. The pairs `(X,Y)` in order `00, 01, 10, 11` have probabilities
+`3/8, 1/8, 1/8, 3/8`. That settles the reporting question. Among runs with
+`X = 1`, three quarters have `Y = 1`.
+
+Force `X = 1` by replacing only the setting rule. Now `U` remains fair.
+The chance of `Y = 1` is `3/4` if the output follows `X` and `1/2` if it
+follows `U`. More passive samples cannot distinguish these mechanisms.
+For the override prediction, establish which dependency survives the change
+or use evidence about that intervention. This calculation grants no authority
+to change a live setting.
+
 ## Lower to the smallest sufficient owner
 
 Compare native admission/reservation ownership, explicit pending state, a policy

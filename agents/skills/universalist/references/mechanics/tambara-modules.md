@@ -299,6 +299,37 @@ provenance preservation
 
 Attach domain laws separately.
 
+### Which edits must agree?
+
+A mute switch reads `off` as off and both `quiet` and `loud` as on. Setting
+the current value does nothing (Get-Put). Every write displays the requested
+value (Put-Get). Muting discards the level and unmuting starts quiet. Keep
+that reset if it is required. A Boolean suffices for the indicator.
+
+What if pure, total writes must also satisfy Put-Put with exact state equality?
+In `p(p(s,u),v) = p(s,v)`, take `v = get(s)`. Get-Put restores `s`. Quiet and
+loud cannot both return through a single off state, whatever the default.
+
+Keep the preferred level while muted, including across any promised restart.
+Import an old off as muted with a quiet preference. Saving only the old off
+value loses a muted loud preference. Every first write from an import gives
+the same legacy result, but `loud → off → on` now ends loud. No amount of
+memory can both restore loud and preserve the old result of quiet.
+
+For a finite legacy table satisfying the first two laws, group states by
+identical response rows `r_s(v) = p(s,v)`. Import `s` as `(get(s), r_s)`,
+replace only the first coordinate, and project `(v,r)` to legacy state `r(v)`.
+This uses the fewest reachable states for exact imports, matching projected
+first writes and all three laws. Each row paired with each view is reachable
+in one write. A read distinguishes views. In any solution, Put-Put forces the
+next projected write to answer from the original row, so some write separates
+any two different rows. Here off and quiet share `(off, quiet)` and loud has
+`(off, loud)`. Two rows × two views require four states.
+
+With three views, also compare `a → b → c` with `a → c`. Reversible steps
+alone can disagree around a triangle. Check [composition](comonads-as-spaces.md#backward-lift-laws)
+and any required effects before collapsing a path.
+
 ## 9. Free contextual closure
 
 A free Tambara construction closes a bare profunctor under every admissible context.
