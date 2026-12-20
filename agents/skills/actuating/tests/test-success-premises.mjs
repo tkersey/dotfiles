@@ -15,21 +15,26 @@ const section = (source, heading) => {
 };
 
 const successPremiseBoundaries = [
+  ['construction.md', 'Proof acceptance', [
+    'from the mechanism to the required outcome before realization',
+    'conditions for granting or withholding a fact, authority or effect',
+    'across its domain and lifetime',
+    'Cover shortcuts, error paths and permitted continuations',
+    'Preserve the nearest required success and distinguish genuine uncertainty',
+    'Account for lawful recovery',
+    'including independent history and evidence'
+  ]],
+  ['construction.md', 'Construction decision', [
+    'Could every local guarantee hold while the intended use still fails?',
+    'Prefer operations that give callers the guarantee by ordinary use',
+    'Try a representative use or extension allowed by the source',
+    'A direct correction can suffice'
+  ]],
   ['construction.md', 'Construction Working Set', [
-    'For an admitted counterexample',
-    'authority, or effect being granted, not merely a successful return',
-    'condition the accepted source requires whenever it is granted',
-    'the required-valid behavior',
-    'every relevant way of granting that success',
-    'source-required domain and evidence lifetime',
-    'newly introduced shortcuts and permitted continuations that can invalidate its basis',
-    'Follow the implicated operations, not unrelated commands',
-    'Preserve the requirement, not an obsolete mechanism',
-    'reuse adequate native constructions and direct corrections',
-    'Retire displaced weaker success decisions without erasing distinct authorities',
-    'Carry this assignment, its source, and deciding evidence through selection, delegation, and resumption, including compaction',
-    'subtasks do not discharge the enclosing obligation',
-    'without a separate packet, stage, or required presentation'
+    'domain, required-valid behavior and deciding evidence or uncertainty',
+    'through selection, delegation and resumption, including compaction',
+    'Closing a finding or finishing a subtask cannot retire the enclosing obligation',
+    'No separate store, packet or gate'
   ]],
   ['tests/construction-comparison.md', 'Success-premise preservation', [
     'authored, not model-replayed',

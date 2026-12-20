@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {createDispatcher} from './fixtures/continuation-dispatcher.mjs';
 import {createDispatcher as createBefore} from './fixtures/continuation-dispatcher-before.mjs';
+import {empty, step, join, run} from './fixtures/charge-program.mjs';
+import {repeat} from './fixtures/repeat.mjs';
 
 const cases = [
   ['ordinary', (d, open) => {
@@ -100,4 +102,70 @@ test('continuation construction: rejecting delivery or forcing one-shot loses re
   assert.deepEqual(observe(oneShot, cases[0]), expected(cases[0]));
   for (const item of cases.filter(item => ['multi-shot', 'mixed'].includes(item[0])))
     assert.notDeepEqual(observe(oneShot, item), expected(item));
+});
+
+function interpret(steps, charge) {
+  for (const [need, change] of steps) {
+    if (charge < need) return null;
+    charge += change;
+  }
+  return charge;
+}
+
+function* programs(depth) {
+  yield [];
+  if (!depth) return;
+  const alphabet = [[0n,0n], [0n,3n], [2n,0n], [1n,-1n], [5n,-2n], [4n,2n]];
+  for (const prefix of programs(depth - 1))
+    for (const op of alphabet) yield [...prefix, op];
+}
+
+const charges = [0n,1n,2n,3n,4n,5n,6n,7n,8n,9n,12n,24n];
+const compile = steps => steps.reduce((p, op) => join(p, step(...op)), empty());
+
+test('charge programs: failures survive gains, earlier gains enable later steps', () => {
+  for (const [steps, expected] of [
+    [[[4n,0n]], null],
+    [[[2n,-2n], [0n,5n]], null],
+    [[[0n,4n], [4n,-4n]], 0n]
+  ]) {
+    assert.equal(interpret(steps, 0n), expected);
+    assert.equal(run(compile(steps), 0n), expected);
+  }
+});
+
+test('each split preserves the whole program and both reusable fragments', () => {
+  for (const steps of programs(4)) {
+    const full = compile(steps);
+    for (let i = 0; i <= steps.length; i++) {
+      const left = steps.slice(0, i), right = steps.slice(i);
+      const a = compile(left), b = compile(right), combined = join(a, b);
+      for (const charge of charges) {
+        const expected = interpret(steps, charge);
+        assert.equal(run(full, charge), expected);
+        assert.equal(run(combined, charge), expected);
+        assert.equal(run(a, charge), interpret(left, charge));
+        assert.equal(run(b, charge), interpret(right, charge));
+      }
+    }
+  }
+});
+
+test('a caller with only empty and join can repeat a program and keep composing', () => {
+  for (const steps of programs(4)) {
+    const program = compile(steps);
+    for (let n = 0; n <= 3; n++) {
+      const copies = Array.from({length:n}, () => steps).flat();
+      const repeated = repeat(program, BigInt(n));
+      const continued = join(repeated, step(1n, -1n));
+      for (const charge of charges) {
+        assert.equal(run(repeated, charge), interpret(copies, charge));
+        assert.equal(run(continued, charge), interpret([...copies, [1n,-1n]], charge));
+      }
+    }
+  }
+  const count = 10n ** 40n;
+  assert.equal(run(repeat(step(9n, -2n), count), 2n * count + 7n), 7n);
+  assert.equal(run(repeat(step(9n, -2n), count), 2n * count + 6n), null);
+  assert.equal(run(repeat(step(4n, 2n), count), 4n), 4n + 2n * count);
 });

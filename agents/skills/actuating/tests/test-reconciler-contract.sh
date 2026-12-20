@@ -26,9 +26,9 @@ const c = json('references/review-contract.json');
 const d = json('references/decision-contract.json').skill_decision_contract;
 const names = ['standard','soundness-skeptic','footgun-finder','invariant-ace','complexity-mitigator','fresh-eyes'];
 assert.equal(c.schema, 'actuating-review-contract/v27');
-assert.equal(c.contract_id, 'actuating-review-contract-v46');
+assert.equal(c.contract_id, 'actuating-review-contract-v47');
 assert.equal(d.contract_version, 'SKDC-v1');
-assert.equal(d.skill.source_fingerprint, 'actuating-construction-core-v68');
+assert.equal(d.skill.source_fingerprint, 'actuating-construction-core-v69');
 const closeout = c.closeout_review;
 assert.equal(closeout.default_policy, 'standard');
 assert.equal(closeout.consilium.explicit_selection, 'review-closeout with consilium');
@@ -223,7 +223,8 @@ assert.equal(c.evidence_acquisition.initial_implementation_requires_initial_fals
 assert.equal(c.counterexample_corpus.definition, 'review-fold/counterexample-corpus');
 assert.equal(c.counterexample_corpus.current_applicability_recomputed, true);
 assert.equal(c.counterexample_corpus.actuating_copy_or_store_forbidden, true);
-assert.equal(c.construction_selection.objective, 'required-law-realization-with-family-exclusion-and-required-valid-preservation');
+assert.equal(c.construction_selection.objective, 'adequacy-by-construction');
+assert(c.candidate_acceptance.common_obligations.includes('every required use realizable within the constraints and every admitted composition honoring the contract'));
 for (const key of ['cumulative_causal_basis_before_candidate_selection','discriminator_selected_before_implementation',
   'mechanical_defect_requires_no_invented_sibling_quota',
   'live_boundary_not_route_label_triggers_universalist']) assert.equal(c.construction_selection[key], true, key);
@@ -353,13 +354,13 @@ assert(text('counterexamples.md').includes('for review findings and failed check
 assert(text('SKILL.md').includes('[counterexamples.md](counterexamples.md)'), 'counterexample guide not routed');
 const causal = text('counterexamples.md').split('## Compile the first loss of guarantee\n')[1].split('\n## ')[0].replace(/\s+/g, ' ');
 for (const rule of [
-  'Acceptance establishes a supported disagreement, not the causal explanation',
-  'Before realizing a selected candidate, choose a source-supported mechanism discriminator',
-  'retain or derive the missing distinction',
-  'Distinguish model adequacy, required semantic content, and operation coverage',
-  'without merging away independent verification',
-  'Reconsideration belongs to response selection, not a separate pass or a demand to redesign',
-  'there is no per-test or per-entry-point quota'
+  'Reuse a causal diagnosis only where the same supported mechanism explains the witnesses',
+  'One operation can discharge several obligations if it establishes each across its domain',
+  'Establish required content independently of the records supplied, and path coverage independently of the model',
+  'Preserve distinct authorities, failures and independent checks',
+  'Before realization select the [discriminator](construction.md#proof-acceptance)',
+  'a permitted variation and a nearby valid case',
+  'can the generator put it in one history'
 ]) assert(causal.includes(rule), 'lost model-refinement rule: ' + rule);
 const lawAdmission = d.clauses.find(cl => cl.clause_id === 'ACT-LAW-AUTHORITY-001');
 assert(lawAdmission.success_signals.includes('failed checks use counterexample admission without granting expectations authority or rewriting failed results as passes'));
@@ -411,7 +412,8 @@ assert(categorical.includes('An incumbent, architectural axis, typed hole, or ca
 assert(categorical.includes('map these to implementation evidence; derive only supported consequences'));
 assert(!categorical.includes('Only when ordinary comparison leaves a concrete typed hole'));
 assert(text('counterexamples.md').includes('never changed expectations merely to agree with the candidate'));
-assert(causal.includes('Prefer making an equivalent omission unavailable to other operations'));
+assert(constructionDecision.includes('can the operation make the mistake impossible?'));
+assert(proofAcceptance.includes('Keep or recover the distinction, move the decision or remove the dependency'));
 assert(text('references/counterexample-guided-normalization.md').includes('required-valid observation preservation'));
 assert(text('agents/openai.yaml').includes('selected route and completion boundary in SKILL.md'));
 const challenger = d.clauses.find(cl => cl.clause_id === 'ACT-METANOETIC-ADMISSIBILITY-001');
@@ -438,7 +440,7 @@ for (const [name, digest] of Object.entries({"glaze": "e42397e803730c7b0362340c2
 assert(text('../metanoetic/agents/openai.yaml').includes('allow_implicit_invocation: true'));
 assert(text('../metanoetic/SKILL.md').replace(/\s+/g,' ').includes('no identified incumbent, advance alternative, or finished comparison is required'));
 assert(constructionDecision.includes('No finding, advance alternative, or completed diagnosis is required to begin'));
-assert(constructionDecision.includes('a named owner, axis, or typed hole is not a prerequisite'));
+assert(causal.includes('Sharing a repair leaves each proposition and witness with its own judgment'));
 assert(rootStep.includes('Task resource limits, read-only routes, and review-epoch freezes still apply'));
 assert(text('construction.md').replace(/\s+/g, ' ').includes('does not demand a finished causal account before authorized'));
 assert(challenger.success_signals.includes('inquiry needs no identified incumbent, advance challenger, or finished comparison'));

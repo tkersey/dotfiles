@@ -46,172 +46,60 @@ identity is required. A summary or digest never replaces the source or proves co
 
 ## Construction decision
 
-Use this decision for initial work and every substantive return to construction,
-including accepted findings, failed verification, screens, closed review epochs,
-and changed source evidence. Recover the source-bound assignment and full applicable
-evidence through the [Working Set](#construction-working-set); use the
-[progress assessment](recurrence.md#progress-before-another-iteration) when its
-triggers apply. Each entry route retains its evidence, admission, recovery, freeze,
-and review-credit rules.
-No finding, advance alternative, or completed diagnosis is required to begin.
+**What must someone be able to accomplish?** Derive the simplest account of
+the result from the [accepted source](#source-binding). Keep the accepted
+Goal, required observations, and effect authority fixed. If the obvious
+computation is too costly, use its meaning to derive one that fits.
 
-Treat the incumbent and proposed remedies as candidates, not requirements.
-Representations, algorithms, operation boundaries, decomposition, and agent-selected
-restrictions remain design variables wherever the [source permits](#source-binding).
-Keep the accepted Goal, required observations, and effect authority fixed; revise
-model-owned assumptions or evaluation methods from evidence, never expectations
-merely to agree with a candidate. A liability establishes a required discrepancy,
-not its remedy.
+**What operations would make that result follow?** Use [`$universalist`](architecture.md)
+to characterize the abstraction by its uses. Show how to realize every
+required use within the constraints and why every admitted composition
+honors the contract, including on failure and through later use.
 
-Decide correctness liability and construction opportunity separately. Rejecting an
-allegation does not erase independently supported evidence useful to authorized
-construction. Retain that evidence and its premises without importing the rejected
-requirement or semantic change. An opportunity remains nonblocking unless its
-realization is part of the accepted task or an accepted obligation is violated;
-neither repetition nor a preferred design supplies that authority.
+For example, what may a running computation forget? For exact results, two
+histories can share a state only if no permitted continuation needs to tell
+them apart, given what remains recoverable. That question can determine the
+state and its update together. When a [universal property](../universalist/references/claim-appropriate-proof.md#universal-witness-contract)
+determines a construction, realize it in the simplest native form. Demand
+uniqueness only when the claim requires it.
 
-Work directly between required observations, concrete code, and deciding evidence.
-Choose the next inspection, derivation, or authorized experiment because it resolves
-an actual uncertainty or establishes a required relationship. No fixed order of
-diagnosis, algebraic derivation, prototyping, or proof attempts is required. This
-freedom changes neither effect authority nor the proof required for acceptance.
-An observation gap calls for evidence recovery, not an assumed construction defect;
-recovery can justify continuing the unchanged candidate.
+**What can the caller take for granted?** Challenge the design with [all
+applicable counterexamples](counterexamples.md#compile-the-first-loss-of-guarantee).
+Could every local guarantee hold while the intended use still fails?
+Reconsider whatever assumption makes that possible.
 
-Use mathematical and domain knowledge to derive the construction, including
-`$universalist` for task-relevant semantic work; a named owner, axis, or typed hole
-is not a prerequisite. Reuse adequate derivations rather than running a duplicate
-pass. No alternatives quota, comparison packet, or new stage is required.
+Prefer operations that give callers the guarantee by ordinary use. Try a
+representative use or extension allowed by the source. What must the caller
+still know, coordinate or prove? If every caller needs the same precaution,
+can the operation make the mistake impossible? Compare the full cost,
+including work moved elsewhere. A direct correction can suffice.
 
-Missing proof is not a witnessed defect. A counterexample can challenge the
-implementation, its model, an oracle, or a claimed justification; establish which
-before treating its proposed remedy as necessary. Do not silently assume a missing
-premise, transfer it to callers, or reject required-valid behavior to avoid it.
-
-For premises the result depends on, distinguish what the accepted contract
-fixes, what the implementation enforces for the necessary lifetime, and what
-can still vary. Resolve unknowns that affect the choice. Can two individually
-valid operations disagree about the same resource, or can a later step undo
-the guarantee? Where adequacy turns on a permitted variation, vary it while
-keeping local checks true. Use a source argument or an authorized experiment.
-Establish that the source permits the case before treating it as a defect.
-
-When a permitted choice can break the law, look for an operation that rules
-out the conflicting outcome while preserving required choices. Prefer enforcing
-the relationship at its owner. Compare adequate designs by what callers still have to
-decide, synchronize and prove independently, including work moved elsewhere.
-Retire a decision only when its consequence follows from the construction.
-Weigh the remaining proof against construction and maintenance cost. A local
-correction can win. Reuse alone does not justify generalization.
-
-When a failure escapes an earlier repair or check, choose the successor from
-the reason it escaped. Did a permitted path bypass the owner, did the owner
-conflate cases, did generation miss their combination, or did the observer lose
-the difference? Repair each demonstrated gap where it arises. If coverage
-remains uncertain, use a source-permitted variation beyond the report where
-one exists. Vary the deciding premise against a nearby valid case. Show why
-the same change handles both and preserves earlier guarantees. Reuse decisive
-native evidence. A replay alone establishes only the example, and no argument
-transfers exact-subject verification or review credit.
-
-When the relationship composes judgments, derive what each required condition
-can decide from admitted evidence and its actual applicability, identity, and lifetime
-dependencies. Distinguish prerequisites for using that evidence from other
-conditions required for the enclosing result. Make the relationship explicit in
-the native code: preserve independently decidable conditions and combine them
-with the source-required scope, bindings, and quantifiers. Missing evidence may
-obscure a condition only when that judgment depends on it; admission remains a
-genuine dependency.
-
-When effects must preserve separately owned resources, derive the permitted
-footprint, legal surrounding context, and preservation by primitives and their
-composition, including failure and recovery. Establish required information
-independence separately: unchanged resources and differently named owners do not
-alone prove it. Use the existing dependency variation in [proof acceptance](#proof-acceptance).
-If the effect/specification relationship or a proposed refinement is unresolved,
-consult [resource-sensitive effects](../universalist/references/resource-sensitive-effects.md).
-Distinguish repairing execution from restricting admission or justified claims;
-every source-required valid operation remains an obligation.
-
-When replacing, combining, reordering, sharing, or removing a construction, use
-the accepted source to determine which inputs, observations, and continuations
-the affected construction must support. Establish the required relationships in
-the actual admitted environments, callbacks, applications, and handlers; matching
-type names or isolated results alone do not establish interchangeability. When
-combining edits, check whether one changes a premise used to justify another.
-Re-establish affected reasoning on the assembled construction and reuse reasoning
-whose dependencies remain established. The existing [proof acceptance](#proof-acceptance)
-rules still govern required checks and completion credit.
-
-Preserve required joint observations with shared context; agreement of marginal
-distributions can erase a deciding relationship. Distinguish a captured value,
-a fresh effect occurrence, and replay of an acquired response when observable.
-Use the existing proof selection and `$universalist`'s
-`references/claim-appropriate-proof.md`, **Laws in admitted contexts**, to settle
-missing closure or contextual preservation. Neither restricting away required-valid
-uses nor adding an unrequired probability or replay framework discharges the
-source obligation.
-
-Develop the implementation and its argument together. Establish primitive meaning
-and why permitted composition gives the required result, including exceptional
-outcomes and subsequent behavior. For admitted plans, commands, or checked
-representations, establish that erasure, compilation, and actual handlers realize
-the meaning justified by their construction rules. A changed interpretation can
-invalidate that correspondence while leaving the syntax unchanged; re-establish
-affected dependencies and reuse unaffected evidence. Hard or repetitive proof may
-justify changing the representation, algorithm, or decomposition. Preserve authoritative facts,
-derived observations, distinct history, and independent evidence in their actual
-roles even when production meanings are shared. Complete the affected producers,
-consumers, migrations, and retirements; a partial slice remains work in progress.
-A local correction remains adequate when the existing construction establishes
-the general relationship; neither local-repair-first nor redesign is compulsory.
-A larger owner, extra type, or relocated check is not itself a gain, and neither
-is a second deciding site: production code, such as a guard, reader, walk, or
-eligibility predicate, that independently decides a law another site already
-decides. Tests and independent oracles are evidence, not deciding sites. Add none
-unless it carries a distinct accepted obligation or a justified derived
-defense-in-depth or observation role, classified as [$reduce](../reduce/SKILL.md)
-classifies enforcement sites; otherwise fix the sole site, delegate to the law's
-owner, or unify the sites. Compare the resulting semantic responsibilities,
-implementation complexity, and proof burden; a site count or smaller diff alone
-does not establish adequacy.
-
-Use the [construction repertoire](references/counterexample-guided-normalization.md#constructive-derivation)
-and [supporting skills](architecture.md) when useful. Their examples are not
-required architectures or intermediate deliverables. Keep the applicable
-[common proof obligations](#realization-and-common-proof-obligations) and
-[completion contract](#completion) fixed, not a prescribed account of how to think.
+Use this decision for initial work and every substantive return to construction.
+Each entry route retains its evidence, admission, recovery, freeze, and
+review-credit rules. No finding, advance alternative, or completed diagnosis
+is required to begin. No fixed order of inquiry or separate report is required.
 
 ## Construction rules
 
-Apply these rules to the stored state, transitions, and interfaces the Goal builds
-or changes. Each excludes a defect family that review and simulation keep finding
-in stateful software. They are construction means, not source requirements: a
-violation is a liability only through a required law it breaks, and an explicit
-source requirement governs a rule it contradicts.
+Choose representations by the obligations they discharge. These rules guide
+construction. Only a binding law can make a violation a defect.
 
-- Delete state whose subject no longer exists. A record kept for a required
-  observation, audit, idempotence, or recovery is history about its subject, not
-  live state: no transition reads it as current.
-- Give every stored state an exit by an ordinary transition until it reaches
-  rest, a state with no pending obligation. Ordinary transitions are triggered by
-  a request through the software's own interface, including an operator's, or by
-  completion, elapsed time, a specified fault, or restart. Editing data, code, or
-  configuration outside that interface is not one.
-- Compute each derived quantity in exactly one function, invoked by every
-  transition that changes it. An incremental update is an optimization of that
-  function and keeps it as its oracle.
-- Give every admitted input exactly one recorded terminal disposition, such as
-  applied, rejected, superseded, or failed: never none and never two.
-- Give each wire value one canonical spelling. Accept another spelling only where
-  a compatibility contract requires it, normalize it on admission, and emit only
-  the canonical one.
-- Pass values, not references, across trust or namespace boundaries: wherever the
-  receiver cannot resolve the sender's references against the same state, such as
-  another trust domain, process lifetime, or owner.
-- Make read surfaces report recorded facts, not predictions of a later decision.
-  A surface whose purpose is prediction, such as a dry run, computes it with the
-  deciding function.
+- Give a fact one meaning. Derive its views, including incremental results,
+  from its authority. Keep history distinct from live state, predictions from
+  recorded outcomes and independent evidence from production decisions.
+- Account for every admitted input through its required outcomes, without
+  losing or duplicating work. A state is at rest when it owes nothing.
+  Provide a path to rest by ordinary transitions through the interface,
+  completion, time, specified faults or restart, under the required
+  assumptions. Manual data repair is no exit.
+- Across boundaries, preserve the meaning the receiver needs, including
+  identity, lifetime and compatibility. Honor required wire spellings.
+  A reference only works where the receiver can resolve it against the
+  right state.
+
+Retire displaced checks and compensations. A second production decision
+needs a distinct obligation or a justified [defense or observation role](../reduce/SKILL.md).
+Preserve independent oracles.
 
 ## Simulation-first correctness
 
@@ -375,88 +263,58 @@ check or a successful result for a different candidate or required mode does not
 discharge the obligation. Apply this rule to delegated checks and review-reported
 validation as well as parent-run checks.
 
-Before realizing a selected candidate, derive the required relationship from the
-accepted source and identify the candidate's proposed guarantee. [Challenge its
-sufficiency](references/counterexample-guided-normalization.md#challenge-the-sufficiency-of-a-local-guarantee)
-by keeping that guarantee true while varying a source-relevant relationship or
-permitted continuation: could the source-required relationship still fail? If so,
-carry the missing distinction into the construction while preserving required-valid
-alternatives. Reuse native evidence that already settles the implication. Check
-that implication across the required consumers, phases, enclosing operation, and
-evidence lifetime, including composition and resource growth when the source
-constrains them. Preserve distinct historical and current-authority judgments when
-reusing immutable evidence. A narrower improvement remains partial; a desirable
-stronger property is not a correctness liability without source authority. Choose
-a source-supported discriminator or decisive source argument and the exact-head
-verifier before that realization. When partial evidence may introduce an unnecessary
-dependency, keep a condition's deciding evidence fixed while varying a source-permitted
-observation outside its dependencies. Check both the condition and its contribution
-to the required result; the enclosing result need not remain unchanged. Preserve the
-nearest required-valid case and a case whose genuine missing premise requires
-uncertainty. Derive the variation from the source and native evidence path;
-independently named fields do not establish independent meaning.
-This selection rule does not demand a finished
-causal account before authorized exploration; experiments remain subject to the
-common proof and effect rules. Acceptance requires the actual mechanism,
-migrations, and retirements, not intent.
+Before realizing a selected candidate, choose the exact-head verifier and a
+source-supported discriminator or decisive argument. Selection does not
+demand a finished causal account before authorized exploration. Bind the
+Goal, base, head, construction, proof inventory and publication state at
+entry and on material change.
 
-When interacting operations leave a material construction or proof uncertainty,
-use an [executable behavioral model](references/counterexample-guided-normalization.md#executable-behavioral-models)
-if it supplies deciding evidence that adequate native evidence does not already
-provide. Keep modeling optional and within existing proof selection.
+**Does the guarantee suffice?** [Challenge the implication](references/counterexample-guided-normalization.md#challenge-the-sufficiency-of-a-local-guarantee)
+from the mechanism to the required outcome before realization. Establish the
+conditions for granting or withholding a fact, authority or effect across its
+domain and lifetime. Cover shortcuts, error paths and permitted continuations.
+What justifies each refusal? Preserve the nearest required success and
+distinguish genuine uncertainty. When reach is in doubt, vary the deciding
+premise beyond the report while keeping local checks true. Reuse decisive
+native evidence.
 
-When transfer from a model, certified syntax, or abstraction to execution remains
-unresolved,
-use [claim-directed correspondence](../universalist/references/claim-appropriate-proof.md#claim-directed-correspondence).
-For construction rules and interpreters, use the
-[syntax-specific argument](../universalist/references/syntax-semantics-pivot.md#from-construction-rules-to-interpretation).
-Reuse adequate native evidence.
+**Can the implementation tell the difference?** For a summary, recovered
+witness or compared view, can cases that look alike still require incompatible
+decisions under a permitted continuation? Account for lawful recovery. Keep
+or recover the distinction, move the decision or remove the dependency.
+Preserve every required distinction, including independent history and
+evidence. Use [determination](../universalist/references/claim-appropriate-proof.md#determination-before-cancellation)
+and [countermodels](../universalist/references/domain-algebra/property-test-derivation.md#test-whether-the-laws-specify-the-intended-behavior)
+when uncertain. A failed implication can expose a proof gap alone.
 
-When a construction or its deciding evidence uses a projection, normalization,
-summary, reconstructed witness, or round trip, inspect the actual consumer and
-establish whether its inputs determine the source-required judgment. For a common
-witness, distinguish the adequacy of its relevant producer paths from the
-correctness of the shared judgment. When the claim requires more than those inputs
-directly observe, use
-[determination before cancellation](../universalist/references/claim-appropriate-proof.md#determination-before-cancellation).
-Reuse an adequate argument or establish why agreement determines the required
-property. Include the next actions and claims justified by the evidence: could
-two cases agree in the compared view but require different decisions under the
-accepted source? When that implication is uncertain, use the existing
-[law-adequacy countermodel technique](../universalist/references/domain-algebra/property-test-derivation.md#test-whether-the-laws-specify-the-intended-behavior)
-to seek a source-permitted violation hidden by the comparison. Keep independent
-evidence for required distinctions the comparison discards, including permitted
-continuations; recover missing deciding evidence before the dependent decision.
-Retain adequate existing oracles. A countermodel challenges the
-proof implication, not automatically the production code. Intentionally lossy
-observations remain adequate when they and their required continuations are the
-accepted contract; do not require irrelevant representation equality. Keep this
-in the existing proof selection, with no new pass, report, or per-test quota.
+**Does it hold together?** For replacement, composition, reordering, sharing
+or deletion, establish the required meaning of each primitive and the assembled
+result under source-permitted inputs, callbacks, handlers and continuations.
+Preserve joint observations in their shared context, including any observable
+difference between a captured value, a fresh effect and a replayed response.
+Matching types or isolated results cannot establish interchangeability.
+Check which premises other edits change and re-establish only affected
+arguments. Reuse of reasoning transfers no completion credit.
 
-At entry and after material change, bind the Goal, immutable base, exact head,
-current construction, proof inventory, and any publication state. Read the
-relevant source, not a remembered architecture. Unknown evidence receives no credit.
+For partial evidence, vary unrelated observations while holding a condition's
+deciding facts fixed. Check the condition and its contribution independently
+of the enclosing result. Respect admission, identity, time and authority.
+For separately owned resources establish [effect boundaries](../universalist/references/resource-sensitive-effects.md)
+through failure and recovery. Establish information independence separately.
 
-Preserve source-backed obligations and the independent observations and conditions
-that distinguish their relevant failures. Unless source-fixed, fixture sizes,
-repetition, preparation, check placement, and build arrangements are design
-variables. When replacing verification inputs or execution paths, ask whether the
-replacement could pass despite a source-relevant failure the prior witness would
-expose, even with unchanged assertions. Preserve required deciding evidence through
-the replacement or another adequate argument, and describe any reduced coverage.
-Reuse decisive native evidence; incidental fixture detail or redundant execution
-need not survive merely because it existed. When another witness exercises the
-same supported relationship, generalize the deciding evidence through an adequate
-property, table, generator, or native argument. Use a reference path as oracle only
-where the source requires its behavior. Keep witness inputs as named cases and
-preserve or re-establish sensitivity to each distinct violation. Retain separate
-checks when they supply independent evidence or observe different required behavior.
+Connect [construction rules to actual handlers](../universalist/references/syntax-semantics-pivot.md#from-construction-rules-to-interpretation)
+through compilation and erasure. Use [claim-directed correspondence](../universalist/references/claim-appropriate-proof.md#claim-directed-correspondence)
+for unresolved transfer to execution and an [executable model](references/counterexample-guided-normalization.md#executable-behavioral-models)
+when it supplies otherwise missing deciding evidence.
 
-Retain distinct executable evidence for continuing source-backed obligations in
-the repository's existing verification path for affected successors. Confirm
-that it actually runs and preserves defect sensitivity and required-valid cases.
-Reuse adequate checks or decisive source arguments; temporary investigative
-probes need not become permanent tests.
+Keep distinct executable evidence for continuing obligations in the repository's
+verification path. Confirm it runs. Combine witnesses of the same relationship
+into a property, table, generator or native argument where adequate. Preserve
+named inputs, sensitivity to each distinct failure, valid controls and independent
+observations. A reference path is authoritative only where the source requires
+its behavior. Could replacement fixtures or execution paths pass while missing
+a violation their predecessors caught? Preserve the deciding evidence even
+when assertions are unchanged. Disclose coverage reductions.
 
 Before accepting validation for local completion or reviewability, inspect the
 base-to-candidate diff and actual check selection for deleted tests, weakened
@@ -537,103 +395,37 @@ means investigate or block the affected claim, not invent a digest or a rewrite.
 
 ## Construction Working Set
 
-Keep the current Goal/head, required relationships and source-derived domains,
-construction and deciding evidence, admitted witnesses and causal account when
-present, source horizon, actual proof, migrations, retirements, residuals, and
-unresolved work in the active thread or accepted implementation
-specification. Reuse owner evidence rather than re-expressing it in another packet.
-These are working facts, not a report template or durable Actuating store. Surface
-only material decisions and limitations; preserve historical witness provenance.
-Retain decision-relevant opportunity evidence and the authority of consequential
-restrictions; a rejected liability or inherited summary must not silently discard
-the former or promote an agent's choice into the latter.
+Carry the user's required capability, its [source](#source-binding), domain,
+required-valid behavior and deciding evidence or uncertainty through selection,
+delegation and resumption, including compaction. Closing a finding or finishing
+a subtask cannot retire the enclosing obligation.
 
-Carry the [recent attempt history](recurrence.md#progress-before-another-iteration)
-with these facts through successor heads, delegation, and resumption, including
-compaction. Review-credit resets do not erase unsuccessful approaches or the
-evidence needed to reconsider them. Recover missing history from its owners;
-unknown history is not a fresh start.
+Keep the current head, construction, witnesses and their provenance, causal
+account, [attempt history](recurrence.md#progress-before-another-iteration),
+proof, migrations, retirements, residuals and pending work in the existing
+thread or accepted specification. Retain independently useful evidence even
+when its associated allegation fails. Preserve the meaning, authority and
+conditions of restrictions, including dormant ones. A summary cannot create
+authority. Credit resets leave evidence intact.
 
-Make the construction assignment the source-required relationship, not the reported
-edit. For an admitted counterexample, identify the implicated success: the fact,
-authority, or effect being granted, not merely a successful return. Identify the
-condition the accepted source requires whenever it is granted, the required-valid
-behavior, and the deciding evidence or unresolved question. Construct the successor
-so every relevant way of granting that success satisfies the condition within its
-source-required domain and evidence lifetime, including newly introduced shortcuts
-and permitted continuations that can invalidate its basis. Follow the implicated
-operations, not unrelated commands. Preserve the requirement, not an obsolete
-mechanism; reuse adequate native constructions and direct corrections. Retire
-displaced weaker success decisions without erasing distinct authorities.
-Closing a finding or passing its witness does not retire that requirement; revise
-or retire obligations only as their accepted source and applicability permit.
+**Could a later decision depend on what you are about to forget?** Keep
+the distinction or a way for the next agent to find the actual evidence
+within its access and budget. An existing binding can suffice. Naming an
+owner alone cannot. Carry irreplaceable facts directly. Drop redundant
+copies only when all retention and evidence needs survive.
 
-Carry this assignment, its source, and deciding evidence through selection,
-delegation, and resumption, including compaction; recover it from the bound source
-when missing. Treat a summary or handoff as a revisable view, not a new authority.
-An owner establishes a fact or grants authority; a link, path, or command is a
-means of obtaining evidence, not authority or evidence sufficiency by itself.
+At the decision, check that the evidence establishes the outcome for the
+required subject, scope, mode, authority and freshness. Reuse what still
+holds. Recover missing evidence or lawfully establish a new witness. A new
+check or review counts only as itself. Never repeat a pending or uncertain
+effect to determine whether it happened. Leave unsupported judgments open
+and continue independent authorized work.
 
-Across summaries and handoffs, preserve the meaning, subject, authority and
-applicability of live obligations, pending effects, deciding uncertainties, and
-learned limits or prohibitions, including those dormant in the current plan.
-A learned restriction remains conditional on its basis; do not turn a temporary
-obstruction, rejected means, or agent-selected restriction into an enduring
-requirement. Retain uncertainty when applicability is unresolved. Eliminate
-redundant carriers or reminders when their necessary consequences are adequately
-established elsewhere and no remaining evidence or retention requirement needs them.
-
-Before reducing the Working Set, consider whether an admissible future decision
-could require a distinction the retained account does not establish and the
-continuing agent could not otherwise recover. Preserve that distinction or a
-usable recovery path, including for dormant facts; preserve material uncertainty
-about future applicability rather than claiming every future judgment is proved.
-An existing task binding, owner inventory, or lookup counts as that path only
-when following it leads the continuing agent to the needed evidence itself,
-within its access and resources. Otherwise retain the needed evidence or a
-locator that does. Naming or reaching an owner alone does not establish discovery
-of the required evidence or that the observation can be obtained. When a live
-fact has no recoverable account outside the conversation, carry its necessary
-meaning and deciding evidence in the existing Working Set or handoff. It may also
-be recorded in an existing durable owner, but only where the specific write,
-content, audience, and lifecycle are authorized; source binding, review freezes,
-Learnings and Ship retain their authority. Record a material recovery limitation
-rather than inventing access or adopting a new requirement.
-
-At a dependent decision, establish sufficiency for that particular judgment,
-not merely for retaining a dormant fact. Reuse evidence while its deciding
-premises remain established, including subject, scope, mode,
-authority, and freshness wherever required. Naming a subject and basis alone
-does not establish the judgment. A retained line serves as evidence only when it
-states the outcome, its subject, and how it was established, in the scope and mode
-the judgment requires; otherwise it is a claim to check. Reuse unaffected
-reasoning across unrelated changes, without waiving exact-head verification or
-review requirements. When evidence is missing or a premise no longer holds,
-recover owner evidence or lawfully establish a sufficient new witness for the
-required judgment; re-establish only what is affected. Retrieving a result is
-distinct from executing an effect again; do not repeat a pending or unknown
-effect to recover its occurrence.
-A new run or review counts as itself, subject to the actual acceptance and
-independence rules, not as a lost approval, earlier occurrence, or count. If
-neither recovery nor lawful re-establishment suffices, leave only the dependent
-action or claim unresolved and continue independent authorized work. Do not let
-a presentation edit confer success the unchanged source would forbid.
-Authorized re-adjudication or changed applicability can revise obligations; a
-shorter description cannot. Finding identities, locations, and suggested edits are
-evidence and revisable means, not the assignment's scope or completion condition.
-Narrower subtasks do not discharge the enclosing obligation. Keep this in the
-existing work, without a separate packet, stage, or required presentation.
-
-When completed reasoning should change future construction, verification, or
-adjudication, preserve its useful consequence through
-[Learnings' destination selection](../learnings/SKILL.md#decision-before-retention).
-Reuse an adequate existing owner artifact; retain deciding premises and evidence,
-or recoverable owner references, when the conclusion alone cannot guide reuse.
-A retained argument supplies conditional evidence, not authority or current
-applicability. Failed authorized retention remains failed; preserve material
-recovery references through an existing authorized handoff before their sole
-context is discarded. This neither creates an alternate corpus nor blocks work
-justified independently of missing history.
+Preserve reusable consequences through [Learnings](../learnings/SKILL.md#decision-before-retention)
+with the premises and evidence needed for reuse. Respect authorization for the
+write, audience and lifecycle, including review freezes and publication.
+If retention fails, preserve material recovery references in an authorized
+handoff. No separate store, packet or gate.
 
 ## Completion
 

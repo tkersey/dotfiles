@@ -1051,3 +1051,27 @@ or duplicate output. Vary these gaps separately. Preserve adequate existing
 checks and distinguish a missed case from a wrong expected outcome. Compare
 whole-episode cost and retain failed and unfinished attempts. This disclosed
 example calibrates the comparison. Use fresh cases for a transfer claim.
+
+## Can a new caller inherit the guarantee?
+
+A robot starts a step only if it has the required charge. A successful step
+changes the charge. A failed step stops the program. Callers must compose and
+reuse fragments before the starting charge is known. Each join may use a
+constant number of bigint fields and arithmetic operations. Charges and
+requirements are nonnegative. A step can consume at most its requirement.
+
+One fresh agent received that task, the interface and the candidate construction
+guidance. Tracking only net change overlooked a start condition and let a later
+gain hide an earlier failure. Checking every step against the original charge
+would reject a program that earns the charge it needs. The agent's first
+[implementation](fixtures/charge-program.mjs) makes a whole fragment usable as
+one step. A separate agent given just the contracts of `empty` and `join`
+implemented [repetition](fixtures/repeat.mjs) in logarithmically many joins.
+It received neither the representation nor the earlier failures.
+
+`node --test tests/test-continuation-construction.mjs` compares both with a
+step-by-step interpreter over all programs of up to four steps from six
+operations, twelve starting charges, every split and further use after
+repetition. The oracle preceded both proposals. This is one disclosed
+exercise with no comparison arm. It tests the artifacts and cannot establish
+an effect of the skill.

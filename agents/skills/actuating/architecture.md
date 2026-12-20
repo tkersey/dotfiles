@@ -2,37 +2,25 @@
 
 ## Architecture compilation
 
-Use the [construction decision](construction.md#construction-decision); this guide
-composes supporting capabilities, not a second selection procedure.
-
 Use `$universalist` within initial construction or subsequent task-relevant
-semantic inquiry. Its [Universalist composition](universalist-composition.md)
-feeds the current work directly, without a required nomination label or report.
-An unknown owner or typed hole is investigable, not an admission failure;
-mechanical realization alone needs no renewed invocation. Algebraic and categorical
-knowledge, including [domain algebra discovery](../universalist/references/domain-algebra/algebra-driven-design.md),
-remains available; it does not prescribe a particular representation or framework.
+semantic inquiry. An unknown owner or typed hole is investigable, not an
+admission failure. Use [Universalist composition](universalist-composition.md)
+directly in the [construction decision](construction.md#construction-decision).
+Reuse adequate derivations so mechanical realization alone needs no renewed
+invocation.
 
 When considering a response to a current applicable liability admitted by Review
-Fold, or when another existing Metanoetic trigger fires, read both skills and apply `$glaze`
+Fold or on any other Metanoetic trigger, read both skills and apply `$glaze`
 then `$metanoetic` verbatim in one shared activation. This pairing does not impose
-an order relative to Universalist or require an advance challenger. Reuse applicable
-findings rather than reinjecting the passages for unchanged evidence. A
-[stalled attempt trajectory](recurrence.md#progress-before-another-iteration)
-is a fresh trigger: apply the pair again when failed predictions or accumulated
-attempts undermine the earlier framing, including investigation or verification
-trouble without an admitted code liability. A new label, commit, reviewer, or
-review wave alone does not require reinjection. One activation is not a cap on
+an order relative to Universalist. Reuse applicable findings rather than reinjecting
+the passages for a new label, reviewer, head or wave. [Stalled attempts](recurrence.md#progress-before-another-iteration)
+trigger the pair afresh. One activation is not a cap on
 reasoning, evidence gathering, or useful revision. Encouragement changes neither
 admissibility nor the proof bar. Add no separate Glaze report or adjudication stage.
 
-Use `$first-principles` or `$reduce` when their methods resolve a material question,
-not as compulsory construction stages.
-
-When a premise fails, set aside the mechanism that depended on it. Given the
-surviving requirements and all the evidence now available, what would you build
-if that mechanism were absent? Compare the answer with retaining or repairing
-it. Preserve the behavior earlier changes protected and reconsider the means.
+If a premise fails, what would you build without the mechanism that depended
+on it? Compare that answer with keeping or repairing it. Preserve the behavior
+earlier changes protected.
 
 Use [independent reconstruction](references/independent-reconstruction.md)
 before selecting a successor when admitted evidence refutes a premise the
@@ -48,25 +36,15 @@ representation, authority rule, or lifetime assumption. Establish this from evid
 independent of the failing check; a newly named canonical helper or agreement with that check cannot
 justify the exception. Keep the deciding evidence in the existing selection work.
 
-Outside those triggers, independent reconstruction remains
-discretionary. Read its effect and isolation rules before using a separate context.
-A selected reconstruction replaces the inquiry into the implicated successor;
-it adds no standing worker, review lane,
-or parallel implementation requirement. Supporting skills cannot expand the task's
-authority or resource limits.
+Outside those triggers, independent reconstruction is discretionary.
+Respect its isolation and effect rules. It replaces the affected inquiry.
 
-Before selecting a changed construction, justify required observations,
-compatibility, effects, host capabilities, and feasibility against authorized
-resource ceilings using applicable evidence or a concrete bound. Leave
-unestablished feasibility unresolved. Preserve independent judgments and evidence
-where they establish different facts; fewer exports or relocated duties alone
-are not reduced responsibility. Reuse evidence only while its subject and
-assumptions remain applicable. No separate comparison packet or benchmark stage
-is required.
+Before selection justify compatibility, effects and feasibility against
+authorized resource ceilings using applicable evidence or a concrete bound.
+Leave unestablished feasibility unresolved. Reuse evidence only while its
+subject and assumptions remain applicable. No separate comparison packet or
+benchmark stage is required.
 
-Actuating owns selection, experiments, mutation, and closure. Task resource limits,
-read-only routes, and review-epoch freezes still apply. The root's
-[proof acceptance](SKILL.md#proof-acceptance) and
-[common proof obligations](SKILL.md#realization-and-common-proof-obligations)
-govern every selected change, including its migrations, retirements, and residuals.
-A direct derivation grants no proof credit or exemption from claim-specific evidence.
+Task resource limits, read-only routes, and review-epoch freezes still apply.
+Actuating owns selection, experiments, mutation and closure. Only [actual
+proof](construction.md#proof-acceptance) can establish the result.
