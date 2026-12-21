@@ -23,7 +23,7 @@ available. Structural checks cannot establish live activation or efficacy.
 - `Implement the parser plan and close its code reviews.` Actuating, not cybernating.
 - `Optimize this native algorithm's allocations.` Tune software performance, not
   cybernating unless it is a scoped dependency of a prompt/skill campaign.
-- `Do these logs establish that the export succeeded?` Assay assesses the claim.
+- `Do these logs establish that the export succeeded?` Check the logs against the export’s success criteria.
   `Why does the agent announce success before the export finishes?` Cybernating
   investigates the mechanism. Neither question grants permission to edit.
 

@@ -51,8 +51,6 @@ comparisons, selection, adoption within authority, continuation, and closure.
 The accepted task and evaluation contract define correctness. The native runner
 establishes what executed.
 
-- [Assay](../assay/SKILL.md) assesses whether evidence supports a named claim.
-  Use Cybernating to investigate what produced an outcome or to optimize it.
 - [Tune](../tune/SKILL.md) owns skill creation, specified edits, and deterministic
   software optimization. Use [Tune authoring](../tune/authoring.md) and its
   applicable references before proposing or making substantive skill changes,
