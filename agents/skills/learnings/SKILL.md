@@ -5,15 +5,15 @@ description: >-
   history; assess reusable surprises. Capture only warranted, authorized
   lessons; routine work may need no record.
   Use for "what do we already know about X?", lessons learned or takeaways,
-  searching, browsing or correcting learnings, and admitting or superseding
-  learnings in memory. Before a non-trivial decision in an area past work
-  touched (a recurring bug, a fragile system, a choice between approaches),
-  recall relevant experience; after a surprise worth reusing, assess gotchas,
+  searching, browsing, correcting, or superseding project learnings.
+  Before a non-trivial decision in an area with relevant history (a recurring
+  bug, a fragile system, a choice between approaches), recall prior experience.
+  After a surprise worth reusing, assess gotchas,
   footguns, workarounds, fail-to-pass or flaky-to-stable fixes, retry loops,
   strategy changes, or faster approaches. A commit, PR, or handoff alone is
   not a trigger.
 metadata:
-  version: "8.5.0"
+  version: "9.0.0"
 ---
 
 # Learnings
@@ -23,8 +23,8 @@ metadata:
 Turn consequential experience into supported future decisions with the least
 repeated reasoning. Establish what happened, what follows, and where the result
 belongs before choosing retention. When canonical evidence adds value, maintain
-project-scoped learnings through `$ledger` and selectively admit useful snapshots
-to the native memory compiler. Worktrees share history, not artifact applicability.
+project-scoped learnings through `$ledger`. Worktrees share history.
+Check applicability against the current artifact in each worktree.
 
 Preserve what happened without overstating what follows. Capture the narrowest
 useful claim supported by evidence; wider technical guidance must earn its scope.
@@ -66,26 +66,16 @@ owning task's adequate proof; no extra proof ceremony is required by this skill.
 
 ## Canonical authority
 
-For selected canonical retention or custom memory-source admission:
-
 ```text
 definitions/ledger/learnings-protocol.json
   canonical passive protocol; learning records live under event.record
 
 $ledger-resolved personal store + the definition's events logical slot
   canonical project history, independent of checkout lifetime
-
-the selected memory root's extensions/learnings/notes/*.md
-  immutable admission snapshots for Phase 2
-
-memory_summary.md / MEMORY.md / skills/*
-  compiled memory written only by Phase 2
 ```
 
 `$ledger` alone owns storage location, registration, and migration policy.
 Do not infer custody from the current checkout or duplicate that policy here.
-Do not duplicate every learning into memory notes. For an accepted admission,
-load `$memory-source-notes` before invoking its validated adapter in the same turn.
 
 ## Trigger Cues
 
@@ -94,16 +84,14 @@ load `$memory-source-notes` before invoking its validated adapter in the same tu
 - "what do we already know about X";
 - a request for lessons learned or takeaways;
 - fail-to-pass, pass-to-fail, timeout-to-stable;
-- strategy pivot, footgun, gotcha, retry loop, or acceleration pattern;
-- explicit request to promote/admit a learning to memory.
+- strategy pivot, footgun, gotcha, retry loop, or acceleration pattern.
 
 ## Selected guidance
 
 At a trigger, apply Decision before retention and Capture Gate from task evidence.
-If no canonical write adds value and no canonical read or source-note lifecycle
-work is needed, retain `no-op` and return without loading store/admission manuals,
-resolving storage, or bootstrapping Ledger. Commit, PR creation, or handoff alone
-is not a trigger.
+If no canonical write adds value and no canonical read is needed, retain
+`no-op` and return without loading store guidance, resolving storage, or
+bootstrapping Ledger. Commit, PR creation, or handoff alone is not a trigger.
 Use an independently selected native-memory or implementation destination through
 its owner; the canonical `no-op` does not prevent that authorized work.
 
@@ -112,12 +100,9 @@ its owner; the canonical `no-op` does not prevent that authorized work.
 | Canonical browse, query, or recall | [store.md](store.md) and [recall.md](recall.md) |
 | Accepted capture or canonical supersession | [store.md](store.md) and [capture.md](capture.md) |
 | Authorized recovery of retired Learnings | [retired-import.md](retired-import.md); storage context remains owned by `$ledger`. |
-| Evaluate or perform custom source-note admission, supersession, or withdrawal | [memory-admission.md](memory-admission.md); canonical operations also require store/capture guidance as applicable. |
 
-Canonical writes and derived admission remain separate outcomes; admission
-failure cannot undo a successful canonical write. A no-op, duplicate, or
-source-memory failure alone does not invalidate object-level delivery. Follow
-enclosing read-only/effect authority on every route.
+A no-op or duplicate alone does not invalidate object-level delivery. Follow
+enclosing read-only and effect authority on every route.
 
 <a id="canonical-store"></a>
 Canonical Store: [store.md](store.md#canonical-store).
@@ -125,14 +110,6 @@ Canonical Store: [store.md](store.md#canonical-store).
 Write Workflow: [capture.md](capture.md#write-workflow).
 <a id="recall-workflow"></a>
 Recall Workflow: [recall.md](recall.md#recall-workflow).
-<a id="memory-admission-gate"></a>
-Memory Admission Gate: [memory-admission.md](memory-admission.md#memory-admission-gate).
-<a id="definition-projection-and-admission"></a>
-Definition projection and admission: [memory-admission.md](memory-admission.md#definition-projection-and-admission).
-<a id="admission-proof"></a>
-Admission Proof: [memory-admission.md](memory-admission.md#admission-proof).
-<a id="supersession-and-withdrawal"></a>
-Supersession and Withdrawal: [memory-admission.md](memory-admission.md#supersession-and-withdrawal).
 
 ## Capture Gate
 
@@ -170,17 +147,11 @@ Do not claim Learnings closeout without a disposition. Keep `no-op` and
 destination, as well as a failed capture gate. It does not claim that no useful
 work occurred or that a selected noncanonical effect succeeded.
 
-## Memory Admission Boundary
-
-`$memory-source-notes` copies accepted Learnings projections into immutable source
-notes (it does not generate a Learnings digest; only Synesthesia exposes a derived
-digest). Ledger supplies only the deterministic source projection from resolved custody.
-
 ## Relationship to Negative Ledger
 
 A learning can seed negative evidence, but it is not an operational route gate.
 Promote witnessed failed hypotheses through the Negative Evidence definition's
-`capture` transaction, then use its `memory-note` projection for admission.
+`capture` transaction.
 
 ## Guardrails
 
@@ -189,8 +160,7 @@ Promote witnessed failed hypotheses through the Negative Evidence definition's
 - Select the intended personal store explicitly when no cataloged workspace applies.
 - Do not force-add private canonical source stores.
 - Do not bypass Ledger, edit persistent records, or fall back to checkout storage.
-- Do not admit every learning to memory or write compiled memory directly.
-- Do not use source notes to bypass canonical custody.
+- Never edit compiled memory or use memory to bypass canonical custody.
 - Do not invoke a sibling source merely because Learnings activated.
 
 For changes to learning-validation rules, use [validation-probes.md](validation-probes.md).

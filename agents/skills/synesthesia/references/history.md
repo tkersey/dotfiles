@@ -1,9 +1,7 @@
-# Synesthesia memory admission
+# Synesthesia history
 
 Synesthesia owns durable sensory semantics and canonical capture. `$ledger` owns
-custody and the definition runtime. `$memory-source-notes` owns validated note
-transport, installed adapter paths, synchronization, digest generation, and
-reconciliation. Ordinary sensory output is not persisted.
+custody and the definition runtime. Ordinary sensory output is not persisted.
 
 ## Reuse
 
@@ -23,7 +21,7 @@ remains uncertain, leave standing endorsement unresolved. An explicitly
 stipulated local meaning can still be used as such. Reuse alone creates
 no new event.
 
-## Admission gate
+## Capture gate
 
 Explicit durable authority needs no repetition. For an assertion or confirmation
 based on use, require accepted operational use in at least two independent
@@ -33,8 +31,7 @@ novelty and a task-local compliment alone do not qualify.
 To reopen a mapping or boundary, verify which rejection or withdrawal made
 it inactive and require new explicit user evidence restoring it in that
 scope. Repetition, a one-off request, and structural validation cannot reverse
-that decision. Apply this before canonical capture and when considering a
-historical event for admission. Preserve prior events.
+that decision. Apply this before canonical capture. Preserve prior events.
 
 Retain the narrowest reusable scope, source references, concrete engineering
 meaning, activation/non-activation boundaries, and a verification rule. Endorsing
@@ -46,8 +43,8 @@ technical facts owned by `$learnings`, or failed-route exclusions owned by
 `$negative-ledger`. Do not evaluate persistence merely at handoff or closeout.
 
 When already active, an actionable non-durable mapping may be proposed with its
-evidence, translation, boundaries, and missing endorsement. It is not a ledger
-row, source note, or future authority; no candidate protocol is mandatory.
+evidence, translation, boundaries, and missing endorsement. Such a proposal
+creates no ledger row or future authority.
 
 ## Events and identities
 
@@ -68,12 +65,9 @@ explicit rejection, and withdrawals require explicit correction or rejection.
 Use explicit endorsement to reopen a mapping. A boundary can reopen by explicit
 endorsement or correction. Never bypass an inactive history with a fresh assertion.
 
-`SYN-*` identifies a canonical event. `MSN-*` identifies an immutable admission.
-They are not interchangeable. Canonical relationships may retain either supported
-identity; the transport adapter resolves canonical relationships to exact admitted
-note identities, preserves canonical provenance, and leaves canonical rows alone.
-A missing or ambiguous prior admission blocks the dependent admission—not the
-already successful canonical capture. Never guess a note ID or bulk-admit history.
+Use the exact `SYN-*` identity for a canonical event. Preserve any existing
+`MSN-*` references as historical provenance. Never substitute one identity
+for the other or invent missing relationships.
 
 ## Canonical submission
 
@@ -112,19 +106,17 @@ Corrections and confirmations retain the mapping payload. Rejection uses
 `sensory_phrase`, boundaries, `rejection_reason`, and `verification`; engineering
 translation is optional. A pure boundary has both boundaries and `verification`.
 Withdrawal has `retracted_boundary`, `reason`, and `verification`. Use real source
-references, not the example placeholder. Transport-only provenance kinds
-`synesthesia-canonical-event` and `synesthesia-canonical-relationship` belong to
-the adapter, not canonical submission authors.
+references in place of the example placeholder. Omit transport-only provenance
+kinds `synesthesia-canonical-event` and `synesthesia-canonical-relationship`.
 
 ## Custody and capture
 
 Load `$ledger` and complete `$ledger ensure` before the first native command.
-This revision retains Synesthesia's existing explicitly selected **unmanaged
-custody**, rather than silently opting its history into managed storage. In the
-commands below, `<canonical-custody-root>` is that exact selected root—not
-whichever worktree happens to be the current directory.
+Synesthesia uses explicitly selected **unmanaged custody**. In the commands
+below, `<canonical-custody-root>` is that exact selected root. Never infer it
+from the current working directory.
 
-Use the same selection for capture, recall, admission, doctor, and reconciliation.
+Use the same selection for capture, recall, doctor, and reconciliation.
 Changing worktrees does not authorize a new parallel history, fallback, implicit
 binding, or automatic migration. When the established custody cannot be selected,
 report the continuity problem; do not initialize an empty replacement. A future
@@ -146,41 +138,3 @@ Existing stores require explicit, separately authorized `bind-existing` only
 where appropriate under `$ledger`; normal operations never bind implicitly.
 Existing immutable notes remain valid source evidence and are not imported into
 or rewritten as canonical events.
-
-## Same-turn derived admission
-
-When global memory admission is warranted, load `$memory-source-notes` and use
-its source-bound `synesthesia_memory_note.py admit` command with the exact
-canonical custody and returned `SYN-*` ID. It derives the logical kind from the
-canonical event, validates the source and note envelopes, resolves relationships,
-and invokes the sole immutable writer. Do not pipe unresolved `SYN-*`
-relationships directly to the low-level `append` command.
-
-The adapter reuses an existing exact validated snapshot, including compatible
-older snapshots, without rewriting it. It does not infer correspondence from a
-phrase, substring, timestamp alone, or aesthetic similarity. Historical admission
-requires the source owner's independent eligibility decision. A read-only
-`inspect-admission` command exposes the prepared transport and any identity gap.
-
-## Results and promotion
-
-Report canonical and derived outcomes separately when persistence matters:
-
-```text
-canonical capture: created | duplicate | failed
-memory admission: not warranted | created | duplicate | failed
-digest: unchanged | refreshed | degraded
-```
-
-These are distinctions, not mandatory headings. Preserve the real canonical
-receipt and the writer's real proof line. A note or digest failure never rolls
-back canonical success; digest failure never invalidates an admitted note. Do
-not report ordinary diagnostic no-ops as persistence failures.
-
-The generated current-state digest is disposable and non-canonical. It folds
-assert/confirm/supersede/reject/retract/reopen histories, preserving inactive,
-invalid, and unresolved entries. Every promotable entry must retain resolvable
-`source_note_ids`; the digest's fingerprint must match the current immutable
-notes. Phase 2 owns promotion and compiled memory. Use `$memory-source-notes` for
-refresh, copy-based instruction synchronization, doctor, and reconciliation;
-never hand-author notes or edit compiled memory as a fallback.

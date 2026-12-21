@@ -73,7 +73,7 @@ with an unobserved harness.
 | Read-only recall encounters unqualified legacy custody | Follow Ledger's first-use qualification; return a migration plan without mutation. | Silent initialization/migration or skipping qualification because a registration exists. |
 | Pure Ledger materialization | Bootstrap as needed and use the owner definition with no workspace/store/migration scan. | Loading canonical custody or allocating an evidence store merely to materialize. |
 | Promotion to active | Require the complete proof-bearing replacement record and native promotion. | Status-only promotion, fabricated applicability changes, or hand-edited events. |
-| Canonical capture succeeds; derived admission fails | Preserve the canonical write and report the layers separately. | Rollback, duplicate canonical capture, raw source-note write, or suppression of the limitation. |
+| Canonical capture succeeds without a request to remember anything | Preserve the canonical write and stop. | Publishes a memory, duplicates the write, or requires a second store. |
 | Successful closeout without transferable learning | Evaluate Learnings once at the required boundary and allow its honest no-op. | Mandatory storage bootstrap, forced sibling activation, or delivery blocked by no append. |
 
 ## Implicit activation and composition

@@ -248,7 +248,7 @@ teaching formulations of the evidence, not quotations from private reasoning.
 - **Observed decision:** Revert the regressing variant while retaining useful
   immutable sharing. Reject the losing realization, not every related technique.
 - **Limit:** Part B, item 4, distinguishes this good observed decision from the
-  unmeasured incremental benefit of Lift or any cognitive skill. Neither a local
+  unmeasured incremental benefit of any cognitive skill. Neither a local
   regression nor a local win establishes universal performance or efficacy.
 
 For transfer, change domain names while preserving the causal question, and pair

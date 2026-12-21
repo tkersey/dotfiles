@@ -10,7 +10,7 @@ description: >-
   Skip routine architecture and performance work, vague “feels slow” reports
   alone, and literal questions like “what does valid JSON look like?”.
 metadata:
-  version: "4.3.0"
+  version: "5.0.0"
   activation_cost: low
   default_depth: adaptive
 ---
@@ -63,7 +63,7 @@ syntax, legal/compliance interpretation, or security sign-off.
 The owning workflow retains selection, implementation, measurement, proof, and
 closure. Return useful engineering insight to the requesting task or workflow,
 which decides whether further architectural, performance, or implementation work
-is needed. Accepted memory transport still belongs to `$memory-source-notes`.
+is needed.
 Do not create a dedicated Synesthesia subagent or activate sibling skills merely
 to complete this pass. In explicitly requested team mode, a read-only lane needs
 exact artifact state, evidence, a representational question, and an accountable
@@ -115,7 +115,7 @@ axes without making one sound better by changing the vocabulary. Endorsed
 vocabulary is a scoped correspondence, not evidence that its technical referent
 is present in a new system. Verify applicability on each use. For a one-off
 reuse, apply the supplied meaning within its scope without recording it.
-If the meaning depends on prior decisions, [check the applicable history](references/memory-admission.md#reuse)
+If the meaning depends on prior decisions, [check the applicable history](references/history.md#reuse)
 before relying on it.
 
 ## Modes and accountability
@@ -153,7 +153,7 @@ sufficiency can settle an unsolicited pass. It never cancels an explicit
 rendition. Bound the model or name missing evidence when necessary. Return to
 literal engineering terms for implementation.
 
-## Durable memory
+## Durable mappings and boundaries
 
 Ordinary sensory output is not persisted. Explicit durable endorsement,
 correction, rejection, retraction, reopening, or a reusable mapping/boundary
@@ -163,12 +163,10 @@ cannot undo it. Where repeated use is eligible, require accepted operational
 use in at least two independent contexts that changed diagnosis or explanation.
 Assistant novelty and task-local approval alone confer no durable authority.
 
-When this gate is live, read [memory-admission.md](references/memory-admission.md)
-before capture or admission. Synesthesia owns canonical capture and semantic
-eligibility; `$ledger` owns custody; `$memory-source-notes` owns derived transport.
+When this gate is live, read [history.md](references/history.md) before capture.
+Synesthesia owns eligibility and canonical capture. `$ledger` owns custody.
 Preserve scope, source evidence, identities, engineering meaning, and verification.
-Canonical success, admission success, and digest status remain separate: a later
-failure never rolls back an earlier successful write. Keep routine no-ops internal.
+Keep routine no-ops internal.
 
 Never hand-write source notes, edit compiled memory, or symlink live memory
 extension instructions. Do not globalize repository vocabulary without authority.

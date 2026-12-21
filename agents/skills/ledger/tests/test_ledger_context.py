@@ -17,6 +17,14 @@ ensure_module = context
 SKILLS = Path(__file__).resolve().parents[2]
 
 
+class GlobalInstructionsTests(unittest.TestCase):
+    def test_global_instructions_delegate_instead_of_naming_storage(self):
+        text = (SKILLS.parent / "AGENTS.md").read_text()
+        self.assertNotIn(".ledger", text)
+        self.assertNotIn("~/.codex/ledger", text)
+        self.assertIn("`$ledger`", text)
+
+
 class LedgerContextTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()

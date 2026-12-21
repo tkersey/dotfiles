@@ -37,9 +37,6 @@ artifacts rather than copying their contents into another record.
    readback. Use a focused `record` projection for an uncertain result, a changed
    consumer, or requested proof. Native failure remains a failure; do not
    change selectors or reinterpret invalid rows to make an append pass.
-7. Retain the canonical learning outcome in working evidence. Include
-   source-memory proof in the final reply only when it changed repo-visible
-   state, needs action, explains a blocker/error, or the user explicitly asks.
 
 Use the [disposition invariant](SKILL.md#disposition-invariant) as the internal proof line.
 
@@ -63,24 +60,53 @@ cache key and mutation/invalidation before wider reuse. Keep the supporting case
 when narrowing a rule after a counterexample.
 
 Capture a useful scoped observation without demanding an adversarial run for
-every row. Before wider technical guidance, apply
-[memory admission](memory-admission.md#technical-generalization). Action labels
-such as `codify_now` express intended use, not evidential confidence.
+every row.
+
+## Technical generalization
+
+Before generalizing a technical procedure, operating default, or failure shield,
+verify that evidence supports its intended scope. Neither `codify_now`, repeated
+success on one fixture, nor a request to remember establishes broader applicability.
+
+Identify the most plausible false application within the proposed scope. Use
+existing inspectable evidence or, when needed and authorized, a discriminating
+boundary check proportionate to breadth and consequence. Confirm the case
+exercises the rule, its oracle follows an independent requirement, and any
+failure concerns the rule rather than an invalid fixture, unrelated defect, or
+environment failure. A suspected counterexample is not an executed result;
+passing tests do not prove unrestricted generality.
+
+When refining a rule from a counterexample, preserve and recheck the original
+supporting case, replay the challenge, and check a distinct relevant boundary
+before claiming generalization. Reuse adequate tests or proofs; do not require
+fixed rounds, a challenger agent, or new experiments for every rule.
+If execution is unavailable/unauthorized, narrow to supported guidance or defer
+elevation rather than inventing validation. Preserve valid narrow observations and
+independent object-level delivery.
+
+For variable model/workflow outcomes, a failed run followed by a successful run
+does not establish causality. Use matched/repeated comparisons for consequential
+causal claims; otherwise retain uncertainty. For deterministic properties,
+prefer direct checks or proofs of the condition.
+
+User preferences and requirements derive authority from their source; do not
+subject them to technical falsification. A narrow observation can be useful
+without becoming universal. If validation narrows/replaces a canonical claim,
+use canonical supersession. Never edit a projection to change the rule.
+Stop when the evidence supports the proposed scope or you have narrowed or
+deferred the claim.
 
 ## Refinement instead of accumulation
 
 If evidence changes a claim or application boundary, append the corrected bounded
 learning with `supersedes_id` when replacing an earlier row; use `related_ids`
 for relevant non-replacements. Preserve supporting evidence and revision reasons.
-Leave unrelated rules alone. Admitted guidance changes follow
-[supersession or withdrawal](memory-admission.md#supersession-and-withdrawal);
-never edit old events or compiled memory.
+Leave unrelated rules alone. Never edit old events or compiled memory.
 
 A repair in the current artifact need not make the historical observation false.
 Retain evidence that still informs older versions, comparisons, or unexplored
-conditions. When only a reminder has become redundant, use the admission lifecycle
-without inventing a contradictory canonical claim. A compact locator to the owning
-construction may remain useful even when repeating the old warning is not.
+conditions. If a reminder has become redundant, avoid inventing a contradictory
+canonical claim. A compact locator to the owning construction may remain useful.
 
 No change is valid. Do not append a warning beside a rule needing correction,
 manufacture paraphrases to count reuses, or bypass idempotency to add another

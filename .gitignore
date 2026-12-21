@@ -21,7 +21,6 @@ agents/skills/synced/
 .ledger/actuating/**/scratch/
 .ledger/retrace/*
 .ledger/seq/*
-codex/memories/extensions/learnings/resources/latest_learnings_digest.md
-codex/memories/extensions/chronicle/resources/*
+/codex/memories/
 
 .retrace/*

@@ -111,8 +111,8 @@ provenance; the native selector supplies custody:
 --store-root <context.store_root> --store-id <context.store_id>
 ```
 
-Use that same selector for native writes, projections, doctor, exact recovery,
-and source-note admission. Native operations validate their own owner-defined
+Use that same selector for native writes, projections, doctor, and exact recovery.
+Native operations validate their own owner-defined
 custody; context success is not a semantic health or applicability claim.
 A failed projection's managed root admission exits 3, never a clear gate.
 

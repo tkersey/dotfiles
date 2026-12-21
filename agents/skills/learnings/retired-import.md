@@ -3,7 +3,7 @@
 This owner constructor recovers identifiable original records into canonical
 Learnings without recapturing them. Use the shared runtime baseline from
 `$ledger`, which owns custody selection and migration orchestration;
-this owner owns historical record semantics. No bulk memory admission occurs.
+this owner owns historical record semantics.
 
 ## Contract
 

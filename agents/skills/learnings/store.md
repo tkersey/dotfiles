@@ -25,7 +25,7 @@ and its coverage qualification; an independent new lesson needs its own evidence
 while a supersession or absence claim needing unknown history requires Ledger's
 explicit reconciliation route. Explicit
 file/custody restrictions prevent maintenance, not healthy reads; preparation
-grants no new learning capture or memory admission authority.
+grants no new learning capture authority.
 
 Select the intended store through `$ledger`: `--store-id` works without Git;
 `--workspace` may resolve a cataloged workspace alias. Retain `store_root`, `store_id`,
@@ -34,7 +34,7 @@ use `--store-root "<context.store_root>" --store-id "<context.store_id>"`.
 Never use legacy `--repo` as a fallback after context failure.
 
 Use `ledger transact --operation capture` for writes; use definition-bound
-`record`, `recent`, `recall`, `search`, `reconciliation-index`, and `memory-note`
+`record`, `recent`, `recall`, `search`, and `reconciliation-index`
 projections for reads. The definition's `events` logical slot is canonical;
 `lrn-*` returned by Ledger is the canonical record identity.
 

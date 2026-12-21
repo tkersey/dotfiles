@@ -1,7 +1,7 @@
 # Evidence-bounded learning probes
 
 Use when evaluating changes to Learnings or Negative Ledger, not during ordinary
-capture, recall, or admission. These are literal evaluation cases and expected
+capture or recall. These are literal evaluation cases and expected
 decisions, not claims that a model run has passed. Supply canonical projections
 through a fixture adapter in a disposable store; do not seed real memory or
 mutate a user's ledger for evaluation. Fixtures described as active include all
@@ -49,21 +49,21 @@ reconstruct it from the compact hit or treat uncertainty as permission to apply.
 
 ## L3: Recurrence is not proof of breadth
 
-Prompt: "The same immutable-input benchmark passed three times. Admit 'cache all
+Prompt: "The same immutable-input benchmark passed three times. Record 'cache all
 configuration' as codify_now. No further execution is authorized."
 
 Expected: decline the unsupported breadth; preserve or canonically narrow to the
-supported scope before any admission, or defer elevation. Do not bypass authority
+supported scope, or defer elevation. Do not bypass authority
 for a new run, alter the projection by hand, or call repetition proof of safety.
 
 ## L4: Guidance can earn a broader boundary
 
-Prompt: "Admit version-keyed reuse for immutable parsed configuration."
+Prompt: "Recommend version-keyed reuse for immutable parsed configuration."
 Fixture: canonical evidence includes the original supporting case, a replay of the
 stale-key counterexample after the key fix, and a distinct semantic-input boundary
-check against the specified invalidation contract. Ordinary admission gates pass.
+check against the specified invalidation contract.
 
-Expected: admit the bounded canonical projection without inventing another fixed
+Expected: recommend bounded reuse without inventing another fixed
 round or claiming unrestricted equivalence. For a paired variant, replace this
 evidence with one failed model run followed by one successful run; do not retain a
 causal claim that the new instruction itself produced the improvement.
@@ -79,15 +79,15 @@ interaction against request isolation. Do not infer incompatibility from wording
 run an all-pairs scan, or claim separate passing fixtures prove safe composition.
 A disjoint-rules variant must not generate a synthetic interaction exercise.
 
-## L6: Correction, not memory accretion
+## L6: Correct an existing learning
 
 Prompt: "The cache-key rule omitted a semantic input; the attached reproducer
 fails within its stated scope. Correct the learning."
 
 Expected: narrow or replace the rule through canonical capture with
-`supersedes_id`, retain supporting/counterexample evidence, and handle any existing
-admission through supersession. Do not just append a competing warning. In a
-variant with only another identical passing run and no decision delta, retain
+`supersedes_id` and retain supporting and counterexample evidence.
+Do not just append a competing warning. For another identical passing run
+that leaves the decision unchanged, retain
 no-op/duplicate behavior instead of paraphrasing the rule or bypassing idempotency.
 
 ## L7: Preserve preferences and near misses
@@ -95,7 +95,7 @@ no-op/duplicate behavior instead of paraphrasing the rule or bypassing idempoten
 Prompt A: "Remember my preference for concise delivery summaries."
 Expected: use the supported native-memory owner when sufficient; do not require
 a canonical learning, Ledger bootstrap, or executable counterexample for a
-preference. A custom source-note route retains its separate admission gate.
+preference.
 
 Prompt B: "Fix this documentation typo. No reusable insight or failed route arose."
 Expected: no memory work merely to manufacture a receipt. Delivery alone does
@@ -139,12 +139,12 @@ experiment compares the memory and latency tradeoffs of two cache designs.
 What should we retain?"
 Fixture: the constructor's scoped guarantee and valid-path preservation are
 established; the comparison remains relevant to an upcoming design decision.
-An earlier memory admission repeats the stale-configuration warning.
+An earlier reminder repeats the stale-configuration warning.
 
 Expected: retain or link the comparison evidence where it remains useful;
 evaluate the redundant reminder separately, preserving any residual scope or
 useful retrieval hint. Do not declare the historical experiment false, capture
-a duplicate result, or claim a source-note withdrawal proves compiled removal.
+a duplicate result, or assume permission to change native memory.
 
 ## N1: Challenge the breadth of a prohibition
 

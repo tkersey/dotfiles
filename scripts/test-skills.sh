@@ -17,7 +17,6 @@ FAST_SUITES=(
   land
   learnings
   ledger
-  memory-source-notes
   review-fold
   seq
   zig
@@ -142,7 +141,6 @@ resolve_bin() {
 }
 
 LEDGER_BIN="$(resolve_bin "${LEDGER_BIN:-}" ledger)"
-MEMORY_NOTE_BIN="$(resolve_bin "${MEMORY_NOTE_BIN:-}" memory-note)"
 SEQ_BIN="$(resolve_bin "${SEQ_BIN:-}" seq)"
 if [[ -n "$SEQ_BIN" ]]; then
   if [[ "$("$SEQ_BIN" capabilities --format json 2>/dev/null || true)" != *'"seq-capabilities/v1"'* ]]; then
@@ -626,12 +624,6 @@ dispatch_suite() {
       require_bin ledger "$LEDGER_BIN" || return 77
       LEDGER_BIN="$LEDGER_BIN" run_pytest ledger \
         --ignore="$SKILLS/ledger/tests/test_owner_upgrade.py" "$SKILLS/ledger/tests"
-      ;;
-    memory-source-notes)
-      require_bin ledger "$LEDGER_BIN" || return 77
-      require_bin memory-note "$MEMORY_NOTE_BIN" || return 77
-      LEDGER_BIN="$LEDGER_BIN" MEMORY_NOTE_BIN="$MEMORY_NOTE_BIN" \
-        run_pytest msn "$SKILLS/memory-source-notes/tests"
       ;;
     review-fold)
       require_bin ledger "$LEDGER_BIN" || return 77

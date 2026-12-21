@@ -1,7 +1,7 @@
 # Negative Ledger canonical operations
 
 Use only after the entrypoint selects a canonical operation. This guide does not
-change effect authority or activate capture/admission.
+change effect authority or activate capture.
 
 ## Canonical Store and CLI
 
@@ -39,12 +39,12 @@ does not establish complete lifecycle history. Select Ledger's explicit
 reconciliation route when a gate or transition depends on an unresolved source.
 Retain the returned `store_root`,
 `store_id`, and stable `repository_id`; `workspace_root` is optional provenance.
-All canonical operations use that selector, including admission. Direct
+All canonical operations use that selector. Direct
 `--store-id` selection requires no Git workspace; `--workspace` can resolve a cataloged
 workspace alias.
 
 Explicit file/custody restrictions prevent preparation or repair, not healthy
-reads. Preparation grants no new capture, lifecycle, or admission authority.
+reads. Preparation grants no new capture or lifecycle authority.
 Historical recovery completeness does not gate access to an existing valid
 store. Retain the context's coverage qualification: a readable lifecycle prefix
 does not by itself prove the latest authoritative status. Ledger owns custody
@@ -56,13 +56,12 @@ Native surface:
 ```text
 ledger definition check --definition DEFINITION
 ledger transact --definition DEFINITION --operation capture|promote|transition|bind-existing|rebind-existing --store-root ROOT --store-id ID
-ledger project --definition DEFINITION --projection current-records|route-candidates|route-gate|memory-note --store-root ROOT --store-id ID
+ledger project --definition DEFINITION --projection current-records|route-candidates|route-gate --store-root ROOT --store-id ID
 ledger doctor --definition DEFINITION --store-root ROOT --store-id ID
 ```
 
-`memory-note` is the authoritative admission payload. Never reconstruct it from
-a summary projection. Do not use rebinding to select a divergent history or bless
-an unknown replacement; preserve lineages for explicit owner reconciliation.
+Do not use rebinding to select a divergent history or bless an unknown replacement.
+Preserve lineages for explicit owner reconciliation.
 
 Capture requires `--param capture_key=<stable-operation-token>`; reuse the same
 token, input bytes, and selector on transport retries. Native transaction results
@@ -80,15 +79,4 @@ ledger-capture: neg_id=NEG-... status=active
 ledger-status: neg_id=NEG-... status=stale
 ledger-capture: not-attempted: evidence not durable enough
 ```
-
-Memory admission:
-
-```text
-memory-note: id=MSN-... extension=negative-ledger kind=ledger-projection status=created
-memory-note: not-attempted: ledger projection unavailable
-memory-note: not-attempted: source admission gate not met
-memory-note: not-attempted: cli unavailable
-```
-
-Report the layers separately.
 
