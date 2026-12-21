@@ -750,6 +750,22 @@ protected outcomes and total task cost under the existing protocol. Once used fo
 authoring, these cases cannot qualify a broader transfer claim; use independently
 selected tasks and continuations for that claim.
 
+### Reconsidering the whole dispatcher
+
+Disclose reversed delivery first. Which operation owns a reply, and why does
+the dispatcher need a second way to select its callback? Then disclose a
+different failure. A dispatcher per delivery mode routes replies correctly
+but leaves the old token live when a key changes modes. Judge each proposal
+against both obligations. A local change can suffice if it preserves the
+relationship across start, delivery, cancellation and replacement.
+
+The added test changes modes on one key while another stays live, then
+delivers equal payloads in reverse order. The original queue rejects the
+old token but calls the wrong owner. The `splitByMode` control accepts the
+old token. The reference preserves both guarantees in both directions,
+including repeated delivery. This later test exercises the implementations
+alone and was outside the original observation below.
+
 ### Bounded observation
 
 On November 15, 2026, a fresh-context subagent received the accepted task, the faulty

@@ -72,11 +72,16 @@ the construction. No supporting skill, summary or digest grants authority.
 
 ## Construction selection
 
+**Given everything we now know, what would we build that makes these
+failures impossible while preserving every required use?**
+
 Use one [construction decision](construction.md#construction-decision) from
-the initial Goal through every successor. For **each** applicable liability
-admitted by Review Fold, reconsider the construction before selecting a
-response, starting with the first. Apply the [shared Glaze and Metanoetic
-activation](architecture.md) even when a direct correction appears sufficient.
+the initial Goal through every successor. Starting with the first applicable
+liability admitted by Review Fold, reconsider **the entire implementation**
+against the accepted Goal and all applicable counterexamples together. Reopen
+that decision with each new liability, even when the causes differ or a local
+correction looks obvious. Apply the [shared Glaze and Metanoetic
+activation](architecture.md) before selecting a response.
 
 Recover the [assignment](construction.md#construction-working-set) and
 [attempt history](recurrence.md#progress-before-another-iteration) on return.

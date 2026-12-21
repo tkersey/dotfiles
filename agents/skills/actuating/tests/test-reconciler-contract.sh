@@ -28,7 +28,7 @@ const names = ['standard','soundness-skeptic','footgun-finder','invariant-ace','
 assert.equal(c.schema, 'actuating-review-contract/v27');
 assert.equal(c.contract_id, 'actuating-review-contract-v48');
 assert.equal(d.contract_version, 'SKDC-v1');
-assert.equal(d.skill.source_fingerprint, 'actuating-construction-core-v70');
+assert.equal(d.skill.source_fingerprint, 'actuating-construction-core-v71');
 const closeout = c.closeout_review;
 assert.equal(closeout.default_policy, 'standard');
 assert.equal(closeout.consilium.explicit_selection, 'review-closeout with consilium');

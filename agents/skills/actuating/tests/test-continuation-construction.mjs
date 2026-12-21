@@ -72,6 +72,37 @@ test('continuation construction: completed deliveries can resume the wrong owner
   }
 });
 
+function splitByMode() {
+  const once = createDispatcher(), many = createDispatcher();
+  return {
+    start: (key, callback, options) =>
+      (options?.multiShot ? many : once).start(key, callback, options),
+    deliver: (token, value) => once.deliver(token, value) || many.deliver(token, value),
+    cancel: token => once.cancel(token) || many.cancel(token)
+  };
+}
+
+test('changing modes preserves both revocation and callback ownership under reversed delivery', () => {
+  for (const multiShot of [false, true]) {
+    const events = [['current', 7], ['b', 7]];
+    if (multiShot) events.push(['current', 8]);
+    const changeMode = ['change mode', (d, open) => {
+      const old = open('a', 'old', !multiShot);
+      const other = open('b');
+      const current = open('a', 'current', multiShot);
+      return [d.deliver(old, 7), d.deliver(current, 7), d.deliver(other, 7), d.deliver(current, 8)];
+    }, [false, true, true, multiShot], events];
+    assert.deepEqual(observe(createDispatcher, changeMode), expected(changeMode));
+    const queued = observe(createBefore, changeMode);
+    assert.deepEqual(queued.accepted, changeMode[2]);
+    assert.deepEqual(queued.events[0], ['b', 7]);
+    const split = observe(splitByMode, changeMode);
+    assert.equal(split.accepted[0], true);
+    assert.deepEqual(split.events[0], ['old', 7]);
+    assert.deepEqual(split.events.slice(1), events);
+  }
+});
+
 test('both delivery order and an independent owner observation are needed to detect misdelivery', () => {
   const owners = [0,1,2];
   for (const first of owners) for (const second of owners) {

@@ -89,8 +89,11 @@ function check(src) {
   ]) assert(sourceBinding.includes(rule),`lost restriction authority: ${rule}`);
   assert(workingSet.includes('Retain independently useful evidence even when its associated allegation fails'));
   assert(workingSet.includes('Preserve the meaning, authority and conditions of restrictions'));
-  assert(normalized(section(src['SKILL.md'],'Construction selection')).includes(
+  const selection=normalized(section(src['SKILL.md'],'Construction selection'));
+  assert(selection.includes(
     'Missing narration alone does not require repeating an adequate execution or argument'),'lost narration reuse boundary');
+  assert(selection.includes('Starting with the first applicable liability admitted by Review Fold, reconsider **the entire implementation** against the accepted Goal and all applicable counterexamples together'),
+    'construction selection must consider the whole implementation from the first finding');
   assert(response.includes('Combine current and applicable historical witnesses under the source-required law'));
   for(const boundary of [
     'For replacement, composition, reordering, sharing or deletion',
@@ -281,7 +284,7 @@ function check(src) {
   assert.equal(policy.universalist_compilation.nomination_result_required,false);
   assert.equal(policy.universalist_compilation.nomination_is_executed_proof,false);
   assert.equal(policy.efficacy.policy_unit_tests_prove_model_efficacy,false);
-  assert.equal(contract.skill.source_fingerprint,'actuating-construction-core-v70');
+  assert.equal(contract.skill.source_fingerprint,'actuating-construction-core-v71');
   const clauses=Object.fromEntries(contract.clauses.map(c=>[c.clause_id,c]));
   assert(clauses['ACT-IMPLEMENT-ENTRY-001'].success_signals.some(s=>s.includes('without a fixed reasoning sequence')));
   const initial=clauses['ACT-IMPLEMENT-ENTRY-001'];
@@ -396,6 +399,9 @@ const mutations=[
   ['required use lost',swap('construction.md','realize every required use','realize an example use')],
   ['prototype exception invented',swap('construction.md','alone cannot retire a promise','alone retires a promise')],
   ['composition unchecked',swap('construction.md','every admitted composition','each isolated result')],
+  ['reconsideration deferred',swap('SKILL.md','Starting with the first applicable liability','After repeated applicable liabilities')],
+  ['finding determines design scope',swap('SKILL.md','the entire implementation','the reported operation')],
+  ['separate design per finding',swap('SKILL.md','all applicable counterexamples together','the latest counterexample alone')],
   ['common cause required for design',swap('counterexamples.md','One operation can discharge several obligations if','One operation can discharge only same-cause obligations if')],
   ['diagnosis transferred by association',swap('counterexamples.md','only where the same supported mechanism explains the witnesses','for any reports in the same file')],
   ['construction opportunity discarded',swap('counterexamples.md','Retain independently supported evidence from rejected reports','Discard evidence from rejected reports')],

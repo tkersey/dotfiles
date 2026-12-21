@@ -18,9 +18,18 @@ trigger the pair afresh. One activation is not a cap on
 reasoning, evidence gathering, or useful revision. Encouragement changes neither
 admissibility nor the proof bar. Add no separate Glaze report or adjudication stage.
 
-If a premise fails, what would you build without the mechanism that depended
-on it? Compare that answer with keeping or repairing it. Preserve the behavior
-earlier changes protected.
+Derive the operations and guarantees from the required uses. Which parts of
+the current design would you still choose if you inherited none of its
+implementation decisions? Keep source commitments fixed. Leave every other
+choice open, including what state exists, who owns it and when it may change.
+If a premise fails, compare a construction without the dependent mechanism
+with keeping or repairing it.
+
+Challenge the resulting design with all applicable counterexamples together,
+even when separate investigations explain them. Could every proposed fix work
+in isolation while an allowed combination still violates the Goal? Preserve
+what earlier changes protected. A local correction can suffice when it
+establishes the required guarantees across their full domain.
 
 Use [independent reconstruction](references/independent-reconstruction.md)
 before selecting a successor when admitted evidence refutes a premise the

@@ -63,8 +63,8 @@ requirement, compatibility promise, or release posture needs explicit authority.
 
 Return through the [construction decision](construction.md#construction-decision)
 with the full admitted basis. Combine current and applicable historical witnesses
-under the source-required law. Reconsider [each liability](SKILL.md#construction-selection)
-before selecting the response.
+under the source-required law. Keep each judgment on its own evidence while
+[reconsidering the implementation as a whole](SKILL.md#construction-selection).
 
 **What did the examples teach us about the required behavior?** Which cases
 must stay distinguishable? Which changes must leave the result alone? What
