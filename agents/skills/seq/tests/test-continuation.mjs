@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -159,7 +159,7 @@ function codexTurn(index, timestamps, { user, answer = null, compacted = false, 
   return records;
 }
 
-function claudeChain(sessionId, timestamps) {
+function claudeChain(sessionId, timestamps, turnOrigin = 'human') {
   const shared = { isSidechain: false, sessionId, cwd: workspace, gitBranch: 'main', userType: 'external', version: '2.1.325' };
   const records = [];
   let leaf = null;
@@ -173,14 +173,15 @@ function claudeChain(sessionId, timestamps) {
   return {
     records,
     prompt(uuid, text, parentUuid) {
-      append('user', uuid, { message: { role: 'user', content: text }, turnOrigin: 'human' }, parentUuid);
+      append('user', uuid, { message: { role: 'user', content: text }, turnOrigin }, parentUuid);
     },
     answer(uuid, text) {
       append('assistant', uuid, { message: assistantMessage(`msg-${uuid}`, 'end_turn', [{ type: 'text', text }]) });
     },
-    toolCall(callId, name, input, result) {
+    toolCall(callId, name, input, result, isError = false) {
       append('assistant', `call-${callId}`, { message: assistantMessage(`msg-${callId}`, 'tool_use', [{ type: 'tool_use', id: callId, name, input }]) });
-      append('user', `result-${callId}`, { message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: callId, content: result }] } });
+      const toolResult = { type: 'tool_result', tool_use_id: callId, content: result, ...(isError && { is_error: true }) };
+      append('user', `result-${callId}`, { message: { role: 'user', content: [toolResult] } });
     },
   };
 }
@@ -203,6 +204,7 @@ const codexForkId = 'catalog-codex-fork';
 const claudeFractionalId = 'c0000001-0000-4000-8000-000000000000';
 const claudeFloodId = 'c0000002-0000-4000-8000-000000000000';
 const claudeBranchId = 'c0000003-0000-4000-8000-000000000000';
+const claudeSdkId = 'c0000004-0000-4000-8000-000000000000';
 const antigravityRootId = '7a000000-0000-4000-8000-000000000001';
 const antigravityWorkerId = '7a000000-0000-4000-8000-000000000002';
 const piId = 'a0000001-0000-4000-8000-000000000000';
@@ -235,13 +237,14 @@ function writePiSession() {
   append('u2', { role: 'user', content: abandonedPrompt });
   append('a2', answer('Abandoned.'));
   append('u3', { role: 'user', content: 'Edit on the active branch.' }, 'a1');
-  for (const [name, args] of [
-    ['bash', { command: 'echo π' }],
-    ['edit', { path: 'plan.md', oldText: 'before', newText: 'after' }],
+  for (const [label, name, args, failure] of [
+    ['bash', 'bash', { command: 'echo π' }],
+    ['edit', 'edit', { path: 'plan.md', oldText: 'before', newText: 'after' }],
+    ['failed', 'bash', { command: 'exit 3' }, '(no output)\n\nCommand exited with code 3'],
   ]) {
-    const id = `pi-${name}`;
-    append(`call-${name}`, { role: 'assistant', model: 'pi-model', stopReason: 'toolUse', content: [{ type: 'toolCall', id, name, arguments: args }] });
-    append(`result-${name}`, { role: 'toolResult', toolCallId: id, toolName: name, content: [{ type: 'text', text: 'ok' }], isError: false });
+    const id = `pi-${label}`;
+    append(`call-${label}`, { role: 'assistant', model: 'pi-model', stopReason: 'toolUse', content: [{ type: 'toolCall', id, name, arguments: args }] });
+    append(`result-${label}`, { role: 'toolResult', toolCallId: id, toolName: name, content: [{ type: 'text', text: failure ?? 'ok' }], isError: failure !== undefined });
   }
   append('a3', answer('Edited.'));
   return writeJsonl(join(piAgent, 'sessions', `${piId}.jsonl`), records);
@@ -321,6 +324,7 @@ function writeFloodSession() {
   flood.toolCall('toolu_edit_first', 'Edit', { file_path: `${workspace}/src/first.js`, old_string: 'a', new_string: 'b' }, 'The file was updated.');
   flood.toolCall('toolu_edit_second', 'Edit', { file_path: `${workspace}/src/second.js`, old_string: 'c', new_string: 'd' }, 'The file was updated.');
   flood.toolCall('toolu_status', 'Bash', { command: 'git status --short', description: 'Show working tree status' }, ' M src/first.js\n M src/second.js');
+  flood.toolCall('toolu_failed', 'Bash', { command: 'npm test', description: 'Run the test suite' }, 'Exit code 1\n1 test failed', true);
   for (const [index, callId] of readCallIds.entries()) {
     flood.toolCall(callId, 'Read', { file_path: `${workspace}/docs/page-${index}.md` }, `page ${index}`);
   }
@@ -341,6 +345,15 @@ function writeBranchSession() {
   branch.prompt('u-final', 'Finish the active branch.');
   branch.answer('a-final', 'Active branch finished.');
   return claudeSession(join(detached, 'claude-branch'), claudeBranchId, branch);
+}
+
+function writeSdkSession() {
+  const sdk = claudeChain(claudeSdkId, secondsFrom('2026-11-06T10:00:00Z'), 'sdk');
+  for (let turn = 1; turn <= 7; turn += 1) {
+    sdk.prompt(`u-sdk-${turn}`, `SDK request ${turn}.`);
+    sdk.answer(`a-sdk-${turn}`, `SDK answer ${turn}.`);
+  }
+  return claudeSession(join(detached, 'claude-sdk'), claudeSdkId, sdk);
 }
 
 function checkDefinitions() {
@@ -396,10 +409,12 @@ function checkCatalog({ piPath }) {
 
 function checkSummary({ forkPath, rootPath, piPath }, branchPath, floodPath) {
   const sessionSummary = (path, sessionId) => {
-    const matches = briefRows('summary', path).filter(row => row.session_id === sessionId);
-    assert.equal(matches.length, 1, `${sessionId}: one summary row`);
-    for (const field of summaryFields) assert.ok(Object.hasOwn(matches[0], field), `${sessionId}: ${field}`);
-    return matches[0];
+    const rows = briefRows('summary', path);
+    assert.equal(rows.length, 1, `${sessionId}: one summary row`);
+    assert.equal(rows[0].session_id, sessionId);
+    assert.equal(realpathSync(rows[0].path), realpathSync(path), `${sessionId}: summary path`);
+    for (const field of summaryFields) assert.ok(Object.hasOwn(rows[0], field), `${sessionId}: ${field}`);
+    return rows[0];
   };
 
   const root = sessionSummary(rootPath, antigravityRootId);
@@ -482,14 +497,28 @@ function checkWorkerTurns(workerPath) {
   }
 }
 
+function checkSdkTurns(sdkPath) {
+  const rows = briefRows('turns', sdkPath);
+  assert.deepEqual(rows.map(row => row.turn_index), [1, 2, 3, 4, 5, 6, 7], 'SDK turns are not cut to recent_nonhuman_turns');
+  for (const row of rows) {
+    assert.deepEqual([row.origin, row.is_human_turn, row.is_human_turn || row.is_boundary_turn], ['sdk', true, true]);
+  }
+  assert.deepEqual([rows[0].is_boundary_turn, rows[0].user_text], [false, 'SDK request 1.'], 'the ordinary founding SDK turn survives');
+  assert.equal(rows.at(-1).user_text, 'SDK request 7.');
+  const bounded = briefRows('turns', sdkPath, { founding_turns: 1, recent_turns: 1, recent_nonhuman_turns: 1 });
+  assert.deepEqual(bounded.map(row => row.turn_index), [1, 7], 'SDK turns count against the arc bounds');
+}
+
 function checkPi(piPath) {
   const turns = briefRows('turns', piPath);
   assert.deepEqual(turns.map(row => row.is_active_branch), [true, false, true]);
   assert.equal(turns[1].user_text, abandonedPrompt);
   assert.equal(turns[1].is_boundary_turn, true);
   const activity = briefRows('activity', piPath);
-  assert.deepEqual(activity.map(row => [row.tool_name, row.is_command, row.is_mutation]), [['bash', true, false], ['edit', false, true]]);
-  const [bash, edit] = activity;
+  assert.deepEqual(activity.map(row => [row.tool_name, row.is_command, row.is_mutation, row.is_failure]),
+    [['bash', true, false, false], ['edit', false, true, false], ['bash', true, false, true]]);
+  const [bash, edit, failed] = activity;
+  assert.equal(failed.request_excerpt, 'exit 3');
   assert.equal(edit.file_op, 'edit');
   assert.equal(edit.request_excerpt, null);
   assert.equal(bash.request_excerpt, 'echo π');
@@ -510,9 +539,10 @@ function checkActivity(floodPath, rootPath) {
   assert.ok(JSON.stringify(edits[1].touched_paths_json).includes('src/second.js'));
   assert.deepEqual(flood.filter(row => row.file_op === 'read').map(row => row.call_id), readCallIds.slice(-30));
   assert.ok(flood.some(row => row.call_id === 'toolu_status' && row.tool_name === 'Bash'), 'the command before the flood survives');
+  assert.ok(flood.some(row => row.call_id === 'toolu_failed' && row.is_failure === true), 'the failed call before the flood survives');
   for (const row of flood) {
     assert.deepEqual([row.is_mutation, row.is_failure, row.is_command, row.is_read],
-      [row.file_op === 'edit', false, row.tool_name === 'Bash', row.file_op === 'read']);
+      [row.file_op === 'edit', row.call_id === 'toolu_failed', row.tool_name === 'Bash', row.file_op === 'read']);
     for (const field of ['output_text', 'command_text', 'input_text', 'arguments_json', 'request_source', 'failure_output_source']) {
       assert.ok(!Object.hasOwn(row, field));
     }
@@ -521,6 +551,7 @@ function checkActivity(floodPath, rootPath) {
   const narrowed = briefRows('activity', floodPath, { max_reads: 5 });
   assert.deepEqual(narrowed.filter(row => row.file_op === 'read').map(row => row.call_id), readCallIds.slice(-5));
   assert.equal(narrowed.filter(row => row.file_op === 'edit').length, 2);
+  assert.ok(narrowed.some(row => row.call_id === 'toolu_failed' && row.is_failure === true));
 
   const activity = briefRows('activity', rootPath);
   const spawn = activity.find(row => row.tool_name === 'invoke_subagent');
@@ -625,12 +656,14 @@ try {
   const arcPath = writeArcSession();
   const floodPath = writeFloodSession();
   const branchPath = writeBranchSession();
+  const sdkPath = writeSdkSession();
 
   checkDefinitions();
   checkCatalog(catalogPaths);
   checkSummary(catalogPaths, branchPath, floodPath);
   checkTurnArc(arcPath);
   checkWorkerTurns(catalogPaths.workerPath);
+  checkSdkTurns(sdkPath);
   checkPi(catalogPaths.piPath);
   checkActivity(floodPath, catalogPaths.rootPath);
   checkWrappers();

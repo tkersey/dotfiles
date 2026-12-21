@@ -121,7 +121,7 @@ request read escalation or report the obstruction—never report `0` activity.
 ### Pi and OpenCode
 
 Select upstream Pi with `--path <pi-session.jsonl>`, `--root <pi-sessions>`, or
-the default Pi corpus with `--source pi` (Seq 1.10.0+). Its usual root is
+the default Pi corpus with `--source pi`. Its usual root is
 `PI_CODING_AGENT_SESSION_DIR`, otherwise
 `${PI_CODING_AGENT_DIR:-$HOME/.pi/agent}/sessions`.
 `seq tail --current --once` uses the host's `PI_SESSION_FILE` or resolves
@@ -175,11 +175,12 @@ seq capabilities --format json
 ```
 
 Cross-harness continuation requires Seq 1.10.0+ for `session-catalog.json`,
-`session-brief.json`, `--source all`, `--roots-only`, `--exclude-current`, and
-`find-session --repo`. Require `derive` v4 or newer, `text-len` and
-`text-suffix` in the advertised `expression_operators`, and a passing
-`seq definition check` for each definition used. Seq 1.9.x already supports
-single-source `seq index` and `--source pi`. Upgrade or report missing capabilities.
+`session-brief.json`, `--source all` (including `seq index --source all`),
+`--roots-only`, `--exclude-current`, and `find-session --repo`. Require `derive`
+v4 or newer, `text-len` and `text-suffix` in the advertised
+`expression_operators`, and a passing `seq definition check` for each definition
+used. Seq 1.9.x already supports single-source `seq index` and `--source pi`.
+Upgrade or report missing capabilities.
 
 Check once per unchanged executable and execution environment; reuse the result
 across observations. Recheck the selected definition when its closure or required
@@ -284,9 +285,9 @@ reported evidence, not independent proof of execution; quoted examples and
 stdout from reading an earlier result do not establish another execution.
 
 `session-brief.json` bounds one session through four independent projections.
-`turns` groups human turns (`origin` null, `user`, or `human`) and boundary
-turns (compaction, error, abort, worker spawn, status other than `complete`,
-or `is_active_branch: false`) into one arc. It keeps the earliest
+`turns` groups human or SDK turns (`origin` null, `user`, `human`, or `sdk`) and
+boundary turns (compaction, error, abort, worker spawn, status other than
+`complete`, or `is_active_branch: false`) into one arc. It keeps the earliest
 `founding_turns` (20) and latest `recent_turns` (180) of that arc, plus the latest
 `recent_nonhuman_turns` (5) ordinary non-human turns, in `turn_index` order
 (`turn_index` starts at 1). An arc of at most 200 turns is returned whole. A
@@ -300,8 +301,9 @@ a disjoint tail in `*_tail`, and `*_truncated: true`. `turn-detail` returns the
 untruncated text of the latest `detail_limit` (10) turns whose `turn_index` lies
 in the inclusive `from_turn` (1)..`to_turn` (1000000) range.
 
-`activity` unions four separately bounded partitions, so reads never evict
-mutations or failures: file mutations (`file_op` `edit`, `write`, or `delete`;
+`activity` unions four separately bounded partitions, with independent
+partition budgets so reads never consume mutation or failure slots: file
+mutations (`file_op` `edit`, `write`, or `delete`;
 `max_mutations` 100), failed or non-completed calls (nonzero `exit_code`,
 `lifecycle_status` other than `completed`, or `has_failed_output_part: true`;
 `max_failures` 50), commands and subagents (`max_commands` 40), and reads
@@ -352,8 +354,11 @@ Antigravity, or Pi) without a manual handoff:
    Omit `--roots-only` unless you intend to drop both workers and user forks.
    A fork's `forked_from_id` sets `parent_session_id`. To skip workers, keep
    `is_external_worker: false` and `control_parent_session_id: null` even when
-   `forked_from_session_id != null`. `--repo` includes sibling worktrees and
-   same-`origin` checkouts. `seq sessions` warms the index incrementally.
+   `forked_from_session_id != null`. `session-catalog.json` applies `limit`
+   (default 25) before caller-side worker filtering, so when workers fill a
+   full page, raise `limit` or run native `seq sessions`. `--repo` includes
+   sibling worktrees and same-`origin` checkouts. `seq sessions` warms the
+   index incrementally.
 2. **Read a bounded continuation brief before raw transcripts.** Pick the
    target session's `path` (matching on `first_user_prompt`, `last_user_prompt`,
    `thread_name`, `git_branch`, `end_time`, and `cwd`) and run
@@ -375,10 +380,15 @@ Antigravity, or Pi) without a manual handoff:
 
    Always compare `corpus.digest` across **all** separate `session-brief.json`
    observations of the same file, including drill-downs. Even an inactive
-   session can resume between reads. Reconcile differences before combining
-   evidence. Treat `activity` as a lower bound. Shell edits (`sed -i`, `rm`,
-   redirects) appear as commands. Live `git status` and `git diff` take priority.
-   Read relevant Antigravity `brain/<uuid>/*.md` artifacts listed in
+   session can resume between reads. For Antigravity, `corpus.digest` also binds
+   `artifact_paths_json`, conversation directory mtimes, and shared summary
+   DB/WAL mtimes, so non-transcript metadata changes can also advance it.
+   Reconcile differences before combining evidence. Treat `activity` as a lower
+   bound: shell edits (`sed -i`, `rm`, redirects) appear as commands, and
+   completed non-failing calls outside the four partitions (such as MCP tools or
+   web fetches) are omitted and require `tool-search.json` or
+   `seq tool-lifecycle`. Live `git status` and `git diff` take priority. Read
+   relevant Antigravity `brain/<uuid>/*.md` artifacts listed in
    `artifact_paths_json` directly.
 3. **Drill down wherever the brief leaves a question.** The brief orders what
    you read first; it does not limit what you may read.

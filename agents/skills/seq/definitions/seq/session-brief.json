@@ -160,7 +160,10 @@
             {"op": "is-null", "args": [{"field": "origin"}]},
             {"op": "or", "args": [
               {"op": "eq", "args": [{"field": "origin"}, "user"]},
-              {"op": "eq", "args": [{"field": "origin"}, "human"]}
+              {"op": "or", "args": [
+                {"op": "eq", "args": [{"field": "origin"}, "human"]},
+                {"op": "eq", "args": [{"field": "origin"}, "sdk"]}
+              ]}
             ]}
           ]}
         },
