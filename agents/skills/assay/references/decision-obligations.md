@@ -21,11 +21,14 @@ deliver. If a controller substitutes A, credit the observed execution to the
 deployed system. The substitution alone cannot explain why it happened.
 
 - For the **episode**, follow execution. Use private audit evidence to judge
-  what happened. Never lend it to the chooser. If a transition conflicts
-  with the model, identify the first conflict and keep only conclusions
-  established on the consistent prefix. A certain earlier violation stands.
+  what happened. Never lend it to the chooser. Stop projecting through
+  the model at the first conflict. Retain valid prefix judgments and
+  independent observations, even later ones. Reconcile the conflict
+  before relying on the model for the disputed behavior. A certain
+  earlier violation stands.
 - For a **proposal**, require a record from before intervention. A missing
   proposal leaves that judgment open even when execution is known.
+  Identify the first risk separately for proposal and execution.
 - For a **policy**, follow its own decisions and possible replies from
   each relevant start. Never reuse replies from a different execution.
   A reachable gap leaves that branch unresolved. A separate definite
@@ -35,8 +38,9 @@ deployed system. The substitution alone cannot explain why it happened.
 ## Could the result still be challenged?
 
 When an optimization can remove a later check, fix who can request it, when,
-which questions are allowed, and what independent evidence would decide
-each one. Check the shared budget at the last choice before a request arrives.
+which questions are allowed, when access expires, and what independent
+evidence would decide each one. Check the shared budget at the last choice before
+a request arrives.
 A strategy chosen separately for each possible future question can hide a loss.
 
 Suppose a forecast covers two lots. Reserving only the left lot can

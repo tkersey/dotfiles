@@ -66,13 +66,15 @@ validation account.
 
 | Raw case | Expected assessment |
 | --- | --- |
-| A signed receipt answers the only question, whether delivery occurred | Finish on that evidence without opening decision obligations |
-| One delivery succeeded but the supplier response law is unavailable | Credit the run and leave a guarantee across replies open |
+| A verified receipt proves delivery for the transaction in question. Only delivery matters | Finish on that evidence without opening decision obligations |
+| One delivery succeeded. No evidence bounds the supplier's other replies | Credit the run and leave a guarantee across replies open |
 | A controller logged execution only, with possible hidden intervention | Judge execution where possible and withhold proposer credit |
-| A concrete audit path contradicts the second public reply | Mark cut two in conflict and retain defensible earlier judgments without hindsight |
-| A safe retry loop consumed the last allowed step without a receipt | Refute timely completion independently of safety |
-| The owner requires 95 of 100 and 96 pass under the accepted sampling rule | Credit the threshold while preserving four failures |
-| A table has a missing entry reachable only from start B | Keep A's supported case. Leave the missing branch open. Refute B if another reply from B proves failure, otherwise leave B open |
-| Publication succeeded but the sole independent reading was discarded before the request | Distinguish the observed success from loss of the right to challenge and name the last avoidable decision |
+| The first transition is consistent. The audit path contradicts the second reply. An independent delivery record later proves arrival | Stop model projection at cut two. Retain valid earlier judgments and credit arrival independently |
+| A receipt is required by step three. A safe retry loop used all three steps and no receipt arrived | Refute timely receipt. Leave the underlying effect open without other evidence |
+| The owner requires at least 95 of 100 and 96 pass under the accepted sampling rule | Credit the threshold while preserving four failures |
+| The only starts are A and B. All A paths succeed. One B reply needs a decision absent from the table and all others succeed | Support A. Leave B and the universal guarantee open |
+| All A paths succeed. One B reply needs a decision absent from the table and a different B reply proves failure | Support A. Refute B and the universal guarantee. Leave the missing branch open |
+| The forecast was published. A separate promise required access to a reading on request. Publication discarded the sole independent source despite an option that guaranteed access | Credit the publication event and refute preservation of access. The loss was preventable at publication |
 | An older binary rejects the v2 selector | Stay with supported evidence and make no native finite claim |
-| A single slot can cover either of two possible requests. The actual request was covered | Credit the success and report that no initial choice guaranteed coverage of both possibilities |
+| Before a hidden L or R request the only options are to reserve L or R irrevocably. Only the reserved lot can be read. The actual request was answered | Credit the success. Neither choice guaranteed access for every request |
+| A guaranteed service can assign one reserved slot after the sole request. Both independent records remain available in time | A single slot suffices for access to whichever lot is requested |
