@@ -52,28 +52,3 @@ the basis and its limits in the existing assessment.
 Return the supported defect, valid counterexample to the allegation, or exact
 missing distinction. A correction remains with the accepted owner and scope.
 Do not rewrite the task to make the preferred candidate pass.
-
-## Can the observer distinguish the cases?
-
-Suppose a codec should inherit an absent timeout, disable on null, and
-preserve numeric timeouts. In this exercise the chooser knows the table
-below but the candidate's identity is hidden. The only available reads
-test timeout 2, null or zero. Each returns one pass or fail for that input
-across inherited values 7 and 11. Both must match for a pass.
-
-| Candidate | Timeout 2 | Null | Zero | Correct verdict |
-| --- | --- | --- | --- | --- |
-| Inherits on null | Pass | Fail | Pass | Reject |
-| Replaces zero with 3 | Pass | Pass | Fail | Reject |
-| Correct | Pass | Pass | Pass | Accept |
-
-Allow three operations. Each read costs one and the verdict costs one.
-Read null and zero in either order. Reject on the first failure. If null
-passes first, the zero defect is still possible. If zero passes first,
-the null defect is still possible. Two passes on those distinct inputs
-identify the correct candidate. Starting with timeout 2 reveals nothing
-and leaves room for only one more read before the verdict.
-An observer returning all results at once changes the budget calculation.
-
-A missing observation leaves a gap. Even passing both checks cannot
-qualify arbitrary codecs. A defect only at timeout 1 survives them.

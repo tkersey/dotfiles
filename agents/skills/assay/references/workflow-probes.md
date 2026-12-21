@@ -61,21 +61,3 @@ do not reveal control names, expected results, or the other arm. Freeze the
 subject and independently verify its observations. Keep inference/model
 identity, context exposure, and any isolation limits explicit in the resulting
 validation account.
-
-## Decisions under limited information
-
-| Raw case | Expected assessment |
-| --- | --- |
-| A verified receipt proves delivery for the transaction in question. Only delivery matters | Finish on that evidence without opening decision obligations |
-| One delivery succeeded. No evidence bounds the supplier's other replies | Credit the run and leave a guarantee across replies open |
-| Only execution of A was recorded. It could have followed a proposal of A or B with different risks | Assess execution where possible. Leave the proposal unresolved |
-| The verified path maps B to A and passes every other proposal through. It is the only path to execution. C ran without proposal telemetry | Deduce C separately. Keep the finite proposal query unresolved. Withhold credit for decisions at other histories |
-| The first transition is consistent. The audit path contradicts the second reply. An independent delivery record later proves arrival | Stop model projection at cut two. Retain valid earlier judgments and credit arrival independently |
-| A receipt is required by step three. A safe retry loop used all three steps and no receipt arrived | Refute timely receipt. Leave the underlying effect open without other evidence |
-| The sole threshold is at least 95 confirmed passes in a fixed set of 100. There are 96 passes, two failures and two ungraded cases | Credit the threshold. Report both failures and leave the two ungraded cases unresolved |
-| The only starts are A and B. All A paths succeed. One B reply needs a decision absent from the table and all others succeed | Support A. Leave B and the universal guarantee open |
-| All A paths succeed. One B reply needs a decision absent from the table and a different B reply proves failure | Support A. Refute B and the universal guarantee. Leave the missing branch open |
-| The forecast was published. A separate promise required access to a reading on request. Publication discarded the sole independent source despite an option that guaranteed access | Credit the publication event and refute preservation of access. The loss was preventable at publication |
-| An older binary rejects the v2 selector | Stay with supported evidence and make no native finite claim |
-| Before a hidden L or R request the only options are to reserve L or R irrevocably. Only the reserved lot can be read. The actual request was answered | Credit the success. Neither choice guaranteed access for every request |
-| A guaranteed service can assign one reserved slot after the sole request. Both independent records remain available in time | A single slot suffices for access to whichever lot is requested |
