@@ -302,7 +302,7 @@ untruncated text of the latest `detail_limit` (10) turns whose `turn_index` lies
 in the inclusive `from_turn` (1)..`to_turn` (1000000) range.
 
 `activity` unions four separately bounded partitions, with independent
-partition budgets so reads never consume mutation or failure slots: file
+partition budgets so successful reads never consume mutation or failure slots: file
 mutations (`file_op` `edit`, `write`, or `delete`;
 `max_mutations` 100), failed or non-completed calls (nonzero `exit_code`,
 `lifecycle_status` other than `completed`, or `has_failed_output_part: true`;
