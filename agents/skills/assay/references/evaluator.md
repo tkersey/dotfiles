@@ -67,10 +67,12 @@ across inherited values 7 and 11. Both must match for a pass.
 | Replaces zero with 3 | Pass | Pass | Fail | Reject |
 | Correct | Pass | Pass | Pass | Accept |
 
-Each read and the final verdict cost one operation apiece. With three
-operations, read null and zero in either order, stopping on a decisive
-failure. After a passing null read the last two candidates still look
-alike. Spending the first operation on timeout 2 loses the guarantee.
+Allow three operations. Each read costs one and the verdict costs one.
+Read null and zero in either order. Reject on the first failure. If null
+passes first, the zero defect is still possible. If zero passes first,
+the null defect is still possible. Two passes on those distinct inputs
+identify the correct candidate. Starting with timeout 2 reveals nothing
+and leaves room for only one more read before the verdict.
 An observer returning all results at once changes the budget calculation.
 
 A missing observation leaves a gap. Even passing both checks cannot
