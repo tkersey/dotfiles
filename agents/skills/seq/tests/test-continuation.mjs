@@ -108,6 +108,13 @@ function briefRows(projection, path, parameters) {
   return brief(projection, path, parameters).data.rows;
 }
 
+function projectionDigest(path) {
+  const digests = ['summary', 'turns', 'activity', 'turn-detail'].map(projection => brief(projection, path).corpus.digest);
+  assert.equal(typeof digests[0], 'string');
+  assert.equal(new Set(digests).size, 1, 'an unchanged session keeps one corpus digest across projections');
+  return digests[0];
+}
+
 function catalogRows(parameters, selectors = [], identities) {
   return observe(catalogDefinition, 'rows', 'seq-session-catalog-result/v1', ['--source', 'all', ...selectors], parameters, identities).data.rows;
 }
@@ -480,9 +487,13 @@ function checkTurnArc(arcPath) {
   assert.deepEqual(briefRows('turn-detail', arcPath).map(row => row.turn_index), [9, 10, 11, 12, 13, 14, 15, 16, 17, 18]);
   assert.deepEqual(briefRows('turn-detail', arcPath, { detail_limit: 3 }).map(row => row.turn_index), [16, 17, 18]);
 
-  const digests = ['summary', 'turns', 'activity', 'turn-detail'].map(projection => brief(projection, arcPath).corpus.digest);
-  assert.equal(typeof digests[0], 'string');
-  assert.equal(new Set(digests).size, 1, 'an unchanged transcript keeps one corpus digest across projections');
+  projectionDigest(arcPath);
+}
+
+function checkRootTurns(rootPath) {
+  const rows = briefRows('turns', rootPath);
+  assert.deepEqual(rows.map(row => [row.turn_index, row.origin, row.is_human_turn, row.user_text]),
+    [[1, 'user', true, 'Plan the continuation fixture.']], 'an Antigravity USER_INPUT turn is a human turn');
 }
 
 function checkWorkerTurns(workerPath) {
@@ -651,6 +662,14 @@ function checkBranches(branchPath, floodPath) {
   assert.ok(briefRows('turns', floodPath).every(row => row.is_active_branch === true));
 }
 
+function checkArtifactDigest(rootPath) {
+  const transcript = readFileSync(rootPath);
+  const before = projectionDigest(rootPath);
+  writeFileSync(join(antigravityApp, 'brain', antigravityRootId, 'walkthrough.md'), '# Walkthrough\n');
+  assert.deepEqual(readFileSync(rootPath), transcript, 'the transcript bytes stay unchanged');
+  assert.notEqual(projectionDigest(rootPath), before, 'a new Antigravity artifact advances the corpus digest');
+}
+
 try {
   const catalogPaths = writeCatalogCorpus();
   const arcPath = writeArcSession();
@@ -662,6 +681,7 @@ try {
   checkCatalog(catalogPaths);
   checkSummary(catalogPaths, branchPath, floodPath);
   checkTurnArc(arcPath);
+  checkRootTurns(catalogPaths.rootPath);
   checkWorkerTurns(catalogPaths.workerPath);
   checkSdkTurns(sdkPath);
   checkPi(catalogPaths.piPath);
@@ -669,6 +689,7 @@ try {
   checkWrappers();
   checkActivityOrder();
   checkBranches(branchPath, floodPath);
+  checkArtifactDigest(catalogPaths.rootPath);
 
   console.log(`Passed ${invocations} continuation regression invocations.`);
 } finally {

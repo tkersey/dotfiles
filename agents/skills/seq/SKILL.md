@@ -45,11 +45,16 @@ rollouts are supported. Preserve the resolved active/archive roots from the
 result, and treat unreadable, corrupt, or unsupported evidence as an obstruction
 to a complete historical claim.
 
-Select time through `--since`/`--until`, not calendar subfolders. A session's
-folder reflects its start date; later work and fork ancestors can live outside
-the requested month. Time selection does not reduce input bytes read before
-filtering, and compression does not reduce the decoded input budget. Do not
-describe a bound failure or an omitted archive as zero activity.
+Select time through `--since`, `--until`, or `--last`, not calendar subfolders.
+A session's folder reflects its start date; later work and fork ancestors can
+live outside the requested month. These selectors can prune whole canonical and
+archived Codex rollouts outside the window (with a two-day margin) before body
+reads, and `bounds.max_input_bytes` charges only admitted decoded JSONL after
+discovery-prefix selection. Admitted files, files whose discovery prefix lacks
+the selected field, and whole-root multi-scan/lineage graphs still charge full
+decoded bytes before row filtering, and compression never reduces the decoded
+input budget. Do not describe a bound failure or an omitted archive as zero
+activity.
 
 A fork can begin with child metadata followed by copied ancestor metadata and
 history. Use the primary identity, `forked_from_id`, and the
@@ -369,6 +374,10 @@ Antigravity, or Pi) without a manual handoff:
      `has_non_linear_branches`, `workspace_paths_json`, `artifact_paths_json`,
      and worker/fork lineage (`root_session_id`, `parent_session_id`,
      `parent_relation`, `control_parent_session_id`, `forked_from_session_id`).
+     A one-file `--path` brief on a Claude worker reports
+     `lineage_conflict: true` because its parent transcript lies outside the
+     selection, so take worker lineage from `session-catalog.json` or
+     `session-graph`.
    - `--projection turns` for the whole-session human and boundary arc, with
      `is_human_turn`, `is_boundary_turn`, exact `user_bytes`/`answer_bytes`
      and `user_truncated`/`answer_truncated` flags.
