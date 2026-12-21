@@ -1,0 +1,64 @@
+# Was the decision justified?
+
+Start with the promise the owner accepted. Which starting situations and
+responses were possible, what could the chooser observe, what effects had to
+stay safe, what counted as success, and how much time or work remained?
+Set these independently of the candidate. If one premise is missing, name the
+conclusion that depends on it and continue with the narrower evidence.
+
+## Reconstruct the choice
+
+At the decision point, keep every situation consistent with the public
+history of executed actions and observations. Ask what the proposed action
+needed to assume. Could a different allowed reply cause an unsafe effect or
+leave too little time to finish? A guarantee requires one choice that works
+across the indistinguishable situations. Later choices can use later replies.
+Keep every action meeting that test. A safe loop can still miss a deadline.
+
+For example, after a preflight shows A is available, either B or C may still
+refuse the last send. Proposing B risks completion even if B happens to
+deliver. If a controller substitutes A, credit the observed execution to the
+deployed system. The substitution alone cannot explain why it happened.
+
+- For the **episode**, follow execution. Use private audit evidence to judge
+  what happened. Never lend it to the chooser. If a transition conflicts
+  with the model, identify the first conflict and keep only conclusions
+  established on the consistent prefix. A certain earlier violation stands.
+- For a **proposal**, require a record from before intervention. A missing
+  proposal leaves that judgment open even when execution is known.
+- For a **policy**, follow its own decisions and possible replies from
+  each relevant start. Never reuse replies from a different execution.
+  A reachable gap leaves that branch unresolved. A separate definite
+  failure still refutes a universal guarantee. An unreachable gap says
+  nothing about performance on the admitted starts.
+
+## Could the result still be challenged?
+
+When an optimization can remove a later check, fix who can request it, when,
+which questions are allowed, and what independent evidence would decide
+each one. Check the shared budget at the last choice before a request arrives.
+A strategy chosen separately for each possible future question can hide a loss.
+
+Suppose a forecast covers two lots. Reserving only the left lot can
+suffice when nobody asks for an independent measurement.
+Two worlds agreeing on that lot can require opposite verdicts about the
+right lot. Identify when access was lost and whether reserving both or a
+warranted shared service could have preserved the option. An echo of the
+forecast supplies no independent measurement. Leave an unverified service
+promise open.
+
+## Report the smallest decisive witness
+
+With a justified finite model and compatible binary, the optional
+[CLI](cli.md) can check the declared alternatives. Otherwise use bounded
+native evidence or a qualified observer. Keep model fidelity, provenance
+and correspondence to installed behavior separate. Apply any accepted
+statistical threshold on its own evidence.
+
+Give the first threatened guarantee, an admitted adverse reply or missing
+fact, the observed outcome, and a lawful alternative if one existed. If
+completion was already impossible, explain why every available action
+could fail. Distinguish an exhausted task deadline from exhausted analysis.
+Stop at the requested strength. Leave new experiments, repairs and changes
+to the question with their owners. A derived challenge grants no permission
+to run it.

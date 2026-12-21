@@ -30,7 +30,7 @@ artifact bytes from an asserted manifest; a hash establishes identity, not
 authority or truthful observation. Preserve the trusted source and scope of
 imported domain judgments. A serialized `supported` field alone is not proof.
 
-Read both operation status and assessment judgment. Under the v1 kernel,
+Read both operation status and assessment judgment. For both kernels,
 `assess` exits 0 for supported, 1 for refuted, 3 for unresolved, and
 2 for an invalid invocation or input/integrity failure. A successful `compare`
 or `explain` operation can describe a refuted or unresolved candidate; its
@@ -39,3 +39,35 @@ exit 0 does not qualify that candidate.
 Inspect the decisive obligations, reasons, evidence applicability, and limits.
 Do not promote a CLI result into a broader purpose, causal, population, or
 production-readiness claim. Existing owners govern adoption and completion.
+
+## Check finite decisions when supported
+
+Inspect `assay capabilities --kernel assay-kernel/v2` before relying on
+native finite analysis. Require the matching kernel, `finite_wp` check,
+`finite_wp/v1` profile, requested queries and applicable limits. An older
+installation can reject the selector with exit 2 or advertise only v1.
+Use the available native evidence or a qualified v1 judgment in that case.
+Do not claim an independent finite calculation or rewrite a v2 receipt as v1.
+
+| Interface | Default v1 | Explicit v2 capabilities |
+| --- | --- | --- |
+| Contract, evidence and assessment | v1 | v2 |
+| Subject and command error | v1 | v1 |
+| Explanation | v2 | v3 |
+| Comparison | v1 for two v1 receipts | v2 if either receipt is v2 |
+
+Only capabilities takes `--kernel`. Data commands select from document
+schemas. A v2 contract and evidence must agree. A mixed pair of valid
+receipts compares as incomparable.
+
+```sh
+assay assess --contract contract.json --subject subject.json --evidence evidence.json > receipt.json
+```
+
+On exit 0, 1 or 3, inspect the receipt with
+`assay explain --assessment receipt.json --format text`. Check the selector,
+the shared finding and the final row after its completion gate. For
+`assay compare --baseline before.json --candidate receipt.json`, inspect
+compatibility first. Both commands exit 2 on error. Replay verifies
+consistency with embedded inputs. It cannot authenticate a changed bundle
+or recheck files from an earlier invocation.

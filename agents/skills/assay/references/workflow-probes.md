@@ -61,3 +61,17 @@ do not reveal control names, expected results, or the other arm. Freeze the
 subject and independently verify its observations. Keep inference/model
 identity, context exposure, and any isolation limits explicit in the resulting
 validation account.
+
+## Decisions under limited information
+
+| Raw case | Expected assessment |
+| --- | --- |
+| A signed receipt answers the only question, whether delivery occurred | Finish on that evidence without opening decision obligations |
+| One delivery succeeded but the supplier response law is unavailable | Credit the run and leave a guarantee across replies open |
+| A controller logged execution only, with possible hidden intervention | Judge execution where possible and withhold proposer credit |
+| A concrete audit path contradicts the second public reply | Mark cut two in conflict and retain defensible earlier judgments without hindsight |
+| A safe retry loop consumed the last allowed step without a receipt | Refute timely completion independently of safety |
+| The owner requires 95 of 100 and 96 pass under the accepted sampling rule | Credit the threshold while preserving four failures |
+| A table has a missing entry reachable only from start B | Keep A's supported case, leave B open and preserve any independent refutation |
+| Publication succeeded but the sole independent reading was discarded before the request | Distinguish the observed success from loss of the right to challenge and name the last avoidable decision |
+| An older binary rejects the v2 selector | Stay with supported evidence and make no native finite claim |

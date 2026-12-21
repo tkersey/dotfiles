@@ -61,3 +61,14 @@ to the accepted claim; no universal sample count is implied.
 Report what improved, regressed, or remains unresolved and why the subjects are
 comparable. A valid comparison operation does not itself authorize adoption or
 prove that one candidate is preferable.
+
+## Compare the same starts
+
+Consider a preflight of A followed by one send. Exactly one of A, B and C
+refuses. The first letter of a policy names its send when A is up, the
+second when A is down. With a required case per refusing route, AA fails
+only when A refuses and BB fails only when B refuses. Both universal claims
+are refuted. Moving from AA to BB gains A and loses B, so preservation
+is refuted. AB and AC both succeed on every start. Their different sends
+when A is down are equally valid unless the owner separately requires
+route stability. Freeze case obligations before inspecting results.

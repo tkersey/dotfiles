@@ -52,3 +52,15 @@ the basis and its limits in the existing assessment.
 Return the supported defect, valid counterexample to the allegation, or exact
 missing distinction. A correction remains with the accepted owner and scope.
 Do not rewrite the task to make the preferred candidate pass.
+
+## Can the observer distinguish the cases?
+
+Suppose a codec should inherit an absent timeout, disable on null, and
+preserve zero. Three candidates all pass timeout 2. One also inherits
+on null, one replaces zero with 3, and one is correct. A passing null
+check leaves the last two indistinguishable. Accepting immediately can
+misclassify the zero defect. With three operations including classification,
+read null and zero in either order, stopping on a decisive failure. Spending
+the first operation on timeout 2 loses the guarantee. Missing observations
+leave a gap. Even both passing checks cannot qualify arbitrary codecs,
+since a defect only at timeout 1 survives them.
