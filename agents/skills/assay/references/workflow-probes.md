@@ -71,7 +71,7 @@ validation account.
 | A controller logged execution only, with possible hidden intervention | Judge execution where possible and withhold proposer credit |
 | The first transition is consistent. The audit path contradicts the second reply. An independent delivery record later proves arrival | Stop model projection at cut two. Retain valid earlier judgments and credit arrival independently |
 | A receipt is required by step three. A safe retry loop used all three steps and no receipt arrived | Refute timely receipt. Leave the underlying effect open without other evidence |
-| The owner requires at least 95 of 100 and 96 pass under the accepted sampling rule | Credit the threshold while preserving four failures |
+| The sole threshold is at least 95 confirmed passes in a fixed set of 100. There are 96 passes, two failures and two ungraded cases | Credit the threshold. Report both failures and leave the two ungraded cases unresolved |
 | The only starts are A and B. All A paths succeed. One B reply needs a decision absent from the table and all others succeed | Support A. Leave B and the universal guarantee open |
 | All A paths succeed. One B reply needs a decision absent from the table and a different B reply proves failure | Support A. Refute B and the universal guarantee. Leave the missing branch open |
 | The forecast was published. A separate promise required access to a reading on request. Publication discarded the sole independent source despite an option that guaranteed access | Credit the publication event and refute preservation of access. The loss was preventable at publication |
