@@ -26,9 +26,14 @@ deployed system. The substitution alone cannot explain why it happened.
   independent observations, even later ones. Reconcile the conflict
   before relying on the model for the disputed behavior. A certain
   earlier violation stands.
-- For a **proposal**, require a record from before intervention. A missing
-  proposal leaves that judgment open even when execution is known.
-  Identify the first risk separately for proposal and execution.
+- For a **proposal**, look for evidence from before intervention. Execution
+  alone cannot identify it. If independent evidence of the actual control
+  path determines the proposal uniquely, report the deduction and its
+  basis separately. In a finite episode, keep missing telemetry as
+  `proposed:null`. The proposal query stays unresolved.
+- Judge each choice with the information available to its chooser. If
+  proposer and executor knew different things, use separate models or
+  leave the affected claim open. Identify the first risk for each.
 - For a **policy**, follow its own decisions and possible replies from
   each relevant start. Never reuse replies from a different execution.
   A reachable gap leaves that branch unresolved. A separate definite
