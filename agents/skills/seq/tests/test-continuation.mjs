@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -19,6 +19,7 @@ const codexHome = join(home, '.codex');
 const claudeHome = join(home, '.claude');
 const antigravityApp = join(home, '.gemini', 'antigravity-cli');
 const piAgent = join(home, '.pi', 'agent');
+const piWorkspace = join(temporary, 'pi-repo');
 const codexCorpus = join(codexHome, 'sessions');
 const claudeCorpus = join(claudeHome, 'projects');
 const detached = join(temporary, 'detached');
@@ -54,6 +55,7 @@ const lineageFields = [
   'parent_relation',
   'control_parent_session_id',
   'forked_from_session_id',
+  'subagent_history_start_ordinal',
   'lineage_conflict',
   'has_non_linear_branches',
 ];
@@ -82,17 +84,18 @@ const summaryFields = [
   ...lineageFields,
 ];
 
-function run(args) {
-  const result = spawnSync(binary, args, { env, encoding: 'utf8', timeout: 30000, maxBuffer: 32 * 1024 * 1024 });
+function run(args, identities) {
+  const result = spawnSync(binary, args, { env: { ...env, ...identities }, encoding: 'utf8', timeout: 30000, maxBuffer: 32 * 1024 * 1024 });
   assert.equal(result.error, undefined, `Seq execution failed: ${result.error}`);
   assert.equal(result.status, 0, `Seq failed (${result.signal ?? result.status}): ${result.stderr}\n${result.stdout}`);
   invocations += 1;
   return JSON.parse(result.stdout);
 }
 
-function observe(definition, projection, schema, selectors, parameters = {}) {
+function observe(definition, projection, schema, selectors, parameters = {}, identities) {
   const bindings = Object.entries(parameters).flatMap(([name, value]) => ['--param', `${name}=${value}`]);
-  const envelope = run(['observe', '--definition', definition, ...selectors, ...bindings, '--projection', projection, '--format', 'json']);
+  const envelope = run(['observe', '--definition', definition, ...selectors, ...bindings, '--projection', projection, '--format', 'json'], identities);
+  assert.strictEqual(envelope.authority_granted, false);
   assert.equal(envelope.data.schema, schema);
   return envelope;
 }
@@ -105,8 +108,8 @@ function briefRows(projection, path, parameters) {
   return brief(projection, path, parameters).data.rows;
 }
 
-function catalogRows(parameters) {
-  return observe(catalogDefinition, 'rows', 'seq-session-catalog-result/v1', ['--source', 'all'], parameters).data.rows;
+function catalogRows(parameters, selectors = [], identities) {
+  return observe(catalogDefinition, 'rows', 'seq-session-catalog-result/v1', ['--source', 'all', ...selectors], parameters, identities).data.rows;
 }
 
 function writeJsonl(path, records) {
@@ -202,6 +205,7 @@ const claudeFloodId = 'c0000002-0000-4000-8000-000000000000';
 const claudeBranchId = 'c0000003-0000-4000-8000-000000000000';
 const antigravityRootId = '7a000000-0000-4000-8000-000000000001';
 const antigravityWorkerId = '7a000000-0000-4000-8000-000000000002';
+const piId = 'a0000001-0000-4000-8000-000000000000';
 
 const foundingPrompt = 'FOUNDING RULE: never force-push to main.';
 const multibyte300 = 'é'.repeat(150);
@@ -217,6 +221,32 @@ const answerOverBound = asciiText('answer-2001', 2001);
 const abandonedPrompt = 'Try the approach that will be rewound.';
 const readCallIds = Array.from({ length: 120 }, (_, index) => `toolu_read_${String(index).padStart(3, '0')}`);
 
+function writePiSession() {
+  const stamp = secondsFrom('2026-11-01T09:00:00Z');
+  mkdirSync(piWorkspace, { recursive: true });
+  const records = [{ type: 'session', version: 3, id: piId, timestamp: stamp(0), cwd: piWorkspace }];
+  const append = (id, message, parentId = records.at(-1).id) => {
+    const timestamp = stamp(records.length);
+    records.push({ type: 'message', id, parentId, timestamp, message: { ...message, timestamp: Date.parse(timestamp) } });
+  };
+  const answer = text => ({ role: 'assistant', content: [{ type: 'text', text }], stopReason: 'stop', model: 'pi-model' });
+  append('u1', { role: 'user', content: 'Start a Pi branch.' }, null);
+  append('a1', answer('Started.'));
+  append('u2', { role: 'user', content: abandonedPrompt });
+  append('a2', answer('Abandoned.'));
+  append('u3', { role: 'user', content: 'Edit on the active branch.' }, 'a1');
+  for (const [name, args] of [
+    ['bash', { command: 'echo π' }],
+    ['edit', { path: 'plan.md', oldText: 'before', newText: 'after' }],
+  ]) {
+    const id = `pi-${name}`;
+    append(`call-${name}`, { role: 'assistant', model: 'pi-model', stopReason: 'toolUse', content: [{ type: 'toolCall', id, name, arguments: args }] });
+    append(`result-${name}`, { role: 'toolResult', toolCallId: id, toolName: name, content: [{ type: 'text', text: 'ok' }], isError: false });
+  }
+  append('a3', answer('Edited.'));
+  return writeJsonl(join(piAgent, 'sessions', `${piId}.jsonl`), records);
+}
+
 function writeCatalogCorpus() {
   const offsetStamp = '2026-11-01T02:00:01-08:00';
   codexSession(codexCorpus, codexOffsetId, offsetStamp, codexTurn(0, () => offsetStamp, { user: 'Offset session request.', answer: 'Offset session answer.' }));
@@ -224,7 +254,7 @@ function writeCatalogCorpus() {
     codexTurn(0, () => '2026-11-01T08:00:00Z', { user: 'Fork origin request.', answer: 'Fork origin answer.' }));
   const forkPath = codexSession(codexCorpus, codexForkId, '2026-11-01T08:30:00Z',
     codexTurn(0, () => '2026-11-01T08:30:00Z', { user: 'Forked request.', answer: 'Forked answer.' }),
-    { forked_from_id: codexForkOriginId });
+    { forked_from_id: codexForkOriginId, subagent_history_start_ordinal: 50 });
 
   const fractional = claudeChain(claudeFractionalId, position => ['2026-11-01T10:00:00.250Z', '2026-11-01T10:00:00.500Z'][position]);
   fractional.prompt('u-fractional', 'Fractional session request.');
@@ -236,7 +266,7 @@ function writeCatalogCorpus() {
     { step_index: 1, source: 'MODEL', type: 'PLANNER_RESPONSE', status: 'DONE', created_at: '2026-11-01T09:59:01Z', model: 'gemini-3-pro', content: '',
       tool_calls: [
         { name: 'run_command', args: { CommandLine: 'echo continuation-ok' } },
-        { name: 'invoke_subagent', args: { TypeName: 'research', Role: 'Auditor', Prompt: 'Audit the plan.' } },
+        { name: 'invoke_subagent', args: { TypeName: 'research', Role: 'Auditor' } },
       ] },
     { step_index: 2, source: 'SYSTEM', type: 'GENERIC', status: 'DONE', created_at: '2026-11-01T09:59:02Z',
       content: antigravityCommandResult('2026-11-01T09:59:01Z', '2026-11-01T09:59:02Z', 0, 'continuation-ok') },
@@ -258,12 +288,14 @@ function writeCatalogCorpus() {
     subagentDescriptor: { typeName: 'research', role: 'Auditor' },
     workspaceUris: [`file://${workspace}`],
   }) + '\n');
-  antigravityTranscript(antigravityWorkerId, [
-    { step_index: 0, source: 'SYSTEM', type: 'SYSTEM_MESSAGE', status: 'DONE', created_at: '2026-11-01T09:59:02Z',
-      content: `[Message] timestamp=2026-11-01T09:59:02Z sender=${antigravityRootId} priority=MESSAGE_PRIORITY_HIGH content=Audit the plan.` },
-    { step_index: 1, source: 'MODEL', type: 'PLANNER_RESPONSE', status: 'DONE', created_at: '2026-11-01T09:59:03Z', model: 'gemini-3-pro', content: 'Audit complete.' },
-  ]);
-  return { forkPath, rootPath };
+  const stamp = secondsFrom('2026-11-01T09:59:02Z');
+  const workerPath = antigravityTranscript(antigravityWorkerId, Array.from({ length: 5 }, (_, i) => [
+    { step_index: 2 * i, source: 'SYSTEM', type: 'SYSTEM_MESSAGE', status: 'DONE', created_at: stamp(2 * i),
+      content: `[Message] timestamp=${stamp(2 * i)} sender=${antigravityRootId} priority=MESSAGE_PRIORITY_HIGH content=Audit step ${i}.` },
+    { step_index: 2 * i + 1, source: 'MODEL', type: 'PLANNER_RESPONSE', created_at: stamp(2 * i + 1), model: 'gemini-3-pro',
+      ...(i === 1 ? { status: 'ERROR', error: 'Audit failed.', content: '' } : { status: 'DONE', content: `Checked step ${i}.` }) },
+  ]).flat());
+  return { forkPath, rootPath, workerPath, piPath: writePiSession() };
 }
 
 function writeArcSession() {
@@ -316,34 +348,53 @@ function checkDefinitions() {
     const checked = run(['definition', 'check', '--definition', definition, '--format', 'json']);
     assert.equal(checked.valid, true, JSON.stringify(checked));
     assert.equal(checked.definition.id, id);
-    assert.ok(!checked.authority_granted);
+    assert.strictEqual(checked.passive, true);
+    assert.strictEqual(checked.authority_granted, false);
   }
+  const brief = JSON.parse(readFileSync(briefDefinition, 'utf8'));
+  const distinct = brief.pipeline.find(stage => stage.as === 'unique_activity_rows');
+  assert.deepEqual(distinct.keys, ['session_id', 'declared_line', 'finalized_line', 'call_id']);
 }
 
-function checkCatalog() {
+function checkCatalog({ piPath }) {
   const rows = catalogRows();
-  const chronological = [codexOffsetId, claudeFractionalId, antigravityRootId, antigravityWorkerId, codexForkId, codexForkOriginId];
+  const chronological = [codexOffsetId, claudeFractionalId, antigravityRootId, antigravityWorkerId, piId, codexForkId, codexForkOriginId];
   assert.deepEqual(rows.map(row => row.session_id), chronological, JSON.stringify(rows.map(row => [row.session_id, row.start_time, row.end_time])));
   const instants = rows.map(row => Date.parse(row.end_time ?? row.start_time));
   assert.ok(instants.every(Number.isFinite), JSON.stringify(instants));
   assert.deepEqual(instants, [...instants].sort((left, right) => right - left));
   assert.equal(new Set(rows.slice(0, 3).map(row => row.source_adapter)).size, 3, 'the three latest sessions come from three harnesses');
+  assert.equal(new Set(rows.map(row => row.source_adapter)).size, 4);
 
   for (const row of rows) {
     for (const field of lineageFields) assert.ok(Object.hasOwn(row, field), `${row.session_id}: ${field}`);
-    assert.equal(row.has_non_linear_branches, false, row.session_id);
+    assert.equal(row.has_non_linear_branches, row.session_id === piId, row.session_id);
   }
   const byId = new Map(rows.map(row => [row.session_id, row]));
   const worker = byId.get(antigravityWorkerId);
   assert.equal(worker.control_parent_session_id, antigravityRootId);
   assert.equal(worker.root_session_id, antigravityRootId);
   assert.equal(worker.parent_session_id, null);
-  assert.equal(byId.get(codexForkId).forked_from_session_id, codexForkOriginId);
+  assert.equal(byId.get(piId).source_adapter, 'pi-session-jsonl/v1');
+  const fork = byId.get(codexForkId);
+  assert.equal(fork.forked_from_session_id, codexForkOriginId);
+  assert.equal(fork.subagent_history_start_ordinal, 50);
+  assert.equal(fork.parent_session_id, codexForkOriginId);
+  assert.equal(fork.control_parent_session_id, null);
+  assert.equal(fork.is_external_worker, false);
 
   assert.deepEqual(catalogRows({ limit: 2 }).map(row => row.session_id), chronological.slice(0, 2));
+  const ids = (selectors, identities) => catalogRows({}, selectors, identities).map(row => row.session_id);
+  assert.deepEqual(ids(['--roots-only']), chronological.filter(id => id !== antigravityWorkerId && id !== codexForkId));
+  assert.deepEqual(ids(['--repo', piWorkspace]), [piId]);
+  for (const identity of [{ PI_SESSION_FILE: piPath }, { PI_SESSION_ID: piId }]) {
+    assert.deepEqual(ids(['--exclude-current'], { CODEX_THREAD_ID: codexOffsetId, ...identity }),
+      chronological.filter(id => id !== codexOffsetId && id !== piId));
+  }
+  assert.deepEqual(ids(['--exclude-current']), chronological);
 }
 
-function checkSummary({ forkPath, rootPath }, branchPath, floodPath) {
+function checkSummary({ forkPath, rootPath, piPath }, branchPath, floodPath) {
   const sessionSummary = (path, sessionId) => {
     const matches = briefRows('summary', path).filter(row => row.session_id === sessionId);
     assert.equal(matches.length, 1, `${sessionId}: one summary row`);
@@ -357,7 +408,10 @@ function checkSummary({ forkPath, rootPath }, branchPath, floodPath) {
   assert.ok(Array.isArray(root.artifact_paths_json), JSON.stringify(root.artifact_paths_json));
   assert.ok(JSON.stringify(root.artifact_paths_json).includes('implementation_plan.md'));
 
-  assert.equal(sessionSummary(forkPath, codexForkId).forked_from_session_id, codexForkOriginId);
+  const fork = sessionSummary(forkPath, codexForkId);
+  assert.equal(fork.forked_from_session_id, codexForkOriginId);
+  assert.equal(fork.subagent_history_start_ordinal, 50);
+  assert.equal(sessionSummary(piPath, piId).has_non_linear_branches, true);
   assert.equal(sessionSummary(floodPath, claudeFloodId).has_non_linear_branches, false);
   assert.equal(sessionSummary(branchPath, claudeBranchId).has_non_linear_branches, true);
 }
@@ -367,6 +421,8 @@ function checkTurnArc(arcPath) {
   assert.deepEqual(rows.map(row => row.turn_index), Array.from({ length: 18 }, (_, index) => index + 1));
   for (const row of rows) {
     assert.ok(!Object.hasOwn(row, 'user_message') && !Object.hasOwn(row, 'final_answer'));
+    assert.equal(row.is_human_turn, true);
+    assert.equal(row.is_boundary_turn, [3, 5].includes(row.turn_index));
     assert.notEqual(row.is_active_branch, false, `turn ${row.turn_index} is on the active branch`);
   }
   const excerpt = (row, side) => ({
@@ -409,9 +465,40 @@ function checkTurnArc(arcPath) {
   assert.deepEqual(briefRows('turn-detail', arcPath).map(row => row.turn_index), [9, 10, 11, 12, 13, 14, 15, 16, 17, 18]);
   assert.deepEqual(briefRows('turn-detail', arcPath, { detail_limit: 3 }).map(row => row.turn_index), [16, 17, 18]);
 
-  const digests = ['summary', 'turns', 'activity'].map(projection => brief(projection, arcPath).corpus.digest);
+  const digests = ['summary', 'turns', 'activity', 'turn-detail'].map(projection => brief(projection, arcPath).corpus.digest);
   assert.equal(typeof digests[0], 'string');
-  assert.deepEqual(digests, [digests[0], digests[0], digests[0]], 'an unchanged transcript keeps one corpus digest across projections');
+  assert.equal(new Set(digests).size, 1, 'an unchanged transcript keeps one corpus digest across projections');
+}
+
+function checkWorkerTurns(workerPath) {
+  const rows = briefRows('turns', workerPath);
+  assert.deepEqual(rows.map(row => [row.turn_index, row.is_human_turn, row.is_boundary_turn]), [
+    [1, false, false], [2, false, true], [3, false, false], [4, false, false], [5, false, false],
+  ]);
+  assert.equal(rows[1].error, 'Audit failed.');
+  for (const cap of [1, 2, 3]) {
+    const bounded = briefRows('turns', workerPath, { recent_nonhuman_turns: cap });
+    assert.deepEqual(bounded, [rows[1], ...rows.slice(-cap)]);
+  }
+}
+
+function checkPi(piPath) {
+  const turns = briefRows('turns', piPath);
+  assert.deepEqual(turns.map(row => row.is_active_branch), [true, false, true]);
+  assert.equal(turns[1].user_text, abandonedPrompt);
+  assert.equal(turns[1].is_boundary_turn, true);
+  const activity = briefRows('activity', piPath);
+  assert.deepEqual(activity.map(row => [row.tool_name, row.is_command, row.is_mutation]), [['bash', true, false], ['edit', false, true]]);
+  const [bash, edit] = activity;
+  assert.equal(edit.file_op, 'edit');
+  assert.equal(edit.request_excerpt, null);
+  assert.equal(bash.request_excerpt, 'echo π');
+  assert.equal(bash.request_bytes, 7);
+  assert.equal(bash.request_truncated, false);
+  for (const [bytes, prefix] of [[5, 'echo '], [6, 'echo '], [7, 'echo π']]) {
+    const [row] = briefRows('activity', piPath, { command_excerpt_bytes: bytes });
+    assert.deepEqual([row.request_bytes, row.request_excerpt, row.request_truncated], [7, prefix, bytes < 7]);
+  }
 }
 
 function checkActivity(floodPath, rootPath) {
@@ -423,31 +510,103 @@ function checkActivity(floodPath, rootPath) {
   assert.ok(JSON.stringify(edits[1].touched_paths_json).includes('src/second.js'));
   assert.deepEqual(flood.filter(row => row.file_op === 'read').map(row => row.call_id), readCallIds.slice(-30));
   assert.ok(flood.some(row => row.call_id === 'toolu_status' && row.tool_name === 'Bash'), 'the command before the flood survives');
-  assert.ok(flood.every(row => !Object.hasOwn(row, 'output_text') && !Object.hasOwn(row, 'command_text')));
+  for (const row of flood) {
+    assert.deepEqual([row.is_mutation, row.is_failure, row.is_command, row.is_read],
+      [row.file_op === 'edit', false, row.tool_name === 'Bash', row.file_op === 'read']);
+    for (const field of ['output_text', 'command_text', 'input_text', 'arguments_json', 'request_source', 'failure_output_source']) {
+      assert.ok(!Object.hasOwn(row, field));
+    }
+    if (row.file_op) assert.deepEqual([row.request_excerpt, row.request_bytes, row.request_truncated], [null, null, false]);
+  }
   const narrowed = briefRows('activity', floodPath, { max_reads: 5 });
   assert.deepEqual(narrowed.filter(row => row.file_op === 'read').map(row => row.call_id), readCallIds.slice(-5));
   assert.equal(narrowed.filter(row => row.file_op === 'edit').length, 2);
 
-  const wrappers = new Map(briefRows('activity', execWrapperPath).map(row => [row.call_id, row]));
+  const activity = briefRows('activity', rootPath);
+  const spawn = activity.find(row => row.tool_name === 'invoke_subagent');
+  assert.equal(spawn.kind, 'spawn_agent');
+  assert.equal(spawn.is_command, true);
+  assert.equal(spawn.is_failure, false);
+  assert.deepEqual(JSON.parse(spawn.request_excerpt), { TypeName: 'research', Role: 'Auditor' });
+  assert.equal(spawn.request_bytes, Buffer.byteLength(spawn.request_excerpt));
+  assert.equal(spawn.request_truncated, false);
+  const commands = activity.filter(row => row.tool_name === 'run_command');
+  assert.deepEqual(commands.map(row => [row.request_excerpt, row.exit_code]), [['echo continuation-ok', 0], ['false-step --fail', 2]]);
+  assert.equal(commands[0].output_excerpt, null);
+  const clipped = briefRows('activity', rootPath, { command_excerpt_bytes: 4 }).filter(row => row.tool_name === 'run_command');
+  assert.deepEqual(clipped.map(row => row.request_excerpt), ['echo', 'fals']);
+}
+
+function checkWrappers() {
+  const calls = run(['tool-lifecycle', '--path', execWrapperPath, '--format', 'json']);
+  const rows = briefRows('activity', execWrapperPath);
+  assert.deepEqual(rows.map(row => row.call_id), ['batch', 'progress', 'readback', 'quoted']);
+  const wrappers = new Map(rows.map(row => [row.call_id, row]));
+  for (const call of calls) {
+    const row = wrappers.get(call.call_id);
+    assert.equal(row.is_command, true);
+    assert.equal(row.request_excerpt, call.input_text);
+    assert.equal(row.request_bytes, Buffer.byteLength(call.input_text));
+    assert.equal(row.request_truncated, false);
+    assert.equal(row.output_truncated, false);
+    if (row.is_failure) {
+      assert.equal(row.output_excerpt, call.output_text);
+      assert.equal(row.output_bytes, Buffer.byteLength(call.output_text));
+    }
+  }
   for (const callId of ['batch', 'progress']) {
     const failedInside = wrappers.get(callId);
     assert.ok(failedInside, `${callId}: an exec wrapper with a failed inner process surfaces`);
     assert.equal(failedInside.lifecycle_status, 'completed');
     assert.equal(failedInside.has_failed_output_part, true);
+    assert.equal(failedInside.is_failure, true);
+    assert.ok(failedInside.output_excerpt.length > 0);
   }
   assert.equal(wrappers.get('batch').exit_code, 0);
   for (const callId of ['readback', 'quoted']) {
     const succeeded = wrappers.get(callId);
     assert.ok(succeeded, `${callId}: a successful exec wrapper still appears as a command`);
     assert.equal(succeeded.has_failed_output_part, false);
+    assert.equal(succeeded.is_failure, false);
     assert.equal(succeeded.output_excerpt, null);
+    assert.equal(succeeded.output_bytes, null);
   }
 
-  const commands = briefRows('activity', rootPath).filter(row => row.tool_name === 'run_command');
-  assert.deepEqual(commands.map(row => [row.command_excerpt, row.exit_code]), [['echo continuation-ok', 0], ['false-step --fail', 2]]);
-  assert.equal(commands[0].output_excerpt, null);
-  const clipped = briefRows('activity', rootPath, { command_excerpt_bytes: 4 }).filter(row => row.tool_name === 'run_command');
-  assert.deepEqual(clipped.map(row => row.command_excerpt), ['echo', 'fals']);
+  const batch = wrappers.get('batch');
+  for (const delta of [-1, 0, 1]) {
+    const requestLimit = batch.request_bytes + delta;
+    const outputLimit = batch.output_bytes + delta;
+    const bounded = briefRows('activity', execWrapperPath, {
+      max_commands: 1, command_excerpt_bytes: requestLimit, failure_output_bytes: outputLimit,
+    });
+    assert.deepEqual(bounded.map(row => row.call_id), ['batch', 'progress', 'quoted']);
+    const [failed] = bounded;
+    assert.deepEqual([failed.request_bytes, failed.request_excerpt, failed.request_truncated],
+      [batch.request_bytes, batch.request_excerpt.slice(0, requestLimit), delta < 0]);
+    assert.deepEqual([failed.output_bytes, failed.output_excerpt, failed.output_truncated],
+      [batch.output_bytes, batch.output_excerpt.slice(0, outputLimit), delta < 0]);
+  }
+}
+
+function checkActivityOrder() {
+  const stamp = secondsFrom('2026-11-05T10:00:00Z');
+  const events = [
+    { type: 'custom_tool_call', call_id: 'before', name: 'exec', input: 'before()' },
+    { type: 'custom_tool_call_output', call_id: 'before', exit_code: 2, output: 'failed earlier' },
+    { type: 'custom_tool_call_output', call_id: 'orphan', exit_code: 1, output: 'orphan result' },
+    ...['wait_agent', 'close_agent'].flatMap(name => [
+      { type: 'function_call', call_id: name, name, arguments: JSON.stringify({ id: 'worker' }) },
+      { type: 'function_call_output', call_id: name, output: 'done' },
+    ]),
+  ];
+  const path = codexSession(detached, 'orphan-output', stamp(0),
+    events.map((payload, i) => ({ type: 'response_item', timestamp: stamp(i + 1), payload })));
+  const rows = briefRows('activity', path);
+  assert.deepEqual(rows.map(row => row.call_id), ['before', 'orphan', 'wait_agent', 'close_agent']);
+  assert.deepEqual([rows[1].declared_line, rows[1].finalized_line, rows[1].is_failure], [null, 4, true]);
+  assert.deepEqual(rows.slice(2).map(row => [row.kind, row.is_command]), [['wait_agent', true], ['close_agent', true]]);
+  const bounded = briefRows('activity', path, { max_failures: 1, max_commands: 1 });
+  assert.deepEqual(bounded.map(row => row.call_id), ['orphan', 'close_agent']);
 }
 
 function checkBranches(branchPath, floodPath) {
@@ -468,10 +627,14 @@ try {
   const branchPath = writeBranchSession();
 
   checkDefinitions();
-  checkCatalog();
+  checkCatalog(catalogPaths);
   checkSummary(catalogPaths, branchPath, floodPath);
   checkTurnArc(arcPath);
+  checkWorkerTurns(catalogPaths.workerPath);
+  checkPi(catalogPaths.piPath);
   checkActivity(floodPath, catalogPaths.rootPath);
+  checkWrappers();
+  checkActivityOrder();
   checkBranches(branchPath, floodPath);
 
   console.log(`Passed ${invocations} continuation regression invocations.`);

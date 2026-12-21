@@ -55,6 +55,7 @@
         "parent_relation",
         "control_parent_session_id",
         "forked_from_session_id",
+        "subagent_history_start_ordinal",
         "lineage_conflict",
         "has_non_linear_branches",
         "artifact_paths_json"
@@ -196,6 +197,7 @@
         "parent_relation",
         "control_parent_session_id",
         "forked_from_session_id",
+        "subagent_history_start_ordinal",
         "lineage_conflict",
         "has_non_linear_branches",
         "artifact_paths_json"

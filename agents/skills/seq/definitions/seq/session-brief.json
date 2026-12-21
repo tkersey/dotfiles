@@ -52,6 +52,7 @@
         "parent_relation",
         "control_parent_session_id",
         "forked_from_session_id",
+        "subagent_history_start_ordinal",
         "lineage_conflict",
         "has_non_linear_branches",
         "first_user_prompt",
@@ -95,6 +96,8 @@
         "file_op",
         "touched_paths_json",
         "command_text",
+        "input_text",
+        "arguments_json",
         "output_text",
         "exit_code",
         "lifecycle_status",
@@ -134,6 +137,7 @@
         "parent_relation",
         "control_parent_session_id",
         "forked_from_session_id",
+        "subagent_history_start_ordinal",
         "lineage_conflict",
         "has_non_linear_branches",
         "first_user_prompt",
@@ -412,6 +416,12 @@
       "as": "tool_flags",
       "fields": [
         {
+          "name": "event_line",
+          "type": "integer",
+          "nullable": true,
+          "expr": {"op": "coalesce", "args": [{"field": "declared_line"}, {"field": "finalized_line"}]}
+        },
+        {
           "name": "is_mutation",
           "type": "boolean",
           "nullable": false,
@@ -443,28 +453,43 @@
           "type": "boolean",
           "nullable": false,
           "expr": {"op": "or", "args": [
-            {"op": "not", "args": [{"op": "is-null", "args": [{"field": "command_text"}]}]},
             {"op": "or", "args": [
-              {"op": "eq", "args": [{"field": "kind"}, "command"]},
+              {"op": "not", "args": [{"op": "is-null", "args": [{"field": "command_text"}]}]},
               {"op": "or", "args": [
-                {"op": "eq", "args": [{"field": "kind"}, "subagent"]},
                 {"op": "or", "args": [
-                  {"op": "eq", "args": [{"field": "kind"}, "exec"]},
+                  {"op": "eq", "args": [{"field": "kind"}, "exec_command"]},
+                  {"op": "eq", "args": [{"field": "kind"}, "spawn_agent"]}
+                ]},
+                {"op": "or", "args": [
+                  {"op": "eq", "args": [{"field": "kind"}, "wait_agent"]},
+                  {"op": "eq", "args": [{"field": "kind"}, "close_agent"]}
+                ]}
+              ]}
+            ]},
+            {"op": "or", "args": [
+              {"op": "or", "args": [
+                {"op": "or", "args": [
+                  {"op": "eq", "args": [{"field": "tool_name"}, "exec"]},
+                  {"op": "eq", "args": [{"field": "tool_name"}, "functions.exec"]}
+                ]},
+                {"op": "or", "args": [
+                  {"op": "eq", "args": [{"field": "tool_name"}, "exec_command"]},
+                  {"op": "eq", "args": [{"field": "tool_name"}, "run_command"]}
+                ]}
+              ]},
+              {"op": "or", "args": [
+                {"op": "or", "args": [
+                  {"op": "eq", "args": [{"field": "tool_name"}, "Bash"]},
+                  {"op": "eq", "args": [{"field": "tool_name"}, "bash"]}
+                ]},
+                {"op": "or", "args": [
                   {"op": "or", "args": [
-                    {"op": "eq", "args": [{"field": "tool_name"}, "exec"]},
-                    {"op": "or", "args": [
-                      {"op": "eq", "args": [{"field": "tool_name"}, "functions.exec"]},
-                      {"op": "or", "args": [
-                        {"op": "eq", "args": [{"field": "tool_name"}, "exec_command"]},
-                        {"op": "or", "args": [
-                          {"op": "eq", "args": [{"field": "tool_name"}, "run_command"]},
-                          {"op": "or", "args": [
-                            {"op": "eq", "args": [{"field": "tool_name"}, "Bash"]},
-                            {"op": "eq", "args": [{"field": "tool_name"}, "bash"]}
-                          ]}
-                        ]}
-                      ]}
-                    ]}
+                    {"op": "eq", "args": [{"field": "tool_name"}, "Agent"]},
+                    {"op": "eq", "args": [{"field": "tool_name"}, "Task"]}
+                  ]},
+                  {"op": "or", "args": [
+                    {"op": "eq", "args": [{"field": "tool_name"}, "invoke_subagent"]},
+                    {"op": "eq", "args": [{"field": "tool_name"}, "spawn_agent"]}
                   ]}
                 ]}
               ]}
@@ -490,6 +515,7 @@
       "input": "mutation_rows",
       "as": "latest_mutation_rows",
       "by": [
+        {"field": "event_line", "direction": "desc", "nulls": "last"},
         {"field": "declared_line", "direction": "desc", "nulls": "last"},
         {"field": "finalized_line", "direction": "desc", "nulls": "last"},
         {"field": "call_id", "direction": "asc", "nulls": "last"}
@@ -507,6 +533,7 @@
       "input": "failure_rows",
       "as": "latest_failure_rows",
       "by": [
+        {"field": "event_line", "direction": "desc", "nulls": "last"},
         {"field": "declared_line", "direction": "desc", "nulls": "last"},
         {"field": "finalized_line", "direction": "desc", "nulls": "last"},
         {"field": "call_id", "direction": "asc", "nulls": "last"}
@@ -524,6 +551,7 @@
       "input": "command_rows",
       "as": "latest_command_rows",
       "by": [
+        {"field": "event_line", "direction": "desc", "nulls": "last"},
         {"field": "declared_line", "direction": "desc", "nulls": "last"},
         {"field": "finalized_line", "direction": "desc", "nulls": "last"},
         {"field": "call_id", "direction": "asc", "nulls": "last"}
@@ -541,6 +569,7 @@
       "input": "read_rows",
       "as": "latest_read_rows",
       "by": [
+        {"field": "event_line", "direction": "desc", "nulls": "last"},
         {"field": "declared_line", "direction": "desc", "nulls": "last"},
         {"field": "finalized_line", "direction": "desc", "nulls": "last"},
         {"field": "call_id", "direction": "asc", "nulls": "last"}
@@ -556,13 +585,14 @@
       "op": "distinct",
       "input": "selected_activity_rows",
       "as": "unique_activity_rows",
-      "keys": ["session_id", "declared_line", "call_id"]
+      "keys": ["session_id", "declared_line", "finalized_line", "call_id"]
     },
     {
       "op": "sort",
       "input": "unique_activity_rows",
       "as": "ordered_activity_rows",
       "by": [
+        {"field": "event_line", "direction": "asc", "nulls": "last"},
         {"field": "declared_line", "direction": "asc", "nulls": "last"},
         {"field": "finalized_line", "direction": "asc", "nulls": "last"},
         {"field": "call_id", "direction": "asc", "nulls": "last"}
@@ -571,22 +601,102 @@
     {
       "op": "derive",
       "input": "ordered_activity_rows",
+      "as": "activity_sources",
+      "fields": [
+        {
+          "name": "request_source",
+          "type": "string",
+          "nullable": true,
+          "expr": {"op": "if", "args": [
+            {"op": "is-null", "args": [{"field": "file_op"}]},
+            {"op": "coalesce", "args": [
+              {"field": "command_text"},
+              {"field": "input_text"},
+              {"op": "text-prefix", "args": [
+                {"field": "arguments_json"},
+                {"op": "coalesce", "args": [{"op": "text-len", "args": [{"field": "arguments_json"}]}, 0]}
+              ]}
+            ]},
+            {"field": "command_text"}
+          ]}
+        },
+        {
+          "name": "failure_output_source",
+          "type": "string",
+          "nullable": true,
+          "expr": {"op": "if", "args": [{"field": "is_failure"}, {"field": "output_text"}, null]}
+        }
+      ]
+    },
+    {
+      "op": "derive",
+      "input": "activity_sources",
+      "as": "activity_lengths",
+      "fields": [
+        {
+          "name": "request_bytes",
+          "type": "integer",
+          "nullable": true,
+          "expr": {"op": "text-len", "args": [{"field": "request_source"}]}
+        },
+        {
+          "name": "output_bytes",
+          "type": "integer",
+          "nullable": true,
+          "expr": {"op": "text-len", "args": [{"field": "failure_output_source"}]}
+        }
+      ]
+    },
+    {
+      "op": "derive",
+      "input": "activity_lengths",
+      "as": "activity_truncation",
+      "fields": [
+        {
+          "name": "request_truncated",
+          "type": "boolean",
+          "nullable": false,
+          "expr": {"op": "if", "args": [
+            {"op": "is-null", "args": [{"field": "request_bytes"}]},
+            false,
+            {"op": "gt", "args": [{"field": "request_bytes"}, {"param": "command_excerpt_bytes"}]}
+          ]}
+        },
+        {
+          "name": "output_truncated",
+          "type": "boolean",
+          "nullable": false,
+          "expr": {"op": "if", "args": [
+            {"op": "is-null", "args": [{"field": "output_bytes"}]},
+            false,
+            {"op": "gt", "args": [{"field": "output_bytes"}, {"param": "failure_output_bytes"}]}
+          ]}
+        }
+      ]
+    },
+    {
+      "op": "derive",
+      "input": "activity_truncation",
       "as": "activity_rows",
       "fields": [
         {
-          "name": "command_excerpt",
+          "name": "request_excerpt",
           "type": "string",
           "nullable": true,
-          "expr": {"op": "text-prefix", "args": [{"field": "command_text"}, {"param": "command_excerpt_bytes"}]}
+          "expr": {"op": "if", "args": [
+            {"field": "request_truncated"},
+            {"op": "text-prefix", "args": [{"field": "request_source"}, {"param": "command_excerpt_bytes"}]},
+            {"field": "request_source"}
+          ]}
         },
         {
           "name": "output_excerpt",
           "type": "string",
           "nullable": true,
           "expr": {"op": "if", "args": [
-            {"field": "is_failure"},
-            {"op": "text-prefix", "args": [{"field": "output_text"}, {"param": "failure_output_bytes"}]},
-            null
+            {"field": "output_truncated"},
+            {"op": "text-prefix", "args": [{"field": "failure_output_source"}, {"param": "failure_output_bytes"}]},
+            {"field": "failure_output_source"}
           ]}
         }
       ]
@@ -621,6 +731,7 @@
         "parent_relation",
         "control_parent_session_id",
         "forked_from_session_id",
+        "subagent_history_start_ordinal",
         "lineage_conflict",
         "has_non_linear_branches",
         "first_user_prompt",
@@ -648,6 +759,8 @@
         "aborted_reason",
         "tool_count",
         "spawned_worker_count",
+        "is_human_turn",
+        "is_boundary_turn",
         "user_bytes",
         "user_text",
         "user_tail",
@@ -696,11 +809,19 @@
         "tool_name",
         "file_op",
         "touched_paths_json",
-        "command_excerpt",
+        "is_mutation",
+        "is_failure",
+        "is_command",
+        "is_read",
+        "request_excerpt",
+        "request_bytes",
+        "request_truncated",
         "exit_code",
         "lifecycle_status",
         "has_failed_output_part",
-        "output_excerpt"
+        "output_excerpt",
+        "output_bytes",
+        "output_truncated"
       ],
       "renderers": ["json"]
     }
