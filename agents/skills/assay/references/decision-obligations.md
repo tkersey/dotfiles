@@ -35,18 +35,21 @@ deployed system. The substitution alone cannot explain why it happened.
   proposer and executor knew different things, use separate models or
   leave the affected claim open. Identify the first risk for each.
 - For a **policy**, follow its own decisions and possible replies from
-  each relevant start. Never reuse replies from a different execution.
-  A reachable gap leaves that branch unresolved. A separate definite
-  failure still refutes a universal guarantee. An unreachable gap says
-  nothing about performance on the admitted starts.
+  each relevant start. Reuse a counterexample if the policy can reach
+  that history, makes the same choices there and the entire adverse path
+  remains possible under the same obligations and conditions.
+  Attribute actual replies only to the run that produced them. Recompute
+  affected branches when choices change. A missing required decision
+  leaves its branch open. A definite failure elsewhere still refutes a
+  universal guarantee. Unreachable gaps do not affect the result.
 
 ## Could the result still be challenged?
 
 When an optimization can remove a later check, fix who can request it, when,
 which questions are allowed, when access expires, and what independent
-evidence would decide each one. Check the shared budget at the last choice before
-a request arrives.
-A strategy chosen separately for each possible future question can hide a loss.
+evidence would decide each one. Check the shared budget at the last choice
+before a request arrives. Choosing a strategy separately for each future
+question can hide a loss.
 
 Suppose a forecast covers two lots. Reserving only the left lot can
 suffice when nobody asks for an independent measurement.
@@ -64,10 +67,11 @@ native evidence or a qualified observer. Keep model fidelity, provenance
 and correspondence to installed behavior separate. Apply any accepted
 statistical threshold on its own evidence.
 
-Name the first threat to the guarantee and show an adverse reply or the
-missing fact. Say whether the executed branch actually lost the guarantee,
-what alternative could have kept it, and how the run ended. If every choice
-could fail, no choice guaranteed completion. The run could still succeed.
+For a threatened guarantee, identify the first risk and show an adverse
+reply or the missing fact. Say whether the executed branch actually lost
+the guarantee, what alternative existed and how the run ended, where known.
+If every choice could fail, no choice guaranteed completion. The run
+could still succeed.
 Call completion impossible only if no lawful continuation could succeed.
 Distinguish an exhausted task deadline from exhausted analysis.
 Stop at the requested strength. Leave new experiments, repairs and changes

@@ -56,11 +56,22 @@ Do not rewrite the task to make the preferred candidate pass.
 ## Can the observer distinguish the cases?
 
 Suppose a codec should inherit an absent timeout, disable on null, and
-preserve zero. Three candidates all pass timeout 2. One also inherits
-on null, one replaces zero with 3, and one is correct. A passing null
-check leaves the last two indistinguishable. Accepting immediately can
-misclassify the zero defect. With three operations including classification,
-read null and zero in either order, stopping on a decisive failure. Spending
-the first operation on timeout 2 loses the guarantee. Missing observations
-leave a gap. Even both passing checks cannot qualify arbitrary codecs,
-since a defect only at timeout 1 survives them.
+preserve numeric timeouts. In this exercise the chooser knows the table
+below but the candidate's identity is hidden. The only available reads
+test timeout 2, null or zero. Each returns one pass or fail for that input
+across inherited values 7 and 11. Both must match for a pass.
+
+| Candidate | Timeout 2 | Null | Zero | Correct verdict |
+| --- | --- | --- | --- | --- |
+| Inherits on null | Pass | Fail | Pass | Reject |
+| Replaces zero with 3 | Pass | Pass | Fail | Reject |
+| Correct | Pass | Pass | Pass | Accept |
+
+Each read and the final verdict cost one operation apiece. With three
+operations, read null and zero in either order, stopping on a decisive
+failure. After a passing null read the last two candidates still look
+alike. Spending the first operation on timeout 2 loses the guarantee.
+An observer returning all results at once changes the budget calculation.
+
+A missing observation leaves a gap. Even passing both checks cannot
+qualify arbitrary codecs. A defect only at timeout 1 survives them.

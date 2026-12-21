@@ -32,9 +32,8 @@ imported domain judgments. A serialized `supported` field alone is not proof.
 
 Read both operation status and assessment judgment. For both kernels,
 `assess` exits 0 for supported, 1 for refuted, 3 for unresolved, and
-2 for an invalid invocation or input/integrity failure. A successful `compare`
-or `explain` operation can describe a refuted or unresolved candidate; its
-exit 0 does not qualify that candidate.
+2 for command errors. A successful `compare` or `explain` can describe a
+refuted or unresolved candidate. Exit 0 does not qualify that candidate.
 
 Inspect the decisive obligations, reasons, evidence applicability, and limits.
 Do not promote a CLI result into a broader purpose, causal, population, or
@@ -61,12 +60,14 @@ schemas. A v2 contract and evidence must agree. A mixed pair of valid
 receipts compares as incomparable.
 
 ```sh
-assay assess --contract contract.json --subject subject.json --evidence evidence.json > receipt.json
+assay assess --contract contract.json --subject subject.json --evidence evidence.json
 ```
 
-On exit 0, 1 or 3, inspect the receipt with
-`assay explain --assessment receipt.json --format text`. Check the selector,
-the shared finding and the final row after its completion gate. For
+Use a fresh destination for each authorized capture of stdout. Keep the
+complete JSON assessment from exit 0, 1 or 3. Given such a receipt,
+`assay explain --assessment receipt.json --format text` shows the result.
+For observed finite checks, compare the selector and pre-gate finding
+with the final row. For
 `assay compare --baseline before.json --candidate receipt.json`, inspect
 compatibility first. Both commands exit 2 on error. Replay verifies
 consistency with embedded inputs. It cannot authenticate a changed bundle
