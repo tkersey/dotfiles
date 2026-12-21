@@ -55,10 +55,12 @@ native evidence or a qualified observer. Keep model fidelity, provenance
 and correspondence to installed behavior separate. Apply any accepted
 statistical threshold on its own evidence.
 
-Give the first threatened guarantee, an admitted adverse reply or missing
-fact, the observed outcome, and a lawful alternative if one existed. If
-completion was already impossible, explain why every available action
-could fail. Distinguish an exhausted task deadline from exhausted analysis.
+Name the first threat to the guarantee and show an adverse reply or the
+missing fact. Say whether the executed branch actually lost the guarantee,
+what alternative could have kept it, and how the run ended. If every choice
+could fail, no choice guaranteed completion. The run could still succeed.
+Call completion impossible only if no lawful continuation could succeed.
+Distinguish an exhausted task deadline from exhausted analysis.
 Stop at the requested strength. Leave new experiments, repairs and changes
 to the question with their owners. A derived challenge grants no permission
 to run it.

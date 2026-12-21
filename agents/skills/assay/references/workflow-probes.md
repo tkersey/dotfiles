@@ -72,6 +72,7 @@ validation account.
 | A concrete audit path contradicts the second public reply | Mark cut two in conflict and retain defensible earlier judgments without hindsight |
 | A safe retry loop consumed the last allowed step without a receipt | Refute timely completion independently of safety |
 | The owner requires 95 of 100 and 96 pass under the accepted sampling rule | Credit the threshold while preserving four failures |
-| A table has a missing entry reachable only from start B | Keep A's supported case, leave B open and preserve any independent refutation |
+| A table has a missing entry reachable only from start B | Keep A's supported case. Leave the missing branch open. Refute B if another reply from B proves failure, otherwise leave B open |
 | Publication succeeded but the sole independent reading was discarded before the request | Distinguish the observed success from loss of the right to challenge and name the last avoidable decision |
 | An older binary rejects the v2 selector | Stay with supported evidence and make no native finite claim |
+| A single slot can cover either of two possible requests. The actual request was covered | Credit the success and report that no initial choice guaranteed coverage of both possibilities |
