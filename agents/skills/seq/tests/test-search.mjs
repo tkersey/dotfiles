@@ -211,3 +211,8 @@ try {
 } finally {
   rmSync(temporary, { recursive: true, force: true });
 }
+
+const continuationSuite = join(dirname(fileURLToPath(import.meta.url)), 'test-continuation.mjs');
+const continuation = spawnSync(process.execPath, [continuationSuite, binary], { stdio: 'inherit' });
+assert.equal(continuation.error, undefined, `continuation regression failed to start: ${continuation.error}`);
+assert.equal(continuation.status, 0, `continuation regression failed (${continuation.signal ?? continuation.status})`);

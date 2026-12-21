@@ -1,0 +1,216 @@
+{
+  "schema": "seq-observation-definition/v1",
+  "id": "seq/session-catalog",
+  "requires": {
+    "abi": "seq-observation-abi/v1",
+    "operators": [
+      "derive",
+      "scan",
+      "sort",
+      "top-k"
+    ]
+  },
+  "parameters": {
+    "limit": {
+      "type": "integer",
+      "required": false,
+      "default": 25
+    }
+  },
+  "selectors": [
+    "root",
+    "path",
+    "session-id",
+    "repo",
+    "since",
+    "until",
+    "last"
+  ],
+  "relations": [
+    {
+      "name": "sessions",
+      "fields": [
+        "session_id",
+        "path",
+        "source_adapter",
+        "originator",
+        "start_time",
+        "end_time",
+        "cwd",
+        "workspace_paths_json",
+        "git_branch",
+        "git_commit_hash",
+        "model",
+        "thread_name",
+        "first_user_prompt",
+        "last_user_prompt",
+        "turn_count",
+        "is_ongoing",
+        "status_reason",
+        "is_external_worker",
+        "is_inline_worker",
+        "spawned_worker_count",
+        "root_session_id",
+        "parent_session_id",
+        "parent_relation",
+        "control_parent_session_id",
+        "forked_from_session_id",
+        "subagent_history_start_ordinal",
+        "lineage_conflict",
+        "has_non_linear_branches",
+        "artifact_paths_json"
+      ]
+    }
+  ],
+  "inputs": [],
+  "pipeline": [
+    {
+      "op": "scan",
+      "relation": "sessions",
+      "as": "source"
+    },
+    {
+      "op": "derive",
+      "input": "source",
+      "as": "dated",
+      "fields": [
+        {
+          "name": "sort_time",
+          "type": "string",
+          "nullable": true,
+          "expr": {
+            "op": "coalesce",
+            "args": [
+              {
+                "field": "end_time"
+              },
+              {
+                "field": "start_time"
+              }
+            ]
+          }
+        },
+        {
+          "name": "sort_time_ms",
+          "type": "integer",
+          "nullable": true,
+          "expr": {
+            "op": "parse-time",
+            "args": [
+              {
+                "op": "coalesce",
+                "args": [
+                  {
+                    "field": "end_time"
+                  },
+                  {
+                    "field": "start_time"
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "op": "top-k",
+      "input": "dated",
+      "as": "most_recent",
+      "by": [
+        {
+          "field": "sort_time_ms",
+          "direction": "desc",
+          "nulls": "last"
+        },
+        {
+          "field": "sort_time",
+          "direction": "desc",
+          "nulls": "last"
+        },
+        {
+          "field": "path",
+          "direction": "asc"
+        },
+        {
+          "field": "session_id",
+          "direction": "asc",
+          "nulls": "last"
+        }
+      ],
+      "limit": "limit"
+    },
+    {
+      "op": "sort",
+      "input": "most_recent",
+      "as": "rows",
+      "by": [
+        {
+          "field": "sort_time_ms",
+          "direction": "desc",
+          "nulls": "last"
+        },
+        {
+          "field": "sort_time",
+          "direction": "desc",
+          "nulls": "last"
+        },
+        {
+          "field": "path",
+          "direction": "asc"
+        },
+        {
+          "field": "session_id",
+          "direction": "asc",
+          "nulls": "last"
+        }
+      ]
+    }
+  ],
+  "projections": {
+    "rows": {
+      "relation": "rows",
+      "schema": "seq-session-catalog-result/v1",
+      "fields": [
+        "session_id",
+        "path",
+        "source_adapter",
+        "originator",
+        "start_time",
+        "end_time",
+        "cwd",
+        "workspace_paths_json",
+        "git_branch",
+        "git_commit_hash",
+        "model",
+        "thread_name",
+        "first_user_prompt",
+        "last_user_prompt",
+        "turn_count",
+        "is_ongoing",
+        "status_reason",
+        "is_external_worker",
+        "is_inline_worker",
+        "spawned_worker_count",
+        "root_session_id",
+        "parent_session_id",
+        "parent_relation",
+        "control_parent_session_id",
+        "forked_from_session_id",
+        "subagent_history_start_ordinal",
+        "lineage_conflict",
+        "has_non_linear_branches",
+        "artifact_paths_json"
+      ],
+      "renderers": [
+        "json"
+      ]
+    }
+  },
+  "bounds": {
+    "max_rows": 100000,
+    "max_output_bytes": 1048576,
+    "max_fold_states": 1,
+    "max_input_bytes": 68719476736
+  }
+}
