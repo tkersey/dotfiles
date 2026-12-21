@@ -1,13 +1,12 @@
-# Upgrade existing Ledger and memory use
+# Upgrade existing Ledger installations
 
 This upgrade retains existing identities and immutable evidence. It changes how
-installed callers select custody and memory layout. Use one coordinated cutover;
-installation alone neither imports old history nor migrates notes.
+installed callers select custody. Use one coordinated cutover. Installing the
+runtime alone does not import old history.
 
 - [Release and writer cutover](#release-and-writer-cutover)
 - [Adopt managed histories](#adopt-already-managed-histories-before-initializing-anything)
 - [Import unmanaged history](#import-unmanaged-surviving-history-only-when-needed)
-- [Keep existing admissions](#keep-existing-admissions-and-select-the-right-memory-version)
 - [Preserve historical meaning](#preserve-historical-meaning-across-the-cutover)
 - [Rollback](#rollback-without-abandoning-new-history)
 
@@ -17,29 +16,25 @@ installation alone neither imports old history nor migrates notes.
 | Managed root whose Git registration is gone | Register its actual root and marker's existing ID | The same identity and native bytes; no replacement store |
 | Unmanaged `.ledger` or recognized retired Learnings files in live worktrees | Explicit owner-aware migration of the Git family | Source copies, bounded archive, original supported records and IDs |
 | Surviving unmanaged directory after Git metadata was removed | Explicit migration selecting that directory | The same preservation guarantees for that selected source; no claim about other lost copies |
-| Existing notes already in the selected memory version | Keep them in place | Exact envelopes, note IDs, fingerprints, and relationships |
-| Existing notes in the other memory version | Native immutable migration for each used extension | Original bytes and IDs in both locations; identical copies skip on retry |
 
 ## Release and writer cutover
 
-Release and install the native changes before activating the new definitions and
-adapters: Ledger **1.8.0 or later within major version 1**, with
-`ledger-artifact-abi/v1`, and memory-note **0.3.0**. Merely merging the native PR
-does not update installed executables or a Homebrew formula. In the updated
-Ledger skill, verify the selected executable with:
+Before activating the new definitions, install Ledger **1.8.0 or later within
+major version 1** with `ledger-artifact-abi/v1`. Merging the native PR alone
+does not update the installed executable or Homebrew formula. Verify the
+selected executable with the updated Ledger skill.
 
 ```bash
 "$ledger_skill_root/scripts/ensure-ledger" --min-version 1.8.0
-memory-note version
 ```
 
-Add `--install` to the first command when provisioning is authorized. It must
+Add `--install` when provisioning is authorized. The command must
 recheck the installed version after upgrading. Run `ledger definition check`
 with each selected owner definition before using the changed definitions; a
 healthy `doctor` alone does not establish projection compatibility. Ledger 1.4
 cannot compile the new Negative definition, including its older projections.
 
-Finish or stop affected old sessions, background admissions, and legacy native
+Finish or stop affected old sessions, background jobs, and legacy native
 writers before any cold migration. Keep old unmanaged `--repo` writers stopped
 afterward: they can still append to their retained local history, which would
 diverge from managed custody. A catalog or migration lock cannot fence them.
@@ -47,8 +42,8 @@ Start fresh sessions with the updated skills and explicit personal selectors.
 For registration-only adoption, native custody does not move, but every caller
 still needs to select the preserved identity through the updated resolver.
 
-Before moving evidence, take a coherent backup of the selected personal catalog,
-every referenced full native root, and affected extension notes/instructions.
+Before moving evidence, take a coherent backup of the selected personal catalog
+and every referenced full native root.
 Include custom roots outside the default home and native binding, definition,
 revision, and transaction resources. A JSONL export is not a custody backup.
 
@@ -134,44 +129,6 @@ preserved as evidence without being declared semantically imported. See
 publication, and native recovery. Do not create a new Git repository merely to
 make an old directory eligible for recovery.
 
-## Keep existing admissions and select the right memory version
-
-From the intended configuration context, ask the native writer for the layout:
-
-```bash
-memory-note path --extension learnings --format json
-```
-
-Pin its returned home and version for subsequent operations. The plain-text
-`path` default remains compatible with old shell callers; integrations request
-JSON explicitly. The envelope and fingerprint formats are unchanged. An
-explicit `--memory-version v1` preserves offline access to old notes without
-starting Codex. Implicit selection uses Codex's effective configuration, including
-its absent/null v1 default. Missing or malformed configuration is an error, not
-permission to guess from directories.
-
-Inspect both versions explicitly during this cutover. If notes already live in
-the selected v2 root and v1 is empty, leave those notes in place. If retained
-admissions need to move, use `memory-note migrate` with explicit home, source
-version, and destination version, first with `--dry-run`. Repeat for each used
-extension. The [source memory layout guide](../../memory-source-notes/references/source-store-layout.md)
-contains the exact commands and instruction-copy procedure.
-
-Upgrade every memory writer using that home. An old sentinel can indicate a
-live old writer; resolve it before migration. The new persistent lock marker
-intentionally prevents 0.2.0 writers from resuming. Do not remove it to run mixed
-writers. Byte conflicts, malformed notes, and destination capacity conflicts
-stop before note publication. The native limit remains 10,000 notes per directory
-and 1 MiB per note; retaining the source does not reduce the history-byte budget.
-Old `show --format raw` added a newline, so redirected copies can conflict with
-the original stored bytes. Preserve and inspect both copies; do not normalize
-or recapture them to force migration through.
-
-Deploy the tracked extension instructions as regular files beside the selected
-notes, using `memory_source_layout.py sync-instructions` with the pinned home
-and version. Do not copy or edit compiled memory outputs. No location migration
-bulk-admits canonical records or gives old notes new IDs.
-
 ## Preserve historical meaning across the cutover
 
 Old Learnings IDs, fingerprints, claims, applicability, and full-record exports
@@ -187,26 +144,13 @@ possibly successful pre-upgrade operation: inspect its prior receipt or known
 canonical record before attempting it again. Within the new protocol, retries
 retain the same key, packet, selector, and definition closure.
 
-Catalog adoption preserves historical source scopes in immutable note exports.
-Reconciliation can associate a legacy-scoped note through an exact current
-canonical export. For Negative status changes, it can also use the immediate
-predecessor fingerprint supplied by the native fold, with matching source,
-record, and scope. That note is reported as `stale-note`, not current admission
-or route authority. Arbitrary older ancestry without a canonical witness stays
-unresolved; bare IDs and similar text never join histories across stores.
-
-Verify stored IDs/bytes and known source records, then verify reader visibility
-from a fresh Codex session using the selected root. Native storage and protocol
-tests do not prove that an installed Codex binary or its compiler consumed a
-note, nor that later behavior used it.
+Verify stored IDs, bytes, and known source records from the selected root.
+Bare IDs and similar text never join histories across stores.
 
 ## Rollback without abandoning new history
 
-Prefer keeping the new custody resolver and native executables while reverting
-the selected policy or memory version. Continue using the same catalog, roots,
-and IDs. To return to v1 memory, quiesce admissions and use the new binary's
-explicit v2-to-v1 migration, inspect its result, select v1 for both writer and
-reader, deploy instructions, and start a fresh session. Source copies remain.
+Prefer keeping the new custody resolver and native executable when reverting
+policy. Continue using the same catalog, roots, and IDs.
 
 A source-only rollback to the old Git-dependent resolver cannot discover roots
 created only in the catalog. It can treat them as unregistered and create a
@@ -220,8 +164,5 @@ with the new Negative definition fails. This does not qualify arbitrary older
 versions or automatic cross-version deduplication. Keep the personal resolver
 and stop newer writers if using that pair for an explicit fallback.
 
-An actual memory-note 0.2.0 downgrade needs a separate quiescent cutover after
-reverse migration, including reviewed retirement of the recognized persistent
-lock markers. The [native upgrade guide](https://github.com/tkersey/skills-zig/blob/95313a7ef025ced7c8ab76ba5412b879cabbd521/apps/memory-note/README.md#upgrade-existing-020-use)
-documents that route. Never blindly remove locks or restore an old snapshot over
-post-upgrade captures; preserve and reconcile all later evidence first.
+Never blindly remove locks or restore an old snapshot over post-upgrade
+captures. Preserve and reconcile all later evidence first.

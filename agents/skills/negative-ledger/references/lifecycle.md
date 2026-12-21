@@ -16,9 +16,8 @@ not establish that the failure family is unavailable.
 
 Check the old record's scope before changing lifecycle. A new implementation
 does not make a true historical failure false, nor make an exclusion stale for
-maintained variants it still covers. If only a memory reminder has lost value,
-use [memory withdrawal](memory-admission.md) without inventing a canonical status
-change. If the exclusion itself is overbroad, retain the still-supported narrow
+maintained variants it still covers. A redundant reminder alone does not justify
+a canonical status change. If the exclusion is overbroad, retain the narrower
 case and use proof-bearing supersession. Reopening requires a real change to an
 existing criterion; a discovered error in the old claim is not such a change.
 

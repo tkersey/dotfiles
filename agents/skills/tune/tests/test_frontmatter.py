@@ -46,7 +46,16 @@ def skill_files(root: Path = SKILLS, *, source: str = "git") -> list[Path]:
     except (OSError, subprocess.SubprocessError) as exc:
         raise RuntimeError("Git skill discovery incomplete; fix discovery or explicitly select a source-only snapshot") from exc
     paths = {root / os.fsdecode(name) for name in listed.split(b"\0") if name}
-    return sorted(path for path in paths if len(path.relative_to(root).parts) == 2)
+    entries = []
+    for path in paths:
+        if path.parent.parent != root:
+            continue
+        try:
+            path.lstat()  # Keep broken symlinks visible to the read check.
+        except FileNotFoundError:
+            continue  # --cached includes unstaged deletions.
+        entries.append(path)
+    return sorted(entries)
 
 
 class FrontmatterBoundaryTests(unittest.TestCase):
@@ -84,7 +93,7 @@ class FrontmatterBoundaryTests(unittest.TestCase):
             check_boundary(b'---\n"name": example\ndescription: A valid YAML key style.\n---\n')
         check_boundary(b"---\nname: example\n  \n# comment\ndescription: Example.\n---\n")
 
-    def test_git_selection_keeps_tracked_and_new_but_not_ignored(self):
+    def test_git_selection_keeps_tracked_and_new_but_not_ignored_or_deleted(self):
         with tempfile.TemporaryDirectory() as temporary:
             repo = Path(temporary)
             env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
@@ -97,6 +106,11 @@ class FrontmatterBoundaryTests(unittest.TestCase):
             (root / ".gitignore").write_text("ignored/\n")
             subprocess.run(["git", "-C", str(repo), "add", "-f", "agents/skills/tracked/SKILL.md"], check=True, env=env)
             self.assertEqual(skill_files(root), [root / "new/SKILL.md", root / "tracked/SKILL.md"])
+            tracked = root / "tracked/SKILL.md"
+            tracked.unlink()
+            self.assertEqual(skill_files(root), [root / "new/SKILL.md"])
+            tracked.symlink_to("missing")
+            self.assertIn(tracked, skill_files(root))
 
     def test_failed_git_discovery_does_not_widen_scope(self):
         with tempfile.TemporaryDirectory() as temporary:

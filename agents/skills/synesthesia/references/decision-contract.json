@@ -4,7 +4,7 @@
     "skill": {
       "name": "synesthesia",
       "kind": "decision",
-      "source_fingerprint": "synesthesia-v4.3.0-perceptual-discovery-scoped-reuse-v1"
+      "source_fingerprint": "synesthesia-v5.0.0-canonical-history"
     },
     "triggers": [
       {
@@ -147,8 +147,9 @@
       },
       {
         "route_id": "SYN-ROUTE-MEMORY-ADMISSION",
-        "description": "Capture one qualifying canonical event, then transport its accepted derived admission when warranted; retain separate outcomes.",
+        "description": "Capture one qualifying canonical event in Ledger and retain its returned identity.",
         "aliases": [
+          "canonical-capture",
           "memory-admission"
         ],
         "terminal": false
@@ -205,7 +206,7 @@
           "activation solely because ordinary work mentions architecture, performance, readability, flakiness, UX, handoff, or closeout",
           "keyword matching overrides a literal syntax request",
           "explicit rendition is declined merely because literal explanation is sufficient",
-          "memory admission without its independent gate",
+          "canonical capture without its independent eligibility check",
           "a reported sensation is treated as proof of its mechanism",
           "a request for local reuse triggers durable capture or overrides a standing correction"
         ],
@@ -267,31 +268,25 @@
         "required_artifacts": [
           "durable authority, narrow scope, and actual source references",
           "canonical sensory payload and prior relationship when required",
-          "canonical transaction receipt and exact SYN identity on success",
-          "derived admission disposition and actual MSN proof when admitted",
-          "resolved note relationships with preserved canonical provenance",
-          "digest status or explicit non-rollback warning when applicable"
+          "canonical transaction receipt and exact SYN identity on success"
         ],
         "success_signals": [
           "explicit durable authority needs no repetition",
           "accepted use in two independent contexts can qualify for assertion or confirmation when it changed diagnosis or explanation",
           "canonical capture happens once and its returned identity is reused",
-          "local-only canonical success does not require a global note or digest",
-          "canonical and note identities are not substituted without exact correspondence",
+          "previous relationships retain their exact identities and provenance",
           "mixed explanatory and durable requests complete both eligible parts",
-          "successful admissions retain source note IDs and refresh their digest",
           "reopening requires an identified inactive history and new explicit user evidence covering its scope"
         ],
         "failure_signals": [
           "assistant novelty is persisted",
           "qualifying capture is only described, not attempted",
-          "SYN relationships are passed as if they were MSN relationships",
-          "missing prior admissions cause guessed IDs or automatic backfill",
-          "canonical success is rolled back or reported failed because admission or digest failed",
-          "source notes or canonical history are silently rewritten or relocated",
+          "canonical and historical note identities are conflated or invented",
+          "a canonical capture triggers an unrequested memory write",
+          "canonical history is silently rewritten or relocated",
           "a fresh assertion, repeated use or structural validation bypasses a rejection or withdrawal"
         ],
-        "rationale": "Canonical capture, derived admission, and materialized views have distinct identities, authority, and success conditions."
+        "rationale": "Durable sensory decisions require scoped authority, exact relationships, and a single canonical record."
       },
       {
         "clause_id": "SYN-RENDITION-004",
@@ -329,7 +324,7 @@
     ],
     "instrumentation": {
       "decision_receipt": "optional",
-      "rationale": "Use relevant routing probes, canonical receipts, and immutable source-note evidence; do not introduce a runtime reporting ritual."
+      "rationale": "Use relevant routing probes and canonical receipts without adding a runtime reporting ritual."
     }
   }
 }

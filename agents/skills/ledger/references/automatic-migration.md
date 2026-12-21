@@ -230,7 +230,7 @@ A successful result accounts for supported histories and explicitly marks
 unselected artifacts as archived-only. Unknown framing stays blocked until the
 owner receives exact source-digest-bound repair controls; use `--framing-controls`
 only for such an approved control file. Preserved anonymous fragments do not
-become invented records. Global memory admission remains a separate owner action.
+become invented records.
 
 ## Exact archive repair
 

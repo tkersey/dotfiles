@@ -3,4 +3,4 @@ policy:
 interface:
   display_name: "Learnings"
   short_description: "Assess and preserve consequential experience"
-  default_prompt: "Use $learnings to establish what experience supports, check its applicability, and choose the destination that saves future reasoning before capturing or admitting evidence."
+  default_prompt: "Use $learnings to establish what experience supports, check its applicability, and choose the destination that saves future reasoning before capturing evidence."

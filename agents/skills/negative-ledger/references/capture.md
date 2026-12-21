@@ -57,7 +57,7 @@ when structure is incomplete; never assert `active` after Ledger rejects it.
 The owning task adjudicates workers' evidence and writes one accepted capture;
 repeated inherited reports do not each need a record. Retain the native result
 instead of repeated doctor/precommit readback. Read back only for an uncertain
-result, a changed consumer, or requested proof. Admission remains independent.
+result, a changed consumer, or requested proof.
 
 Every transition to `active`, including promotion/reactivation/reopening,
 requires transition proof and a complete replacement record with status `active`.

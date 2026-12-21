@@ -9,11 +9,11 @@ description: >-
   failure. Retain failed approaches when they can inform future work, even a
   first failure that could disprove a reusable failed hypothesis. Also for
   "what have we tried?", requests not to retry an approach, recording failed
-  routes, exclusion scope, lifecycle, and memory corrections. Invocation may
+  routes, exclusion scope, lifecycle, and record corrections. Invocation may
   yield no record. Skip transient syntax errors, typos, and other
   implementation failures that establish no reusable failed hypothesis.
 metadata:
-  version: "8.5.0"
+  version: "9.0.0"
 ---
 
 # Negative Ledger
@@ -68,19 +68,9 @@ The Ledger skill owns storage location, the personal catalog, initialization, an
 migration policy. Explicit store selection works without Git; checkout lifetime
 does not own history. Worktrees share evidence, not automatic applicability.
 
-The derived memory-admission channel remains:
-
-```text
-the selected memory root's extensions/negative-ledger/notes/*.md
-```
-
 `$negative-ledger` owns the meaning and lifecycle of negative-evidence state.
 Ledger replays/projects the declared protocol without semantic authority.
-`memory-note` transports an immutable projection to Phase 2, which decides
-whether to compile a route constraint, routing trigger, or reusable memory skill.
-
-Never use memory notes as the operational route gate. For accepted admission,
-load `$memory-source-notes` before invoking its validated adapter in the same turn.
+Never use memory notes as the operational route gate.
 
 ## Trigger Cues
 
@@ -90,8 +80,7 @@ load `$memory-source-notes` before invoking its validated adapter in the same tu
 - strategy pivots abandoning a concrete route future work might repeat;
 - "what have we already tried?" or "do not retry this route";
 - route reopening after artifact-state changes;
-- fixed-point or review-governor negative evidence;
-- memory admission of active/stale/reopened/superseded `NEG-*` projections.
+- fixed-point or review-governor negative evidence.
 
 ## Activation Policy
 
@@ -158,11 +147,10 @@ Do not read operation manuals merely because the skill activated.
 | Select a retry resembling prior failure | Store guidance and [route-gate.md](references/route-gate.md); discover candidates, assess applicability, and interpret the exact gate before selection. |
 | Capture or promote negative evidence, or challenge an exclusion's scope | [capture.md](references/capture.md); scope challenge precedes capture/promotion. Canonical operations also require store guidance. |
 | Transition, reopen, narrow, or supersede a record | [lifecycle.md](references/lifecycle.md), with its selected capture/scope guidance; canonical operations also require store guidance. |
-| Admit or update a derived memory snapshot | [memory-admission.md](references/memory-admission.md) and store guidance; load `$memory-source-notes` before transport. |
 
 A selected reference is mandatory, not optional background. Several operations
 may apply to one task; load each before its first governed decision and reuse
-unchanged guidance. Selection does not grant mutation, retry, admission, or
+unchanged guidance. Selection does not grant mutation, retry, or
 publication authority. Explicit read-only/no-file limits remain binding.
 
 An active exact applicable exclusion stays binding until its legal source-owned
@@ -192,21 +180,9 @@ implementation alone does not justify excluding a strategy.
 
 Read [lifecycle.md](references/lifecycle.md) before transitions or reopening.
 
-## Memory Admission Gate
-
-Read [memory-admission.md](references/memory-admission.md#memory-admission-gate)
-before deciding admission; canonical capture does not automatically qualify.
-
-## Admission Workflow
-
-After accepted admission, follow the
-[admission workflow](references/memory-admission.md#admission-workflow).
-
 ## Proof Lines
 
-[Store guidance](references/store.md#proof-lines) owns the existing reporting
-forms. Report canonical writes and derived admissions separately; a later
-admission failure never rolls back a successful canonical write.
+[Store guidance](references/store.md#proof-lines) owns canonical write reporting.
 
 ## Learnings Relationship
 
@@ -222,8 +198,7 @@ applicability and promote qualifying evidence through canonical `capture`.
 - Do not bypass Ledger, hand-edit records, or use a checkout-local fallback.
 - Do not let memory notes outrank canonical custody or write compiled memory.
 - Do not publish incomplete projections or capture every transient red test.
-- A failed canonical read is unavailable evidence, not an empty result. A failed
-  memory admission does not invalidate independent canonical writes or delivery.
+- Treat a failed canonical read as unavailable evidence. Never infer an empty result.
 - Do not invoke sibling sources merely because Negative Ledger activated.
 
 For exclusion-scope changes, use Negative Ledger cases in
