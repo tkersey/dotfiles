@@ -56,6 +56,12 @@ decidable question.
    or the evaluator is the subject, read
    [evaluator assessment](references/evaluator.md). Do not launch that deeper
    investigation for every passing check.
+   When the claim turns on whether a choice was justified, completion
+   remained possible, or a procedure guarantees success beyond one run,
+   read [decision obligations](references/decision-obligations.md).
+   Separate what the chooser knew, what later evidence establishes, and
+   what the deployed system did. A claim about the observed outcome
+   alone needs no strategy proof.
 4. **Assess obligations before aggregation.** Keep required behavior and valid
    alternatives visible. Apply the accepted rule, including any declared
    thresholds; do not invent a perfect-score requirement. An improved average
