@@ -4,8 +4,9 @@
   "requires": {
     "abi": "seq-observation-abi/v1",
     "operators": [
-      "scan",
       "derive",
+      "scan",
+      "sort",
       "top-k"
     ]
   },
@@ -47,11 +48,16 @@
         "is_ongoing",
         "status_reason",
         "is_external_worker",
+        "is_inline_worker",
         "spawned_worker_count",
+        "root_session_id",
         "parent_session_id",
+        "parent_relation",
         "control_parent_session_id",
-        "artifact_paths_json",
-        "lineage_conflict"
+        "forked_from_session_id",
+        "lineage_conflict",
+        "has_non_linear_branches",
+        "artifact_paths_json"
       ]
     }
   ],
@@ -82,14 +88,40 @@
               }
             ]
           }
+        },
+        {
+          "name": "sort_time_ms",
+          "type": "integer",
+          "nullable": true,
+          "expr": {
+            "op": "parse-time",
+            "args": [
+              {
+                "op": "coalesce",
+                "args": [
+                  {
+                    "field": "end_time"
+                  },
+                  {
+                    "field": "start_time"
+                  }
+                ]
+              }
+            ]
+          }
         }
       ]
     },
     {
       "op": "top-k",
       "input": "dated",
-      "as": "rows",
+      "as": "most_recent",
       "by": [
+        {
+          "field": "sort_time_ms",
+          "direction": "desc",
+          "nulls": "last"
+        },
         {
           "field": "sort_time",
           "direction": "desc",
@@ -97,15 +129,41 @@
         },
         {
           "field": "path",
-          "direction": "desc"
+          "direction": "asc"
         },
         {
           "field": "session_id",
-          "direction": "desc",
+          "direction": "asc",
           "nulls": "last"
         }
       ],
       "limit": "limit"
+    },
+    {
+      "op": "sort",
+      "input": "most_recent",
+      "as": "rows",
+      "by": [
+        {
+          "field": "sort_time_ms",
+          "direction": "desc",
+          "nulls": "last"
+        },
+        {
+          "field": "sort_time",
+          "direction": "desc",
+          "nulls": "last"
+        },
+        {
+          "field": "path",
+          "direction": "asc"
+        },
+        {
+          "field": "session_id",
+          "direction": "asc",
+          "nulls": "last"
+        }
+      ]
     }
   ],
   "projections": {
@@ -131,11 +189,16 @@
         "is_ongoing",
         "status_reason",
         "is_external_worker",
+        "is_inline_worker",
         "spawned_worker_count",
+        "root_session_id",
         "parent_session_id",
+        "parent_relation",
         "control_parent_session_id",
-        "artifact_paths_json",
-        "lineage_conflict"
+        "forked_from_session_id",
+        "lineage_conflict",
+        "has_non_linear_branches",
+        "artifact_paths_json"
       ],
       "renderers": [
         "json"

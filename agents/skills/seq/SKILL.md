@@ -120,8 +120,9 @@ request read escalation or report the obstruction—never report `0` activity.
 
 ### Pi and OpenCode
 
-Select upstream Pi with `--path <pi-session.jsonl>` or `--root <pi-sessions>`.
-Its usual root is `PI_CODING_AGENT_SESSION_DIR`, otherwise
+Select upstream Pi with `--path <pi-session.jsonl>`, `--root <pi-sessions>`, or
+the default Pi corpus with `--source pi` (Seq 1.10.0+). Its usual root is
+`PI_CODING_AGENT_SESSION_DIR`, otherwise
 `${PI_CODING_AGENT_DIR:-$HOME/.pi/agent}/sessions`.
 `seq tail --current --once` uses the host's `PI_SESSION_FILE` or resolves
 `PI_SESSION_ID`. Select a path when Codex and Pi hints conflict. Do not infer
@@ -139,8 +140,12 @@ not a general execution-session reader. It rejects `--repo`, `--since`,
 `--until`, and `--last`, and does not support lineage observations. Its
 file-derived identity cannot isolate the current conversation within that file.
 
-Seq does not scan memory roots, Ledger stores, artifact directories, or another
-durable source implicitly. Compose durable facts explicitly:
+Seq does not scan memory roots, Ledger stores, or another durable source
+implicitly, and it never ingests artifact contents. Its one artifact observation
+is a path listing: for an Antigravity session, Seq 1.10.0+ records the paths of
+regular `.md` files under that session's `brain/<uuid>/` in
+`sessions.artifact_paths_json`. Those paths are pointers for a caller to read
+explicitly, not ingested evidence. Compose durable facts explicitly:
 
 ```bash
 # Load $ledger and complete $ledger ensure once before this composition.
@@ -162,14 +167,20 @@ seq observe \
 
 Require Seq major version 1, `seq-observation-abi/v1`, and
 `seq-observation-result/v2` in `result_schemas`. Search excerpts additionally
-require the advertised `derive` operator version 3 or newer (`text-prefix`),
-and `session-brief.json` requires `derive` version 4 or newer (`text-suffix`,
-Seq 1.10.0+):
+require the advertised `derive` operator version 3 or newer (`text-prefix`):
 
 ```bash
 seq version
 seq capabilities --format json
 ```
+
+Cross-harness continuation requires Seq 1.10.0+ (advertised `derive` operator
+version 4). That one gate covers both `session-catalog.json` (`parse-time`) and
+`session-brief.json` (`text-suffix`, `text-len`), the `sessions`, `turns`, and
+`tool_lifecycle` fields they read, and the whole 1.10.0 CLI surface:
+`seq index`, `--source all`, `--source pi`, `--roots-only`, `--exclude-current`,
+and `find-session --repo`. On an older executable, upgrade Seq or report the
+obstruction; a rejected definition or flag is not an empty result.
 
 Check once per unchanged executable and execution environment; reuse the result
 across observations. Recheck the selected definition when its closure or required
@@ -195,9 +206,9 @@ For `observe`, `--path` cannot be combined with `--root` or `--session-id`.
 
 | Need | Command |
 | --- | --- |
-| Warm/check local session index | `seq index refresh --source all --format json`; `seq index status --source all --format json` |
-| Discover recent repo sessions across harnesses | `seq sessions --source all --repo <dir> --roots-only --exclude-current --last 7d --format json` |
-| Find a path from an ID or prompt | `seq find-session (--session-id <id> \| --prompt <text>) [--source all] [--repo <dir>] [--roots-only] [--exclude-current] --format json` |
+| Warm/check local session index (Seq 1.10.0+) | `seq index refresh --source all --format json`; `seq index status --source all --format json` |
+| Discover recent repo sessions across harnesses (Seq 1.10.0+) | `seq sessions --source all --repo <dir> --roots-only --exclude-current --last 7d --format json` |
+| Find a path from an ID or prompt (bracketed selectors: Seq 1.10.0+) | `seq find-session (--session-id <id> \| --prompt <text>) [--source all] [--repo <dir>] [--roots-only] [--exclude-current] --format json` |
 | Inspect one session | `seq session-detail --path <rollout> --format json` |
 | Inspect turns, tools, or edges | `seq turns`, `seq tool-lifecycle`, or `seq session-graph`, with `--path <rollout> --format json` |
 | Discover fields | `seq datasets --format json`; `seq dataset-schema --dataset <name> --format json` |
@@ -229,8 +240,8 @@ CLI access. Seq owns reusable physical analyses under:
 
 | Definition | Accepted selection | Projection |
 | --- | --- | --- |
-| `session-catalog.json` | `root`, `path`, `session-id`, `repo`, `since`, `until`, `last`; supports `--source all`, `--roots-only`, `--exclude-current` | `rows` (most recent `limit` sessions with `source_adapter`, prompt previews, workspaces, artifacts) |
-| `session-brief.json` | `path` only; resolve the target session via `sessions`/`find-session`/`session-catalog` first | `summary`, `turns` (`text-prefix` + `text-suffix` per recent turn), `file-ops` |
+| `session-catalog.json` | `root`, `path`, `session-id`, `repo`, `since`, `until`, `last`; supports `--source all`, `--roots-only`, `--exclude-current` | `rows` (most recent `limit` sessions ranked chronologically by `parse-time` of `end_time`, else `start_time`; `source_adapter`, prompt previews, workspaces, artifacts, and full lineage: `is_external_worker`, `is_inline_worker`, `root_session_id`, `parent_session_id`, `parent_relation`, `control_parent_session_id`, `forked_from_session_id`, `lineage_conflict`, `has_non_linear_branches`) |
+| `session-brief.json` | `path` only; resolve the target session via `sessions`/`find-session`/`session-catalog` first | `summary` (session metadata with lineage and branch flags), `turns` (whole-session human and boundary arc with exact byte counts and non-overlapping excerpts), `turn-detail` (full text for a `from_turn`..`to_turn` range), `activity` (partitioned mutations, failures, commands, reads) |
 | `message-search.json`, `tool-search.json` | `path`, `root`, `session-id`, `repo`, `since`, `until`, `last` | `rows`; `rows-raw` for necessary payloads |
 | `session-summary.json`, `turn-report.json` | `path` only; resolve an ID through `find-session` first | `rows` |
 | `turn-metrics.json` | `path`, `root`, `session-id`, `repo`, `since`, `until`, `last` | `summary` |
@@ -239,7 +250,11 @@ CLI access. Seq owns reusable physical analyses under:
 Both searches require `needle` and an explicit `exclude_session_id`. Bind the
 verified current identity for historical audits; bind an empty string only for
 intentional non-exclusion and report that choice. Missing or ambiguous identity
-remains unresolved. `message-search` also accepts `role=user` or
+remains unresolved. Only `message-search.json` and `tool-search.json` declare
+`exclude_session_id`; do not pass it to another definition.
+`session-catalog.json` and `session-brief.json` declare no exclusion parameter:
+exclude the running session from them with native `--exclude-current`.
+`message-search` also accepts `role=user` or
 `role=assistant`; its default empty role selects all public message roles.
 Private messages are excluded; remaining rows can still be injected instructions
 or quoted prompts.
@@ -269,6 +284,33 @@ timestamp, and `payload_pointer`. The result's `json_pointer` addresses JSON
 decoded from that part's text, not the source payload. Printed envelopes remain
 reported evidence, not independent proof of execution; quoted examples and
 stdout from reading an earlier result do not establish another execution.
+
+`session-brief.json` bounds one session through four independent projections.
+`turns` keeps every human turn (`origin` null, `user`, or `human`) and every
+boundary turn (compaction, error, abort, worker spawn, status other than
+`complete`, or `is_active_branch: false`): the earliest `founding_turns` (20)
+and latest `recent_turns` (180) of that arc, plus the latest
+`recent_nonhuman_turns` (5) ordinary non-human turns, in `turn_index` order
+(`turn_index` starts at 1). An arc of at most 200 turns is returned whole. A
+longer arc loses its middle, so a full 200-row arc is a bound, not proof of
+coverage: raise the parameters or read the gap with `turn-detail`.
+`user_bytes` and `answer_bytes` are exact UTF-8 lengths. Text within
+`user_head_bytes` (1200) plus `user_tail_bytes` (400), or `answer_head_bytes`
+(1200) plus `answer_tail_bytes` (800), is returned once in `*_text` with
+`*_tail: null` and `*_truncated: false`. Longer text returns a head in `*_text`,
+a disjoint tail in `*_tail`, and `*_truncated: true`. `turn-detail` returns the
+untruncated text of the latest `detail_limit` (10) turns whose `turn_index` lies
+in the inclusive `from_turn` (1)..`to_turn` (1000000) range.
+
+`activity` unions four separately bounded partitions, so reads never evict
+mutations or failures: file mutations (`file_op` `edit`, `write`, or `delete`;
+`max_mutations` 100), failed or non-completed calls (nonzero `exit_code`,
+`lifecycle_status` other than `completed`, or `has_failed_output_part: true`;
+`max_failures` 50), commands and subagents (`max_commands` 40), and reads
+(`max_reads` 30). Each partition keeps its latest rows, `command_excerpt` is
+capped at `command_excerpt_bytes` (300), and `output_excerpt` (capped at
+`failure_output_bytes`, 400) is populated only for failures. A partition that
+returns its full bound may omit earlier rows.
 
 `turn-metrics.json` reports raw sums over the selected physical `turns` rows.
 Its `selected_turn_*_sum` fields are not owned token usage and must not answer
@@ -307,21 +349,56 @@ Antigravity, or Pi) without a manual handoff:
 
 1. **Discover candidates across harnesses and worktrees.** Run
    `seq sessions --source all --repo <repo> --roots-only --exclude-current --last 7d --format json`
-   (or `session-catalog.json` when you need a bounded `top-k` catalog). `--repo`
-   matches sibling Git worktrees and same-`origin` checkouts automatically.
-   If the index is cold, `seq sessions` populates it incrementally; run
-   `seq index refresh --source all` to warm all harness buckets at once.
+   (or `session-catalog.json` with the same selectors for a bounded catalog
+   ranked chronologically across timestamp formats, with full lineage fields).
+   `--repo` matches sibling Git worktrees and same-`origin` checkouts
+   automatically. If the index is cold, `seq sessions` populates it
+   incrementally; run `seq index refresh --source all` to warm all harness
+   buckets at once.
 2. **Read a bounded continuation brief before raw transcripts.** Pick the
    target session's `path` (matching on `first_user_prompt`, `last_user_prompt`,
    `thread_name`, `git_branch`, `end_time`, and `cwd`) and run
-   `session-brief.json` with `--path <path>` on `--projection turns` (opening
-   prefix + closing suffix of recent turns, `has_compaction`, errors, worker
-   counts) and `--projection file-ops` (cross-harness `read`/`edit`/`write`/
-   `delete` paths). If `artifact_paths_json` lists Antigravity `brain/<uuid>/*.md`
-   artifacts (plans, walkthroughs, task notes), read the relevant ones directly.
-3. **Drill selectively.** Only inspect full turn text, specific `message-search`
-   or `tool-search` hits, or linked worker transcripts (`session-graph`) where
-   the brief shows truncation, errors, compaction, or unresolved decisions.
+   `session-brief.json` with `--path <path>` on:
+   - `--projection summary` whenever discovery did not already return the full
+     `sessions` row. Check `is_ongoing`, `lineage_conflict`,
+     `has_non_linear_branches`, `workspace_paths_json`, `artifact_paths_json`,
+     and worker/fork lineage (`root_session_id`, `parent_session_id`,
+     `parent_relation`, `control_parent_session_id`, `forked_from_session_id`).
+   - `--projection turns` for the whole-session human and boundary arc, with
+     exact `user_bytes`/`answer_bytes` and `user_truncated`/`answer_truncated`
+     flags.
+   - `--projection activity` for partitioned file mutations, failed or
+     non-completed tool calls (including nested `has_failed_output_part`),
+     recent commands and subagents, and recent reads.
+
+   `activity` is a lower bound: it holds direct file tools and recorded command
+   executions. Shell-mediated edits (`sed -i`, `rm`, redirects) appear as
+   commands, not as `file_op` rows, and live `git status`/`git diff` always
+   supersede it. Separate `seq observe` projections parse the transcript
+   independently, so on an `is_ongoing: true` session you MUST compare
+   `corpus.digest` across the envelopes and reconcile when the transcript
+   changed mid-read. If `artifact_paths_json` lists Antigravity
+   `brain/<uuid>/*.md` artifacts (plans, walkthroughs, task notes), read the
+   relevant ones directly.
+3. **Drill down wherever the brief leaves a question.** The brief orders what
+   you read first; it does not limit what you may read.
+   - Use `session-brief.json --projection turn-detail --param from_turn=<k> --param to_turn=<m>`
+     for full untruncated turn text, including a truncated founding prompt or
+     final handoff response. Bind the 1-based `turn_index` values that `turns`
+     returned; both bounds are inclusive, and only the latest `detail_limit`
+     (10) turns of the range return. It is a passive observation, so it still
+     answers, reporting `corpus.parser_warning_count`, on a transcript with
+     parser warnings.
+   - Use `tool-search.json` or `seq tool-lifecycle` to examine full command
+     outputs, `output_parts_json` inner process failures
+     (`has_failed_output_part: true`), and external effects (`git push`,
+     `gh pr create`) before retrying them.
+   - Inspect `source_events` (`native_id`/`native_parent_id` for Claude; raw
+     `id`/`parentId` in `payload_json` for Pi) whenever
+     `has_non_linear_branches: true` or `is_active_branch: false` appears or
+     branch ancestry affects interpretation.
+   - Follow `message-search.json` hits and linked worker transcripts
+     (`session-graph`) for unresolved decisions and worker results.
 4. **Reconcile against the live workspace (mandatory).** A transcript is
    historical evidence, not current repository state. Before editing or acting
    on any claim from a prior session, check live `git status`, `git branch`,
@@ -334,10 +411,13 @@ Antigravity, or Pi) without a manual handoff:
    claims against the current state and obtain fresh user authorization when
    required.
 6. **Preserve boundaries and uncertainty.** Explicitly note compaction
-   boundaries (`has_compaction: true`), non-linear branches (Claude/Pi),
-   uninspected worker sessions (`spawned_worker_count > 0`, `lineage_conflict`),
-   truncated excerpts, and parser warnings. Separate direct tool/file evidence
-   from an agent's narrative summary.
+   boundaries (`has_compaction: true`), non-linear branches
+   (`has_non_linear_branches: true`; off-chain Claude/Pi turns carry
+   `is_active_branch: false`), uninspected worker sessions
+   (`spawned_worker_count > 0`, `lineage_conflict`), truncated excerpts
+   (`user_truncated`, `answer_truncated`), `turns` or `activity` partitions
+   returned at their bound, and parser warnings. Separate direct tool/file
+   evidence from an agent's narrative summary.
 
 ## Evidence discipline
 
@@ -374,10 +454,19 @@ physical pass as one total read.
 
 Resolve current-session exclusion against the selected `--source` adapter, never
 by passing another harness's variable: `CODEX_THREAD_ID` for `codex`,
-`CLAUDE_CODE_SESSION_ID` for `claude-code`, and `ANTIGRAVITY_CONVERSATION_ID`
-for `antigravity`. For standalone cross-harness queries where the target
-adapter's env var is unset, bind `--param exclude_session_id=` and report that
-cross-harness exclusion is not applicable. For nested harnesses where an
+`CLAUDE_CODE_SESSION_ID` for `claude-code`, `ANTIGRAVITY_CONVERSATION_ID` for
+`antigravity`, and `PI_SESSION_ID` or `PI_SESSION_FILE` for `pi`.
+`--param exclude_session_id=` applies only to the definitions that declare that
+parameter (`message-search.json` and `tool-search.json`). For those searches on
+a standalone cross-harness query where the target adapter's env var is unset,
+bind `--param exclude_session_id=` and report that cross-harness exclusion is
+not applicable. For `--source all` and other cross-harness observations, and
+for `session-catalog.json` and `session-brief.json`, use native
+`--exclude-current` (Seq 1.10.0+) instead: it resolves every harness identity
+above, which one `exclude_session_id` value cannot. A search under
+`--source all` still binds its required `exclude_session_id`, empty when
+`--exclude-current` carries the exclusion; report which mechanism excluded the
+current session. For nested harnesses where an
 enclosing parent harness's env var is set, exclude that parent ID by default for
 historical searches unless inspecting it directly. If the target adapter's
 identity is missing on a same-harness query or ambiguous, report exclusion as
