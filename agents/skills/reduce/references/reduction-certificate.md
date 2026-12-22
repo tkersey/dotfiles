@@ -1,18 +1,10 @@
 # Reduction Certificate (RC-v1)
 
-The Reduction Certificate separates **reduction operators** from the **preservation relation**.
-
-Use it for standalone audits or migrations, an explicitly requested
-certificate, or an independently durable handoff. In Actuating composition,
-the compact Reduction Challenge is sufficient and Actuating records the
-adjudicated result in the Construction Contract. `RC-v1` remains optional
-supporting evidence and never selects or reopens a Construction.
-
-Reduction operators answer what changes structurally:
-
-```text
-FACTORING -> QUOTIENTING -> ABLATIVE -> NORMALIZING
-```
+Use only when explicitly requested or when a durable handoff requires it
+outside Actuating. A certificate records evidence and confers no permission.
+Keep the existing fields. Bound the claim to the named source, supported
+operations and proposed combined change. If evidence is incomplete, record
+the gap and withhold a passing certificate.
 
 The preservation relation answers what must remain true:
 
@@ -103,10 +95,15 @@ reduction_certificate:
     reduction_allowed: yes | no
 ```
 
-## Laws
+## Interpreting the evidence
 
-1. **No quotient without congruence.** Every accepted operation, transition, and observation must respect the proposed equivalence classes.
-2. **No retained distinction without a witness.** A distinction survives only when an accepted observation can detect it.
-3. **No ablation without discharge.** Every removed factor must have an expired, moved, duplicated, invalid, or explicitly unrequired obligation.
-4. **No normal form without recomposition.** The retained factors must still cover the live contract.
-5. **No preservation overclaim.** Use the weakest accurate relation; never label a refinement-preserving contraction as isomorphic.
+- When merging cases, check every supported operation and continuation.
+  For each retained distinction in scope, give a use that can observe it.
+  Unresolved distinctions remain open. Lack of a witness cannot justify a cut.
+- For each removed duty, cite the change that ended it or the surviving
+  owner that can perform it. Include a path through migration and recovery
+  wherever the contract requires one.
+- Check the combined result. An alternative that restores a forbidden action
+  or loses a required one fails even when each change passed in isolation.
+- Use the weakest accurate preservation claim. Keep approved changes separate
+  from behavior that must remain equivalent.

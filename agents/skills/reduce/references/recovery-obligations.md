@@ -1,10 +1,8 @@
 # Distinguish dormant capability from redundant burden
 
-Use during an existing Reduce pass when a proposed deletion removes a buffer,
-fallback, recovery path, or feedback channel. Reuse the current role, obligation,
-candidate, and proof. This reference replaces the retired cybernetic handoff;
-it adds no public skill, record, required diagram, or deletion authority. Inside
-Actuating, Reduce still nominates under its existing composition.
+When a change removes a buffer, fallback, recovery path or feedback channel,
+follow a real interruption from the affected state to the required outcome.
+Use evidence already available in the enclosing task.
 
 ## Establish the role under the required disturbance
 
@@ -45,11 +43,11 @@ show that recovery works; it does not perform recovery when production fails.
 Conversely, retaining a production fallback does not by itself justify every test
 or duplicate guard around it. Apply the existing owner and oracle criteria to each.
 
-If current evidence cannot establish the affected role, return the specific gap
-and smallest discriminator under the existing `hold` or nomination contract. Do
-not retain every dormant component indefinitely or invoke Universalist inside
-Actuating independently. Stop when the cut preserves the accepted obligations
-or the missing evidence decides that it cannot yet be justified.
+If the remaining role is uncertain, identify the smallest check that could
+settle it. For example, interrupt the worker after it has acknowledged a job
+but before the proposed successor has persisted it. Can a fresh worker find
+the job, finish it and avoid a second effect when the first reply was lost?
+Use only failure windows and guarantees in the accepted contract.
 
 Source: Donella H. Meadows, *Thinking in Systems: A Primer*, edited by Diana
 Wright, Earthscan, 2009: stocks and flows pp. 18-24; resilience pp. 76-78;
