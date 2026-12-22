@@ -1,131 +1,63 @@
-# Evidence model
+# Tracing work and comparing alternatives
 
-The reduce skill should make claims from evidence, not aesthetics.
+Start with a change someone actually had to make. Follow a request or command
+from the caller to its effects and back. Look for the first decision that
+forces several people or programs to agree. Trace one representative change
+through the proposed design too. A diagram of the current components can
+hide an alternative that removes the need for several of them at once.
 
-## Evidence packet
+Use the repository's own search, build graph, compiler, registration paths,
+deployment definitions, tests and traces as applicable. Check how generated
+files are made and who consumes them. An empty search can miss a runtime
+registration, a language, an external client or an older deployment. Say
+what a source establishes and where its coverage ends.
 
-Collect enough evidence to fill this packet:
+## What would change the choice?
 
-```text
-Area inspected:
-Entrypoints:
-Primary behavior path traced:
-Build/runtime commands:
-Tests or proof commands:
-Public/external surfaces:
-Generated artifacts:
-Deploy/CI/ops dependencies:
-Docs/ADRs/runbooks/contracts:
-Unknowns:
-```
+| Recurring work | Construction worth trying | Evidence that could rule it out |
+|---|---|---|
+| Updating a factory, configuration and registrations together | Pass a dependency directly or supply just the operation the consumer needs | The caller gains a forbidden operation, loses lifecycle management or must still support dynamic registration |
+| Rebuilding a large client for a few calls | Generate only the used surface or replace it with a narrow client | The handwritten path duplicates schema evolution, compatibility checks or error handling |
+| Maintaining a gateway that forwards a call | Call the owner directly or derive a thin compatibility endpoint | An external consumer relies on schema, policy, ordering or cache behavior |
+| Shipping a web stack for static content | Use native navigation, forms and a small handler for the interactive path | Back navigation, accessible errors, validation or the checkout sequence stops working |
+| Keeping several flags and database rows in sync | Represent valid alternatives directly or make the update one transaction | An existing reader loses a supported state, a retry repeats an effect or cancellation can no longer finish |
+| Maintaining custom build or deployment steps | Use an existing runner or remove duplicated configuration | Compare actual build inputs, test selection, release artifacts, rollout policy and rollback |
+| Repeatedly reconciling reports from several writers | Make publication conditional on the snapshot used for the decision | A writer can use a stale judgment, lose a distinct report or bypass the condition |
 
-Use `scripts/reduce-scan.sh` for initial inventory if available. Treat it as a map of likely places to inspect, not as a basis for deletion.
+These are alternatives to investigate. A framework can already be the
+cheapest way to meet a requirement.
 
-## Evidence ledger item
+## Worked example · Two reports arrive together
 
-Use one ledger item per source:
+Two reviewers can describe the same observation differently. A client lock
+covers reading the log, judging whether a report is new and appending. A
+smaller client becomes possible if the store can atomically reject an append
+when the judged snapshot has changed, including on the first write.
 
-```text
-Source: <file, command, test, doc, config>
-Observation: <what you saw>
-Proves: <what this evidence supports>
-Does not prove: <limits of this evidence>
-Confidence impact: <high|medium|low>
-```
+Try both reviewers reading an absent log. Let one publish, then lose its
+reply. After recovery the second attempt must respect the first publication.
+On conflict, read the new state and judge the report again. Attaching a new
+revision to an old decision can create a duplicate. Dropping the second report
+unconditionally can lose an independent observation. Try both inputs.
 
-## Request or command path trace
+The store can own the ordering guarantee while reviewers still own the
+meaning of “same observation.” Test every supported writer, including imports.
+Keep the existing coordination until the replacement covers the required
+paths. If a reply is uncertain, reconcile the effect with its owner before
+another attempt.
 
-For each high-impact abstraction, trace a concrete path:
+## Account for the whole change
 
-```text
-Path name:
-Entrypoint:
-Files crossed:
-Config/generation crossed:
-Runtime side effects:
-Tests/proof commands:
-Hard-to-reason step:
-Possible simplification seam:
-```
+Compare the same use and the same change on each candidate. Which facts must
+be authored independently? Which can be derived? Count required edits, lookups,
+tool invocations, hidden lifecycle steps, deployment dependencies and time
+to equivalent verification when those costs matter. Separate observed counts
+from estimates, one-time transition costs from recurring costs, and local
+savings from work another owner inherits.
 
-## Required checks by abstraction type
-
-### Code generation
-
-- Source schema/spec.
-- Generation command.
-- Whether generated output is checked in.
-- Consumers of generated code.
-- Drift detection or schema compatibility tests.
-- Whether a narrower handwritten surface would be smaller.
-
-### Dependency injection / service locator
-
-- Composition root.
-- Runtime registration rules.
-- Whether dynamic swapping is used in production or tests.
-- Number of concrete implementations per interface.
-- Test setup cost.
-- Whether direct constructors or explicit parameters would work.
-
-### Plugin/middleware/decorator layers
-
-- Registry/config source.
-- Ordering dependencies.
-- Runtime discovery behavior.
-- Which plugins are actually enabled.
-- Whether extension by third parties is required.
-- Whether an explicit map or function pipeline would work.
-
-### ORM / query abstraction
-
-- Query complexity and count.
-- Migration tooling.
-- Transaction boundaries.
-- N+1 or eager/lazy behavior.
-- Dialect portability requirements.
-- Raw SQL/query builder replacement feasibility.
-
-### GraphQL/API gateway
-
-- Actual clients and operations.
-- Schema compatibility commitments.
-- Federation or stitching requirements.
-- Authorization boundaries.
-- Cache behavior.
-- Whether REST/RPC endpoints or typed clients preserve behavior.
-
-### Monorepo/task/build tooling
-
-- Number of packages affected.
-- Cross-package dependency graph.
-- Cache/value proof.
-- CI duration and cache hit evidence.
-- Whether simple workspace scripts are enough.
-- Whether tool removal breaks release/versioning workflows.
-
-### Infra orchestration
-
-- Environments and deploy targets.
-- Secrets/config management.
-- Rollback behavior.
-- Policy/compliance controls.
-- SLO/observability requirements.
-- Whether simpler deployment preserves operational guarantees.
-
-## Provisional audit rules
-
-Mark the audit provisional when:
-
-- no runtime path was traced
-- tests cannot be located or run
-- public API obligations are unknown
-- generated artifacts exist but source schemas are missing
-- deploy/runtime configuration is absent
-
-When provisional:
-
-- do not recommend `delete` except for obviously orphaned files with rollback
-- avoid `replace` for public or operational layers
-- list the next evidence needed
-- prefer `wrap` or `slice`
+For a protocol, compare allowed and forbidden steps, outcomes, effects and
+remaining choices at the affected states. A transition table can help.
+Compare against the accepted contract, including old data and permitted
+clients. Use isolated replay when running both paths would repeat a real
+effect. Establish how outstanding work finishes or rolls back before
+retiring its owner. A reversible code change can still leave irreversible data.

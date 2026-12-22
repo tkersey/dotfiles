@@ -1,7 +1,7 @@
 interface:
   display_name: "reduce"
-  short_description: "Ablate detection-only architecture and invalidity-preserving layers"
+  short_description: "Find responsibilities a system can safely shed"
   brand_color: "#64748B"
-  default_prompt: "Use $reduce to factor the candidate, challenge redundant distinctions, compare invalid regions and escape paths, and prove recomposition. In Actuating composition, mark candidates dominated when they preserve the same counterexample family and merely add, move, rename, or duplicate detection; return one compact non-authoritative challenge and reserve RC-v1 for standalone or independently durable work."
+  default_prompt: "Use $reduce to find what this system can stop doing, what must survive and how to tell whether the change is safe."
 policy:
   allow_implicit_invocation: true
