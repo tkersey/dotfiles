@@ -336,11 +336,19 @@ def launch_effort(tmp):
         planted.write_text(f'#!/bin/sh\ntouch {shlex.quote(str(tmp / "executed"))}\nexec {shlex.quote(sys.executable)} "$@"\n')
         planted.chmod(0o755)
         (hostile / ".python-version").write_text(f"{planted}\n")
-        for variables in ({}, *({name: str(planted.parent.parent)} for name in ("VIRTUAL_ENV", "CONDA_PREFIX")),
-                          {"UV_PYTHON": str(planted)}):
-            subprocess.run(["bash", "-euc", python + '\n"${host_python[@]}" -c "import sys; assert sys.version_info >= (3, 10)"'], cwd=hostile, check=True,
-                           env={**os.environ, "skill_dir": str(skill), **variables}, capture_output=True)
-            assert not (tmp / "executed").exists(), variables
+        # Only what the scripts read may pass: uv has many variables that can select a checkout's Python.
+        read = set(re.findall(r'"((?:CLAUDE_|TMP|TEMP)[A-Z_]*)"', SCRIPT.with_name("sandbox.py").read_text() + SCRIPT.read_text()))
+        planted_env = dict.fromkeys(("VIRTUAL_ENV", "CONDA_PREFIX", "UV_PYTHON_INSTALL_DIR", "XDG_DATA_HOME"), str(hostile / ".venv"))
+        for passed in ({}, {name: str(tmp) for name in read}):
+            env = {"HOME": os.environ["HOME"], "PATH": os.environ["PATH"], **passed}
+            result = subprocess.run(
+                ["bash", "-euc", python + '\nprintf "%s\\n" "${host_python[@]}"\n"${host_python[@]}" -c "import sys; assert sys.version_info >= (3, 10)"'],
+                cwd=hostile, check=True, env={**env, **planted_env, "UV_PYTHON": str(planted), "skill_dir": str(skill)},
+                capture_output=True, text=True)
+            command = result.stdout.splitlines()
+            assert command[:2] == ["env", "-i"], command
+            assert set(command[2:command.index("uv")]) == {f"{name}={value}" for name, value in env.items()}, command
+            assert not (tmp / "executed").exists()
     launch = next(block for block in blocks if "\n# Standard\n" in block)
     setup, commands = launch.split("\n# Standard\n", 1)
     standard, custom = commands.split("\n# Custom: $prompt holds the exact instruction bytes\n", 1)

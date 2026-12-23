@@ -45,7 +45,10 @@ checkout, review a separate worktree. Its scripts are not sandboxed: keep the
 checkout off `PATH` and run them with absolute paths and this command:
 
 ```bash
-host_python=(env -u VIRTUAL_ENV -u CONDA_PREFIX -u UV_PYTHON
+host_python=(env -i "HOME=$HOME" "PATH=$PATH" ${TMPDIR:+"TMPDIR=$TMPDIR"}
+  ${TMP:+"TMP=$TMP"} ${TEMP:+"TEMP=$TEMP"}
+  ${CLAUDE_CONFIG_DIR:+"CLAUDE_CONFIG_DIR=$CLAUDE_CONFIG_DIR"}
+  ${CLAUDE_CODE_TMPDIR:+"CLAUDE_CODE_TMPDIR=$CLAUDE_CODE_TMPDIR"}
   uv run --directory "$skill_dir" --no-project --python '>=3.10' python -I)
 ```
 
@@ -87,11 +90,8 @@ background reviewers produced nine results, the first only announcing them).
 The [environment reference](https://code.claude.com/docs/en/env-vars) and
 [subagent guidance](https://code.claude.com/docs/en/sub-agents) document disabling
 background shell and subagent runs and automatic backgrounding; Claude waits for
-subagents. This prevents new background work through those paths, not other
-notification sources or ambiguity already present in a captured stream (observed
-on 2.1.332: under these settings a resumed follow-up's subagent ran in the
-foreground and the invocation ended with one result; `/review xhigh` reviewed
-inline without subagents).
+subagents (observed on 2.1.332). This does not cover other notification sources
+or ambiguity already present in a captured stream.
 
 ## Freeze the subject
 
