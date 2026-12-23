@@ -7,8 +7,14 @@ import sys
 from pathlib import Path
 
 
+def absolute(value):
+    if not os.path.isabs(value):
+        raise argparse.ArgumentTypeError(f"expected an absolute path: {value!r}")
+    return Path(value)
+
+
 def directory(value):
-    path = Path(value).resolve()
+    path = absolute(value).resolve()
     if not path.is_dir():
         raise argparse.ArgumentTypeError(f"missing directory: {value}")
     return path
@@ -28,7 +34,10 @@ def settings(args):
     siblings = sorted(p for p in wave.iterdir() if p != runtime)
     if any(p.is_symlink() or not p.is_dir() for p in siblings):
         raise ValueError("runtime parent must contain only preallocated review directories")
-    projects = Path(os.environ.get("CLAUDE_CONFIG_DIR") or "~/.claude").expanduser() / "projects"
+    config = os.environ.get("CLAUDE_CONFIG_DIR") or os.path.expanduser("~/.claude")
+    if not os.path.isabs(config):
+        raise ValueError(f"expected an absolute CLAUDE_CONFIG_DIR: {config!r}")
+    projects = Path(config) / "projects"
     peers = [args.scratch, projects.resolve(), *args.peers, *siblings]
     subjects = [args.repo, args.git_dir, args.git_common, *args.sources]
     writers = [runtime]
@@ -64,9 +73,9 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ("repo", "git-dir", "git-common", "scratch"):
         parser.add_argument("--" + name, type=directory, required=True)
-    parser.add_argument("--runtime", type=Path, required=True)
+    parser.add_argument("--runtime", type=absolute, required=True)
     parser.add_argument("--sources", type=directory, nargs="*", default=[])
-    parser.add_argument("--peers", type=lambda p: Path(p).resolve(), nargs="*", default=[])
+    parser.add_argument("--peers", type=directory, nargs="*", default=[])
     try:
         json.dump(settings(parser.parse_args()), sys.stdout)
     except (OSError, ValueError) as error:

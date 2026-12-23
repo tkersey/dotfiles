@@ -237,6 +237,8 @@ def sandbox_settings(tmp, runtime_home):
     assert not any((root / "1").is_relative_to(p) for p in fs["denyWrite"])
     alias = tmp / "runtime alias"
     alias.symlink_to(root)
+    for path in (root / "1" / "evidence", repo / "private", source / "private"):
+        path.mkdir()
     for bad in (alias, root / "1", root / "1" / "evidence"):
         refused = generate(bad)
         assert refused.returncode != 0 and not refused.stdout and "conflicts" in refused.stderr
@@ -245,15 +247,25 @@ def sandbox_settings(tmp, runtime_home):
     refused = generate("--runtime", link)
     assert refused.returncode != 0 and not refused.stdout and "symlink" in refused.stderr
     storage = tmp.resolve() / "git storage"
-    storage.mkdir()
+    (storage / "private").mkdir(parents=True)
     for path in (repo / "private", source / "private", storage / "private"):
         refused = generate(path, "--git-common", storage)
         assert refused.returncode != 0 and not refused.stdout and "readable source" in refused.stderr
+    for option in ("--repo", "--git-dir", "--git-common", "--scratch", "--runtime", "--sources", "--peers"):
+        for value in ("", "relative"):
+            refused = generate(option, value)
+            assert refused.returncode != 0 and not refused.stdout and "absolute" in refused.stderr
+    refused = generate("--peers", tmp / "mistyped")
+    assert refused.returncode != 0 and not refused.stdout and "missing directory" in refused.stderr
+    for config in ("relative", "~/.claude"):
+        refused = subprocess.run(command, env={**env, "CLAUDE_CONFIG_DIR": config}, capture_output=True, text=True)
+        assert refused.returncode != 0 and not refused.stdout and "CLAUDE_CONFIG_DIR" in refused.stderr
     if sys.platform == "darwin":
         assert str(shared / "s") in fs["denyWrite"]
         assert str(shared) in fs["denyRead"] and str(shared) not in fs["denyWrite"]
-        refused = generate(shared)
-        assert refused.returncode != 0 and not refused.stdout and "conflicts" in refused.stderr
+        if shared.is_dir():
+            refused = generate(shared)
+            assert refused.returncode != 0 and not refused.stdout and "conflicts" in refused.stderr
         if (shared / "s").is_dir():
             refused = generate("--repo", shared / "s")
             assert refused.returncode != 0 and not refused.stdout and "readable source" in refused.stderr
@@ -1564,8 +1576,14 @@ def main():
         expect(report)
         assert report["permission_denials"] == denial
 
-        with tempfile.TemporaryDirectory(prefix="cc.", dir="/tmp") as runtime_home:
-            sandbox_settings(tmp, runtime_home)
+        shared = Path("/tmp").resolve() / f"claude-{os.getuid()}"
+        if not tmp.resolve().is_relative_to(shared):
+            sandbox_settings(tmp, tmp)
+        elif os.access("/tmp", os.W_OK):
+            with tempfile.TemporaryDirectory(prefix="cc.", dir="/tmp") as runtime_home:
+                sandbox_settings(tmp, runtime_home)
+        else:
+            print("cc: sandbox settings check skipped: no writable directory outside", shared, file=sys.stderr)
         launch_effort(tmp)
         chain_checks(tmp)
         reference_boundary(tmp)

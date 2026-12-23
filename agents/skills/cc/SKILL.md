@@ -167,10 +167,11 @@ uv run --no-project python -I "$skill_dir/scripts/sandbox.py" \
 On macOS Claude can still write `/tmp/claude-<uid>/cwd-*` after printing
 command output. The helper denies reads of that whole shared directory and
 writes to its `s` scratch directory and existing subdirectories. Include any
-other known peer trees in `peer_state`, such as `/tmp/claude-<uid>` on Linux
-or the calling session's own `CLAUDE_CODE_TMPDIR`. If a required denial covers
-the runtime itself, hold. Never remove a required denial or widen permissions
-to recover a failed check.
+other known peer trees in `peer_state`, such as `/tmp/claude-<uid>` on Linux,
+the calling session's own `CLAUDE_CODE_TMPDIR`, or runtime roots from other
+batches. Every directory passed to the helper must already exist. If a
+required denial covers the runtime itself, hold. Never remove a required
+denial or widen permissions to recover a failed check.
 
 Before first dispatch and after CLI or boundary changes, verify the effective
 boundary with parent-readable sentinels in `scratch` and a sibling runtime
