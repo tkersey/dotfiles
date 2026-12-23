@@ -136,9 +136,8 @@ transcripts, and attempt files (`$settings`, `$prompt`, `$events`, `$diagnostics
 Put all attempt files under `scratch`. Use one shared `scratch` root for parallel
 reviews, with a subdirectory for each attempt, so the denial also covers attempts
 started later. Include any other evidence, notes, transcript and peer output
-roots in `peer_state`, and every additional source directory in `sources`. If the
-checkout borrows Git objects from another clone, add that object directory to
-`sources`.
+roots in `peer_state`, and every additional source directory in `sources`. Add
+any Git object directory the checkout borrows to `sources`.
 
 Run [sandbox.py](scripts/sandbox.py) once for each new session. It creates a
 private runtime directory for Claude alone in `/tmp/cc-<uid>`, writes the
@@ -149,14 +148,15 @@ session for every resume. Resume only from a caller with the same
 mode 700. Otherwise start a new review.
 
 The settings deny sandboxed reads and writes to the evidence, declared peers and
-Claude's whole configuration directory with `~/.claude.json`, reads of every
-other review's runtime, and writes to the repository, Git directories and
-sources. The sandbox already refuses writes to other runtimes. The review can
-still read its repository, Git directories and sources when a denied directory
-contains them, such as a checkout in a session's scratch directory. The helper
-refuses any of them inside `scratch` or `/tmp/cc-<uid>`, or containing a denied
-path. It follows links to `projects` and `history.jsonl`; add the target of any
-other linked session directory to `peer_state`.
+Claude's whole configuration directory with `~/.claude.json` and its backups,
+reads of every other review's runtime, and writes to the repository, Git
+directories and sources. The sandbox itself refuses writes to other runtimes. The
+review can still read its repository, Git directories and sources when a denied
+directory contains them, such as a checkout in a session's scratch directory. The
+helper refuses any of them that contains a denied path or is inside `scratch`,
+`/tmp/cc-<uid>` or the transcripts. It follows links to `projects` and
+`history.jsonl`; add the target of any other linked session directory to
+`peer_state`.
 
 ```bash
 runtime_tmp=$(uv run --no-project python -I "$skill_dir/scripts/sandbox.py" \
@@ -175,11 +175,11 @@ first of `$TMPDIR`, `$TMP` and `$TEMP` that is set, [Claude's default
 there](https://code.claude.com/docs/en/env-vars). Every directory passed to the
 helper must already exist. Denials held for names containing `[`, `*` or `?` and
 for paths typed in another letter case (observed on macOS with 2.1.357). On Linux
-the generated denials held under Claude Code's sandbox engine alone, including
-for a name containing `[` and a directory created later (observed with
-sandbox-runtime 0.0.84); the CLI itself is untested there. Remove a runtime
-directory only after its session will not be resumed. Never remove a required
-denial or widen permissions to recover a failed check.
+they held for a name containing `[` and a directory created later under Claude
+Code's sandbox engine alone (observed with sandbox-runtime 0.0.84); the CLI is
+untested there. Remove a runtime directory only after its session will not be
+resumed. Never remove a required denial or widen permissions to recover a failed
+check.
 
 Before first dispatch and after CLI or boundary changes, verify the effective
 boundary with parent-readable sentinels in `scratch` and in another directory

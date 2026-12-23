@@ -1,6 +1,7 @@
 """Create one Claude review's runtime directory and sandbox settings. Does not launch Claude."""
 
 import argparse
+import glob
 import json
 import os
 import stat
@@ -41,8 +42,9 @@ def prepare(args):
         if not os.path.isabs(value):
             raise ValueError(f"expected an absolute {name}: {value!r}")
     # Links such as skills may lead into the reviewed repository; links to sessions must not.
-    configs = {Path(default + ".json").resolve(),
-               *(Path(root, name).resolve() for root in (config, default) for name in ("", "projects", "history.jsonl"))}
+    transcripts = {Path(root, "projects").resolve() for root in (config, default)}
+    configs = {*transcripts, *(Path(root, name).resolve() for root in (config, default) for name in ("", "history.jsonl")),
+               *(Path(path).resolve() for path in (default + ".json", *glob.glob(glob.escape(default) + ".json.*")))}
     shared = {Path("/tmp/claude").resolve(),
               *((Path(root) / f"claude-{os.getuid()}").resolve() for root in ("/tmp", system, temporary))}
     private = [args.scratch, *sorted(configs), *sorted(shared), *args.peers]
@@ -52,7 +54,7 @@ def prepare(args):
         for path in unreadable:
             if within(path, root):
                 raise ValueError(f"private review state inside readable source: {path} is in {root}")
-        for path in (args.scratch, runtimes):
+        for path in (args.scratch, runtimes, *transcripts):
             if within(root, path):
                 raise ValueError(f"readable source inside private review state: {root} is in {path}")
     for path in private:

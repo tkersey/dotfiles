@@ -300,11 +300,16 @@ def sandbox_settings(tmp, runtimes):
         for variable in ("TMPDIR", "TMP", "TEMP"):
             refuse(f"absolute {variable}:", **{variable: "relative"})
     config.mkdir()
+    home.mkdir()
+    (home / ".claude.json.backup").touch()
+    (other / "project").mkdir()
     (config / "skills").symlink_to(source)
     (config / "projects").symlink_to(other)
     fs = generate()[2]
     assert str(other) in fs["denyRead"] and str(other) in fs["denyWrite"] and str(source) not in fs["denyRead"]
+    assert str(home / ".claude.json.backup") in fs["denyRead"]
     refuse("inside readable source", "--sources", other)
+    refuse("inside private review state", "--sources", other / "project")
     nested = peer / "checkout"
     nested.mkdir()
     fs = generate("--repo", nested)[2]
