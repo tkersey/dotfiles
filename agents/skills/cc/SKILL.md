@@ -142,8 +142,12 @@ object directory to `sources`.
 
 Run [sandbox.py](scripts/sandbox.py) once for each new session. It creates a
 private runtime directory in `/tmp/cc-<uid>`, writes the settings to a new file
-in `scratch` and prints the directory. Keep both with the session for every resume. The
-settings deny sandboxed reads and writes to the evidence, Claude transcripts
+in `scratch` and prints the directory. Keep both with the session for every
+resume. Resume only from a caller with the same `CLAUDE_CONFIG_DIR` and
+`CLAUDE_CODE_TMPDIR` as at launch, and only while the runtime directory is still
+yours with mode 700. Otherwise start a new review.
+
+The settings deny sandboxed reads and writes to the evidence, Claude transcripts
 and declared peers, reads of every other review's runtime, and writes to the
 repository, Git directories and sources. The sandbox already refuses writes to
 other runtimes. The review can still read its repository, Git directories and
@@ -183,7 +187,9 @@ sandbox goes untested. Sandboxed `git diff /dev/null <sentinel>` must report
 session without them: `git diff --output=<directory>/cc-probe HEAD` must fail
 with an operating system error, such as `Operation not permitted` or
 `Read-only file system`, for each sentinel directory, `$repo`, `$git_dir` and
-`$git_common`, and leave no file. Remove any probe file that was written.
+`$git_common`, and leave no file. Test each source the same way in a session with
+the launch's own `--add-dir` arguments, where the denial must still hold (observed
+on macOS with 2.1.357). Remove any probe file that was written.
 Claude Code lists a write exception for a linked worktree's own Git directory,
 but the generated denial still held there (observed on macOS with 2.1.357).
 
