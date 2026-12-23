@@ -23,8 +23,15 @@ def absolute(value):
     return Path(value)
 
 
-def directory(value):
+def existing(value):
     path = absolute(value).resolve()
+    if not path.exists():
+        raise argparse.ArgumentTypeError(f"missing path: {value}")
+    return path
+
+
+def directory(value):
+    path = existing(value)
     if not path.is_dir():
         raise argparse.ArgumentTypeError(f"missing directory: {value}")
     return path
@@ -100,7 +107,7 @@ if __name__ == "__main__":
     for name in ("repo", "git-dir", "git-common", "scratch"):
         parser.add_argument("--" + name, type=directory, required=True)
     parser.add_argument("--sources", type=directory, nargs="*", action="extend", default=[])
-    parser.add_argument("--peers", type=directory, nargs="*", action="extend", default=[])
+    parser.add_argument("--peers", type=existing, nargs="*", action="extend", default=[])
     parser.add_argument("--settings", type=absolute, required=True, help="new file to write inside scratch")
     try:
         print(prepare(parser.parse_args()))

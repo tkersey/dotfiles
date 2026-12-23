@@ -277,7 +277,12 @@ def sandbox_settings(tmp, runtimes):
     for option in ("--repo", "--git-dir", "--git-common", "--scratch", "--settings", "--sources", "--peers"):
         for value in ("", "relative"):
             refuse("absolute", option, value)
-    refuse("missing directory", "--peers", tmp / "mistyped")
+    refuse("missing path", "--peers", tmp / "mistyped")
+    prompts = tmp / "history.jsonl"
+    prompts.touch()
+    refuse("missing directory", "--sources", prompts)
+    fs = generate("--peers", prompts)[2]
+    assert str(prompts) in fs["denyRead"] and str(prompts) in fs["denyWrite"]
     for variable in ("CLAUDE_CONFIG_DIR", "CLAUDE_CODE_TMPDIR"):
         for value in ("relative", "~/.claude"):
             refuse(variable, **{variable: value})

@@ -143,7 +143,7 @@ transcripts, and attempt files (`$settings`, `$prompt`, `$events`, `$diagnostics
 Put all attempt files under `scratch`. Use one shared `scratch` root for parallel
 reviews, with a subdirectory for each attempt, so the denial also covers attempts
 started later. Include any other evidence, notes, transcript and peer output
-roots in `peer_state`, and every additional source directory in `sources`. Add
+paths in `peer_state`, and every additional source directory in `sources`. Add
 any Git object directory the checkout borrows to `sources`.
 
 Run [sandbox.py](scripts/sandbox.py) once for each new session. It creates a
@@ -176,12 +176,12 @@ After each command Claude's shell records its working directory in
 `CLAUDE_CODE_TMPDIR`, so the private runtime also keeps that write clear of the
 denials. The helper denies the shared `/tmp/claude` and `/tmp/claude-<uid>`, and
 `claude-<uid>` in the calling session's own `CLAUDE_CODE_TMPDIR`, where Claude
-keeps its files. On Linux it also covers the first of `$TMPDIR`, `$TMP` and
-`$TEMP` that is set, [Claude's default
-there](https://code.claude.com/docs/en/env-vars). The helper records where its
-denials were observed; the Linux CLI is untested. Remove a runtime directory only
-after its session will not be resumed. Never remove a required denial or widen
-permissions to recover a failed check.
+keeps its files; export the variable if only your Claude settings set it. On
+Linux it also covers the first of `$TMPDIR`, `$TMP` and `$TEMP` that is set,
+[Claude's default there](https://code.claude.com/docs/en/env-vars). The helper
+records where its denials were observed; the Linux CLI is untested. Remove a
+runtime directory only after its session will not be resumed. Never remove a
+required denial or widen permissions to recover a failed check.
 
 Before first dispatch and after CLI or boundary changes, verify the effective
 boundary with parent-readable sentinels in `scratch` and in another directory
