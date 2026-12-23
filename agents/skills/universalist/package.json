@@ -1,6 +1,6 @@
 {
   "name": "universalist",
-  "version": "19.0.0",
+  "version": "19.0.1",
   "description": "Derive software architecture from relationships between computations using algebra and category theory. Realize the resulting operations and laws in native code.",
   "private": true,
   "unified_mechanics": true,

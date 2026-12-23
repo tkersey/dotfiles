@@ -1,4 +1,4 @@
-# Universalist 19.0.0
+# Universalist 19.0.1
 
 [Universalist](SKILL.md) uses algebra and category theory to derive software
 architecture from relationships between computations. A fixed public

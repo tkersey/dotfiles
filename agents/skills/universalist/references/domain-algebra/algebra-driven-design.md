@@ -208,6 +208,19 @@ its result?
   preserving old distinctions and behavior. A fixed format may rule
   that out. Scope any impossibility accordingly.
 
+**Do the parts implement the required whole?** Derive the joint behavior
+independently and check the proposed order against it. Suppose only the
+final bit matters and the joint request must set it. Two operations that
+each leave the bit unchanged commute, yet both orders fail on `0`.
+Clearing then setting works on either input. Reversing the order fails.
+
+What if the caller can [replace the second operation](#what-can-the-caller-replace)
+later? Clearing then setting and setting twice both finish at `1`.
+Replace the second step with the identity and the results are `0` and
+`1`, respectively. For one run of two pure bit functions, the intermediate
+bit suffices to evaluate any new second function. Neither original
+function needs to be recovered.
+
 For example, two filters each retain all regions and all service levels.
 One excludes west/slow, the other east/fast. Starting with all four
 combinations, applying both leaves east/slow and west/fast. Neither
