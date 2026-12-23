@@ -5,7 +5,6 @@ import json
 import os
 import stat
 import sys
-import tempfile
 from pathlib import Path
 
 
@@ -39,12 +38,12 @@ def settings(args):
             raise ValueError(f"expected private runtime directory: {path}")
     default = os.path.expanduser("~/.claude")
     config = os.environ.get("CLAUDE_CONFIG_DIR") or default
-    temporary = os.environ.get("CLAUDE_CODE_TMPDIR") or "/tmp"
-    for name, value in (("CLAUDE_CONFIG_DIR", config), ("CLAUDE_CODE_TMPDIR", temporary)):
+    temporary, system = (os.environ.get(name) or "/tmp" for name in ("CLAUDE_CODE_TMPDIR", "TMPDIR"))
+    for name, value in (("CLAUDE_CONFIG_DIR", config), ("CLAUDE_CODE_TMPDIR", temporary), ("TMPDIR", system)):
         if not os.path.isabs(value):
             raise ValueError(f"expected an absolute {name}: {value!r}")
     shared = {Path("/tmp/claude").resolve(),
-              *(Path(root).resolve() / f"claude-{os.getuid()}" for root in ("/tmp", temporary, tempfile.gettempdir()))}
+              *(Path(root).resolve() / f"claude-{os.getuid()}" for root in ("/tmp", temporary, system))}
     transcripts = {(Path(root) / "projects").resolve() for root in (config, default)}
     private = [args.scratch, *sorted(transcripts), *sorted(shared), *args.peers]
     subjects = [args.repo, args.git_dir, args.git_common, *args.sources]

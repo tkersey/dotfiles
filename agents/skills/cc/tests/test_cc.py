@@ -295,12 +295,15 @@ def settings_checks(tmp, skill, runtimes, runtime, other):
     fs = json.loads(result.stdout)["sandbox"]["filesystem"]
     for path in (shared, caller / shared.name):
         assert str(path) in fs["denyRead"] and str(path) in fs["denyWrite"]
+    peer.chmod(0o500)  # the helper may run where it cannot write the caller's TMPDIR
     result = subprocess.run(command, env={**env, "TMPDIR": str(peer)}, capture_output=True, text=True)
+    peer.chmod(0o700)
     assert result.returncode == 0, result.stderr
     fs = json.loads(result.stdout)["sandbox"]["filesystem"]
     assert all(str(peer / shared.name) in fs[rule] for rule in ("denyRead", "denyWrite"))
-    refused = subprocess.run(command, env={**env, "CLAUDE_CODE_TMPDIR": "relative"}, capture_output=True, text=True)
-    assert refused.returncode != 0 and not refused.stdout and "CLAUDE_CODE_TMPDIR" in refused.stderr
+    for name in ("CLAUDE_CODE_TMPDIR", "TMPDIR"):
+        refused = subprocess.run(command, env={**env, name: "relative"}, capture_output=True, text=True)
+        assert refused.returncode != 0 and not refused.stdout and f"absolute {name}" in refused.stderr
     nested = peer / "checkout"
     nested.mkdir()
     result = generate("--repo", nested)
