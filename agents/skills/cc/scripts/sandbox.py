@@ -22,6 +22,12 @@ def directory(value):
     return path
 
 
+def within(path, root):
+    """Compare by identity: one directory can be spelled in several letter cases."""
+    return any(part == root or part.exists() and root.exists() and part.samefile(root)
+               for part in (path, *path.parents))
+
+
 def settings(args):
     runtimes = Path("/tmp").resolve() / f"cc-{os.getuid()}"
     runtime = args.runtime.resolve()
@@ -31,21 +37,23 @@ def settings(args):
         info = path.lstat()
         if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o077:
             raise ValueError(f"expected private runtime directory: {path}")
-    config = os.environ.get("CLAUDE_CONFIG_DIR") or os.path.expanduser("~/.claude")
+    default = os.path.expanduser("~/.claude")
+    config = os.environ.get("CLAUDE_CONFIG_DIR") or default
     temporary = os.environ.get("CLAUDE_CODE_TMPDIR") or "/tmp"
     for name, value in (("CLAUDE_CONFIG_DIR", config), ("CLAUDE_CODE_TMPDIR", temporary)):
         if not os.path.isabs(value):
             raise ValueError(f"expected an absolute {name}: {value!r}")
     shared = {Path("/tmp/claude").resolve(),
               *(Path(root).resolve() / f"claude-{os.getuid()}" for root in ("/tmp", temporary, tempfile.gettempdir()))}
-    private = [args.scratch, (Path(config) / "projects").resolve(), *sorted(shared), *args.peers]
+    transcripts = {(Path(root) / "projects").resolve() for root in (config, default)}
+    private = [args.scratch, *sorted(transcripts), *sorted(shared), *args.peers]
     subjects = [args.repo, args.git_dir, args.git_common, *args.sources]
     for root in subjects:
-        if any(path.is_relative_to(root) for path in (*private, runtimes)):
+        if any(within(path, root) for path in (*private, runtimes)):
             raise ValueError(f"private review state inside readable source: {root}")
     protected = [*subjects, *private]
     for root in protected:
-        if runtime.is_relative_to(root) or root.is_relative_to(runtime):
+        if within(runtime, root) or within(root, runtime):
             raise ValueError(f"runtime conflicts with protected path: {root}")
     unreadable = [*private, runtimes]
     return {
@@ -55,7 +63,7 @@ def settings(args):
             "autoAllowBashIfSandboxed": False, "allowUnsandboxedCommands": False,
             "filesystem": {"disabled": False, "denyRead": list(map(str, unreadable)),
                            "allowRead": [str(path) for path in (*subjects, runtime)
-                                         if any(path.is_relative_to(root) for root in unreadable)],
+                                         if any(within(path, root) for root in unreadable)],
                            "denyWrite": list(map(str, protected))},
         },
     }

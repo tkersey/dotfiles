@@ -58,7 +58,7 @@ git_common=$(git -C "$repo" rev-parse --path-format=absolute --git-common-dir)
 scratch=$(cd "$private_scratch" && pwd -P) # holds $settings, prompts, logs, peer outputs
 # Physical transcript/session stores of other CLIs and the orchestrator
 # (target the log subdirectory when the worktree sits under an orchestrator state tree).
-peer_state=()       # existing stores, e.g. ~/.claude/projects, $CODEX_HOME/sessions, orchestrator logs, /private/tmp/claude-<uid>/.../tasks
+peer_state=()       # existing stores, e.g. ~/.claude/projects, $CODEX_HOME/sessions, orchestrator logs, /private/tmp/claude-<uid>/.../tasks, /private/tmp/cc-<uid> ($cc runtimes)
 refs=()             # optional authorized frozen external inputs (strictly outside $scratch)
 ungranted_sibling=  # required for Codex probe: existing parent-readable dir outside $repo, $git_common, $refs, $scratch, peer_state, and tmp roots
 ```
@@ -189,8 +189,10 @@ the edit-pass `denyWrite` and these three lines changed:
   `sandbox.filesystem.denyRead` (verified with both `jq` and `jaq`). Before
   dispatch (or after a CLI upgrade), verify that sandboxed `git diff /dev/null`
   against a parent-readable sentinel in `$scratch` (and any testable
-  `peer_state` store) is denied while in-worktree `git rev-parse --short HEAD`
-  succeeds; hold the seat otherwise.
+  `peer_state` store) reports `Could not access` while in-worktree
+  `git rev-parse --short HEAD` succeeds; hold the seat otherwise. For this check
+  only, pass each sentinel's directory to `--add-dir`, or the permission layer
+  refuses first and the sandbox goes untested.
 - **External read-only references (read-only passes only):** for cross-repo or
   specification inputs outside `$repo`, pass only authorized directories — or a
   dedicated frozen facts folder containing solely those inputs, kept strictly

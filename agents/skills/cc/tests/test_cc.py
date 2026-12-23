@@ -218,7 +218,8 @@ def settings_checks(tmp, skill, runtimes, runtime, other):
     git = repo / ".git"
     git.mkdir()
     projects = tmp.resolve() / "config" / "projects"
-    env = fixture_env(CLAUDE_CONFIG_DIR=str(projects.parent))
+    home = tmp.resolve() / "home"
+    env = fixture_env(CLAUDE_CONFIG_DIR=str(projects.parent), HOME=str(home))
     command = [sys.executable, "-I", skill / "scripts/sandbox.py", "--repo", repo,
                "--git-dir", git, "--git-common", git, "--scratch", scratch, "--runtime",
                runtime, "--sources", source, "--peers", peer]
@@ -236,12 +237,12 @@ def settings_checks(tmp, skill, runtimes, runtime, other):
     assert not sandbox["allowUnsandboxedCommands"] and not sandbox["autoAllowBashIfSandboxed"]
     assert sandbox["excludedCommands"] == [] and set(fs) == {"disabled", "denyRead", "allowRead", "denyWrite"}
     shared = Path("/tmp").resolve() / f"claude-{os.getuid()}"
-    for path in (scratch, projects, peer, shared, shared.parent / "claude"):
+    for path in (scratch, projects, home / ".claude/projects", peer, shared, shared.parent / "claude"):
         assert str(path) in fs["denyRead"] and str(path) in fs["denyWrite"]
     for path in (repo, git, source):
         assert str(path) in fs["denyWrite"] and str(path) not in fs["denyRead"]
     assert str(runtimes) in fs["denyRead"] and str(runtimes) not in fs["denyWrite"]
-    surrounded = repo.is_relative_to(shared)
+    surrounded = any(repo.is_relative_to(path) for path in fs["denyRead"])
     readable = {str(repo), str(git), str(source)} if surrounded else set()
     assert set(fs["allowRead"]) == {str(runtime), *readable}
     assert not any(runtime.is_relative_to(p) for p in fs["denyWrite"])
@@ -271,6 +272,12 @@ def settings_checks(tmp, skill, runtimes, runtime, other):
         for value in ("", "relative"):
             refused = generate(option, value)
             assert refused.returncode != 0 and not refused.stdout and "absolute" in refused.stderr
+    recased = repo.with_name(repo.name.upper())
+    if recased.exists():
+        refused = generate(recased / "private")
+        assert refused.returncode != 0 and not refused.stdout and "readable source" in refused.stderr
+        refused = generate("--repo", recased, "--peers", repo / "private")
+        assert refused.returncode != 0 and not refused.stdout and "readable source" in refused.stderr
     another = tmp.resolve() / "another peer"
     another.mkdir()
     fs = json.loads(generate("--peers", another).stdout)["sandbox"]["filesystem"]

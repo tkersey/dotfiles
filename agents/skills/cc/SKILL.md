@@ -181,11 +181,12 @@ made in `runtime_root`. For this check only, pass each sentinel's directory to
 `--add-dir`. Otherwise the permission layer refuses the command first and the
 sandbox goes untested. Sandboxed `git diff /dev/null <sentinel>` must report
 `Could not access`. Added directories become writable, so test writes in a
-session without them: `git diff --output=<directory>/cc-probe HEAD` must report
-`Operation not permitted` for each sentinel directory, `$repo`, `$git_dir` and
-`$git_common`. Remove any probe file that was written. Claude Code lists a
-write exception for a linked worktree's own Git directory, but the generated
-denial still held there (observed on macOS with 2.1.357).
+session without them: `git diff --output=<directory>/cc-probe HEAD` must fail
+with an operating system error, such as `Operation not permitted` or
+`Read-only file system`, for each sentinel directory, `$repo`, `$git_dir` and
+`$git_common`, and leave no file. Remove any probe file that was written.
+Claude Code lists a write exception for a linked worktree's own Git directory,
+but the generated denial still held there (observed on macOS with 2.1.357).
 
 Require successful in-worktree `git rev-parse --short HEAD` and a representative
 shell command such as `git rev-parse HEAD && git diff --stat HEAD`. Check the
