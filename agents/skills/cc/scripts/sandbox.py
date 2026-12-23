@@ -3,6 +3,7 @@
 import argparse
 import json
 import os
+import stat
 import sys
 from pathlib import Path
 
@@ -20,51 +21,40 @@ def directory(value):
     return path
 
 
-def owned(path):
-    return path.is_dir() and not path.is_symlink() and path.stat().st_uid == os.getuid()
-
-
 def settings(args):
-    if args.runtime.is_symlink():
-        raise ValueError("runtime slot cannot be a symlink")
+    runtimes = Path("/tmp").resolve() / f"cc-{os.getuid()}"
     runtime = args.runtime.resolve()
-    wave = runtime.parent
-    for path in (wave, runtime):
-        if not path.is_dir():
-            raise ValueError(f"missing runtime directory: {path}")
-        info = path.stat()
-        if info.st_uid != os.getuid() or info.st_mode & 0o077:
+    if args.runtime.is_symlink() or runtime.parent != runtimes:
+        raise ValueError(f"expected a runtime directory directly inside {runtimes}: {args.runtime}")
+    for path in (runtimes, runtime):
+        info = path.lstat()
+        if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o077:
             raise ValueError(f"expected private runtime directory: {path}")
-    if any(runtime.iterdir()):
-        raise ValueError(f"runtime slot already used: {runtime}")
-    siblings = sorted(p for p in wave.iterdir() if p != runtime)
-    if any(p.is_symlink() or not p.is_dir() for p in siblings):
-        raise ValueError("runtime parent must contain only preallocated review directories")
-    batches = sorted(p for p in wave.parent.glob("cc.*") if p != wave and owned(p))
     config = os.environ.get("CLAUDE_CONFIG_DIR") or os.path.expanduser("~/.claude")
     temporary = os.environ.get("CLAUDE_CODE_TMPDIR") or "/tmp"
     for name, value in (("CLAUDE_CONFIG_DIR", config), ("CLAUDE_CODE_TMPDIR", temporary)):
         if not os.path.isabs(value):
             raise ValueError(f"expected an absolute {name}: {value!r}")
-    shared = {Path(root).resolve() / f"claude-{os.getuid()}" for root in ("/tmp", temporary)}
-    private = [args.scratch, (Path(config) / "projects").resolve(), *sorted(shared),
-               *args.peers, *siblings, *batches]
+    shared = {Path("/tmp/claude").resolve(),
+              *(Path(root).resolve() / f"claude-{os.getuid()}" for root in ("/tmp", temporary))}
+    private = [args.scratch, (Path(config) / "projects").resolve(), *sorted(shared), *args.peers]
     subjects = [args.repo, args.git_dir, args.git_common, *args.sources]
     for root in subjects:
-        if any(path.is_relative_to(root) for path in private):
+        if any(path.is_relative_to(root) for path in (*private, runtimes)):
             raise ValueError(f"private review state inside readable source: {root}")
     protected = [*subjects, *private]
     for root in protected:
         if runtime.is_relative_to(root) or root.is_relative_to(runtime):
             raise ValueError(f"runtime conflicts with protected path: {root}")
+    unreadable = [*private, runtimes]
     return {
         "disableAllHooks": True, "autoMemoryEnabled": False,
         "sandbox": {
             "enabled": True, "failIfUnavailable": True, "excludedCommands": [],
             "autoAllowBashIfSandboxed": False, "allowUnsandboxedCommands": False,
-            "filesystem": {"disabled": False, "denyRead": list(map(str, private)),
-                           "allowRead": [str(path) for path in subjects
-                                         if any(path.is_relative_to(root) for root in private)],
+            "filesystem": {"disabled": False, "denyRead": list(map(str, unreadable)),
+                           "allowRead": [str(path) for path in (*subjects, runtime)
+                                         if any(path.is_relative_to(root) for root in unreadable)],
                            "denyWrite": list(map(str, protected))},
         },
     }

@@ -198,12 +198,20 @@ def git_observations(tmp):
     return target, patch, failed, changed, scoped
 
 
-def sandbox_settings(tmp, runtime_home):
+def sandbox_settings(tmp, runtimes):
     global checks
     skill = SCRIPT.parent.parent
-    root = Path(tempfile.mkdtemp(prefix="cc runtime.", dir=runtime_home)).resolve()
-    for slot in ("1", "2"):
-        (root / slot).mkdir(mode=0o700)
+    runtime, other = (Path(tempfile.mkdtemp(prefix="test-", dir=runtimes)) for _ in range(2))
+    try:
+        settings_checks(tmp, skill, runtimes, runtime, other)
+    finally:
+        for path in (runtime, other):
+            path.chmod(0o700)
+            shutil.rmtree(path)
+    checks += 1
+
+
+def settings_checks(tmp, skill, runtimes, runtime, other):
     repo, scratch, source, peer = (tmp.resolve() / p for p in ("checkout", "evidence", "read only", "peer"))
     for path in (repo, scratch, source, peer):
         path.mkdir()
@@ -213,7 +221,7 @@ def sandbox_settings(tmp, runtime_home):
     env = fixture_env(CLAUDE_CONFIG_DIR=str(projects.parent))
     command = [sys.executable, "-I", skill / "scripts/sandbox.py", "--repo", repo,
                "--git-dir", git, "--git-common", git, "--scratch", scratch, "--runtime",
-               root / "1", "--sources", source, "--peers", peer]
+               runtime, "--sources", source, "--peers", peer]
 
     def generate(*extra):
         return subprocess.run([*command, *extra], env=env, capture_output=True, text=True)
@@ -227,26 +235,33 @@ def sandbox_settings(tmp, runtime_home):
     assert sandbox["enabled"] and sandbox["failIfUnavailable"] and not fs["disabled"]
     assert not sandbox["allowUnsandboxedCommands"] and not sandbox["autoAllowBashIfSandboxed"]
     assert sandbox["excludedCommands"] == [] and set(fs) == {"disabled", "denyRead", "allowRead", "denyWrite"}
-    for path in (scratch, projects, root / "2", peer):
+    shared = Path("/tmp").resolve() / f"claude-{os.getuid()}"
+    for path in (scratch, projects, peer, shared, shared.parent / "claude"):
         assert str(path) in fs["denyRead"] and str(path) in fs["denyWrite"]
     for path in (repo, git, source):
         assert str(path) in fs["denyWrite"] and str(path) not in fs["denyRead"]
-    shared = Path("/tmp").resolve() / f"claude-{os.getuid()}"
+    assert str(runtimes) in fs["denyRead"] and str(runtimes) not in fs["denyWrite"]
     surrounded = repo.is_relative_to(shared)
-    assert str(shared) in fs["denyRead"] and str(shared) in fs["denyWrite"]
-    assert set(fs["allowRead"]) == ({str(repo), str(git), str(source)} if surrounded else set())
-    assert not any((root / "1").is_relative_to(p) for p in fs["denyWrite"])
-    alias = tmp / "runtime alias"
-    alias.symlink_to(root)
+    readable = {str(repo), str(git), str(source)} if surrounded else set()
+    assert set(fs["allowRead"]) == {str(runtime), *readable}
+    assert not any(runtime.is_relative_to(p) for p in fs["denyWrite"])
     for path in (repo / "private", source / "private"):
         path.mkdir()
-    for bad in (alias, root / "1"):
+    alias = tmp / "runtime alias"
+    alias.symlink_to(runtimes)
+    for bad in (alias / runtime.name, runtime):
         refused = generate(bad)
         assert refused.returncode != 0 and not refused.stdout and "conflicts" in refused.stderr
-    link = tmp / "wrong slot"
-    link.symlink_to(root / "2")
-    refused = generate("--runtime", link)
-    assert refused.returncode != 0 and not refused.stdout and "symlink" in refused.stderr
+    refused = generate("--peers", runtimes)
+    assert refused.returncode != 0 and not refused.stdout and "conflicts" in refused.stderr
+    link = runtimes / f"{runtime.name}-link"
+    link.symlink_to(other)
+    try:
+        for bad in (link, runtimes, tmp / "elsewhere", runtime / "nested"):
+            refused = generate("--runtime", bad)
+            assert refused.returncode != 0 and not refused.stdout and "directly inside" in refused.stderr
+    finally:
+        link.unlink()
     storage = tmp.resolve() / "git storage"
     (storage / "private").mkdir(parents=True)
     for path in (repo / "private", source / "private", storage / "private"):
@@ -262,12 +277,10 @@ def sandbox_settings(tmp, runtime_home):
         refused = subprocess.run(command, env={**env, "CLAUDE_CONFIG_DIR": config}, capture_output=True, text=True)
         assert refused.returncode != 0 and not refused.stdout and "CLAUDE_CONFIG_DIR" in refused.stderr
     caller = tmp.resolve() / "caller temporary"
-    earlier = root.parent / "cc.earlier"
-    earlier.mkdir()
     result = subprocess.run(command, env={**env, "CLAUDE_CODE_TMPDIR": str(caller)}, capture_output=True, text=True)
     assert result.returncode == 0, result.stderr
     fs = json.loads(result.stdout)["sandbox"]["filesystem"]
-    for path in (shared, caller / shared.name, earlier):
+    for path in (shared, caller / shared.name):
         assert str(path) in fs["denyRead"] and str(path) in fs["denyWrite"]
     refused = subprocess.run(command, env={**env, "CLAUDE_CODE_TMPDIR": "relative"}, capture_output=True, text=True)
     assert refused.returncode != 0 and not refused.stdout and "CLAUDE_CODE_TMPDIR" in refused.stderr
@@ -278,27 +291,15 @@ def sandbox_settings(tmp, runtime_home):
     fs = json.loads(result.stdout)["sandbox"]["filesystem"]
     assert str(peer) in fs["denyRead"] and str(nested) in fs["allowRead"] and str(nested) in fs["denyWrite"]
     assert str(peer) not in fs["allowRead"]
-    assert surrounded or fs["allowRead"] == [str(nested)]
+    assert surrounded or fs["allowRead"] == [str(nested), str(runtime)]
     refused = generate("--repo", peer.parent)
     assert refused.returncode != 0 and not refused.stdout and "readable source" in refused.stderr
-    used = root / "2" / "output"
-    used.write_text("")
-    refused = generate("--runtime", root / "2")
-    assert refused.returncode != 0 and not refused.stdout and "already used" in refused.stderr
-    used.unlink()
-    stray = root / "stray"
-    stray.write_text("")
+    runtime.chmod(0o750)
     refused = generate()
-    assert refused.returncode != 0 and not refused.stdout and "preallocated" in refused.stderr
-    stray.unlink()
-    for path, mode, reason in ((root / "1", 0o750, "private"), (root, 0o750, "private"), (root, 0o300, "denied")):
-        path.chmod(mode)
-        refused = generate()
-        path.chmod(0o700)
-        assert refused.returncode != 0 and not refused.stdout and reason in refused.stderr, refused.stderr
-    refused = generate("--runtime", root / "missing")
-    assert refused.returncode != 0 and not refused.stdout and "missing runtime" in refused.stderr
-    checks += 1
+    runtime.chmod(0o700)
+    assert refused.returncode != 0 and not refused.stdout and "private" in refused.stderr
+    refused = generate("--runtime", runtimes / "missing")
+    assert refused.returncode != 0 and not refused.stdout and "No such file" in refused.stderr
 
 
 def launch_effort(tmp):
@@ -1585,14 +1586,16 @@ def main():
         expect(report)
         assert report["permission_denials"] == denial
 
-        shared = Path("/tmp").resolve() / f"claude-{os.getuid()}"
-        if not tmp.resolve().is_relative_to(shared):
-            sandbox_settings(tmp, tmp)
-        elif os.access("/tmp", os.W_OK):
-            with tempfile.TemporaryDirectory(prefix="cc.", dir="/tmp") as runtime_home:
-                sandbox_settings(tmp, runtime_home)
+        runtimes = Path("/tmp").resolve() / f"cc-{os.getuid()}"
+        try:
+            runtimes.mkdir(mode=0o700, exist_ok=True)
+            writable = os.access(runtimes, os.W_OK)
+        except PermissionError:
+            writable = False
+        if writable:
+            sandbox_settings(tmp, runtimes)
         else:
-            print("cc: sandbox settings check skipped: no writable directory outside", shared, file=sys.stderr)
+            print(f"cc: sandbox settings check skipped: cannot write {runtimes}", file=sys.stderr)
         launch_effort(tmp)
         chain_checks(tmp)
         reference_boundary(tmp)

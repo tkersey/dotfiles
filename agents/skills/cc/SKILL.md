@@ -133,30 +133,28 @@ transcripts, and attempt files (`$settings`, `$prompt`, `$events`, `$diagnostics
 `$readback_json`, any `$reference_patch`, and each follow-up's `$followup_prompt`,
 `$followup_events` and `$followup_diagnostics`) outside those paths.
 
-Before launching **any** sibling, allocate all runtime directories under one
-short private root outside the checkout and evidence trees. Use a fresh root
-for each batch, including a single request. Keep the exact directory with each
-session for every resume. Long paths can cause a [temporary directory
-fallback](https://code.claude.com/docs/en/env-vars).
+Give each request its own runtime directory in one short, private folder. Keep
+that directory with its session for every resume. Long paths can cause a
+[temporary directory fallback](https://code.claude.com/docs/en/env-vars).
 
 ```bash
-runtime_root=$(mktemp -d /tmp/cc.XXXXXXXX) || exit 1
-for ((i=1; i<=count; i++)); do mkdir -m 700 "$runtime_root/$i" || exit 1; done
+runtime_root=/tmp/cc-$(id -u)
+mkdir -p -m 700 "$runtime_root" && runtime_tmp=$(mktemp -d "$runtime_root/XXXXXX") || exit 1
 ```
 
-For each request, use its own numbered `slot` from 1 through `count`. Put
-all attempt files under `scratch`. Include any other evidence, transcript
+Put all attempt files under `scratch`. Include any other evidence, transcript
 and peer output roots in `peer_state`, and every additional source directory
 in `sources`. [sandbox.py](scripts/sandbox.py) denies sandboxed reads and
-writes to the evidence, Claude transcripts and sibling runtimes, and writes
-to the repository, Git directories and sources. The review can still read
-those four when a denied directory contains them, such as a checkout in a
-session's scratch directory. If the checkout borrows Git objects from another
-clone, add that object directory to `sources`. The parent CLI still writes
-its transcript. Reserve the runtime directories for Claude alone.
+writes to the evidence, Claude transcripts and declared peers, reads of every
+other review's runtime, and writes to the repository, Git directories and
+sources. The sandbox already refuses writes to other runtimes. The review can
+still read its repository, Git directories and sources when a denied directory
+contains them, such as a checkout in a session's scratch directory. If the
+checkout borrows Git objects from another clone, add that object directory to
+`sources`. The parent CLI still writes its transcript. Reserve the runtime
+directories for Claude alone.
 
 ```bash
-runtime_tmp="$runtime_root/$slot"
 uv run --no-project python -I "$skill_dir/scripts/sandbox.py" \
   --repo "$repo" --git-dir "$git_dir" --git-common "$git_common" \
   --scratch "$scratch" --runtime "$runtime_tmp" \
@@ -166,22 +164,23 @@ uv run --no-project python -I "$skill_dir/scripts/sandbox.py" \
 
 After each command Claude's shell records its working directory in
 `CLAUDE_CODE_TMPDIR`, so the private runtime also keeps that write clear of the
-denials. The helper denies reads and writes to the shared `/tmp/claude-<uid>`,
-the calling session's own Claude temporary directory and your existing
-`/tmp/cc.*` roots. Include any other known peer trees in `peer_state`. Every
-directory passed to the helper must already exist, and a runtime slot must be
-empty. A resume reuses its launch's settings. Remove a runtime root only after
-none of its sessions will be resumed. If a required denial covers the runtime
-itself, hold. Never remove a required denial or widen permissions to recover a
-failed check.
+denials. The helper denies reads and writes to the shared `/tmp/claude` and
+`/tmp/claude-<uid>` and to the calling session's own Claude temporary
+directory. Include any other known peer trees in `peer_state`. Every directory
+passed to the helper must already exist. Denials held for names containing
+`[`, `*` or `?` and for paths typed in another letter case (observed on macOS
+with 2.1.357). Remove a runtime directory only after its session will not be
+resumed. If a required denial covers the runtime itself, hold. Never remove a
+required denial or widen permissions to recover a failed check.
 
 Before first dispatch and after CLI or boundary changes, verify the effective
-boundary with parent-readable sentinels in `scratch` and a sibling runtime
-when present. For this check only, pass each sentinel's directory to
+boundary with parent-readable sentinels in `scratch` and in another directory
+made in `runtime_root`. For this check only, pass each sentinel's directory to
 `--add-dir`. Otherwise the permission layer refuses the command first and the
 sandbox goes untested. Sandboxed `git diff /dev/null <sentinel>` must report
-`Could not access`.
-Require successful in-worktree `git rev-parse --short HEAD` and a representative
+`Could not access`. Added directories become writable, so test writes in a
+session without them: `git diff --output=<sentinel directory>/probe HEAD` must
+report `Operation not permitted`. Require successful in-worktree `git rev-parse --short HEAD` and a representative
 shell command such as `git rev-parse HEAD && git diff --stat HEAD`. Check the
 complete result for a directory-tracking error even when stdout looks right.
 Hold on failure. Keep these checks separate from the review prompt.
@@ -192,8 +191,7 @@ can disable managed hooks; force-enabled plugins and managed MCP can also surviv
 ordinary disable flags. Hold if effective policy admits unbounded side effects,
 overrides the sandbox, adds unsandboxed exclusions, or cannot be established.
 Also hold if policy denies reads inside a path the generated settings list
-under `allowRead`, which would override that denial.
-Do not bypass policy. See [settings precedence](https://code.claude.com/docs/en/settings)
+under `allowRead`, which would override that denial. Do not bypass policy. See [settings precedence](https://code.claude.com/docs/en/settings)
 and [hook controls](https://code.claude.com/docs/en/settings-reference#disableallhooks).
 Require Claude Code 2.1.287 or newer for
 [prompt-started forked-command stream evidence](https://code.claude.com/docs/en/headless#follow-subagent-messages);
