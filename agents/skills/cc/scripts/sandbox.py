@@ -51,6 +51,8 @@ def prepare(args):
     for path in private:
         if within(runtimes, path):
             raise ValueError(f"protected path contains the runtime directories: {path}")
+    if not within(args.settings.parent.resolve(), args.scratch):
+        raise ValueError(f"settings must be inside {args.scratch}: {args.settings}")
     if os.path.lexists(args.settings):
         raise ValueError(f"settings already exist: {args.settings}")
     runtimes.mkdir(mode=0o700, exist_ok=True)
@@ -69,8 +71,9 @@ def prepare(args):
                            "denyWrite": list(map(str, [*subjects, *private]))},
         },
     }
-    with open(args.settings, "x", encoding="utf-8") as file:
-        json.dump(settings, file)
+    content = json.dumps(settings, ensure_ascii=False).encode()  # refuses paths JSON cannot name
+    with open(args.settings, "xb") as file:
+        file.write(content)
     return runtime
 
 
@@ -80,7 +83,7 @@ if __name__ == "__main__":
         parser.add_argument("--" + name, type=directory, required=True)
     parser.add_argument("--sources", type=directory, nargs="*", action="extend", default=[])
     parser.add_argument("--peers", type=directory, nargs="*", action="extend", default=[])
-    parser.add_argument("--settings", type=absolute, required=True, help="new file to write")
+    parser.add_argument("--settings", type=absolute, required=True, help="new file to write inside scratch")
     try:
         print(prepare(parser.parse_args()))
     except (OSError, ValueError) as error:

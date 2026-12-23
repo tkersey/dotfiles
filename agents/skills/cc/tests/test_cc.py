@@ -265,6 +265,10 @@ def sandbox_settings(tmp, runtimes):
         for path in (scratch, scratch / "attempt", runtimes):
             refuse("private review state", option, path)
     refuse("contains the runtime directories", "--peers", runtimes)
+    for path in (repo, git, source, other, scratch / "attempt/../../other"):
+        refuse("settings must be inside", "--settings", path / "settings.json")
+        assert not (path / "settings.json").exists()
+    refuse("sandbox.py: error", CLAUDE_CONFIG_DIR=str(tmp / "bad\udcff"))
     for option in ("--repo", "--git-dir", "--git-common", "--scratch", "--settings", "--sources", "--peers"):
         for value in ("", "relative"):
             refuse("absolute", option, value)

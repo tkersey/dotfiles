@@ -142,7 +142,7 @@ object directory to `sources`.
 
 Run [sandbox.py](scripts/sandbox.py) once for each new session. It creates a
 private runtime directory in `/tmp/cc-<uid>`, writes the settings to a new file
-and prints the directory. Keep both with the session for every resume. The
+in `scratch` and prints the directory. Keep both with the session for every resume. The
 settings deny sandboxed reads and writes to the evidence, Claude transcripts
 and declared peers, reads of every other review's runtime, and writes to the
 repository, Git directories and sources. The sandbox already refuses writes to
@@ -168,8 +168,9 @@ directory. Include any other known peer trees in `peer_state`. Every directory
 passed to the helper must already exist. Denials held for names containing
 `[`, `*` or `?` and for paths typed in another letter case (observed on macOS
 with 2.1.357). Linux enforcement is unobserved, and Claude Code warns that glob
-patterns may be ignored there: on Linux, hold unless every `denyRead` path in
-`$settings` exists and passes the read check below. Remove a runtime directory
+patterns may be ignored there. On Linux, create any missing `denyRead` directory
+from `$settings` with mode 700, then hold unless each one passes the read check
+below. Remove a runtime directory
 only after its session will not be resumed. Never remove a required denial or
 widen permissions to recover a failed check.
 
