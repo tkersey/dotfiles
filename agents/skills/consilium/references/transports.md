@@ -58,7 +58,7 @@ git_common=$(git -C "$repo" rev-parse --path-format=absolute --git-common-dir)
 scratch=$(cd "$private_scratch" && pwd -P) # holds $settings, prompts, logs, peer outputs
 # Physical transcript/session stores of other CLIs and the orchestrator
 # (target the log subdirectory when the worktree sits under an orchestrator state tree).
-peer_state=()       # existing stores, e.g. ~/.claude/projects, $CODEX_HOME/sessions, orchestrator logs, /private/tmp/claude-<uid>/.../tasks, /private/tmp/cc-<uid> ($cc runtimes)
+peer_state=()       # existing stores, e.g. ~/.claude/projects, $CODEX_HOME/sessions, orchestrator logs, /private/tmp/claude-<uid>/.../tasks, /private/tmp/cc-<uid> ($cc runtimes; if $CLAUDE_CODE_TMPDIR is inside it, list only the other runtimes)
 refs=()             # optional authorized frozen external inputs (strictly outside $scratch)
 ungranted_sibling=  # required for Codex probe: existing parent-readable dir outside $repo, $git_common, $refs, $scratch, peer_state, and tmp roots
 ```
@@ -146,7 +146,7 @@ read_tools=(Read Grep Glob
 # Read-only review
 (cd "$repo" && GIT_OPTIONAL_LOCKS=0 GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.fsmonitor \
   GIT_CONFIG_VALUE_0=false CLAUDE_CODE_EFFORT_LEVEL="$effort" \
-  CLAUDE_CODE_TMPDIR= CLAUDE_CODE_DISABLE_BACKGROUND_TASKS=1 "$seat_bin" -p --session-id "$sid" \
+  CLAUDE_CODE_DISABLE_BACKGROUND_TASKS=1 "$seat_bin" -p --session-id "$sid" \
   --model "$model" --effort "$effort" \
   --restricted --settings "$settings" --tools "Read,Grep,Glob,Bash" \
   --strict-mcp-config --mcp-config '{"mcpServers":{}}' \
@@ -190,9 +190,10 @@ the edit-pass `denyWrite` and these three lines changed:
   dispatch (or after a CLI upgrade), verify that sandboxed `git diff /dev/null`
   against a parent-readable sentinel in `$scratch` (and any testable
   `peer_state` store) reports `Could not access` while in-worktree
-  `git rev-parse --short HEAD` succeeds; hold the seat otherwise. For this check
-  only, pass each sentinel's directory to `--add-dir`, or the permission layer
-  refuses first and the sandbox goes untested.
+  `git rev-parse --short HEAD` succeeds; hold the seat otherwise. Run this
+  check with the read-only launch flags, even for an edit pass, and only here pass
+  each sentinel's directory to `--add-dir`. Without it the permission layer refuses
+  first and the sandbox goes untested.
 - **External read-only references (read-only passes only):** for cross-repo or
   specification inputs outside `$repo`, pass only authorized directories — or a
   dedicated frozen facts folder containing solely those inputs, kept strictly
