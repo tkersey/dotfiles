@@ -205,7 +205,9 @@ can disable managed hooks; force-enabled plugins and managed MCP can also surviv
 ordinary disable flags. Hold if effective policy admits unbounded side effects,
 overrides the sandbox, adds unsandboxed exclusions, or cannot be established.
 Also hold if policy denies reads inside a path the generated settings list
-under `allowRead`, which would override that denial. Do not bypass policy. See
+under `allowRead`, which would override that denial, or if managed `env` sets
+`CLAUDE_CODE_TMPDIR` or `CLAUDE_CONFIG_DIR`, which would move Claude's files away
+from the directories the helper protects. Do not bypass policy. See
 [settings precedence](https://code.claude.com/docs/en/settings)
 and [hook controls](https://code.claude.com/docs/en/settings-reference#disableallhooks).
 Require Claude Code 2.1.287 or newer for

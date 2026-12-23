@@ -122,8 +122,10 @@ runtime directory or settings helper. Before
 dispatch, inspect effective managed `env`, global and per-model
 `maxEffortLevel` caps, and managed hooks, plugins, and MCP. Hold the seat if
 policy lowers or changes the pinned effort, overrides the sandbox, or cannot be
-established. Also hold it if the inherited `CLAUDE_CODE_TMPDIR` is inside a
-`peer_state` directory, where the denial would make its shell commands fail. Generate per-attempt settings with the bound JSON encoder.
+established. Also hold it if a `peer_state` directory is or contains the seat's
+own temporary directory, `claude-<uid>` in `${CLAUDE_CODE_TMPDIR:-/tmp}`: the
+denial would make its shell commands fail. Generate per-attempt settings with
+the bound JSON encoder.
 
 ```bash
 "$json_tool" -n --arg repo "$repo" --arg git_dir "$git_dir" --arg git_common "$git_common" \
@@ -191,8 +193,8 @@ the edit-pass `denyWrite` and these three lines changed:
   dispatch (or after a CLI upgrade), verify that sandboxed `git diff /dev/null`
   against a parent-readable sentinel in `$scratch` (and any testable
   `peer_state` store) reports `Could not access` while in-worktree
-  `git rev-parse --short HEAD` succeeds; hold the seat otherwise. Run this
-  check with the read-only launch flags, even for an edit pass, and only here pass
+  `git rev-parse --short HEAD` succeeds without a directory-tracking error; hold
+  the seat otherwise. Run this check with the read-only launch flags, even for an edit pass, and only here pass
   each sentinel's directory to `--add-dir`. Without it the permission layer refuses
   first and the sandbox goes untested.
 - **External read-only references (read-only passes only):** for cross-repo or
