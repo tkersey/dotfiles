@@ -271,6 +271,12 @@ def settings_checks(tmp, skill, runtimes, runtime, other):
         for value in ("", "relative"):
             refused = generate(option, value)
             assert refused.returncode != 0 and not refused.stdout and "absolute" in refused.stderr
+    another = tmp.resolve() / "another peer"
+    another.mkdir()
+    fs = json.loads(generate("--peers", another).stdout)["sandbox"]["filesystem"]
+    assert {str(peer), str(another)} <= set(fs["denyRead"]) & set(fs["denyWrite"])
+    fs = json.loads(generate("--sources", another).stdout)["sandbox"]["filesystem"]
+    assert {str(source), str(another)} <= set(fs["denyWrite"])
     refused = generate("--peers", tmp / "mistyped")
     assert refused.returncode != 0 and not refused.stdout and "missing directory" in refused.stderr
     for config in ("relative", "~/.claude"):

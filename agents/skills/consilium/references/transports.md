@@ -116,7 +116,9 @@ host_python=("$uv_bin" run --no-project --project "$scratch" --python "$python_b
 
 ## Claude Code (`claude`)
 
-Both passes use the hardened [`$cc`](../../cc/SKILL.md) envelope. Before
+Both passes use the restricted flags and sandbox form of
+[`$cc`](../../cc/SKILL.md) with the settings below. They do not use its private
+runtime directory or settings helper. Before
 dispatch, inspect effective managed `env`, global and per-model
 `maxEffortLevel` caps, and managed hooks, plugins, and MCP. Hold the seat if
 policy lowers or changes the pinned effort, overrides the sandbox, or cannot be

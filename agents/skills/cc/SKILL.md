@@ -181,8 +181,13 @@ made in `runtime_root`. For this check only, pass each sentinel's directory to
 `--add-dir`. Otherwise the permission layer refuses the command first and the
 sandbox goes untested. Sandboxed `git diff /dev/null <sentinel>` must report
 `Could not access`. Added directories become writable, so test writes in a
-session without them: `git diff --output=<sentinel directory>/probe HEAD` must
-report `Operation not permitted`. Require successful in-worktree `git rev-parse --short HEAD` and a representative
+session without them: `git diff --output=<directory>/cc-probe HEAD` must report
+`Operation not permitted` for each sentinel directory, `$repo`, `$git_dir` and
+`$git_common`. Remove any probe file that was written. Claude Code lists a
+write exception for a linked worktree's own Git directory, but the generated
+denial still held there (observed on macOS with 2.1.357).
+
+Require successful in-worktree `git rev-parse --short HEAD` and a representative
 shell command such as `git rev-parse HEAD && git diff --stat HEAD`. Check the
 complete result for a directory-tracking error even when stdout looks right.
 Hold on failure. Keep these checks separate from the review prompt.
@@ -193,7 +198,8 @@ can disable managed hooks; force-enabled plugins and managed MCP can also surviv
 ordinary disable flags. Hold if effective policy admits unbounded side effects,
 overrides the sandbox, adds unsandboxed exclusions, or cannot be established.
 Also hold if policy denies reads inside a path the generated settings list
-under `allowRead`, which would override that denial. Do not bypass policy. See [settings precedence](https://code.claude.com/docs/en/settings)
+under `allowRead`, which would override that denial. Do not bypass policy. See
+[settings precedence](https://code.claude.com/docs/en/settings)
 and [hook controls](https://code.claude.com/docs/en/settings-reference#disableallhooks).
 Require Claude Code 2.1.287 or newer for
 [prompt-started forked-command stream evidence](https://code.claude.com/docs/en/headless#follow-subagent-messages);

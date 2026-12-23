@@ -66,8 +66,8 @@ if __name__ == "__main__":
     for name in ("repo", "git-dir", "git-common", "scratch"):
         parser.add_argument("--" + name, type=directory, required=True)
     parser.add_argument("--runtime", type=absolute, required=True)
-    parser.add_argument("--sources", type=directory, nargs="*", default=[])
-    parser.add_argument("--peers", type=directory, nargs="*", default=[])
+    parser.add_argument("--sources", type=directory, nargs="*", action="extend", default=[])
+    parser.add_argument("--peers", type=directory, nargs="*", action="extend", default=[])
     try:
         json.dump(settings(parser.parse_args()), sys.stdout)
     except (OSError, ValueError) as error:
