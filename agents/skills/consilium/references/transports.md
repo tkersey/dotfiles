@@ -58,7 +58,7 @@ git_common=$(git -C "$repo" rev-parse --path-format=absolute --git-common-dir)
 scratch=$(cd "$private_scratch" && pwd -P) # holds $settings, prompts, logs, peer outputs
 # Physical transcript/session stores of other CLIs and the orchestrator
 # (target the log subdirectory when the worktree sits under an orchestrator state tree).
-peer_state=()       # existing stores, e.g. ~/.claude/projects, $CODEX_HOME/sessions, orchestrator logs, /private/tmp/claude-<uid>/.../tasks
+peer_state=()       # existing stores, e.g. ~/.claude/projects, $CODEX_HOME/sessions, orchestrator logs, /private/tmp/claude, /private/tmp/claude-<uid>/.../tasks, /private/tmp/cc-<uid> ($cc runtimes)
 refs=()             # optional authorized frozen external inputs (strictly outside $scratch)
 ungranted_sibling=  # required for Codex probe: existing parent-readable dir outside $repo, $git_common, $refs, $scratch, peer_state, and tmp roots
 ```
@@ -116,11 +116,16 @@ host_python=("$uv_bin" run --no-project --project "$scratch" --python "$python_b
 
 ## Claude Code (`claude`)
 
-Both passes use the hardened [`$cc`](../../cc/SKILL.md) envelope. Before
+Both passes use the restricted flags and sandbox form of
+[`$cc`](../../cc/SKILL.md) with the settings below. They do not use its private
+runtime directory or settings helper. Before
 dispatch, inspect effective managed `env`, global and per-model
 `maxEffortLevel` caps, and managed hooks, plugins, and MCP. Hold the seat if
 policy lowers or changes the pinned effort, overrides the sandbox, or cannot be
-established. Generate per-attempt settings with the bound JSON encoder.
+established. Also hold it if a `peer_state` directory is or contains the seat's
+own temporary directory, `claude-<uid>` in `$CLAUDE_CODE_TMPDIR` or, when that is
+unset, in `/tmp` on macOS and `${TMPDIR:-${TMP:-${TEMP:-/tmp}}}` on Linux: the
+denial would make its shell commands fail. Generate per-attempt settings with the bound JSON encoder.
 
 ```bash
 "$json_tool" -n --arg repo "$repo" --arg git_dir "$git_dir" --arg git_common "$git_common" \
@@ -187,8 +192,11 @@ the edit-pass `denyWrite` and these three lines changed:
   `sandbox.filesystem.denyRead` (verified with both `jq` and `jaq`). Before
   dispatch (or after a CLI upgrade), verify that sandboxed `git diff /dev/null`
   against a parent-readable sentinel in `$scratch` (and any testable
-  `peer_state` store) is denied while in-worktree `git rev-parse --short HEAD`
-  succeeds; hold the seat otherwise.
+  `peer_state` store) reports `Could not access` while in-worktree
+  `git rev-parse --short HEAD` succeeds without a directory-tracking error; hold
+  the seat otherwise. Run this check with the read-only launch flags, even for an edit pass, and only here pass
+  each sentinel's directory to `--add-dir`. Without it the permission layer refuses
+  first and the sandbox goes untested.
 - **External read-only references (read-only passes only):** for cross-repo or
   specification inputs outside `$repo`, pass only authorized directories — or a
   dedicated frozen facts folder containing solely those inputs, kept strictly

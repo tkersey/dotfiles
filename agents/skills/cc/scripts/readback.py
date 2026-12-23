@@ -1,11 +1,12 @@
 """Admit or hold one native Claude Code review session from its own evidence.
 
 usage:
-  uv run --no-project python -I readback.py standard EVENTS SESSION_ID MODEL TARGET LEVEL OUT
+  "${host_python[@]}" readback.py standard EVENTS SESSION_ID MODEL TARGET LEVEL OUT
       [--head-sha HEAD_SHA] [--reference-patch PATCH] [--followup EVENTS]... [--followup-prompt PROMPT_FILE]...
-  uv run --no-project python -I readback.py custom   EVENTS SESSION_ID MODEL PROMPT_FILE OUT
+  "${host_python[@]}" readback.py custom   EVENTS SESSION_ID MODEL PROMPT_FILE OUT
       [--followup EVENTS]... [--followup-prompt PROMPT_FILE]...
 
+Run it with SKILL.md's host_python and absolute paths.
 EVENTS is captured `--output-format stream-json --verbose` stdout. MODEL is the
 full selected model ID. TARGET is the target passed to /review (`<base>..HEAD`),
 or "-" when none was passed. Custom delivery is checked in the session transcript

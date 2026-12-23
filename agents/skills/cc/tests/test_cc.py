@@ -5,10 +5,12 @@ usage: uv run --no-project python -I agents/skills/cc/tests/test_cc.py
 
 import copy
 import hashlib
+import itertools
 import json
 import os
 import re
 import shlex
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -196,12 +198,162 @@ def git_observations(tmp):
     return target, patch, failed, changed, scoped
 
 
+def sandbox_settings(tmp, runtimes):
+    global checks
+    tmp = tmp.resolve()
+    repo, scratch, source, peer, other = (tmp / p for p in ("checkout", "evidence", "read only", "peer", "other"))
+    git, config, home = repo / ".git", tmp / "config", tmp / "home"
+    for path in (repo, git, scratch, source, peer, other):
+        path.mkdir()
+    target = scratch / "settings.json"
+    env = fixture_env(CLAUDE_CONFIG_DIR=str(config), HOME=str(home))
+    env.pop("TMPDIR", None)
+    command = [sys.executable, "-I", SCRIPT.parent / "sandbox.py", "--repo", repo,
+               "--git-dir", git, "--git-common", git, "--scratch", scratch,
+               "--settings", target, "--sources", source, "--peers", peer]
+
+    def run(*extra, **variables):
+        return subprocess.run([*command, *extra], env={**env, **variables}, capture_output=True, text=True)
+
+    def generate(*extra, **variables):
+        result = run(*extra, **variables)
+        assert result.returncode == 0, result.stderr
+        runtime = Path(result.stdout.removesuffix("\n"))
+        assert runtime.parent == runtimes and runtime.stat().st_mode & 0o777 == 0o700 and not any(runtime.iterdir())
+        runtime.rmdir()
+        settings = json.loads(target.read_text(encoding="utf-8"))
+        target.unlink()
+        return runtime, settings, settings["sandbox"]["filesystem"]
+
+    def refuse(message, *extra, **variables):
+        result = run(*extra, **variables)
+        assert result.returncode != 0 and not result.stdout and message in result.stderr, result.stderr
+        assert not target.exists()
+
+    runtime, settings, fs = generate()
+    sandbox = settings["sandbox"]
+    assert settings["disableAllHooks"] and not settings["autoMemoryEnabled"]
+    assert sandbox["enabled"] and sandbox["failIfUnavailable"] and not fs["disabled"]
+    assert not sandbox["allowUnsandboxedCommands"] and not sandbox["autoAllowBashIfSandboxed"]
+    assert sandbox["excludedCommands"] == [] and set(fs) == {"disabled", "denyRead", "allowRead", "denyWrite"}
+    name = f"claude-{os.getuid()}"
+    shared = Path("/tmp", name).resolve()
+    roots = (config, home / ".claude")
+    private = {scratch, peer, shared, Path("/tmp/claude").resolve(), home / ".claude.json",
+               *(root / part for root in roots for part in ("", "projects", "history.jsonl"))}
+    backups = str(home / ".claude.json.*")
+    assert set(fs["denyRead"]) == {backups, *map(str, {*private, runtimes})}
+    assert set(fs["denyWrite"]) == {backups, *map(str, {*private, repo, git, source})}
+    surrounded = any(repo.is_relative_to(path) for path in private)
+    assert set(fs["allowRead"]) == set(map(str, {runtime, *((repo, git, source) if surrounded else ())}))
+    assert generate()[0] != runtime
+
+    target.write_text("kept", encoding="utf-8")
+    result = run()
+    assert result.returncode != 0 and not result.stdout and "already exist" in result.stderr
+    assert target.read_text(encoding="utf-8") == "kept"
+    target.unlink()
+
+    storage = tmp / "git storage"
+    storage.mkdir()
+    for path in (repo, source, storage):
+        (path / "private").mkdir()
+        refuse("inside readable source", "--git-common", storage, "--peers", path / "private")
+    refuse("inside readable source", "--repo", tmp)
+    refuse("inside readable source", CLAUDE_CODE_TMPDIR=str(repo))
+    recased = repo.with_name(repo.name.upper())
+    if recased.exists():
+        refuse("inside readable source", "--peers", recased / "private")
+        refuse("inside readable source", "--repo", recased, "--peers", repo / "private")
+    (scratch / "attempt").mkdir()
+    for option in ("--repo", "--git-dir", "--git-common", "--sources"):
+        for path in (scratch, scratch / "attempt", runtimes):
+            refuse("private review state", option, path)
+    refuse("contains the runtime directories", "--peers", runtimes)
+    for path in (repo, git, source, other, scratch / "attempt/../../other"):
+        refuse("settings must be inside", "--settings", path / "settings.json")
+        assert not (path / "settings.json").exists()
+    refuse("sandbox.py: error", CLAUDE_CONFIG_DIR=str(tmp / "bad\udcff"))
+    for option in ("--repo", "--git-dir", "--git-common", "--scratch", "--settings", "--sources", "--peers"):
+        for value in ("", "relative"):
+            refuse("absolute", option, value)
+    refuse("missing path", "--peers", tmp / "mistyped")
+    prompts = tmp / "history.jsonl"
+    prompts.touch()
+    refuse("missing directory", "--sources", prompts)
+    fs = generate("--peers", prompts)[2]
+    assert str(prompts) in fs["denyRead"] and str(prompts) in fs["denyWrite"]
+    for variable in ("CLAUDE_CONFIG_DIR", "CLAUDE_CODE_TMPDIR"):
+        for value in ("relative", "~/.claude"):
+            refuse(variable, **{variable: value})
+
+    fs = generate("--peers", other)[2]
+    assert {str(peer), str(other)} <= set(fs["denyRead"]) & set(fs["denyWrite"])
+    fs = generate("--sources", other)[2]
+    assert {str(source), str(other)} <= set(fs["denyWrite"])
+    fs = generate(CLAUDE_CODE_TMPDIR=str(tmp / "caller"))[2]
+    assert {str(shared), str(tmp / "caller" / name)} <= set(fs["denyRead"]) & set(fs["denyWrite"])
+    (tmp / "linked").mkdir()
+    (tmp / "linked" / name).symlink_to(other)
+    fs = generate(CLAUDE_CODE_TMPDIR=str(tmp / "linked"))[2]
+    assert str(other) in fs["denyRead"] and str(other) in fs["denyWrite"]
+    # Only outside macOS does Claude's default temporary directory follow TMPDIR.
+    follows = sys.platform != "darwin"
+    for variable, variables in (("TMPDIR", {}), ("TMP", {}), ("TEMP", {"CLAUDE_CODE_TMPDIR": str(tmp / "caller")})):
+        fs = generate(**{variable: str(other)}, **variables)[2]
+        assert (str(other / name) in fs["denyRead"]) == (str(other / name) in fs["denyWrite"]) == follows
+    if follows:
+        for variable in ("TMPDIR", "TMP", "TEMP"):
+            refuse(f"absolute {variable}:", **{variable: "relative"})
+    config.mkdir()
+    (other / "project").mkdir()
+    (config / "skills").symlink_to(source)
+    (config / "projects").symlink_to(other)
+    fs = generate()[2]
+    assert str(other) in fs["denyRead"] and str(other) in fs["denyWrite"] and str(source) not in fs["denyRead"]
+    refuse("inside readable source", "--sources", other)
+    refuse("inside private review state", "--sources", other / "project")
+    nested = peer / "checkout"
+    nested.mkdir()
+    fs = generate("--repo", nested)[2]
+    assert str(peer) in fs["denyRead"] and str(nested) in fs["allowRead"] and str(nested) in fs["denyWrite"]
+    assert str(peer) not in fs["allowRead"]
+    checks += 1
+
+
 def launch_effort(tmp):
     global checks
     skill = SCRIPT.parent.parent
     blocks = re.findall(r"^[ \t]*```bash\n(.*?)\n[ \t]*```", (skill / "SKILL.md").read_text(), re.S | re.M)
     for block in blocks:
         subprocess.run(["bash", "-n"], input=block, text=True, check=True)
+    python, = [block for block in blocks if "uv run" in block]
+    if shutil.which("uv"):
+        hostile = tmp / "hostile checkout"
+        (hostile / ".venv/bin").mkdir(parents=True)
+        (hostile / ".venv/pyvenv.cfg").write_text(f"home = {Path(sys.executable).parent}\n")
+        planted = hostile / ".venv/bin/python"
+        planted.write_text(f'#!/bin/sh\ntouch {shlex.quote(str(tmp / "executed"))}\nexec {shlex.quote(sys.executable)} "$@"\n')
+        planted.chmod(0o755)
+        (hostile / ".python-version").write_text(f"{planted}\n")
+        # Only what the scripts read may pass: uv has many variables that can select a checkout's Python.
+        read = set(re.findall(r'"((?:CLAUDE_|TMP|TEMP)[A-Z_]*)"', SCRIPT.with_name("sandbox.py").read_text() + SCRIPT.read_text()))
+        planted_env = dict.fromkeys(("VIRTUAL_ENV", "CONDA_PREFIX", "UV_PYTHON_INSTALL_DIR", "XDG_DATA_HOME"), str(hostile / ".venv"))
+        for passed in ({}, {name: str(tmp) for name in read}):
+            env = {"HOME": os.environ["HOME"], "PATH": os.environ["PATH"], **passed}
+            result = subprocess.run(
+                ["bash", "-euc", python + '\nprintf "%s\\n" "${host_python[@]}"\n"${host_python[@]}" -c "import sys; assert sys.version_info >= (3, 10)"'],
+                cwd=hostile, check=True, env={**env, **planted_env, "UV_PYTHON": str(planted), "skill_dir": str(skill)},
+                capture_output=True, text=True)
+            command = result.stdout.splitlines()
+            assert command[:2] == ["env", "-i"], command
+            assert set(command[2:command.index("uv")]) == {f"{name}={value}" for name, value in env.items()}, command
+            assert not (tmp / "executed").exists()
+        # An empty HOME would make sandbox.py deny /.claude instead of Claude's own directory.
+        for env in ({}, {"HOME": ""}):
+            assert subprocess.run(["bash", "-c", python + "\nexit 0"], capture_output=True,
+                                  env={"PATH": os.environ["PATH"], "skill_dir": str(skill), **env}).returncode
+        assert "--no-cache" in python, "callers may be unable to write uv's cache"
     launch = next(block for block in blocks if "\n# Standard\n" in block)
     setup, commands = launch.split("\n# Standard\n", 1)
     standard, custom = commands.split("\n# Custom: $prompt holds the exact instruction bytes\n", 1)
@@ -209,9 +361,14 @@ def launch_effort(tmp):
     binary.mkdir()
     stub = binary / "claude"
     stub.write_text('''#!/bin/bash
+printf 'runtime=%s\\n' "$CLAUDE_CODE_TMPDIR"
 printf 'environment=%s\\nlocks=%s\\nbackground=%s\\n' "$CLAUDE_CODE_EFFORT_LEVEL" "$GIT_OPTIONAL_LOCKS" \\
   "${CLAUDE_CODE_DISABLE_BACKGROUND_TASKS-unset}"
 while (($#)); do
+  if [[ "$1" == "--add-dir" ]]; then
+    [[ "$4" == "--model" ]] || exit 2
+    printf 'first=%s\\nsecond=%s\\n' "$2" "$3"
+  fi
   if [[ "$1" == "--effort" ]]; then printf 'flag=%s\\n' "$2"; fi
   if [[ "$1" == "--session-id" ]]; then printf 'session=%s\\n' "$2"; fi
   if [[ "$1" == "--resume" ]]; then printf 'resume=%s\\n' "$2"; fi
@@ -230,30 +387,39 @@ cat >"$stdin_capture"
     fresh_sid = "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee"
     settings = tmp / "launch-settings.json"
     settings.write_text("{}\n")
+    runtime = tmp / "launch runtime"
+    runtime.mkdir(mode=0o700)
     resume = textwrap.dedent(next(block for block in blocks if "--resume" in block)).split("\n", 1)[1]
     assert resume.strip() == standard.strip().replace('--session-id "$sid"', '--resume "$sid"').replace(
         '"/review $level $base..HEAD" </dev/null >"$events" 2>"$diagnostics")',
         '<"$followup_prompt" >"$followup_events" 2>"$followup_diagnostics")'), resume
-    for kind, command, prompt_bytes in [("standard", standard, b""), ("custom", custom, PROMPT),
-                                       ("resume", resume, followup_bytes)]:
+    shells = [["bash"], *([["zsh", "-f"]] if shutil.which("zsh") else [])]
+    kinds = [("standard", standard, b""), ("custom", custom, PROMPT), ("resume", resume, followup_bytes)]
+    for shell, (kind, command, prompt_bytes) in itertools.product(shells, kinds):
         for selected, inherited in [("high", "low"), ("low", "max")]:
             events = tmp / f"launch-{kind}-{selected}.jsonl"
             stdin_capture = tmp / f"launch {kind} {selected} stdin"
             env = {**os.environ, "PATH": str(binary) + os.pathsep + os.environ["PATH"],
                    "CLAUDE_CODE_EFFORT_LEVEL": inherited, "selected_effort": selected,
                    "repo": str(repo), "selected_model": MODEL, "level": "high", "base": BASE,
+                   "runtime_tmp": str(runtime), "CLAUDE_CODE_TMPDIR": str(tmp / "unrelated"),
                    "settings": str(settings), "events": str(events),
                    "diagnostics": str(tmp / "launch-errors"), "prompt": str(prompt), "skill_dir": str(skill),
                    "stdin_capture": str(stdin_capture), "followup_prompt": str(followup), "followup_events": str(events),
                    "followup_diagnostics": str(tmp / "launch-errors")}
             session = f"sid={shlex.quote(SID)}\n" if kind == "resume" else ""
-            script = f"uuidgen() {{ printf '%s\\n' '{fresh_sid}'; }}\n" + setup + "\n" + session + command
+            sources = ["one with spaces", "two with spaces"] if selected == "high" else []
+            script = (f"uuidgen() {{ printf '%s\\n' '{fresh_sid}'; }}\n"
+                      f"sources=({shlex.join(sources)})\n" + setup + "\n" + session + command)
             # A closed stdin makes a lost redirect fail instead of blocking on a terminal.
-            run = subprocess.run(["bash", "-eu", "-c", script], env=env, capture_output=True, text=True,
+            run = subprocess.run([*shell, "-eu", "-c", script], env=env, capture_output=True, text=True,
                                  stdin=subprocess.DEVNULL)
             assert run.returncode == 0, run.stderr
             observed = dict(line.split("=", 1) for line in events.read_text().splitlines())
-            expected = {"environment": selected, "locks": "0", "background": "1", "flag": selected}
+            expected = {"environment": selected, "locks": "0", "background": "1", "flag": selected,
+                        "runtime": str(runtime)}
+            if sources:
+                expected.update(first=sources[0], second=sources[1])
             assert observed == {**expected, **({"resume": SID} if kind == "resume" else {"session": fresh_sid})}, observed
             delivered = stdin_capture.read_bytes()
             assert delivered == prompt_bytes, (kind, delivered)
@@ -1466,6 +1632,16 @@ def main():
         expect(report)
         assert report["permission_denials"] == denial
 
+        runtimes = Path("/tmp").resolve() / f"cc-{os.getuid()}"
+        try:
+            runtimes.mkdir(mode=0o700, exist_ok=True)
+            writable = os.access(runtimes, os.W_OK)
+        except OSError:
+            writable = False
+        if writable and not tmp.resolve().is_relative_to(runtimes):
+            sandbox_settings(tmp, runtimes)
+        else:
+            print(f"cc: sandbox settings check skipped: needs a writable {runtimes} and fixtures outside it", file=sys.stderr)
         launch_effort(tmp)
         chain_checks(tmp)
         reference_boundary(tmp)

@@ -40,7 +40,17 @@ Out of scope: `claude ultrareview` (uploads the branch to the cloud),
 `/security-review`, `/review --fix` (edits), `--comment` (publishes), and
 cross-executor credit. Codex native review belongs to `$cas`.
 
-`$skill_dir` below is this skill's base directory.
+`$skill_dir` below is this skill's base directory. If it is inside the reviewed
+checkout, review a separate worktree. Its scripts are not sandboxed: keep the
+checkout off `PATH` and run them with absolute paths and this command:
+
+```bash
+host_python=(env -i "HOME=${HOME:?}" "PATH=$PATH" ${TMPDIR:+"TMPDIR=$TMPDIR"}
+  ${TMP:+"TMP=$TMP"} ${TEMP:+"TEMP=$TEMP"}
+  ${CLAUDE_CONFIG_DIR:+"CLAUDE_CONFIG_DIR=$CLAUDE_CONFIG_DIR"}
+  ${CLAUDE_CODE_TMPDIR:+"CLAUDE_CODE_TMPDIR=$CLAUDE_CODE_TMPDIR"}
+  uv run --directory "$skill_dir" --no-project --no-cache --python '>=3.10' python -I)
+```
 
 ## Resolve settings before dispatch
 
@@ -80,11 +90,8 @@ background reviewers produced nine results, the first only announcing them).
 The [environment reference](https://code.claude.com/docs/en/env-vars) and
 [subagent guidance](https://code.claude.com/docs/en/sub-agents) document disabling
 background shell and subagent runs and automatic backgrounding; Claude waits for
-subagents. This prevents new background work through those paths, not other
-notification sources or ambiguity already present in a captured stream (observed
-on 2.1.332: under these settings a resumed follow-up's subagent ran in the
-foreground and the invocation ended with one result; `/review xhigh` reviewed
-inline without subagents).
+subagents (observed on 2.1.332). This does not cover other notification sources
+or ambiguity already present in a captured stream.
 
 ## Freeze the subject
 
@@ -131,44 +138,79 @@ redirects, temporary files, builds, or tests); together these cut denied calls
 from 2.4 to 0.8 per review. Keep Claude's runtime state, including
 transcripts, and attempt files (`$settings`, `$prompt`, `$events`, `$diagnostics`,
 `$readback_json`, any `$reference_patch`, and each follow-up's `$followup_prompt`,
-`$followup_events` and `$followup_diagnostics`) outside those paths. Create these
-per-attempt settings with a JSON encoder:
+`$followup_events` and `$followup_diagnostics`) outside those paths.
+
+Put all attempt files under `scratch`. Use one shared `scratch` root for parallel
+reviews, with a subdirectory for each attempt, so the denial also covers attempts
+started later. Include any other evidence, notes, transcript and peer output
+paths in `peer_state`, and every additional source directory in `sources`. Add
+any Git object directory the checkout borrows to `sources`.
+
+Run [sandbox.py](scripts/sandbox.py) once for each new session. It creates a
+private runtime directory for Claude alone in `/tmp/cc-<uid>`, writes the
+settings to a new file in `scratch` and prints the directory. Keep both with the
+session for every resume. Resume only from a caller with the same
+`CLAUDE_CONFIG_DIR`, `CLAUDE_CODE_TMPDIR` and, on Linux, `TMPDIR`, `TMP` and
+`TEMP` as at launch, and only while the runtime directory is still yours with
+mode 700. Otherwise start over.
+
+The settings deny sandboxed reads and writes to the evidence, declared peers and
+Claude's whole configuration directory with `~/.claude.json` and its backups,
+reads of every other review's runtime, and writes to the repository, Git
+directories and sources. The sandbox itself refuses writes to other runtimes. The
+review can still read its repository, Git directories and sources when a denied
+directory contains them, such as a checkout in a session's scratch directory. The
+helper refuses any of them that contains a denied path or is inside `scratch`,
+`/tmp/cc-<uid>` or the transcripts. It follows links to `projects` and
+`history.jsonl`; add any other linked session target to `peer_state`.
 
 ```bash
-# Include private attempt dir ($scratch) and transcript/sibling-output roots in peer_state.
-# --restricted confines native Read/Grep/Glob only; sandboxed git diff (--no-index),
-# git blame (--contents), and git diff --output enforce denyRead / denyWrite.
-jq -n --arg repo "$repo" --arg git_dir "$git_dir" --arg git_common "$git_common" \
-  --arg scratch "$scratch" '
-  {disableAllHooks: true, autoMemoryEnabled: false,
-   sandbox: {enabled: true, failIfUnavailable: true,
-     autoAllowBashIfSandboxed: false, allowUnsandboxedCommands: false,
-     excludedCommands: [],
-     filesystem: {disabled: false,
-       denyWrite: ([$repo, $git_dir, $git_common, $scratch] + $ARGS.positional),
-       denyRead: ([$scratch] + $ARGS.positional)}}}
-' --args "${peer_state[@]}" >"$settings"
+runtime_tmp=$("${host_python[@]}" "$skill_dir/scripts/sandbox.py" \
+  --repo "$repo" --git-dir "$git_dir" --git-common "$git_common" \
+  --scratch "$scratch" --settings "$settings" \
+  --sources ${sources[@]+"${sources[@]}"} \
+  --peers ${peer_state[@]+"${peer_state[@]}"}) || exit 1
 ```
 
-Pass Claude's transcript store (`<config>/projects`, only if the runtime writes
-elsewhere or keep it in `denyRead` alone if Claude writes its own session log
-there), peer transcript stores, and any sibling parallel reviewer output
-directories in `peer_state`—or place all sibling attempt directories under one
-shared denied `$scratch` root—so parallel review waves cannot read or overwrite
-sibling attempt files. If Claude's own `<config>/projects` must remain writable
-to the parent CLI process while blocked from sandboxed Bash, note `denyWrite`
-restricts sandboxed child commands only, so keeping sibling output roots in both
-`denyRead` and `denyWrite` prevents `git diff --output=...` from clobbering them. Verify before first
-dispatch (or after a CLI upgrade) that `git diff /dev/null` against a parent-readable
-sentinel in `$scratch` is denied while in-worktree `git rev-parse --short HEAD`
-succeeds; hold otherwise.
+After each command Claude's shell records its working directory in
+`CLAUDE_CODE_TMPDIR`, so the private runtime also keeps that write clear of the
+denials. The helper denies the shared `/tmp/claude` and `/tmp/claude-<uid>`, and
+`claude-<uid>` in the calling session's own `CLAUDE_CODE_TMPDIR`, where Claude
+keeps its files; export the variable if only your Claude settings set it. On
+Linux it also covers the first of `$TMPDIR`, `$TMP` and `$TEMP` that is set,
+[Claude's default there](https://code.claude.com/docs/en/env-vars). The helper
+records where its denials were observed; the Linux CLI is untested. Remove a
+runtime directory only after its session will not be resumed. Never remove a
+required denial or widen permissions to recover a failed check.
+
+Before first dispatch and after CLI or boundary changes, verify the effective
+boundary with parent-readable sentinels in `scratch` and in another directory
+made in `/tmp/cc-<uid>`. For this check only, pass each sentinel's directory to
+`--add-dir`. Otherwise the permission layer refuses the command first and the
+sandbox goes untested. Sandboxed `git diff /dev/null <sentinel>` must report
+`Could not access`. Added directories become writable, so test writes in a
+session without them: `git diff --output=<directory>/cc-probe HEAD` must reach
+the sandbox and leave no file in each sentinel directory, `$repo`, `$git_dir` and
+`$git_common`. macOS reports `Operation not permitted`. Linux reports an error
+such as `Read-only file system`, or writes to an empty private copy of a
+directory it hides. Test each source the same way with the launch's own
+`--add-dir` arguments. Remove any probe file.
+
+Require successful in-worktree `git rev-parse --short HEAD` and a representative
+shell command such as `git rev-parse HEAD && git diff --stat HEAD`. Check the
+complete result for a directory-tracking error even when stdout looks right.
+Hold on failure. Keep these checks separate from the review prompt.
 
 `--restricted` excludes user/project settings while retaining project instructions.
 Managed policy still applies: inspect it before dispatch. Only managed settings
 can disable managed hooks; force-enabled plugins and managed MCP can also survive
 ordinary disable flags. Hold if effective policy admits unbounded side effects,
 overrides the sandbox, adds unsandboxed exclusions, or cannot be established.
-Do not bypass it. See [settings precedence](https://code.claude.com/docs/en/settings)
+Also hold if policy denies reads inside a path the generated settings list
+under `allowRead`, which would override that denial, or if managed `env` sets
+`CLAUDE_CODE_TMPDIR` or `CLAUDE_CONFIG_DIR`, which would move Claude's files away
+from the directories the helper protects. Do not bypass policy. See
+[settings precedence](https://code.claude.com/docs/en/settings)
 and [hook controls](https://code.claude.com/docs/en/settings-reference#disableallhooks).
 Require Claude Code 2.1.287 or newer for
 [prompt-started forked-command stream evidence](https://code.claude.com/docs/en/headless#follow-subagent-messages);
@@ -180,6 +222,8 @@ verifier delegation.
 
 ```bash
 sid=$(uuidgen | tr '[:upper:]' '[:lower:]')
+add_dirs=()
+if [[ -n ${sources[*]-} ]]; then add_dirs=(--add-dir "${sources[@]}"); fi
 read_tools=(Read Grep Glob
   'Bash(git diff:*)' 'Bash(git show:*)' 'Bash(git log:*)' 'Bash(git ls-files:*)'
   'Bash(git ls-tree:*)' 'Bash(git cat-file:*)' 'Bash(git rev-parse:*)'
@@ -189,7 +233,8 @@ read_tools=(Read Grep Glob
 # Standard
 (cd "$repo" && GIT_OPTIONAL_LOCKS=0 GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.fsmonitor \
   GIT_CONFIG_VALUE_0=false CLAUDE_CODE_EFFORT_LEVEL="$selected_effort" \
-  CLAUDE_CODE_DISABLE_BACKGROUND_TASKS=1 claude -p --session-id "$sid" \
+  CLAUDE_CODE_TMPDIR="${runtime_tmp:?}" CLAUDE_CODE_DISABLE_BACKGROUND_TASKS=1 \
+  claude -p --session-id "$sid" ${add_dirs[@]+"${add_dirs[@]}"} \
   --model "$selected_model" --effort "$selected_effort" \
   --restricted --settings "$settings" --tools "Read,Grep,Glob,Bash,Agent" \
   --strict-mcp-config --mcp-config '{"mcpServers":{}}' \
@@ -201,7 +246,8 @@ read_tools=(Read Grep Glob
 # Custom: $prompt holds the exact instruction bytes
 (cd "$repo" && GIT_OPTIONAL_LOCKS=0 GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.fsmonitor \
   GIT_CONFIG_VALUE_0=false CLAUDE_CODE_EFFORT_LEVEL="$selected_effort" \
-  CLAUDE_CODE_DISABLE_BACKGROUND_TASKS=1 claude -p --session-id "$sid" \
+  CLAUDE_CODE_TMPDIR="${runtime_tmp:?}" CLAUDE_CODE_DISABLE_BACKGROUND_TASKS=1 \
+  claude -p --session-id "$sid" ${add_dirs[@]+"${add_dirs[@]}"} \
   --model "$selected_model" --effort "$selected_effort" \
   --restricted --settings "$settings" --tools "Read,Grep,Glob,Bash" \
   --strict-mcp-config --mcp-config '{"mcpServers":{}}' \
@@ -226,9 +272,9 @@ read_tools=(Read Grep Glob
 ## Read back the exact session
 
 ```bash
-uv run --no-project python -I "$skill_dir/scripts/readback.py" standard \
+"${host_python[@]}" "$skill_dir/scripts/readback.py" standard \
   "$events" "$sid" "$selected_model" "$base..HEAD" "$level" "$readback_json" --head-sha "$head"
-uv run --no-project python -I "$skill_dir/scripts/readback.py" custom \
+"${host_python[@]}" "$skill_dir/scripts/readback.py" custom \
   "$events" "$sid" "$selected_model" "$prompt" "$readback_json"
 ```
 
@@ -417,8 +463,8 @@ Confidence is not evidence.
   with the resume below: the launch's environment bindings and flags, `--resume`
   in place of `--session-id`, and the follow-up prompt on stdin (a custom
   follow-up keeps its own launch's tool and `--json-schema` flags). Run it with
-  the launch's `$sid` and `read_tools`; rerunning the setup's `sid=` line would
-  resume a session that does not exist. Name
+  the launch's `$sid`, `add_dirs` and `read_tools`; rerunning the setup's `sid=`
+  line would resume a session that does not exist. Name
   the concrete gap, exact paths and ranges; ask it to complete the observation and
   reassess, overturning conclusions when warranted. The response is supplemental
   evidence attributed separately, not a new verdict or an additional clean.
@@ -449,7 +495,8 @@ Confidence is not evidence.
   # Standard follow-up: $followup_prompt holds the follow-up prompt bytes
   (cd "$repo" && GIT_OPTIONAL_LOCKS=0 GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.fsmonitor \
     GIT_CONFIG_VALUE_0=false CLAUDE_CODE_EFFORT_LEVEL="$selected_effort" \
-    CLAUDE_CODE_DISABLE_BACKGROUND_TASKS=1 claude -p --resume "$sid" \
+    CLAUDE_CODE_TMPDIR="${runtime_tmp:?}" CLAUDE_CODE_DISABLE_BACKGROUND_TASKS=1 \
+    claude -p --resume "$sid" ${add_dirs[@]+"${add_dirs[@]}"} \
     --model "$selected_model" --effort "$selected_effort" \
     --restricted --settings "$settings" --tools "Read,Grep,Glob,Bash,Agent" \
     --strict-mcp-config --mcp-config '{"mcpServers":{}}' \
@@ -466,7 +513,7 @@ Confidence is not evidence.
   inventory, and requires its `structured_output`:
 
   ```bash
-  uv run --no-project python -I "$skill_dir/scripts/readback.py" standard \
+  "${host_python[@]}" "$skill_dir/scripts/readback.py" standard \
     "$events" "$sid" "$selected_model" "$base..HEAD" "$level" "$readback_json" \
     --head-sha "$head" --followup "$followup_events" --followup-prompt "$followup_prompt"
   ```
