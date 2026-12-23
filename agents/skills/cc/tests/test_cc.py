@@ -349,6 +349,11 @@ def launch_effort(tmp):
             assert command[:2] == ["env", "-i"], command
             assert set(command[2:command.index("uv")]) == {f"{name}={value}" for name, value in env.items()}, command
             assert not (tmp / "executed").exists()
+        # An empty HOME would make sandbox.py deny /.claude instead of Claude's own directory.
+        for env in ({}, {"HOME": ""}):
+            assert subprocess.run(["bash", "-c", python + "\nexit 0"], capture_output=True,
+                                  env={"PATH": os.environ["PATH"], "skill_dir": str(skill), **env}).returncode
+        assert "--no-cache" in python, "callers may be unable to write uv's cache"
     launch = next(block for block in blocks if "\n# Standard\n" in block)
     setup, commands = launch.split("\n# Standard\n", 1)
     standard, custom = commands.split("\n# Custom: $prompt holds the exact instruction bytes\n", 1)

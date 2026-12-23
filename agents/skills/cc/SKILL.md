@@ -45,11 +45,11 @@ checkout, review a separate worktree. Its scripts are not sandboxed: keep the
 checkout off `PATH` and run them with absolute paths and this command:
 
 ```bash
-host_python=(env -i "HOME=$HOME" "PATH=$PATH" ${TMPDIR:+"TMPDIR=$TMPDIR"}
+host_python=(env -i "HOME=${HOME:?}" "PATH=$PATH" ${TMPDIR:+"TMPDIR=$TMPDIR"}
   ${TMP:+"TMP=$TMP"} ${TEMP:+"TEMP=$TEMP"}
   ${CLAUDE_CONFIG_DIR:+"CLAUDE_CONFIG_DIR=$CLAUDE_CONFIG_DIR"}
   ${CLAUDE_CODE_TMPDIR:+"CLAUDE_CODE_TMPDIR=$CLAUDE_CODE_TMPDIR"}
-  uv run --directory "$skill_dir" --no-project --python '>=3.10' python -I)
+  uv run --directory "$skill_dir" --no-project --no-cache --python '>=3.10' python -I)
 ```
 
 ## Resolve settings before dispatch
