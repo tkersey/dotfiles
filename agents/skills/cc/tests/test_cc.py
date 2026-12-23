@@ -232,14 +232,15 @@ def sandbox_settings(tmp, runtime_home):
     for path in (repo, git, source):
         assert str(path) in fs["denyWrite"] and str(path) not in fs["denyRead"]
     shared = Path("/tmp").resolve() / f"claude-{os.getuid()}"
-    surrounded = sys.platform == "darwin" and repo.is_relative_to(shared)
+    surrounded = repo.is_relative_to(shared)
+    assert str(shared) in fs["denyRead"] and str(shared) in fs["denyWrite"]
     assert set(fs["allowRead"]) == ({str(repo), str(git), str(source)} if surrounded else set())
     assert not any((root / "1").is_relative_to(p) for p in fs["denyWrite"])
     alias = tmp / "runtime alias"
     alias.symlink_to(root)
-    for path in (root / "1" / "evidence", repo / "private", source / "private"):
+    for path in (repo / "private", source / "private"):
         path.mkdir()
-    for bad in (alias, root / "1", root / "1" / "evidence"):
+    for bad in (alias, root / "1"):
         refused = generate(bad)
         assert refused.returncode != 0 and not refused.stdout and "conflicts" in refused.stderr
     link = tmp / "wrong slot"
@@ -260,15 +261,16 @@ def sandbox_settings(tmp, runtime_home):
     for config in ("relative", "~/.claude"):
         refused = subprocess.run(command, env={**env, "CLAUDE_CONFIG_DIR": config}, capture_output=True, text=True)
         assert refused.returncode != 0 and not refused.stdout and "CLAUDE_CONFIG_DIR" in refused.stderr
-    if sys.platform == "darwin":
-        assert str(shared / "s") in fs["denyWrite"]
-        assert str(shared) in fs["denyRead"] and str(shared) not in fs["denyWrite"]
-        if shared.is_dir():
-            refused = generate(shared)
-            assert refused.returncode != 0 and not refused.stdout and "conflicts" in refused.stderr
-        if (shared / "s").is_dir():
-            refused = generate("--repo", shared / "s")
-            assert refused.returncode != 0 and not refused.stdout and "readable source" in refused.stderr
+    caller = tmp.resolve() / "caller temporary"
+    earlier = root.parent / "cc.earlier"
+    earlier.mkdir()
+    result = subprocess.run(command, env={**env, "CLAUDE_CODE_TMPDIR": str(caller)}, capture_output=True, text=True)
+    assert result.returncode == 0, result.stderr
+    fs = json.loads(result.stdout)["sandbox"]["filesystem"]
+    for path in (shared, caller / shared.name, earlier):
+        assert str(path) in fs["denyRead"] and str(path) in fs["denyWrite"]
+    refused = subprocess.run(command, env={**env, "CLAUDE_CODE_TMPDIR": "relative"}, capture_output=True, text=True)
+    assert refused.returncode != 0 and not refused.stdout and "CLAUDE_CODE_TMPDIR" in refused.stderr
     nested = peer / "checkout"
     nested.mkdir()
     result = generate("--repo", nested)
@@ -277,6 +279,13 @@ def sandbox_settings(tmp, runtime_home):
     assert str(peer) in fs["denyRead"] and str(nested) in fs["allowRead"] and str(nested) in fs["denyWrite"]
     assert str(peer) not in fs["allowRead"]
     assert surrounded or fs["allowRead"] == [str(nested)]
+    refused = generate("--repo", peer.parent)
+    assert refused.returncode != 0 and not refused.stdout and "readable source" in refused.stderr
+    used = root / "2" / "output"
+    used.write_text("")
+    refused = generate("--runtime", root / "2")
+    assert refused.returncode != 0 and not refused.stdout and "already used" in refused.stderr
+    used.unlink()
     stray = root / "stray"
     stray.write_text("")
     refused = generate()

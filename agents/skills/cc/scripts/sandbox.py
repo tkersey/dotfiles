@@ -20,6 +20,10 @@ def directory(value):
     return path
 
 
+def owned(path):
+    return path.is_dir() and not path.is_symlink() and path.stat().st_uid == os.getuid()
+
+
 def settings(args):
     if args.runtime.is_symlink():
         raise ValueError("runtime slot cannot be a symlink")
@@ -31,39 +35,36 @@ def settings(args):
         info = path.stat()
         if info.st_uid != os.getuid() or info.st_mode & 0o077:
             raise ValueError(f"expected private runtime directory: {path}")
+    if any(runtime.iterdir()):
+        raise ValueError(f"runtime slot already used: {runtime}")
     siblings = sorted(p for p in wave.iterdir() if p != runtime)
     if any(p.is_symlink() or not p.is_dir() for p in siblings):
         raise ValueError("runtime parent must contain only preallocated review directories")
+    batches = sorted(p for p in wave.parent.glob("cc.*") if p != wave and owned(p))
     config = os.environ.get("CLAUDE_CONFIG_DIR") or os.path.expanduser("~/.claude")
-    if not os.path.isabs(config):
-        raise ValueError(f"expected an absolute CLAUDE_CONFIG_DIR: {config!r}")
-    projects = Path(config) / "projects"
-    peers = [args.scratch, projects.resolve(), *args.peers, *siblings]
+    temporary = os.environ.get("CLAUDE_CODE_TMPDIR") or "/tmp"
+    for name, value in (("CLAUDE_CONFIG_DIR", config), ("CLAUDE_CODE_TMPDIR", temporary)):
+        if not os.path.isabs(value):
+            raise ValueError(f"expected an absolute {name}: {value!r}")
+    shared = {Path(root).resolve() / f"claude-{os.getuid()}" for root in ("/tmp", temporary)}
+    private = [args.scratch, (Path(config) / "projects").resolve(), *sorted(shared),
+               *args.peers, *siblings, *batches]
     subjects = [args.repo, args.git_dir, args.git_common, *args.sources]
-    writers = [runtime]
-    unreadable = list(peers)
-    if sys.platform == "darwin":
-        shared = Path("/tmp").resolve() / f"claude-{os.getuid()}"
-        writers.append(shared)
-        unreadable.extend((shared, shared / "s"))
-        peers.append(shared / "s")
-        if shared.is_dir():
-            peers.extend(sorted(p for p in shared.iterdir() if p.name != "s" and p.is_dir()))
     for root in subjects:
-        if any(path.is_relative_to(root) for path in unreadable):
+        if any(path.is_relative_to(root) for path in private):
             raise ValueError(f"private review state inside readable source: {root}")
-    protected = [*subjects, *peers]
+    protected = [*subjects, *private]
     for root in protected:
-        if any(path.is_relative_to(root) for path in writers) or root.is_relative_to(runtime):
+        if runtime.is_relative_to(root) or root.is_relative_to(runtime):
             raise ValueError(f"runtime conflicts with protected path: {root}")
     return {
         "disableAllHooks": True, "autoMemoryEnabled": False,
         "sandbox": {
             "enabled": True, "failIfUnavailable": True, "excludedCommands": [],
             "autoAllowBashIfSandboxed": False, "allowUnsandboxedCommands": False,
-            "filesystem": {"disabled": False, "denyRead": list(map(str, unreadable)),
+            "filesystem": {"disabled": False, "denyRead": list(map(str, private)),
                            "allowRead": [str(path) for path in subjects
-                                         if any(path.is_relative_to(root) for root in unreadable)],
+                                         if any(path.is_relative_to(root) for root in private)],
                            "denyWrite": list(map(str, protected))},
         },
     }

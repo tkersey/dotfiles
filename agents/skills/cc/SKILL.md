@@ -164,14 +164,16 @@ uv run --no-project python -I "$skill_dir/scripts/sandbox.py" \
   --peers ${peer_state[@]+"${peer_state[@]}"} >"$settings" || exit 1
 ```
 
-On macOS Claude can still write `/tmp/claude-<uid>/cwd-*` after printing
-command output. The helper denies reads of that whole shared directory and
-writes to its `s` scratch directory and existing subdirectories. Include any
-other known peer trees in `peer_state`, such as `/tmp/claude-<uid>` on Linux,
-the calling session's own `CLAUDE_CODE_TMPDIR`, or runtime roots from other
-batches. Every directory passed to the helper must already exist. If a
-required denial covers the runtime itself, hold. Never remove a required
-denial or widen permissions to recover a failed check.
+After each command Claude's shell records its working directory in
+`CLAUDE_CODE_TMPDIR`, so the private runtime also keeps that write clear of the
+denials. The helper denies reads and writes to the shared `/tmp/claude-<uid>`,
+the calling session's own Claude temporary directory and your existing
+`/tmp/cc.*` roots. Include any other known peer trees in `peer_state`. Every
+directory passed to the helper must already exist, and a runtime slot must be
+empty. A resume reuses its launch's settings. Remove a runtime root only after
+none of its sessions will be resumed. If a required denial covers the runtime
+itself, hold. Never remove a required denial or widen permissions to recover a
+failed check.
 
 Before first dispatch and after CLI or boundary changes, verify the effective
 boundary with parent-readable sentinels in `scratch` and a sibling runtime
