@@ -167,8 +167,9 @@ runtime_tmp=$(uv run --no-project python -I "$skill_dir/scripts/sandbox.py" \
 After each command Claude's shell records its working directory in
 `CLAUDE_CODE_TMPDIR`, so the private runtime also keeps that write clear of the
 denials. The helper denies reads and writes to the shared `/tmp/claude` and
-`/tmp/claude-<uid>` and to the calling session's own Claude temporary
-directory. Include any other known peer trees in `peer_state`. Every directory
+`/tmp/claude-<uid>`, and to `claude-<uid>` in the calling session's own
+`CLAUDE_CODE_TMPDIR`, where Claude keeps its files. Include any other known peer
+trees, and any directory with your own notes, in `peer_state`. Every directory
 passed to the helper must already exist. Denials held for names containing
 `[`, `*` or `?` and for paths typed in another letter case (observed on macOS
 with 2.1.357). Linux enforcement is unobserved, and Claude Code warns that glob
