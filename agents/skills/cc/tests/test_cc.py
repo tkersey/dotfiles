@@ -322,8 +322,20 @@ def launch_effort(tmp):
     blocks = re.findall(r"^[ \t]*```bash\n(.*?)\n[ \t]*```", (skill / "SKILL.md").read_text(), re.S | re.M)
     for block in blocks:
         subprocess.run(["bash", "-n"], input=block, text=True, check=True)
-        # From the checkout, uv would execute a Python that the reviewed code names.
-        assert block.count("uv run") == block.count('uv run --directory "$skill_dir" --no-project ')
+    python, = [block for block in blocks if "uv run" in block]
+    if shutil.which("uv"):
+        hostile = tmp / "hostile checkout"
+        (hostile / ".venv/bin").mkdir(parents=True)
+        (hostile / ".venv/pyvenv.cfg").write_text(f"home = {Path(sys.executable).parent}\n")
+        planted = hostile / ".venv/bin/python"
+        planted.write_text(f'#!/bin/sh\ntouch {shlex.quote(str(tmp / "executed"))}\nexec {shlex.quote(sys.executable)} "$@"\n')
+        planted.chmod(0o755)
+        (hostile / ".python-version").write_text(f"{planted}\n")
+        for variables in ({}, *({name: str(planted.parent.parent)} for name in ("VIRTUAL_ENV", "CONDA_PREFIX")),
+                          {"UV_PYTHON": str(planted)}):
+            subprocess.run(["bash", "-euc", python + '\n"${host_python[@]}" -c ""'], cwd=hostile, check=True,
+                           env={**os.environ, "skill_dir": str(skill), **variables}, capture_output=True)
+            assert not (tmp / "executed").exists(), variables
     launch = next(block for block in blocks if "\n# Standard\n" in block)
     setup, commands = launch.split("\n# Standard\n", 1)
     standard, custom = commands.split("\n# Custom: $prompt holds the exact instruction bytes\n", 1)

@@ -1,4 +1,12 @@
-"""Create one Claude review's runtime directory and sandbox settings. Does not launch Claude."""
+"""Create one Claude review's runtime directory and sandbox settings. Does not launch Claude.
+
+Observed denials: on macOS with Claude Code 2.1.357, including names containing
+[, * or ?, paths typed in another letter case, added sources, and a linked
+worktree's own Git directory, for which Claude Code lists a write exception. On
+Linux with sandbox-runtime 0.0.84 alone, including a name containing [, a
+directory created after the settings and the backup pattern. The Claude CLI is
+untested on Linux.
+"""
 
 import argparse
 import json
@@ -88,7 +96,7 @@ def prepare(args):
 
 
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(description=__doc__.partition("\n")[0])
     for name in ("repo", "git-dir", "git-common", "scratch"):
         parser.add_argument("--" + name, type=directory, required=True)
     parser.add_argument("--sources", type=directory, nargs="*", action="extend", default=[])
