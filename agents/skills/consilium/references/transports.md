@@ -58,7 +58,7 @@ git_common=$(git -C "$repo" rev-parse --path-format=absolute --git-common-dir)
 scratch=$(cd "$private_scratch" && pwd -P) # holds $settings, prompts, logs, peer outputs
 # Physical transcript/session stores of other CLIs and the orchestrator
 # (target the log subdirectory when the worktree sits under an orchestrator state tree).
-peer_state=()       # existing stores, e.g. ~/.claude/projects, $CODEX_HOME/sessions, orchestrator logs, /private/tmp/claude-<uid>/.../tasks, /private/tmp/cc-<uid> ($cc runtimes; if $CLAUDE_CODE_TMPDIR is inside it, list only the other runtimes)
+peer_state=()       # existing stores, e.g. ~/.claude/projects, $CODEX_HOME/sessions, orchestrator logs, /private/tmp/claude-<uid>/.../tasks, /private/tmp/cc-<uid> ($cc runtimes; never launch a seat with CLAUDE_CODE_TMPDIR inside it)
 refs=()             # optional authorized frozen external inputs (strictly outside $scratch)
 ungranted_sibling=  # required for Codex probe: existing parent-readable dir outside $repo, $git_common, $refs, $scratch, peer_state, and tmp roots
 ```

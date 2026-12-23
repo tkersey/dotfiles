@@ -37,7 +37,7 @@ def prepare(args):
             raise ValueError(f"expected an absolute {name}: {value!r}")
     transcripts = {(Path(root) / "projects").resolve() for root in (config, default)}
     shared = {Path("/tmp/claude").resolve(),
-              *(Path(root).resolve() / f"claude-{os.getuid()}" for root in ("/tmp", temporary))}
+              *((Path(root) / f"claude-{os.getuid()}").resolve() for root in ("/tmp", temporary))}
     private = [args.scratch, *sorted(transcripts), *sorted(shared), *args.peers]
     unreadable = [*private, runtimes]
     subjects = [args.repo, args.git_dir, args.git_common, *args.sources]

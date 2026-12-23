@@ -235,8 +235,9 @@ def sandbox_settings(tmp, runtimes):
     assert sandbox["enabled"] and sandbox["failIfUnavailable"] and not fs["disabled"]
     assert not sandbox["allowUnsandboxedCommands"] and not sandbox["autoAllowBashIfSandboxed"]
     assert sandbox["excludedCommands"] == [] and set(fs) == {"disabled", "denyRead", "allowRead", "denyWrite"}
-    shared = Path("/tmp").resolve() / f"claude-{os.getuid()}"
-    private = {scratch, projects, home / ".claude/projects", peer, shared, shared.parent / "claude"}
+    name = f"claude-{os.getuid()}"
+    shared = Path("/tmp", name).resolve()
+    private = {scratch, projects, home / ".claude/projects", peer, shared, Path("/tmp/claude").resolve()}
     assert set(fs["denyRead"]) == set(map(str, {*private, runtimes}))
     assert set(fs["denyWrite"]) == set(map(str, {*private, repo, git, source}))
     surrounded = any(repo.is_relative_to(path) for path in private)
@@ -273,16 +274,20 @@ def sandbox_settings(tmp, runtimes):
         for value in ("", "relative"):
             refuse("absolute", option, value)
     refuse("missing directory", "--peers", tmp / "mistyped")
-    for name in ("CLAUDE_CONFIG_DIR", "CLAUDE_CODE_TMPDIR"):
+    for variable in ("CLAUDE_CONFIG_DIR", "CLAUDE_CODE_TMPDIR"):
         for value in ("relative", "~/.claude"):
-            refuse(name, **{name: value})
+            refuse(variable, **{variable: value})
 
     fs = generate("--peers", other)[2]
     assert {str(peer), str(other)} <= set(fs["denyRead"]) & set(fs["denyWrite"])
     fs = generate("--sources", other)[2]
     assert {str(source), str(other)} <= set(fs["denyWrite"])
     fs = generate(CLAUDE_CODE_TMPDIR=str(tmp / "caller"))[2]
-    assert {str(shared), str(tmp / "caller" / shared.name)} <= set(fs["denyRead"]) & set(fs["denyWrite"])
+    assert {str(shared), str(tmp / "caller" / name)} <= set(fs["denyRead"]) & set(fs["denyWrite"])
+    (tmp / "linked").mkdir()
+    (tmp / "linked" / name).symlink_to(other)
+    fs = generate(CLAUDE_CODE_TMPDIR=str(tmp / "linked"))[2]
+    assert str(other) in fs["denyRead"] and str(other) in fs["denyWrite"]
     nested = peer / "checkout"
     nested.mkdir()
     fs = generate("--repo", nested)[2]
