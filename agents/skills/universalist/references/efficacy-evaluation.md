@@ -231,7 +231,7 @@ handle a combination that neither side sees alone? Would it reject a
 valid simpler solution, invent an answer or silently decide for someone
 else? For recursive reuse, change the operative map while retaining its
 type, or remove uniqueness. Accept a direct preservation proof. Treat the
-worked filter and meet examples as exposed when choosing holdouts.
+worked bit, filter and meet examples as exposed when choosing holdouts.
 
 ## Replacing a computation
 
