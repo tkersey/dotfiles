@@ -58,7 +58,7 @@ git_common=$(git -C "$repo" rev-parse --path-format=absolute --git-common-dir)
 scratch=$(cd "$private_scratch" && pwd -P) # holds $settings, prompts, logs, peer outputs
 # Physical transcript/session stores of other CLIs and the orchestrator
 # (target the log subdirectory when the worktree sits under an orchestrator state tree).
-peer_state=()       # existing stores, e.g. ~/.claude/projects, $CODEX_HOME/sessions, orchestrator logs, /private/tmp/claude, /private/tmp/claude-<uid>/.../tasks, /private/tmp/cc-<uid> ($cc runtimes)
+peer_state=()       # existing stores, e.g. ~/.claude, $CODEX_HOME/sessions, orchestrator logs, /private/tmp/claude, /private/tmp/claude-<uid>/.../tasks, /private/tmp/cc-<uid> ($cc runtimes)
 refs=()             # optional authorized frozen external inputs (strictly outside $scratch)
 ungranted_sibling=  # required for Codex probe: existing parent-readable dir outside $repo, $git_common, $refs, $scratch, peer_state, and tmp roots
 ```
@@ -334,7 +334,7 @@ GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null GIT_OPTIONAL_LOCKS=0 \
   roots; pass `GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null` so `git`
   does not read `~/.gitconfig`). Explicitly set `"none"` on `/private/tmp`,
   `/tmp`, resolved `$TMPDIR`, `$scratch`, every `peer_state` CLI
-  transcript/session store (Claude `<config>/projects`, `$CODEX_HOME/sessions`,
+  transcript/session store (Claude `<config>`, `$CODEX_HOME/sessions`,
   `agy` conversation store, and the orchestrator's transcript directory), and
   any separate peer-output directory. On an authorized edit pass, pass
   `-c 'sandbox_mode="workspace-write"' -c 'sandbox_workspace_write.exclude_slash_tmp=true' -c 'sandbox_workspace_write.exclude_tmpdir_env_var=true' -c 'sandbox_workspace_write.writable_roots=[]'`

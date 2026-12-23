@@ -202,11 +202,11 @@ def sandbox_settings(tmp, runtimes):
     global checks
     tmp = tmp.resolve()
     repo, scratch, source, peer, other = (tmp / p for p in ("checkout", "evidence", "read only", "peer", "other"))
-    git, projects, home = repo / ".git", tmp / "config/projects", tmp / "home"
+    git, config, home = repo / ".git", tmp / "config", tmp / "home"
     for path in (repo, git, scratch, source, peer, other):
         path.mkdir()
     target = scratch / "settings.json"
-    env = fixture_env(CLAUDE_CONFIG_DIR=str(projects.parent), HOME=str(home))
+    env = fixture_env(CLAUDE_CONFIG_DIR=str(config), HOME=str(home))
     env.pop("TMPDIR", None)
     command = [sys.executable, "-I", SCRIPT.parent / "sandbox.py", "--repo", repo,
                "--git-dir", git, "--git-common", git, "--scratch", scratch,
@@ -238,8 +238,7 @@ def sandbox_settings(tmp, runtimes):
     assert sandbox["excludedCommands"] == [] and set(fs) == {"disabled", "denyRead", "allowRead", "denyWrite"}
     name = f"claude-{os.getuid()}"
     shared = Path("/tmp", name).resolve()
-    saved = ("projects", "history.jsonl", "paste-cache", "plans", "tasks", "file-history", "debug")
-    private = {scratch, *(root / part for root in (projects.parent, home / ".claude") for part in saved), peer, shared, Path("/tmp/claude").resolve()}
+    private = {scratch, config, home / ".claude", peer, shared, Path("/tmp/claude").resolve()}
     assert set(fs["denyRead"]) == set(map(str, {*private, runtimes}))
     assert set(fs["denyWrite"]) == set(map(str, {*private, repo, git, source}))
     surrounded = any(repo.is_relative_to(path) for path in private)
