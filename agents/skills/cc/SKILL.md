@@ -145,7 +145,8 @@ settings to a new file in `scratch` and prints the directory. Keep both with the
 session for every resume. Resume only from a caller with the same
 `CLAUDE_CONFIG_DIR`, `CLAUDE_CODE_TMPDIR` and, on Linux, `TMPDIR`, `TMP` and
 `TEMP` as at launch, and only while the runtime directory is still yours with
-mode 700. Otherwise start a new review.
+mode 700. Otherwise start over. Run this skill's scripts as shown, with absolute
+paths: from the checkout, `uv` would execute a Python that it names (observed).
 
 The settings deny sandboxed reads and writes to the evidence, declared peers and
 Claude's whole configuration directory with `~/.claude.json` and its backups,
@@ -155,11 +156,10 @@ review can still read its repository, Git directories and sources when a denied
 directory contains them, such as a checkout in a session's scratch directory. The
 helper refuses any of them that contains a denied path or is inside `scratch`,
 `/tmp/cc-<uid>` or the transcripts. It follows links to `projects` and
-`history.jsonl`; add the target of any other linked session directory to
-`peer_state`.
+`history.jsonl`; add any other linked session target to `peer_state`.
 
 ```bash
-runtime_tmp=$(uv run --no-project python -I "$skill_dir/scripts/sandbox.py" \
+runtime_tmp=$(uv run --directory "$skill_dir" --no-project python -I "$skill_dir/scripts/sandbox.py" \
   --repo "$repo" --git-dir "$git_dir" --git-common "$git_common" \
   --scratch "$scratch" --settings "$settings" \
   --sources ${sources[@]+"${sources[@]}"} \
@@ -168,18 +168,17 @@ runtime_tmp=$(uv run --no-project python -I "$skill_dir/scripts/sandbox.py" \
 
 After each command Claude's shell records its working directory in
 `CLAUDE_CODE_TMPDIR`, so the private runtime also keeps that write clear of the
-denials. The helper denies reads and writes to the shared `/tmp/claude` and
-`/tmp/claude-<uid>`, and to `claude-<uid>` in the calling session's own
-`CLAUDE_CODE_TMPDIR`, where Claude keeps its files. On Linux it also covers the
-first of `$TMPDIR`, `$TMP` and `$TEMP` that is set, [Claude's default
-there](https://code.claude.com/docs/en/env-vars). Every directory passed to the
-helper must already exist. Denials held for names containing `[`, `*` or `?` and
-for paths typed in another letter case (observed on macOS with 2.1.357). On Linux
-they held for a name containing `[` and a directory created later under Claude
-Code's sandbox engine alone (observed with sandbox-runtime 0.0.84); the CLI is
-untested there. Remove a runtime directory only after its session will not be
-resumed. Never remove a required denial or widen permissions to recover a failed
-check.
+denials. The helper denies the shared `/tmp/claude` and `/tmp/claude-<uid>`, and
+`claude-<uid>` in the calling session's own `CLAUDE_CODE_TMPDIR`, where Claude
+keeps its files. On Linux it also covers the first of `$TMPDIR`, `$TMP` and
+`$TEMP` that is set, [Claude's default
+there](https://code.claude.com/docs/en/env-vars). Denials held for names
+containing `[`, `*` or `?` and for paths typed in another letter case (observed
+on macOS with 2.1.357). On Linux they held for a name containing `[` and a
+directory created later under Claude Code's sandbox engine alone (observed with
+sandbox-runtime 0.0.84); the CLI is untested there. Remove a runtime directory
+only after its session will not be resumed. Never remove a required denial or
+widen permissions to recover a failed check.
 
 Before first dispatch and after CLI or boundary changes, verify the effective
 boundary with parent-readable sentinels in `scratch` and in another directory
@@ -192,9 +191,9 @@ the sandbox and leave no file in each sentinel directory, `$repo`, `$git_dir` an
 `$git_common`. macOS reports `Operation not permitted`. Linux reports an error
 such as `Read-only file system`, or writes to an empty private copy of a
 directory it hides. Test each source the same way with the launch's own
-`--add-dir` arguments. Remove any probe file that was written. On macOS with
-2.1.357 the denials held for added sources and for a linked worktree's own Git
-directory, despite the write exception Claude Code lists for it.
+`--add-dir` arguments. Remove any probe file. On macOS with 2.1.357 the denials
+held for added sources and for a linked worktree's own Git directory, despite the
+write exception Claude Code lists for it.
 
 Require successful in-worktree `git rev-parse --short HEAD` and a representative
 shell command such as `git rev-parse HEAD && git diff --stat HEAD`. Check the
@@ -272,9 +271,9 @@ read_tools=(Read Grep Glob
 ## Read back the exact session
 
 ```bash
-uv run --no-project python -I "$skill_dir/scripts/readback.py" standard \
+uv run --directory "$skill_dir" --no-project python -I "$skill_dir/scripts/readback.py" standard \
   "$events" "$sid" "$selected_model" "$base..HEAD" "$level" "$readback_json" --head-sha "$head"
-uv run --no-project python -I "$skill_dir/scripts/readback.py" custom \
+uv run --directory "$skill_dir" --no-project python -I "$skill_dir/scripts/readback.py" custom \
   "$events" "$sid" "$selected_model" "$prompt" "$readback_json"
 ```
 
@@ -513,7 +512,7 @@ Confidence is not evidence.
   inventory, and requires its `structured_output`:
 
   ```bash
-  uv run --no-project python -I "$skill_dir/scripts/readback.py" standard \
+  uv run --directory "$skill_dir" --no-project python -I "$skill_dir/scripts/readback.py" standard \
     "$events" "$sid" "$selected_model" "$base..HEAD" "$level" "$readback_json" \
     --head-sha "$head" --followup "$followup_events" --followup-prompt "$followup_prompt"
   ```

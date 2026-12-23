@@ -1,7 +1,6 @@
 """Create one Claude review's runtime directory and sandbox settings. Does not launch Claude."""
 
 import argparse
-import glob
 import json
 import os
 import stat
@@ -44,11 +43,13 @@ def prepare(args):
     # Links such as skills may lead into the reviewed repository; links to sessions must not.
     transcripts = {Path(root, "projects").resolve() for root in (config, default)}
     configs = {*transcripts, *(Path(root, name).resolve() for root in (config, default) for name in ("", "history.jsonl")),
-               *(Path(path).resolve() for path in (default + ".json", *glob.glob(glob.escape(default) + ".json.*")))}
+               Path(default + ".json").resolve()}
     shared = {Path("/tmp/claude").resolve(),
               *((Path(root) / f"claude-{os.getuid()}").resolve() for root in ("/tmp", system, temporary))}
     private = [args.scratch, *sorted(configs), *sorted(shared), *args.peers]
     unreadable = [*private, runtimes]
+    # A sandbox pattern, so it also covers later backups.
+    backups = str(Path(default).parent.resolve() / ".claude.json.*")
     subjects = [args.repo, args.git_dir, args.git_common, *args.sources]
     for root in subjects:
         for path in unreadable:
@@ -74,10 +75,10 @@ def prepare(args):
         "sandbox": {
             "enabled": True, "failIfUnavailable": True, "excludedCommands": [],
             "autoAllowBashIfSandboxed": False, "allowUnsandboxedCommands": False,
-            "filesystem": {"disabled": False, "denyRead": list(map(str, unreadable)),
+            "filesystem": {"disabled": False, "denyRead": [*map(str, unreadable), backups],
                            "allowRead": [str(path) for path in subjects
                                          if any(within(path, root) for root in private)] + [str(runtime)],
-                           "denyWrite": list(map(str, [*subjects, *private]))},
+                           "denyWrite": [*map(str, [*subjects, *private]), backups]},
         },
     }
     content = json.dumps(settings, ensure_ascii=False).encode()  # refuses paths JSON cannot name

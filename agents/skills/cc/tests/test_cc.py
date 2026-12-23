@@ -241,8 +241,9 @@ def sandbox_settings(tmp, runtimes):
     roots = (config, home / ".claude")
     private = {scratch, peer, shared, Path("/tmp/claude").resolve(), home / ".claude.json",
                *(root / part for root in roots for part in ("", "projects", "history.jsonl"))}
-    assert set(fs["denyRead"]) == set(map(str, {*private, runtimes}))
-    assert set(fs["denyWrite"]) == set(map(str, {*private, repo, git, source}))
+    backups = str(home / ".claude.json.*")
+    assert set(fs["denyRead"]) == {backups, *map(str, {*private, runtimes})}
+    assert set(fs["denyWrite"]) == {backups, *map(str, {*private, repo, git, source})}
     surrounded = any(repo.is_relative_to(path) for path in private)
     assert set(fs["allowRead"]) == set(map(str, {runtime, *((repo, git, source) if surrounded else ())}))
     assert generate()[0] != runtime
@@ -300,14 +301,11 @@ def sandbox_settings(tmp, runtimes):
         for variable in ("TMPDIR", "TMP", "TEMP"):
             refuse(f"absolute {variable}:", **{variable: "relative"})
     config.mkdir()
-    home.mkdir()
-    (home / ".claude.json.backup").touch()
     (other / "project").mkdir()
     (config / "skills").symlink_to(source)
     (config / "projects").symlink_to(other)
     fs = generate()[2]
     assert str(other) in fs["denyRead"] and str(other) in fs["denyWrite"] and str(source) not in fs["denyRead"]
-    assert str(home / ".claude.json.backup") in fs["denyRead"]
     refuse("inside readable source", "--sources", other)
     refuse("inside private review state", "--sources", other / "project")
     nested = peer / "checkout"
@@ -324,6 +322,8 @@ def launch_effort(tmp):
     blocks = re.findall(r"^[ \t]*```bash\n(.*?)\n[ \t]*```", (skill / "SKILL.md").read_text(), re.S | re.M)
     for block in blocks:
         subprocess.run(["bash", "-n"], input=block, text=True, check=True)
+        # From the checkout, uv would execute a Python that the reviewed code names.
+        assert block.count("uv run") == block.count('uv run --directory "$skill_dir" --no-project ')
     launch = next(block for block in blocks if "\n# Standard\n" in block)
     setup, commands = launch.split("\n# Standard\n", 1)
     standard, custom = commands.split("\n# Custom: $prompt holds the exact instruction bytes\n", 1)
