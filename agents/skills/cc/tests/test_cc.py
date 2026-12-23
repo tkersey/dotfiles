@@ -291,11 +291,12 @@ def sandbox_settings(tmp, runtimes):
     assert str(other) in fs["denyRead"] and str(other) in fs["denyWrite"]
     # Only outside macOS does Claude's default temporary directory follow TMPDIR.
     follows = sys.platform != "darwin"
-    for variables in ({}, {"CLAUDE_CODE_TMPDIR": str(tmp / "caller")}):
-        fs = generate(TMPDIR=str(other), **variables)[2]
+    for variable, variables in (("TMPDIR", {}), ("TMP", {}), ("TEMP", {"CLAUDE_CODE_TMPDIR": str(tmp / "caller")})):
+        fs = generate(**{variable: str(other)}, **variables)[2]
         assert (str(other / name) in fs["denyRead"]) == (str(other / name) in fs["denyWrite"]) == follows
     if follows:
-        refuse("absolute TMPDIR", TMPDIR="relative", CLAUDE_CODE_TMPDIR=str(tmp / "caller"))
+        for variable in ("TMPDIR", "TMP", "TEMP"):
+            refuse(f"absolute {variable}:", **{variable: "relative"})
     nested = peer / "checkout"
     nested.mkdir()
     fs = generate("--repo", nested)[2]
@@ -1592,7 +1593,7 @@ def main():
         try:
             runtimes.mkdir(mode=0o700, exist_ok=True)
             writable = os.access(runtimes, os.W_OK)
-        except PermissionError:
+        except OSError:
             writable = False
         if writable and not tmp.resolve().is_relative_to(runtimes):
             sandbox_settings(tmp, runtimes)

@@ -34,9 +34,10 @@ def prepare(args):
     config = os.environ.get("CLAUDE_CONFIG_DIR") or default
     # Claude's default is /tmp on macOS and Node's os.tmpdir() on Linux.
     names = () if sys.platform == "darwin" else ("TMPDIR", "TMP", "TEMP")
-    system = next(filter(None, map(os.environ.get, names)), "/tmp")
+    source = next(filter(os.environ.get, names), None)
+    system = os.environ[source] if source else "/tmp"
     temporary = os.environ.get("CLAUDE_CODE_TMPDIR") or system
-    for name, value in (("CLAUDE_CONFIG_DIR", config), ("CLAUDE_CODE_TMPDIR", temporary), ("TMPDIR", system)):
+    for name, value in (("CLAUDE_CONFIG_DIR", config), (source, system), ("CLAUDE_CODE_TMPDIR", temporary)):
         if not os.path.isabs(value):
             raise ValueError(f"expected an absolute {name}: {value!r}")
     transcripts = {(Path(root) / "projects").resolve() for root in (config, default)}

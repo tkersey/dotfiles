@@ -144,8 +144,9 @@ Run [sandbox.py](scripts/sandbox.py) once for each new session. It creates a
 private runtime directory in `/tmp/cc-<uid>`, writes the settings to a new file
 in `scratch` and prints the directory. Keep both with the session for every
 resume. Resume only from a caller with the same `CLAUDE_CONFIG_DIR`,
-`CLAUDE_CODE_TMPDIR` and, on Linux, `TMPDIR` as at launch, and only while the
-runtime directory is still yours with mode 700. Otherwise start a new review.
+`CLAUDE_CODE_TMPDIR` and, on Linux, `TMPDIR`, `TMP` and `TEMP` as at launch, and
+only while the runtime directory is still yours with mode 700. Otherwise start a
+new review.
 
 The settings deny sandboxed reads and writes to the evidence, Claude transcripts
 and declared peers, reads of every other review's runtime, and writes to the
@@ -169,8 +170,8 @@ After each command Claude's shell records its working directory in
 denials. The helper denies reads and writes to the shared `/tmp/claude` and
 `/tmp/claude-<uid>`, and to `claude-<uid>` in the calling session's own
 `CLAUDE_CODE_TMPDIR`, where Claude keeps its files. On Linux it also covers
-`$TMPDIR`, [Claude's default there](https://code.claude.com/docs/en/env-vars).
-Include any other known peer trees, and any directory with your own notes, in
+the first of `$TMPDIR`, `$TMP` and `$TEMP` that is set,
+[Claude's default there](https://code.claude.com/docs/en/env-vars). Include any other known peer trees, and any directory with your own notes, in
 `peer_state`. Every directory passed to the helper must already exist. Denials
 held for names containing `[`, `*` or `?` and for paths typed in another letter
 case (observed on macOS with 2.1.357). On Linux the generated denials held under
