@@ -142,8 +142,10 @@ runtime_root=/tmp/cc-$(id -u)
 mkdir -p -m 700 "$runtime_root" && runtime_tmp=$(mktemp -d "$runtime_root/XXXXXX") || exit 1
 ```
 
-Put all attempt files under `scratch`. Include any other evidence, transcript
-and peer output roots in `peer_state`, and every additional source directory
+Put all attempt files under `scratch`. Use one shared `scratch` root for
+parallel reviews, with a subdirectory for each attempt, so the denial also
+covers attempts started later. Include any other evidence, transcript and peer
+output roots in `peer_state`, and every additional source directory
 in `sources`. [sandbox.py](scripts/sandbox.py) denies sandboxed reads and
 writes to the evidence, Claude transcripts and declared peers, reads of every
 other review's runtime, and writes to the repository, Git directories and

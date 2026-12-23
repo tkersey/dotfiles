@@ -282,6 +282,10 @@ def settings_checks(tmp, skill, runtimes, runtime, other):
     fs = json.loads(result.stdout)["sandbox"]["filesystem"]
     for path in (shared, caller / shared.name):
         assert str(path) in fs["denyRead"] and str(path) in fs["denyWrite"]
+    result = subprocess.run(command, env={**env, "TMPDIR": str(peer)}, capture_output=True, text=True)
+    assert result.returncode == 0, result.stderr
+    fs = json.loads(result.stdout)["sandbox"]["filesystem"]
+    assert all(str(peer / shared.name) in fs[rule] for rule in ("denyRead", "denyWrite"))
     refused = subprocess.run(command, env={**env, "CLAUDE_CODE_TMPDIR": "relative"}, capture_output=True, text=True)
     assert refused.returncode != 0 and not refused.stdout and "CLAUDE_CODE_TMPDIR" in refused.stderr
     nested = peer / "checkout"

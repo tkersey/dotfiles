@@ -5,6 +5,7 @@ import json
 import os
 import stat
 import sys
+import tempfile
 from pathlib import Path
 
 
@@ -36,7 +37,7 @@ def settings(args):
         if not os.path.isabs(value):
             raise ValueError(f"expected an absolute {name}: {value!r}")
     shared = {Path("/tmp/claude").resolve(),
-              *(Path(root).resolve() / f"claude-{os.getuid()}" for root in ("/tmp", temporary))}
+              *(Path(root).resolve() / f"claude-{os.getuid()}" for root in ("/tmp", temporary, tempfile.gettempdir()))}
     private = [args.scratch, (Path(config) / "projects").resolve(), *sorted(shared), *args.peers]
     subjects = [args.repo, args.git_dir, args.git_common, *args.sources]
     for root in subjects:
