@@ -41,12 +41,12 @@ Out of scope: `claude ultrareview` (uploads the branch to the cloud),
 cross-executor credit. Codex native review belongs to `$cas`.
 
 `$skill_dir` below is this skill's base directory. If it is inside the reviewed
-checkout, review a separate worktree. Run its scripts, which are not sandboxed,
-with absolute paths and this command, so `uv` cannot run the checkout's Python:
+checkout, review a separate worktree. Its scripts are not sandboxed: keep the
+checkout off `PATH` and run them with absolute paths and this command:
 
 ```bash
 host_python=(env -u VIRTUAL_ENV -u CONDA_PREFIX -u UV_PYTHON
-  uv run --directory "$skill_dir" --no-project python -I)
+  uv run --directory "$skill_dir" --no-project --python '>=3.10' python -I)
 ```
 
 ## Resolve settings before dispatch

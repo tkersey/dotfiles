@@ -338,7 +338,7 @@ def launch_effort(tmp):
         (hostile / ".python-version").write_text(f"{planted}\n")
         for variables in ({}, *({name: str(planted.parent.parent)} for name in ("VIRTUAL_ENV", "CONDA_PREFIX")),
                           {"UV_PYTHON": str(planted)}):
-            subprocess.run(["bash", "-euc", python + '\n"${host_python[@]}" -c ""'], cwd=hostile, check=True,
+            subprocess.run(["bash", "-euc", python + '\n"${host_python[@]}" -c "import sys; assert sys.version_info >= (3, 10)"'], cwd=hostile, check=True,
                            env={**os.environ, "skill_dir": str(skill), **variables}, capture_output=True)
             assert not (tmp / "executed").exists(), variables
     launch = next(block for block in blocks if "\n# Standard\n" in block)
