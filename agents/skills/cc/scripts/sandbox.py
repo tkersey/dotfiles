@@ -4,6 +4,7 @@ import argparse
 import json
 import os
 import stat
+import sys
 import tempfile
 from pathlib import Path
 
@@ -31,13 +32,16 @@ def prepare(args):
     runtimes = Path("/tmp").resolve() / f"cc-{os.getuid()}"
     default = os.path.expanduser("~/.claude")
     config = os.environ.get("CLAUDE_CONFIG_DIR") or default
-    temporary = os.environ.get("CLAUDE_CODE_TMPDIR") or "/tmp"
-    for name, value in (("CLAUDE_CONFIG_DIR", config), ("CLAUDE_CODE_TMPDIR", temporary)):
+    # Claude's default is /tmp on macOS and Node's os.tmpdir() on Linux.
+    names = () if sys.platform == "darwin" else ("TMPDIR", "TMP", "TEMP")
+    system = next(filter(None, map(os.environ.get, names)), "/tmp")
+    temporary = os.environ.get("CLAUDE_CODE_TMPDIR") or system
+    for name, value in (("CLAUDE_CONFIG_DIR", config), ("CLAUDE_CODE_TMPDIR", temporary), ("TMPDIR", system)):
         if not os.path.isabs(value):
             raise ValueError(f"expected an absolute {name}: {value!r}")
     transcripts = {(Path(root) / "projects").resolve() for root in (config, default)}
     shared = {Path("/tmp/claude").resolve(),
-              *((Path(root) / f"claude-{os.getuid()}").resolve() for root in ("/tmp", temporary))}
+              *((Path(root) / f"claude-{os.getuid()}").resolve() for root in ("/tmp", system, temporary))}
     private = [args.scratch, *sorted(transcripts), *sorted(shared), *args.peers]
     unreadable = [*private, runtimes]
     subjects = [args.repo, args.git_dir, args.git_common, *args.sources]

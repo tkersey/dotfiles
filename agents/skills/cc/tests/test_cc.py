@@ -207,6 +207,7 @@ def sandbox_settings(tmp, runtimes):
         path.mkdir()
     target = scratch / "settings.json"
     env = fixture_env(CLAUDE_CONFIG_DIR=str(projects.parent), HOME=str(home))
+    env.pop("TMPDIR", None)
     command = [sys.executable, "-I", SCRIPT.parent / "sandbox.py", "--repo", repo,
                "--git-dir", git, "--git-common", git, "--scratch", scratch,
                "--settings", target, "--sources", source, "--peers", peer]
@@ -288,6 +289,13 @@ def sandbox_settings(tmp, runtimes):
     (tmp / "linked" / name).symlink_to(other)
     fs = generate(CLAUDE_CODE_TMPDIR=str(tmp / "linked"))[2]
     assert str(other) in fs["denyRead"] and str(other) in fs["denyWrite"]
+    # Only outside macOS does Claude's default temporary directory follow TMPDIR.
+    follows = sys.platform != "darwin"
+    for variables in ({}, {"CLAUDE_CODE_TMPDIR": str(tmp / "caller")}):
+        fs = generate(TMPDIR=str(other), **variables)[2]
+        assert (str(other / name) in fs["denyRead"]) == (str(other / name) in fs["denyWrite"]) == follows
+    if follows:
+        refuse("absolute TMPDIR", TMPDIR="relative", CLAUDE_CODE_TMPDIR=str(tmp / "caller"))
     nested = peer / "checkout"
     nested.mkdir()
     fs = generate("--repo", nested)[2]

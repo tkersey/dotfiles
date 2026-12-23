@@ -123,9 +123,9 @@ dispatch, inspect effective managed `env`, global and per-model
 `maxEffortLevel` caps, and managed hooks, plugins, and MCP. Hold the seat if
 policy lowers or changes the pinned effort, overrides the sandbox, or cannot be
 established. Also hold it if a `peer_state` directory is or contains the seat's
-own temporary directory, `claude-<uid>` in `${CLAUDE_CODE_TMPDIR:-/tmp}`: the
-denial would make its shell commands fail. Generate per-attempt settings with
-the bound JSON encoder.
+own temporary directory, `claude-<uid>` in `$CLAUDE_CODE_TMPDIR` or, when that is
+unset, in `/tmp` on macOS and `${TMPDIR:-/tmp}` on Linux: the denial would make
+its shell commands fail. Generate per-attempt settings with the bound JSON encoder.
 
 ```bash
 "$json_tool" -n --arg repo "$repo" --arg git_dir "$git_dir" --arg git_common "$git_common" \
