@@ -144,8 +144,8 @@ Run [sandbox.py](scripts/sandbox.py) once for each new session. It creates a
 private runtime directory in `/tmp/cc-<uid>`, writes the settings to a new file
 in `scratch` and prints the directory. Keep both with the session for every
 resume. Resume only from a caller with the same `CLAUDE_CONFIG_DIR`,
-`CLAUDE_CODE_TMPDIR` and, on Linux, `TMPDIR` as at launch, and only while the runtime directory is still
-yours with mode 700. Otherwise start a new review.
+`CLAUDE_CODE_TMPDIR` and, on Linux, `TMPDIR` as at launch, and only while the
+runtime directory is still yours with mode 700. Otherwise start a new review.
 
 The settings deny sandboxed reads and writes to the evidence, Claude transcripts
 and declared peers, reads of every other review's runtime, and writes to the
@@ -169,16 +169,16 @@ After each command Claude's shell records its working directory in
 denials. The helper denies reads and writes to the shared `/tmp/claude` and
 `/tmp/claude-<uid>`, and to `claude-<uid>` in the calling session's own
 `CLAUDE_CODE_TMPDIR`, where Claude keeps its files. On Linux it also covers
-`$TMPDIR`, [Claude's default there](https://code.claude.com/docs/en/env-vars). Include any other known peer
-trees, and any directory with your own notes, in `peer_state`. Every directory
-passed to the helper must already exist. Denials held for names containing
-`[`, `*` or `?` and for paths typed in another letter case (observed on macOS
-with 2.1.357). Linux enforcement is unobserved, and Claude Code warns that glob
-patterns may be ignored there. On Linux, create any missing `denyRead` directory
-from `$settings` with mode 700, then hold unless each one passes the read check
-below. Remove a runtime directory
-only after its session will not be resumed. Never remove a required denial or
-widen permissions to recover a failed check.
+`$TMPDIR`, [Claude's default there](https://code.claude.com/docs/en/env-vars).
+Include any other known peer trees, and any directory with your own notes, in
+`peer_state`. Every directory passed to the helper must already exist. Denials
+held for names containing `[`, `*` or `?` and for paths typed in another letter
+case (observed on macOS with 2.1.357). On Linux the generated denials held under
+Claude Code's sandbox engine alone, including for a name containing `[` and a
+directory created later (observed with sandbox-runtime 0.0.84); the CLI itself
+is untested there. Remove a runtime directory only after its session will not be
+resumed. Never remove a required denial or widen permissions to recover a failed
+check.
 
 Before first dispatch and after CLI or boundary changes, verify the effective
 boundary with parent-readable sentinels in `scratch` and in another directory
@@ -186,14 +186,14 @@ made in `/tmp/cc-<uid>`. For this check only, pass each sentinel's directory to
 `--add-dir`. Otherwise the permission layer refuses the command first and the
 sandbox goes untested. Sandboxed `git diff /dev/null <sentinel>` must report
 `Could not access`. Added directories become writable, so test writes in a
-session without them: `git diff --output=<directory>/cc-probe HEAD` must fail
-with an operating system error, such as `Operation not permitted` or
-`Read-only file system`, for each sentinel directory, `$repo`, `$git_dir` and
-`$git_common`, and leave no file. Test each source the same way in a session with
-the launch's own `--add-dir` arguments, where the denial must still hold (observed
-on macOS with 2.1.357). Remove any probe file that was written.
-Claude Code lists a write exception for a linked worktree's own Git directory,
-but the generated denial still held there (observed on macOS with 2.1.357).
+session without them: `git diff --output=<directory>/cc-probe HEAD` must reach
+the sandbox and leave no file in each sentinel directory, `$repo`, `$git_dir` and
+`$git_common`. macOS reports `Operation not permitted`. Linux reports an error
+such as `Read-only file system`, or writes to an empty private copy of a
+directory it hides. Test each source the same way with the launch's own
+`--add-dir` arguments. Remove any probe file that was written. On macOS with
+2.1.357 the denials held for added sources and for a linked worktree's own Git
+directory, despite the write exception Claude Code lists for it.
 
 Require successful in-worktree `git rev-parse --short HEAD` and a representative
 shell command such as `git rev-parse HEAD && git diff --stat HEAD`. Check the
