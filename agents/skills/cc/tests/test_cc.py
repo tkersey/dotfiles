@@ -238,7 +238,9 @@ def sandbox_settings(tmp, runtimes):
     assert sandbox["excludedCommands"] == [] and set(fs) == {"disabled", "denyRead", "allowRead", "denyWrite"}
     name = f"claude-{os.getuid()}"
     shared = Path("/tmp", name).resolve()
-    private = {scratch, config, home / ".claude", peer, shared, Path("/tmp/claude").resolve()}
+    roots = (config, home / ".claude")
+    private = {scratch, peer, shared, Path("/tmp/claude").resolve(), home / ".claude.json",
+               *(root / part for root in roots for part in ("", "projects", "history.jsonl"))}
     assert set(fs["denyRead"]) == set(map(str, {*private, runtimes}))
     assert set(fs["denyWrite"]) == set(map(str, {*private, repo, git, source}))
     surrounded = any(repo.is_relative_to(path) for path in private)
@@ -297,6 +299,12 @@ def sandbox_settings(tmp, runtimes):
     if follows:
         for variable in ("TMPDIR", "TMP", "TEMP"):
             refuse(f"absolute {variable}:", **{variable: "relative"})
+    config.mkdir()
+    (config / "skills").symlink_to(source)
+    (config / "projects").symlink_to(other)
+    fs = generate()[2]
+    assert str(other) in fs["denyRead"] and str(other) in fs["denyWrite"] and str(source) not in fs["denyRead"]
+    refuse("inside readable source", "--sources", other)
     nested = peer / "checkout"
     nested.mkdir()
     fs = generate("--repo", nested)[2]

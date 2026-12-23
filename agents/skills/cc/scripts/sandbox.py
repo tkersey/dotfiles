@@ -40,7 +40,9 @@ def prepare(args):
     for name, value in (("CLAUDE_CONFIG_DIR", config), (source, system), ("CLAUDE_CODE_TMPDIR", temporary)):
         if not os.path.isabs(value):
             raise ValueError(f"expected an absolute {name}: {value!r}")
-    configs = {Path(root).resolve() for root in (config, default)}
+    # Links such as skills may lead into the reviewed repository; links to sessions must not.
+    configs = {Path(default + ".json").resolve(),
+               *(Path(root, name).resolve() for root in (config, default) for name in ("", "projects", "history.jsonl"))}
     shared = {Path("/tmp/claude").resolve(),
               *((Path(root) / f"claude-{os.getuid()}").resolve() for root in ("/tmp", system, temporary))}
     private = [args.scratch, *sorted(configs), *sorted(shared), *args.peers]

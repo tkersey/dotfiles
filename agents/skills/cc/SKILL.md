@@ -133,29 +133,30 @@ transcripts, and attempt files (`$settings`, `$prompt`, `$events`, `$diagnostics
 `$readback_json`, any `$reference_patch`, and each follow-up's `$followup_prompt`,
 `$followup_events` and `$followup_diagnostics`) outside those paths.
 
-Put all attempt files under `scratch`. Use one shared `scratch` root for
-parallel reviews, with a subdirectory for each attempt, so the denial also
-covers attempts started later. Include any other evidence, transcript and peer
-output roots in `peer_state`, and every additional source directory
-in `sources`. If the checkout borrows Git objects from another clone, add that
-object directory to `sources`.
+Put all attempt files under `scratch`. Use one shared `scratch` root for parallel
+reviews, with a subdirectory for each attempt, so the denial also covers attempts
+started later. Include any other evidence, notes, transcript and peer output
+roots in `peer_state`, and every additional source directory in `sources`. If the
+checkout borrows Git objects from another clone, add that object directory to
+`sources`.
 
 Run [sandbox.py](scripts/sandbox.py) once for each new session. It creates a
-private runtime directory in `/tmp/cc-<uid>`, writes the settings to a new file
-in `scratch` and prints the directory. Keep both with the session for every
-resume. Resume only from a caller with the same `CLAUDE_CONFIG_DIR`,
-`CLAUDE_CODE_TMPDIR` and, on Linux, `TMPDIR`, `TMP` and `TEMP` as at launch, and
-only while the runtime directory is still yours with mode 700. Otherwise start a
-new review.
+private runtime directory for Claude alone in `/tmp/cc-<uid>`, writes the
+settings to a new file in `scratch` and prints the directory. Keep both with the
+session for every resume. Resume only from a caller with the same
+`CLAUDE_CONFIG_DIR`, `CLAUDE_CODE_TMPDIR` and, on Linux, `TMPDIR`, `TMP` and
+`TEMP` as at launch, and only while the runtime directory is still yours with
+mode 700. Otherwise start a new review.
 
 The settings deny sandboxed reads and writes to the evidence, declared peers and
-Claude's whole configuration directory, reads of every other review's runtime,
-and writes to the repository, Git directories and sources. The sandbox already
-refuses writes to other runtimes. The review can still read its repository, Git
-directories and sources when a denied directory contains them, such as a checkout
-in a session's scratch directory. The helper refuses any of them inside `scratch`
-or `/tmp/cc-<uid>`. The parent CLI still writes its transcript. Reserve the
-runtime directories for Claude alone.
+Claude's whole configuration directory with `~/.claude.json`, reads of every
+other review's runtime, and writes to the repository, Git directories and
+sources. The sandbox already refuses writes to other runtimes. The review can
+still read its repository, Git directories and sources when a denied directory
+contains them, such as a checkout in a session's scratch directory. The helper
+refuses any of them inside `scratch` or `/tmp/cc-<uid>`, or containing a denied
+path. It follows links to `projects` and `history.jsonl`; add the target of any
+other linked session directory to `peer_state`.
 
 ```bash
 runtime_tmp=$(uv run --no-project python -I "$skill_dir/scripts/sandbox.py" \
@@ -169,17 +170,16 @@ After each command Claude's shell records its working directory in
 `CLAUDE_CODE_TMPDIR`, so the private runtime also keeps that write clear of the
 denials. The helper denies reads and writes to the shared `/tmp/claude` and
 `/tmp/claude-<uid>`, and to `claude-<uid>` in the calling session's own
-`CLAUDE_CODE_TMPDIR`, where Claude keeps its files. On Linux it also covers
-the first of `$TMPDIR`, `$TMP` and `$TEMP` that is set,
-[Claude's default there](https://code.claude.com/docs/en/env-vars). Include any other known peer trees, and any directory with your own notes, in
-`peer_state`. Every directory passed to the helper must already exist. Denials
-held for names containing `[`, `*` or `?` and for paths typed in another letter
-case (observed on macOS with 2.1.357). On Linux the generated denials held under
-Claude Code's sandbox engine alone, including for a name containing `[` and a
-directory created later (observed with sandbox-runtime 0.0.84); the CLI itself
-is untested there. Remove a runtime directory only after its session will not be
-resumed. Never remove a required denial or widen permissions to recover a failed
-check.
+`CLAUDE_CODE_TMPDIR`, where Claude keeps its files. On Linux it also covers the
+first of `$TMPDIR`, `$TMP` and `$TEMP` that is set, [Claude's default
+there](https://code.claude.com/docs/en/env-vars). Every directory passed to the
+helper must already exist. Denials held for names containing `[`, `*` or `?` and
+for paths typed in another letter case (observed on macOS with 2.1.357). On Linux
+the generated denials held under Claude Code's sandbox engine alone, including
+for a name containing `[` and a directory created later (observed with
+sandbox-runtime 0.0.84); the CLI itself is untested there. Remove a runtime
+directory only after its session will not be resumed. Never remove a required
+denial or widen permissions to recover a failed check.
 
 Before first dispatch and after CLI or boundary changes, verify the effective
 boundary with parent-readable sentinels in `scratch` and in another directory
