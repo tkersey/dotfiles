@@ -9,6 +9,10 @@ import tempfile
 from pathlib import Path
 
 
+# What Claude saves from past sessions, inside its configuration directory.
+SESSIONS = ("projects", "history.jsonl", "paste-cache", "plans", "tasks", "file-history", "debug")
+
+
 def absolute(value):
     if not os.path.isabs(value):
         raise argparse.ArgumentTypeError(f"expected an absolute path: {value!r}")
@@ -40,10 +44,10 @@ def prepare(args):
     for name, value in (("CLAUDE_CONFIG_DIR", config), (source, system), ("CLAUDE_CODE_TMPDIR", temporary)):
         if not os.path.isabs(value):
             raise ValueError(f"expected an absolute {name}: {value!r}")
-    transcripts = {(Path(root) / "projects").resolve() for root in (config, default)}
+    sessions = {(Path(root) / name).resolve() for root in (config, default) for name in SESSIONS}
     shared = {Path("/tmp/claude").resolve(),
               *((Path(root) / f"claude-{os.getuid()}").resolve() for root in ("/tmp", system, temporary))}
-    private = [args.scratch, *sorted(transcripts), *sorted(shared), *args.peers]
+    private = [args.scratch, *sorted(sessions), *sorted(shared), *args.peers]
     unreadable = [*private, runtimes]
     subjects = [args.repo, args.git_dir, args.git_common, *args.sources]
     for root in subjects:

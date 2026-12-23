@@ -148,14 +148,14 @@ resume. Resume only from a caller with the same `CLAUDE_CONFIG_DIR`,
 only while the runtime directory is still yours with mode 700. Otherwise start a
 new review.
 
-The settings deny sandboxed reads and writes to the evidence, Claude transcripts
-and declared peers, reads of every other review's runtime, and writes to the
-repository, Git directories and sources. The sandbox already refuses writes to
-other runtimes. The review can still read its repository, Git directories and
-sources when a denied directory contains them, such as a checkout in a
-session's scratch directory. The helper refuses any of them inside `scratch` or
-`/tmp/cc-<uid>`. The parent CLI still writes its transcript. Reserve the
-runtime directories for Claude alone.
+The settings deny sandboxed reads and writes to the evidence, Claude transcripts,
+prompt history and other saved session files, and declared peers, reads of every
+other review's runtime, and writes to the repository, Git directories and
+sources. The sandbox already refuses writes to other runtimes. The review can
+still read its repository, Git directories and sources when a denied directory
+contains them, such as a checkout in a session's scratch directory. The helper
+refuses any of them inside `scratch` or `/tmp/cc-<uid>`. The parent CLI still
+writes its transcript. Reserve the runtime directories for Claude alone.
 
 ```bash
 runtime_tmp=$(uv run --no-project python -I "$skill_dir/scripts/sandbox.py" \

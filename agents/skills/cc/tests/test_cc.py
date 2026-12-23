@@ -238,7 +238,8 @@ def sandbox_settings(tmp, runtimes):
     assert sandbox["excludedCommands"] == [] and set(fs) == {"disabled", "denyRead", "allowRead", "denyWrite"}
     name = f"claude-{os.getuid()}"
     shared = Path("/tmp", name).resolve()
-    private = {scratch, projects, home / ".claude/projects", peer, shared, Path("/tmp/claude").resolve()}
+    saved = ("projects", "history.jsonl", "paste-cache", "plans", "tasks", "file-history", "debug")
+    private = {scratch, *(root / part for root in (projects.parent, home / ".claude") for part in saved), peer, shared, Path("/tmp/claude").resolve()}
     assert set(fs["denyRead"]) == set(map(str, {*private, runtimes}))
     assert set(fs["denyWrite"]) == set(map(str, {*private, repo, git, source}))
     surrounded = any(repo.is_relative_to(path) for path in private)
