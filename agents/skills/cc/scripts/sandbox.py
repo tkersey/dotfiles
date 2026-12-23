@@ -53,7 +53,8 @@ def settings(args):
             "enabled": True, "failIfUnavailable": True, "excludedCommands": [],
             "autoAllowBashIfSandboxed": False, "allowUnsandboxedCommands": False,
             "filesystem": {"disabled": False, "denyRead": list(map(str, unreadable)),
-                           "allowRead": list(map(str, subjects)),
+                           "allowRead": [str(path) for path in subjects
+                                         if any(path.is_relative_to(root) for root in unreadable)],
                            "denyWrite": list(map(str, protected))},
         },
     }

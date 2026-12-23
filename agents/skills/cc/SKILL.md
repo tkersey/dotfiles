@@ -167,9 +167,10 @@ uv run --no-project python -I "$skill_dir/scripts/sandbox.py" \
 On macOS Claude can still write `/tmp/claude-<uid>/cwd-*` after printing
 command output. The helper denies reads of that whole shared directory and
 writes to its `s` scratch directory and existing subdirectories. Include any
-other known peer trees in `peer_state`. If a required denial covers the
-runtime itself, hold. Never remove a required denial or widen permissions to
-recover a failed check.
+other known peer trees in `peer_state`, such as `/tmp/claude-<uid>` on Linux
+or the calling session's own `CLAUDE_CODE_TMPDIR`. If a required denial covers
+the runtime itself, hold. Never remove a required denial or widen permissions
+to recover a failed check.
 
 Before first dispatch and after CLI or boundary changes, verify the effective
 boundary with parent-readable sentinels in `scratch` and a sibling runtime
@@ -187,7 +188,9 @@ Managed policy still applies: inspect it before dispatch. Only managed settings
 can disable managed hooks; force-enabled plugins and managed MCP can also survive
 ordinary disable flags. Hold if effective policy admits unbounded side effects,
 overrides the sandbox, adds unsandboxed exclusions, or cannot be established.
-Do not bypass it. See [settings precedence](https://code.claude.com/docs/en/settings)
+Also hold if policy denies reads inside a path the generated settings list
+under `allowRead`, which would override that denial.
+Do not bypass policy. See [settings precedence](https://code.claude.com/docs/en/settings)
 and [hook controls](https://code.claude.com/docs/en/settings-reference#disableallhooks).
 Require Claude Code 2.1.287 or newer for
 [prompt-started forked-command stream evidence](https://code.claude.com/docs/en/headless#follow-subagent-messages);
@@ -199,6 +202,8 @@ verifier delegation.
 
 ```bash
 sid=$(uuidgen | tr '[:upper:]' '[:lower:]')
+add_dirs=()
+if [[ -n ${sources[*]-} ]]; then add_dirs=(--add-dir "${sources[@]}"); fi
 read_tools=(Read Grep Glob
   'Bash(git diff:*)' 'Bash(git show:*)' 'Bash(git log:*)' 'Bash(git ls-files:*)'
   'Bash(git ls-tree:*)' 'Bash(git cat-file:*)' 'Bash(git rev-parse:*)'
@@ -209,7 +214,7 @@ read_tools=(Read Grep Glob
 (cd "$repo" && GIT_OPTIONAL_LOCKS=0 GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.fsmonitor \
   GIT_CONFIG_VALUE_0=false CLAUDE_CODE_EFFORT_LEVEL="$selected_effort" \
   CLAUDE_CODE_TMPDIR="${runtime_tmp:?}" CLAUDE_CODE_DISABLE_BACKGROUND_TASKS=1 \
-  claude -p --session-id "$sid" ${sources[@]+--add-dir "${sources[@]}"} \
+  claude -p --session-id "$sid" ${add_dirs[@]+"${add_dirs[@]}"} \
   --model "$selected_model" --effort "$selected_effort" \
   --restricted --settings "$settings" --tools "Read,Grep,Glob,Bash,Agent" \
   --strict-mcp-config --mcp-config '{"mcpServers":{}}' \
@@ -222,7 +227,7 @@ read_tools=(Read Grep Glob
 (cd "$repo" && GIT_OPTIONAL_LOCKS=0 GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.fsmonitor \
   GIT_CONFIG_VALUE_0=false CLAUDE_CODE_EFFORT_LEVEL="$selected_effort" \
   CLAUDE_CODE_TMPDIR="${runtime_tmp:?}" CLAUDE_CODE_DISABLE_BACKGROUND_TASKS=1 \
-  claude -p --session-id "$sid" ${sources[@]+--add-dir "${sources[@]}"} \
+  claude -p --session-id "$sid" ${add_dirs[@]+"${add_dirs[@]}"} \
   --model "$selected_model" --effort "$selected_effort" \
   --restricted --settings "$settings" --tools "Read,Grep,Glob,Bash" \
   --strict-mcp-config --mcp-config '{"mcpServers":{}}' \
@@ -438,8 +443,8 @@ Confidence is not evidence.
   with the resume below: the launch's environment bindings and flags, `--resume`
   in place of `--session-id`, and the follow-up prompt on stdin (a custom
   follow-up keeps its own launch's tool and `--json-schema` flags). Run it with
-  the launch's `$sid` and `read_tools`; rerunning the setup's `sid=` line would
-  resume a session that does not exist. Name
+  the launch's `$sid`, `add_dirs` and `read_tools`; rerunning the setup's `sid=`
+  line would resume a session that does not exist. Name
   the concrete gap, exact paths and ranges; ask it to complete the observation and
   reassess, overturning conclusions when warranted. The response is supplemental
   evidence attributed separately, not a new verdict or an additional clean.
@@ -471,7 +476,7 @@ Confidence is not evidence.
   (cd "$repo" && GIT_OPTIONAL_LOCKS=0 GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.fsmonitor \
     GIT_CONFIG_VALUE_0=false CLAUDE_CODE_EFFORT_LEVEL="$selected_effort" \
     CLAUDE_CODE_TMPDIR="${runtime_tmp:?}" CLAUDE_CODE_DISABLE_BACKGROUND_TASKS=1 \
-    claude -p --resume "$sid" ${sources[@]+--add-dir "${sources[@]}"} \
+    claude -p --resume "$sid" ${add_dirs[@]+"${add_dirs[@]}"} \
     --model "$selected_model" --effort "$selected_effort" \
     --restricted --settings "$settings" --tools "Read,Grep,Glob,Bash,Agent" \
     --strict-mcp-config --mcp-config '{"mcpServers":{}}' \

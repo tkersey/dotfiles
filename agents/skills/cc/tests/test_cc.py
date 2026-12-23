@@ -5,10 +5,12 @@ usage: uv run --no-project python -I agents/skills/cc/tests/test_cc.py
 
 import copy
 import hashlib
+import itertools
 import json
 import os
 import re
 import shlex
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -196,11 +198,10 @@ def git_observations(tmp):
     return target, patch, failed, changed, scoped
 
 
-def sandbox_settings(tmp):
+def sandbox_settings(tmp, runtime_home):
     global checks
     skill = SCRIPT.parent.parent
-    root = tmp.resolve() / "runtime pool"
-    root.mkdir(mode=0o700)
+    root = Path(tempfile.mkdtemp(prefix="cc runtime.", dir=runtime_home)).resolve()
     for slot in ("1", "2"):
         (root / slot).mkdir(mode=0o700)
     repo, scratch, source, peer = (tmp.resolve() / p for p in ("checkout", "evidence", "read only", "peer"))
@@ -230,7 +231,9 @@ def sandbox_settings(tmp):
         assert str(path) in fs["denyRead"] and str(path) in fs["denyWrite"]
     for path in (repo, git, source):
         assert str(path) in fs["denyWrite"] and str(path) not in fs["denyRead"]
-    assert set(fs["allowRead"]) == {str(repo), str(git), str(source)}
+    shared = Path("/tmp").resolve() / f"claude-{os.getuid()}"
+    surrounded = sys.platform == "darwin" and repo.is_relative_to(shared)
+    assert set(fs["allowRead"]) == ({str(repo), str(git), str(source)} if surrounded else set())
     assert not any((root / "1").is_relative_to(p) for p in fs["denyWrite"])
     alias = tmp / "runtime alias"
     alias.symlink_to(root)
@@ -247,9 +250,8 @@ def sandbox_settings(tmp):
         refused = generate(path, "--git-common", storage)
         assert refused.returncode != 0 and not refused.stdout and "readable source" in refused.stderr
     if sys.platform == "darwin":
-        shared = Path("/tmp") / f"claude-{os.getuid()}"
-        assert str(shared.resolve() / "s") in fs["denyWrite"]
-        assert str(shared.resolve()) in fs["denyRead"] and str(shared.resolve()) not in fs["denyWrite"]
+        assert str(shared / "s") in fs["denyWrite"]
+        assert str(shared) in fs["denyRead"] and str(shared) not in fs["denyWrite"]
         refused = generate(shared)
         assert refused.returncode != 0 and not refused.stdout and "conflicts" in refused.stderr
         if (shared / "s").is_dir():
@@ -262,6 +264,7 @@ def sandbox_settings(tmp):
     fs = json.loads(result.stdout)["sandbox"]["filesystem"]
     assert str(peer) in fs["denyRead"] and str(nested) in fs["allowRead"] and str(nested) in fs["denyWrite"]
     assert str(peer) not in fs["allowRead"]
+    assert surrounded or fs["allowRead"] == [str(nested)]
     stray = root / "stray"
     stray.write_text("")
     refused = generate()
@@ -322,8 +325,9 @@ cat >"$stdin_capture"
     assert resume.strip() == standard.strip().replace('--session-id "$sid"', '--resume "$sid"').replace(
         '"/review $level $base..HEAD" </dev/null >"$events" 2>"$diagnostics")',
         '<"$followup_prompt" >"$followup_events" 2>"$followup_diagnostics")'), resume
-    for kind, command, prompt_bytes in [("standard", standard, b""), ("custom", custom, PROMPT),
-                                       ("resume", resume, followup_bytes)]:
+    shells = [["bash"], *([["zsh", "-f"]] if shutil.which("zsh") else [])]
+    kinds = [("standard", standard, b""), ("custom", custom, PROMPT), ("resume", resume, followup_bytes)]
+    for shell, (kind, command, prompt_bytes) in itertools.product(shells, kinds):
         for selected, inherited in [("high", "low"), ("low", "max")]:
             events = tmp / f"launch-{kind}-{selected}.jsonl"
             stdin_capture = tmp / f"launch {kind} {selected} stdin"
@@ -340,7 +344,7 @@ cat >"$stdin_capture"
             script = (f"uuidgen() {{ printf '%s\\n' '{fresh_sid}'; }}\n"
                       f"sources=({shlex.join(sources)})\n" + setup + "\n" + session + command)
             # A closed stdin makes a lost redirect fail instead of blocking on a terminal.
-            run = subprocess.run(["bash", "-eu", "-c", script], env=env, capture_output=True, text=True,
+            run = subprocess.run([*shell, "-eu", "-c", script], env=env, capture_output=True, text=True,
                                  stdin=subprocess.DEVNULL)
             assert run.returncode == 0, run.stderr
             observed = dict(line.split("=", 1) for line in events.read_text().splitlines())
@@ -1560,7 +1564,8 @@ def main():
         expect(report)
         assert report["permission_denials"] == denial
 
-        sandbox_settings(tmp)
+        with tempfile.TemporaryDirectory(prefix="cc.", dir="/tmp") as runtime_home:
+            sandbox_settings(tmp, runtime_home)
         launch_effort(tmp)
         chain_checks(tmp)
         reference_boundary(tmp)
