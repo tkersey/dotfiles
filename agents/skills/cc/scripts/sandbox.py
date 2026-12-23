@@ -30,17 +30,20 @@ def settings(args):
         raise ValueError("runtime parent must contain only preallocated review directories")
     projects = Path(os.environ.get("CLAUDE_CONFIG_DIR") or "~/.claude").expanduser() / "projects"
     peers = [args.scratch, projects.resolve(), *args.peers, *siblings]
+    subjects = [args.repo, args.git_dir, args.git_common, *args.sources]
     writers = [runtime]
+    unreadable = list(peers)
     if sys.platform == "darwin":
         shared = Path("/tmp").resolve() / f"claude-{os.getuid()}"
         writers.append(shared)
+        unreadable.extend((shared, shared / "s"))
         peers.append(shared / "s")
         if shared.is_dir():
             peers.extend(sorted(p for p in shared.iterdir() if p.name != "s" and p.is_dir()))
-    for root in (args.repo, *args.sources):
-        if any(path.is_relative_to(root) for path in peers):
+    for root in subjects:
+        if any(path.is_relative_to(root) for path in unreadable):
             raise ValueError(f"private review state inside readable source: {root}")
-    protected = [args.repo, args.git_dir, args.git_common, *args.sources, *peers]
+    protected = [*subjects, *peers]
     for root in protected:
         if any(path.is_relative_to(root) for path in writers) or root.is_relative_to(runtime):
             raise ValueError(f"runtime conflicts with protected path: {root}")
@@ -49,7 +52,8 @@ def settings(args):
         "sandbox": {
             "enabled": True, "failIfUnavailable": True, "excludedCommands": [],
             "autoAllowBashIfSandboxed": False, "allowUnsandboxedCommands": False,
-            "filesystem": {"disabled": False, "denyRead": list(map(str, peers)),
+            "filesystem": {"disabled": False, "denyRead": list(map(str, unreadable)),
+                           "allowRead": list(map(str, subjects)),
                            "denyWrite": list(map(str, protected))},
         },
     }

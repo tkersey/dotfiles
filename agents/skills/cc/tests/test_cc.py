@@ -225,11 +225,12 @@ def sandbox_settings(tmp):
     assert settings["disableAllHooks"] and not settings["autoMemoryEnabled"]
     assert sandbox["enabled"] and sandbox["failIfUnavailable"] and not fs["disabled"]
     assert not sandbox["allowUnsandboxedCommands"] and not sandbox["autoAllowBashIfSandboxed"]
-    assert sandbox["excludedCommands"] == [] and set(fs) == {"disabled", "denyRead", "denyWrite"}
+    assert sandbox["excludedCommands"] == [] and set(fs) == {"disabled", "denyRead", "allowRead", "denyWrite"}
     for path in (scratch, projects, root / "2", peer):
         assert str(path) in fs["denyRead"] and str(path) in fs["denyWrite"]
     for path in (repo, git, source):
         assert str(path) in fs["denyWrite"] and str(path) not in fs["denyRead"]
+    assert set(fs["allowRead"]) == {str(repo), str(git), str(source)}
     assert not any((root / "1").is_relative_to(p) for p in fs["denyWrite"])
     alias = tmp / "runtime alias"
     alias.symlink_to(root)
@@ -240,14 +241,39 @@ def sandbox_settings(tmp):
     link.symlink_to(root / "2")
     refused = generate("--runtime", link)
     assert refused.returncode != 0 and not refused.stdout and "symlink" in refused.stderr
-    for path in (repo / "private", source / "private"):
-        refused = generate(path)
+    storage = tmp.resolve() / "git storage"
+    storage.mkdir()
+    for path in (repo / "private", source / "private", storage / "private"):
+        refused = generate(path, "--git-common", storage)
         assert refused.returncode != 0 and not refused.stdout and "readable source" in refused.stderr
     if sys.platform == "darwin":
         shared = Path("/tmp") / f"claude-{os.getuid()}"
         assert str(shared.resolve() / "s") in fs["denyWrite"]
+        assert str(shared.resolve()) in fs["denyRead"] and str(shared.resolve()) not in fs["denyWrite"]
         refused = generate(shared)
         assert refused.returncode != 0 and not refused.stdout and "conflicts" in refused.stderr
+        if (shared / "s").is_dir():
+            refused = generate("--repo", shared / "s")
+            assert refused.returncode != 0 and not refused.stdout and "readable source" in refused.stderr
+    nested = peer / "checkout"
+    nested.mkdir()
+    result = generate("--repo", nested)
+    assert result.returncode == 0, result.stderr
+    fs = json.loads(result.stdout)["sandbox"]["filesystem"]
+    assert str(peer) in fs["denyRead"] and str(nested) in fs["allowRead"] and str(nested) in fs["denyWrite"]
+    assert str(peer) not in fs["allowRead"]
+    stray = root / "stray"
+    stray.write_text("")
+    refused = generate()
+    assert refused.returncode != 0 and not refused.stdout and "preallocated" in refused.stderr
+    stray.unlink()
+    for path, mode, reason in ((root / "1", 0o750, "private"), (root, 0o750, "private"), (root, 0o300, "denied")):
+        path.chmod(mode)
+        refused = generate()
+        path.chmod(0o700)
+        assert refused.returncode != 0 and not refused.stdout and reason in refused.stderr, refused.stderr
+    refused = generate("--runtime", root / "missing")
+    assert refused.returncode != 0 and not refused.stdout and "missing runtime" in refused.stderr
     checks += 1
 
 

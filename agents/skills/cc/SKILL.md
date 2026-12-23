@@ -149,7 +149,10 @@ all attempt files under `scratch`. Include any other evidence, transcript
 and peer output roots in `peer_state`, and every additional source directory
 in `sources`. [sandbox.py](scripts/sandbox.py) denies sandboxed reads and
 writes to the evidence, Claude transcripts and sibling runtimes, and writes
-to the repository, Git directories and sources. The parent CLI still writes
+to the repository, Git directories and sources. The review can still read
+those four when a denied directory contains them, such as a checkout in a
+session's scratch directory. If the checkout borrows Git objects from another
+clone, add that object directory to `sources`. The parent CLI still writes
 its transcript. Reserve the runtime directories for Claude alone.
 
 ```bash
@@ -162,14 +165,18 @@ uv run --no-project python -I "$skill_dir/scripts/sandbox.py" \
 ```
 
 On macOS Claude can still write `/tmp/claude-<uid>/cwd-*` after printing
-command output. The helper protects the shared `s` scratch directory and
-existing subdirectories there. Include any other known peer trees in
-`peer_state`. If a required denial covers the runtime itself, hold. Never remove
-a required denial or widen permissions to recover a failed check.
+command output. The helper denies reads of that whole shared directory and
+writes to its `s` scratch directory and existing subdirectories. Include any
+other known peer trees in `peer_state`. If a required denial covers the
+runtime itself, hold. Never remove a required denial or widen permissions to
+recover a failed check.
 
 Before first dispatch and after CLI or boundary changes, verify the effective
 boundary with parent-readable sentinels in `scratch` and a sibling runtime
-when present. Sandboxed `git diff /dev/null <sentinel>` must be denied.
+when present. For this check only, pass each sentinel's directory to
+`--add-dir`. Otherwise the permission layer refuses the command first and the
+sandbox goes untested. Sandboxed `git diff /dev/null <sentinel>` must report
+`Could not access`.
 Require successful in-worktree `git rev-parse --short HEAD` and a representative
 shell command such as `git rev-parse HEAD && git diff --stat HEAD`. Check the
 complete result for a directory-tracking error even when stdout looks right.
