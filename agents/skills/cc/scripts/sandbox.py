@@ -1,10 +1,10 @@
-"""Build one fresh Claude review's sandbox settings. Does not launch Claude."""
+"""Create one Claude review's runtime directory and sandbox settings. Does not launch Claude."""
 
 import argparse
 import json
 import os
 import stat
-import sys
+import tempfile
 from pathlib import Path
 
 
@@ -27,55 +27,61 @@ def within(path, root):
                for part in (path, *path.parents))
 
 
-def settings(args):
+def prepare(args):
     runtimes = Path("/tmp").resolve() / f"cc-{os.getuid()}"
-    runtime = args.runtime.resolve()
-    if args.runtime.is_symlink() or runtime.parent != runtimes:
-        raise ValueError(f"expected a runtime directory directly inside {runtimes}: {args.runtime}")
-    for path in (runtimes, runtime):
-        info = path.lstat()
-        if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o077:
-            raise ValueError(f"expected private runtime directory: {path}")
     default = os.path.expanduser("~/.claude")
     config = os.environ.get("CLAUDE_CONFIG_DIR") or default
-    temporary, system = (os.environ.get(name) or "/tmp" for name in ("CLAUDE_CODE_TMPDIR", "TMPDIR"))
-    for name, value in (("CLAUDE_CONFIG_DIR", config), ("CLAUDE_CODE_TMPDIR", temporary), ("TMPDIR", system)):
+    temporary = os.environ.get("CLAUDE_CODE_TMPDIR") or "/tmp"
+    for name, value in (("CLAUDE_CONFIG_DIR", config), ("CLAUDE_CODE_TMPDIR", temporary)):
         if not os.path.isabs(value):
             raise ValueError(f"expected an absolute {name}: {value!r}")
-    shared = {Path("/tmp/claude").resolve(),
-              *(Path(root).resolve() / f"claude-{os.getuid()}" for root in ("/tmp", temporary, system))}
     transcripts = {(Path(root) / "projects").resolve() for root in (config, default)}
+    shared = {Path("/tmp/claude").resolve(),
+              *(Path(root).resolve() / f"claude-{os.getuid()}" for root in ("/tmp", temporary))}
     private = [args.scratch, *sorted(transcripts), *sorted(shared), *args.peers]
+    unreadable = [*private, runtimes]
     subjects = [args.repo, args.git_dir, args.git_common, *args.sources]
     for root in subjects:
-        if any(within(path, root) for path in (*private, runtimes)):
-            raise ValueError(f"private review state inside readable source: {root}")
-    protected = [*subjects, *private]
-    for root in protected:
-        if within(runtime, root) or within(root, runtime):
-            raise ValueError(f"runtime conflicts with protected path: {root}")
-    unreadable = [*private, runtimes]
-    return {
+        for path in unreadable:
+            if within(path, root):
+                raise ValueError(f"private review state inside readable source: {path} is in {root}")
+        for path in (args.scratch, runtimes):
+            if within(root, path):
+                raise ValueError(f"readable source inside private review state: {root} is in {path}")
+    for path in private:
+        if within(runtimes, path):
+            raise ValueError(f"protected path contains the runtime directories: {path}")
+    if os.path.lexists(args.settings):
+        raise ValueError(f"settings already exist: {args.settings}")
+    runtimes.mkdir(mode=0o700, exist_ok=True)
+    info = runtimes.lstat()
+    if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o077:
+        raise ValueError(f"expected a private directory: {runtimes}")
+    runtime = Path(tempfile.mkdtemp(dir=runtimes))
+    settings = {
         "disableAllHooks": True, "autoMemoryEnabled": False,
         "sandbox": {
             "enabled": True, "failIfUnavailable": True, "excludedCommands": [],
             "autoAllowBashIfSandboxed": False, "allowUnsandboxedCommands": False,
             "filesystem": {"disabled": False, "denyRead": list(map(str, unreadable)),
-                           "allowRead": [str(path) for path in (*subjects, runtime)
-                                         if any(within(path, root) for root in unreadable)],
-                           "denyWrite": list(map(str, protected))},
+                           "allowRead": [str(path) for path in subjects
+                                         if any(within(path, root) for root in private)] + [str(runtime)],
+                           "denyWrite": list(map(str, [*subjects, *private]))},
         },
     }
+    with open(args.settings, "x", encoding="utf-8") as file:
+        json.dump(settings, file)
+    return runtime
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ("repo", "git-dir", "git-common", "scratch"):
         parser.add_argument("--" + name, type=directory, required=True)
-    parser.add_argument("--runtime", type=absolute, required=True)
     parser.add_argument("--sources", type=directory, nargs="*", action="extend", default=[])
     parser.add_argument("--peers", type=directory, nargs="*", action="extend", default=[])
+    parser.add_argument("--settings", type=absolute, required=True, help="new file to write")
     try:
-        json.dump(settings(parser.parse_args()), sys.stdout)
+        print(prepare(parser.parse_args()))
     except (OSError, ValueError) as error:
         parser.error(str(error))

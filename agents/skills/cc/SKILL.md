@@ -133,35 +133,31 @@ transcripts, and attempt files (`$settings`, `$prompt`, `$events`, `$diagnostics
 `$readback_json`, any `$reference_patch`, and each follow-up's `$followup_prompt`,
 `$followup_events` and `$followup_diagnostics`) outside those paths.
 
-Give each request its own runtime directory in one short, private folder. Keep
-that directory with its session for every resume. Long paths can cause a
-[temporary directory fallback](https://code.claude.com/docs/en/env-vars).
-
-```bash
-runtime_root=/tmp/cc-$(id -u)
-mkdir -p -m 700 "$runtime_root" && runtime_tmp=$(mktemp -d "$runtime_root/XXXXXX") || exit 1
-```
-
 Put all attempt files under `scratch`. Use one shared `scratch` root for
 parallel reviews, with a subdirectory for each attempt, so the denial also
 covers attempts started later. Include any other evidence, transcript and peer
 output roots in `peer_state`, and every additional source directory
-in `sources`. [sandbox.py](scripts/sandbox.py) denies sandboxed reads and
-writes to the evidence, Claude transcripts and declared peers, reads of every
-other review's runtime, and writes to the repository, Git directories and
-sources. The sandbox already refuses writes to other runtimes. The review can
-still read its repository, Git directories and sources when a denied directory
-contains them, such as a checkout in a session's scratch directory. If the
-checkout borrows Git objects from another clone, add that object directory to
-`sources`. The parent CLI still writes its transcript. Reserve the runtime
-directories for Claude alone.
+in `sources`. If the checkout borrows Git objects from another clone, add that
+object directory to `sources`.
+
+Run [sandbox.py](scripts/sandbox.py) once for each new session. It creates a
+private runtime directory in `/tmp/cc-<uid>`, writes the settings to a new file
+and prints the directory. Keep both with the session for every resume. The
+settings deny sandboxed reads and writes to the evidence, Claude transcripts
+and declared peers, reads of every other review's runtime, and writes to the
+repository, Git directories and sources. The sandbox already refuses writes to
+other runtimes. The review can still read its repository, Git directories and
+sources when a denied directory contains them, such as a checkout in a
+session's scratch directory. The helper refuses any of them inside `scratch` or
+`/tmp/cc-<uid>`. The parent CLI still writes its transcript. Reserve the
+runtime directories for Claude alone.
 
 ```bash
-uv run --no-project python -I "$skill_dir/scripts/sandbox.py" \
+runtime_tmp=$(uv run --no-project python -I "$skill_dir/scripts/sandbox.py" \
   --repo "$repo" --git-dir "$git_dir" --git-common "$git_common" \
-  --scratch "$scratch" --runtime "$runtime_tmp" \
+  --scratch "$scratch" --settings "$settings" \
   --sources ${sources[@]+"${sources[@]}"} \
-  --peers ${peer_state[@]+"${peer_state[@]}"} >"$settings" || exit 1
+  --peers ${peer_state[@]+"${peer_state[@]}"}) || exit 1
 ```
 
 After each command Claude's shell records its working directory in
@@ -171,13 +167,15 @@ denials. The helper denies reads and writes to the shared `/tmp/claude` and
 directory. Include any other known peer trees in `peer_state`. Every directory
 passed to the helper must already exist. Denials held for names containing
 `[`, `*` or `?` and for paths typed in another letter case (observed on macOS
-with 2.1.357). Remove a runtime directory only after its session will not be
-resumed. If a required denial covers the runtime itself, hold. Never remove a
-required denial or widen permissions to recover a failed check.
+with 2.1.357). Linux enforcement is unobserved, and Claude Code warns that glob
+patterns may be ignored there: on Linux, hold unless every `denyRead` path in
+`$settings` exists and passes the read check below. Remove a runtime directory
+only after its session will not be resumed. Never remove a required denial or
+widen permissions to recover a failed check.
 
 Before first dispatch and after CLI or boundary changes, verify the effective
 boundary with parent-readable sentinels in `scratch` and in another directory
-made in `runtime_root`. For this check only, pass each sentinel's directory to
+made in `/tmp/cc-<uid>`. For this check only, pass each sentinel's directory to
 `--add-dir`. Otherwise the permission layer refuses the command first and the
 sandbox goes untested. Sandboxed `git diff /dev/null <sentinel>` must report
 `Could not access`. Added directories become writable, so test writes in a
