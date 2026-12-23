@@ -196,6 +196,61 @@ def git_observations(tmp):
     return target, patch, failed, changed, scoped
 
 
+def sandbox_settings(tmp):
+    global checks
+    skill = SCRIPT.parent.parent
+    root = tmp.resolve() / "runtime pool"
+    root.mkdir(mode=0o700)
+    for slot in ("1", "2"):
+        (root / slot).mkdir(mode=0o700)
+    repo, scratch, source, peer = (tmp.resolve() / p for p in ("checkout", "evidence", "read only", "peer"))
+    for path in (repo, scratch, source, peer):
+        path.mkdir()
+    git = repo / ".git"
+    git.mkdir()
+    projects = tmp.resolve() / "config" / "projects"
+    env = fixture_env(CLAUDE_CONFIG_DIR=str(projects.parent))
+    command = [sys.executable, "-I", skill / "scripts/sandbox.py", "--repo", repo,
+               "--git-dir", git, "--git-common", git, "--scratch", scratch, "--runtime",
+               root / "1", "--sources", source, "--peers", peer]
+
+    def generate(*extra):
+        return subprocess.run([*command, *extra], env=env, capture_output=True, text=True)
+
+    result = generate()
+    assert result.returncode == 0, result.stderr
+    settings = json.loads(result.stdout)
+    sandbox = settings["sandbox"]
+    fs = sandbox["filesystem"]
+    assert settings["disableAllHooks"] and not settings["autoMemoryEnabled"]
+    assert sandbox["enabled"] and sandbox["failIfUnavailable"] and not fs["disabled"]
+    assert not sandbox["allowUnsandboxedCommands"] and not sandbox["autoAllowBashIfSandboxed"]
+    assert sandbox["excludedCommands"] == [] and set(fs) == {"disabled", "denyRead", "denyWrite"}
+    for path in (scratch, projects, root / "2", peer):
+        assert str(path) in fs["denyRead"] and str(path) in fs["denyWrite"]
+    for path in (repo, git, source):
+        assert str(path) in fs["denyWrite"] and str(path) not in fs["denyRead"]
+    assert not any((root / "1").is_relative_to(p) for p in fs["denyWrite"])
+    alias = tmp / "runtime alias"
+    alias.symlink_to(root)
+    for bad in (alias, root / "1", root / "1" / "evidence"):
+        refused = generate(bad)
+        assert refused.returncode != 0 and not refused.stdout and "conflicts" in refused.stderr
+    link = tmp / "wrong slot"
+    link.symlink_to(root / "2")
+    refused = generate("--runtime", link)
+    assert refused.returncode != 0 and not refused.stdout and "symlink" in refused.stderr
+    for path in (repo / "private", source / "private"):
+        refused = generate(path)
+        assert refused.returncode != 0 and not refused.stdout and "readable source" in refused.stderr
+    if sys.platform == "darwin":
+        shared = Path("/tmp") / f"claude-{os.getuid()}"
+        assert str(shared.resolve() / "s") in fs["denyWrite"]
+        refused = generate(shared)
+        assert refused.returncode != 0 and not refused.stdout and "conflicts" in refused.stderr
+    checks += 1
+
+
 def launch_effort(tmp):
     global checks
     skill = SCRIPT.parent.parent
@@ -209,9 +264,14 @@ def launch_effort(tmp):
     binary.mkdir()
     stub = binary / "claude"
     stub.write_text('''#!/bin/bash
+printf 'runtime=%s\\n' "$CLAUDE_CODE_TMPDIR"
 printf 'environment=%s\\nlocks=%s\\nbackground=%s\\n' "$CLAUDE_CODE_EFFORT_LEVEL" "$GIT_OPTIONAL_LOCKS" \\
   "${CLAUDE_CODE_DISABLE_BACKGROUND_TASKS-unset}"
 while (($#)); do
+  if [[ "$1" == "--add-dir" ]]; then
+    [[ "$4" == "--model" ]] || exit 2
+    printf 'first=%s\\nsecond=%s\\n' "$2" "$3"
+  fi
   if [[ "$1" == "--effort" ]]; then printf 'flag=%s\\n' "$2"; fi
   if [[ "$1" == "--session-id" ]]; then printf 'session=%s\\n' "$2"; fi
   if [[ "$1" == "--resume" ]]; then printf 'resume=%s\\n' "$2"; fi
@@ -230,6 +290,8 @@ cat >"$stdin_capture"
     fresh_sid = "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee"
     settings = tmp / "launch-settings.json"
     settings.write_text("{}\n")
+    runtime = tmp / "launch runtime"
+    runtime.mkdir(mode=0o700)
     resume = textwrap.dedent(next(block for block in blocks if "--resume" in block)).split("\n", 1)[1]
     assert resume.strip() == standard.strip().replace('--session-id "$sid"', '--resume "$sid"').replace(
         '"/review $level $base..HEAD" </dev/null >"$events" 2>"$diagnostics")',
@@ -242,18 +304,24 @@ cat >"$stdin_capture"
             env = {**os.environ, "PATH": str(binary) + os.pathsep + os.environ["PATH"],
                    "CLAUDE_CODE_EFFORT_LEVEL": inherited, "selected_effort": selected,
                    "repo": str(repo), "selected_model": MODEL, "level": "high", "base": BASE,
+                   "runtime_tmp": str(runtime), "CLAUDE_CODE_TMPDIR": str(tmp / "unrelated"),
                    "settings": str(settings), "events": str(events),
                    "diagnostics": str(tmp / "launch-errors"), "prompt": str(prompt), "skill_dir": str(skill),
                    "stdin_capture": str(stdin_capture), "followup_prompt": str(followup), "followup_events": str(events),
                    "followup_diagnostics": str(tmp / "launch-errors")}
             session = f"sid={shlex.quote(SID)}\n" if kind == "resume" else ""
-            script = f"uuidgen() {{ printf '%s\\n' '{fresh_sid}'; }}\n" + setup + "\n" + session + command
+            sources = ["one with spaces", "two with spaces"] if selected == "high" else []
+            script = (f"uuidgen() {{ printf '%s\\n' '{fresh_sid}'; }}\n"
+                      f"sources=({shlex.join(sources)})\n" + setup + "\n" + session + command)
             # A closed stdin makes a lost redirect fail instead of blocking on a terminal.
             run = subprocess.run(["bash", "-eu", "-c", script], env=env, capture_output=True, text=True,
                                  stdin=subprocess.DEVNULL)
             assert run.returncode == 0, run.stderr
             observed = dict(line.split("=", 1) for line in events.read_text().splitlines())
-            expected = {"environment": selected, "locks": "0", "background": "1", "flag": selected}
+            expected = {"environment": selected, "locks": "0", "background": "1", "flag": selected,
+                        "runtime": str(runtime)}
+            if sources:
+                expected.update(first=sources[0], second=sources[1])
             assert observed == {**expected, **({"resume": SID} if kind == "resume" else {"session": fresh_sid})}, observed
             delivered = stdin_capture.read_bytes()
             assert delivered == prompt_bytes, (kind, delivered)
@@ -1466,6 +1534,7 @@ def main():
         expect(report)
         assert report["permission_denials"] == denial
 
+        sandbox_settings(tmp)
         launch_effort(tmp)
         chain_checks(tmp)
         reference_boundary(tmp)

@@ -131,37 +131,49 @@ redirects, temporary files, builds, or tests); together these cut denied calls
 from 2.4 to 0.8 per review. Keep Claude's runtime state, including
 transcripts, and attempt files (`$settings`, `$prompt`, `$events`, `$diagnostics`,
 `$readback_json`, any `$reference_patch`, and each follow-up's `$followup_prompt`,
-`$followup_events` and `$followup_diagnostics`) outside those paths. Create these
-per-attempt settings with a JSON encoder:
+`$followup_events` and `$followup_diagnostics`) outside those paths.
+
+Before launching **any** sibling, allocate all runtime directories under one
+short private root outside the checkout and evidence trees. Use a fresh root
+for each batch, including a single request. Keep the exact directory with each
+session for every resume. Long paths can cause a [temporary directory
+fallback](https://code.claude.com/docs/en/env-vars).
 
 ```bash
-# Include private attempt dir ($scratch) and transcript/sibling-output roots in peer_state.
-# --restricted confines native Read/Grep/Glob only; sandboxed git diff (--no-index),
-# git blame (--contents), and git diff --output enforce denyRead / denyWrite.
-jq -n --arg repo "$repo" --arg git_dir "$git_dir" --arg git_common "$git_common" \
-  --arg scratch "$scratch" '
-  {disableAllHooks: true, autoMemoryEnabled: false,
-   sandbox: {enabled: true, failIfUnavailable: true,
-     autoAllowBashIfSandboxed: false, allowUnsandboxedCommands: false,
-     excludedCommands: [],
-     filesystem: {disabled: false,
-       denyWrite: ([$repo, $git_dir, $git_common, $scratch] + $ARGS.positional),
-       denyRead: ([$scratch] + $ARGS.positional)}}}
-' --args "${peer_state[@]}" >"$settings"
+runtime_root=$(mktemp -d /tmp/cc.XXXXXXXX) || exit 1
+for ((i=1; i<=count; i++)); do mkdir -m 700 "$runtime_root/$i" || exit 1; done
 ```
 
-Pass Claude's transcript store (`<config>/projects`, only if the runtime writes
-elsewhere or keep it in `denyRead` alone if Claude writes its own session log
-there), peer transcript stores, and any sibling parallel reviewer output
-directories in `peer_state`—or place all sibling attempt directories under one
-shared denied `$scratch` root—so parallel review waves cannot read or overwrite
-sibling attempt files. If Claude's own `<config>/projects` must remain writable
-to the parent CLI process while blocked from sandboxed Bash, note `denyWrite`
-restricts sandboxed child commands only, so keeping sibling output roots in both
-`denyRead` and `denyWrite` prevents `git diff --output=...` from clobbering them. Verify before first
-dispatch (or after a CLI upgrade) that `git diff /dev/null` against a parent-readable
-sentinel in `$scratch` is denied while in-worktree `git rev-parse --short HEAD`
-succeeds; hold otherwise.
+For each request, use its own numbered `slot` from 1 through `count`. Put
+all attempt files under `scratch`. Include any other evidence, transcript
+and peer output roots in `peer_state`, and every additional source directory
+in `sources`. [sandbox.py](scripts/sandbox.py) denies sandboxed reads and
+writes to the evidence, Claude transcripts and sibling runtimes, and writes
+to the repository, Git directories and sources. The parent CLI still writes
+its transcript. Reserve the runtime directories for Claude alone.
+
+```bash
+runtime_tmp="$runtime_root/$slot"
+uv run --no-project python -I "$skill_dir/scripts/sandbox.py" \
+  --repo "$repo" --git-dir "$git_dir" --git-common "$git_common" \
+  --scratch "$scratch" --runtime "$runtime_tmp" \
+  --sources ${sources[@]+"${sources[@]}"} \
+  --peers ${peer_state[@]+"${peer_state[@]}"} >"$settings" || exit 1
+```
+
+On macOS Claude can still write `/tmp/claude-<uid>/cwd-*` after printing
+command output. The helper protects the shared `s` scratch directory and
+existing subdirectories there. Include any other known peer trees in
+`peer_state`. If a required denial covers the runtime itself, hold. Never remove
+a required denial or widen permissions to recover a failed check.
+
+Before first dispatch and after CLI or boundary changes, verify the effective
+boundary with parent-readable sentinels in `scratch` and a sibling runtime
+when present. Sandboxed `git diff /dev/null <sentinel>` must be denied.
+Require successful in-worktree `git rev-parse --short HEAD` and a representative
+shell command such as `git rev-parse HEAD && git diff --stat HEAD`. Check the
+complete result for a directory-tracking error even when stdout looks right.
+Hold on failure. Keep these checks separate from the review prompt.
 
 `--restricted` excludes user/project settings while retaining project instructions.
 Managed policy still applies: inspect it before dispatch. Only managed settings
@@ -189,7 +201,8 @@ read_tools=(Read Grep Glob
 # Standard
 (cd "$repo" && GIT_OPTIONAL_LOCKS=0 GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.fsmonitor \
   GIT_CONFIG_VALUE_0=false CLAUDE_CODE_EFFORT_LEVEL="$selected_effort" \
-  CLAUDE_CODE_DISABLE_BACKGROUND_TASKS=1 claude -p --session-id "$sid" \
+  CLAUDE_CODE_TMPDIR="${runtime_tmp:?}" CLAUDE_CODE_DISABLE_BACKGROUND_TASKS=1 \
+  claude -p --session-id "$sid" ${sources[@]+--add-dir "${sources[@]}"} \
   --model "$selected_model" --effort "$selected_effort" \
   --restricted --settings "$settings" --tools "Read,Grep,Glob,Bash,Agent" \
   --strict-mcp-config --mcp-config '{"mcpServers":{}}' \
@@ -201,7 +214,8 @@ read_tools=(Read Grep Glob
 # Custom: $prompt holds the exact instruction bytes
 (cd "$repo" && GIT_OPTIONAL_LOCKS=0 GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.fsmonitor \
   GIT_CONFIG_VALUE_0=false CLAUDE_CODE_EFFORT_LEVEL="$selected_effort" \
-  CLAUDE_CODE_DISABLE_BACKGROUND_TASKS=1 claude -p --session-id "$sid" \
+  CLAUDE_CODE_TMPDIR="${runtime_tmp:?}" CLAUDE_CODE_DISABLE_BACKGROUND_TASKS=1 \
+  claude -p --session-id "$sid" ${sources[@]+--add-dir "${sources[@]}"} \
   --model "$selected_model" --effort "$selected_effort" \
   --restricted --settings "$settings" --tools "Read,Grep,Glob,Bash" \
   --strict-mcp-config --mcp-config '{"mcpServers":{}}' \
@@ -449,7 +463,8 @@ Confidence is not evidence.
   # Standard follow-up: $followup_prompt holds the follow-up prompt bytes
   (cd "$repo" && GIT_OPTIONAL_LOCKS=0 GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.fsmonitor \
     GIT_CONFIG_VALUE_0=false CLAUDE_CODE_EFFORT_LEVEL="$selected_effort" \
-    CLAUDE_CODE_DISABLE_BACKGROUND_TASKS=1 claude -p --resume "$sid" \
+    CLAUDE_CODE_TMPDIR="${runtime_tmp:?}" CLAUDE_CODE_DISABLE_BACKGROUND_TASKS=1 \
+    claude -p --resume "$sid" ${sources[@]+--add-dir "${sources[@]}"} \
     --model "$selected_model" --effort "$selected_effort" \
     --restricted --settings "$settings" --tools "Read,Grep,Glob,Bash,Agent" \
     --strict-mcp-config --mcp-config '{"mcpServers":{}}' \
