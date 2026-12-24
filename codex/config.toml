@@ -86,7 +86,7 @@ input = "Reload $actuating, $universalist, $metanoetic, $tune, $cybernating, $gl
 label = "reload"
 
 [tui.presets.6]
-input = "We've had enough rounds of review that it’s worth considering how well $actuating has been doing at re-architecting and refactoring based on counterexamples to be correct by construction instead of accreting code."
+input = "Looking across these review rounds, where did $actuating make the solution adequate by construction? For each recurring counterexample, what can the next caller now rely on, and what makes it so? Which failures could still occur through ordinary use?"
 label = "correcting counterexamples"
 
 [tui.presets.7]

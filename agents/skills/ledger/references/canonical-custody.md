@@ -75,11 +75,12 @@ checkout path or bare `NEG` number.
 
 Bootstrap Ledger 1.8.0 or newer with `ensure-ledger --min-version 1.8.0` before
 owner selection. Start a canonical read with the owner's installed definition
-and migration manifest:
+and migration manifest. The separate `definitions/manifest.json` lists passive
+definitions.
 
 ```bash
 ledger context --catalog-root "$ledger_home" --workspace "<workspace-path>" \
-  --read-only --definition "$definition" --owner-manifest "$owner_manifest"
+  --read-only --definition "$definition" --owner-manifest "<installed-owner>/migration.json"
 ```
 
 Use a known `--store-id` instead of `--workspace` when no workspace is selected;
