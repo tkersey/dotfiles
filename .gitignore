@@ -11,6 +11,7 @@ lazy-lock.json
 
 agents/skills/.system/
 agents/skills/synced/
+/agents/skills/violet
 
 **/node_modules
 
