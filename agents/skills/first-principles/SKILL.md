@@ -35,10 +35,9 @@ reusing an adequate owner can preserve behavior and shared enforcement that an
 isolated implementation would have to rediscover. Consistency is a reason to
 investigate that path, not proof that it is adequate or must remain unchanged.
 
-Test sufficiency against the complete source-required relationship and
-required-valid domain. Derive obligations from authoritative facts and permitted
-operations, not only the current example or candidate-supplied collection. A
-coherent argument for a weaker property does not establish the required one.
+Derive the full obligation and its domain from authoritative facts and permitted
+operations. Test the whole relationship across all required cases. A proof can
+cover every example a candidate supplies and still establish a weaker property.
 Minimize unsupported commitments, not the number of listed premises or
 independent sources of evidence.
 
@@ -52,22 +51,29 @@ tolerances and exclusions; an imaginable edge case alone adds no requirement.
 Missing authority is uncertainty, not permission to relax an obligation or
 silently impose a stronger one.
 
-Before relying on a conclusion whose sufficiency is uncertain, work backward
-from the required outcome: what must be known, distinguished, or controlled for
-it to follow? Seek a source-permitted case where the proposed guarantee holds
-but that outcome fails. For a decision based on observations, can the available
-information merge cases with no common source-permitted answer? Use the missing
-distinction to revise the basis, inference, or construction, or keep the claim
-conditional. Missing information limits the implicated decision; it does not
-establish global impossibility. Reuse a decisive argument from the receiving
-workflow rather than add a separate pass.
+To test a necessity claim, hold accepted requirements fixed. Vary the remaining
+choices and seek an adequate construction without the disputed feature. If
+removing it breaks the incumbent, which dependency explains the failure?
+What, if anything, forces every permitted design to retain it?
 
-Compare adequate constructions under the receiving task's criteria, including
-their ongoing obligations rather than only patch size or local elegance. A larger
-repair may remove repeated duties; a small addition may spread them. Account for
-required migration and retirement when replacing an owner. Do not claim global
-minimality without support. Preserve an adequate incumbent or material
-underdetermination rather than manufacture a change or uniquely necessary answer.
+When sufficiency is uncertain, work backward from the outcome. What must be
+known, distinguished, or controlled? Work forward from the supported premises.
+What do they guarantee? Before relying on the conclusion, seek a permitted case
+where the guarantee holds but the outcome fails. Can the available information
+merge cases with no common permitted answer? Trace any gap to a missing premise,
+distinction, capability, or step in the argument. Reconsider the framing if it
+introduced an unsupported demand. Revise the basis, inference, or construction,
+or keep the claim conditional. Limit impossibility claims to the decisions,
+information, and operations the argument covers.
+
+What must every adequate construction provide, and what can vary? A feature
+essential to the unique smallest design can still be optional for the task.
+Compare adequate designs under the task's criteria. Prefer to keep useful
+choices open when the cost is proportionate. Weigh ongoing duties, migration,
+and retirement. A larger repair may eliminate repeated work. A small addition
+may spread it. Preserve an adequate incumbent or leave unranked tradeoffs
+open. Do not claim global minimality without support.
+
 Revise model-owned premises when evidence changes them without silently weakening
 accepted requirements. Reuse applicable derivations rather than add a separate
 pass to settled work; explicit invocation still applies the canonical passage.
