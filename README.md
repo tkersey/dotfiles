@@ -3,6 +3,10 @@
 git clone https://github.com/tkersey/dotfiles.git ~/.dotfiles && cd ~/.dotfiles && ./install
 ```
 
+If Violet Agent has prepared its skill, the installer links it into the shared
+skills directory. If you set up Violet Agent later, rerun `./install --symlink`.
+An existing `agents/skills/violet` entry is left alone.
+
 ### Ghostty
 
 See [Ghostty configuration](ghostty/README.md) for themes, agent-session shortcuts,

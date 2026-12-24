@@ -194,6 +194,13 @@ symlink_files() {
       setup_files "$source" "$dest_path"
     fi
   done < "$LINKS_CONF"
+
+  # Violet Agent manages the skill and its machine-specific connection file.
+  local violet="$HOME/Library/Application Support/Violet Agent/agent-skills/violet"
+  local skill="$DOTFILES_ROOT/agents/skills/violet"
+  if [[ -f "$violet/SKILL.md" && -f "$violet/connection.md" && ! -e "$skill" && ! -L "$skill" ]]; then
+    setup_files "$violet" "$skill"
+  fi
 }
 
 # Run installations based on flags

@@ -209,7 +209,7 @@ PY
 run_integrity() {
   bash -n "$ROOT/install" &&
   uv run --no-project --with pyyaml python -I - "$ROOT" "$LEDGER_BIN" "$SEQ_BIN" <<'PY'
-import json, os, re, subprocess, sys, tomllib
+import json, os, re, subprocess, sys, tempfile, tomllib
 from pathlib import Path
 import yaml
 
@@ -220,6 +220,33 @@ def check(cond: bool, msg: str) -> None:
 root = Path(sys.argv[1]).resolve()
 ledger_bin, seq_bin = sys.argv[2], sys.argv[3]
 skills_dir = root / "agents" / "skills"
+
+with tempfile.TemporaryDirectory() as tmp:
+    home = Path(tmp)
+    checkout = home / "test checkout"
+    checkout.mkdir()
+    (checkout / "links.conf").touch()  # Isolate the optional link from system destinations.
+    source = home / "Library/Application Support/Violet Agent/agent-skills/violet"
+    link = checkout / "agents/skills/violet"
+
+    def install_links():
+        subprocess.run([root / "install", "--symlink"], cwd=checkout,
+                       env=dict(os.environ, HOME=tmp), check=True, stdout=subprocess.DEVNULL)
+
+    install_links()
+    check(not os.path.lexists(link), "Violet must be optional")
+    source.mkdir(parents=True)
+    (source / "SKILL.md").touch()
+    install_links()
+    check(not os.path.lexists(link), "incomplete Violet package linked")
+    (source / "connection.md").touch()
+    install_links()
+    install_links()
+    check(link.is_symlink() and link.samefile(source), "Violet must follow the app's directory")
+    link.unlink()
+    link.symlink_to("missing")
+    install_links()
+    check(link.readlink() == Path("missing"), "replaced an existing Violet link")
 
 tracked = subprocess.check_output(
     ["git", "-C", str(root), "ls-files", "-z", "agents/skills", "codex/agents"]
