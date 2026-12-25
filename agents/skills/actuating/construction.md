@@ -84,8 +84,22 @@ Reconsider whatever assumption makes that possible.
 Prefer operations that give callers the guarantee by ordinary use. Try a
 representative use or extension allowed by the source. What must the caller
 still know, coordinate or prove? If every caller needs the same precaution,
-can the operation make the mistake impossible? Compare the full cost,
-including work moved elsewhere. A direct correction can suffice.
+can the operation make the mistake impossible?
+
+**What keeps the parts in agreement?** When a counterexample first exposes
+a dependency between independently maintained decisions, derive what must
+agree across the full range of required uses. Vary one side as the source
+permits while keeping the local guarantees true. Could another operation or
+history reproduce the failure? Would a shared helper still have to predict
+what the consumer needs?
+
+Reconsider who can guarantee the relationship. Can we remove the dependency
+or derive one decision from the other? If the choices must remain separate,
+where can we enforce their agreement? Preserve independent checks.
+Leave decisions that need current facts with whoever can observe them and
+act at the required time. A direct correction can suffice when it establishes
+the relationship across the required uses. Compare the full cost, including
+work moved elsewhere.
 
 Use this decision for initial work and every substantive return to construction.
 Each entry route retains its evidence, admission, recovery, freeze, and

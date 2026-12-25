@@ -284,7 +284,7 @@ function check(src) {
   assert.equal(policy.universalist_compilation.nomination_result_required,false);
   assert.equal(policy.universalist_compilation.nomination_is_executed_proof,false);
   assert.equal(policy.efficacy.policy_unit_tests_prove_model_efficacy,false);
-  assert.equal(contract.skill.source_fingerprint,'actuating-construction-core-v72');
+  assert.equal(contract.skill.source_fingerprint,'actuating-construction-core-v73');
   const clauses=Object.fromEntries(contract.clauses.map(c=>[c.clause_id,c]));
   assert(clauses['ACT-IMPLEMENT-ENTRY-001'].success_signals.some(s=>s.includes('without a fixed reasoning sequence')));
   const initial=clauses['ACT-IMPLEMENT-ENTRY-001'];
@@ -304,6 +304,9 @@ function check(src) {
   assert(semantics.success_signals.some(s=>s.includes('required uses are realizable within the constraints and every admitted composition upholds the contract')));
   assert(clauses['ACT-METANOETIC-ADMISSIBILITY-001'].success_signals.some(s=>s.startsWith('reuse a causal diagnosis only')));
   assert(clauses['ACT-CONSTRUCTION-COMPILER-001'].success_signals.some(s=>s.includes('Different causes can share a solution when it discharges each obligation')));
+  const compiler=clauses['ACT-CONSTRUCTION-COMPILER-001'];
+  assert(compiler.success_signals.some(s=>s.includes('a permitted variation with local guarantees intact')));
+  assert(compiler.failure_signals.some(s=>s.includes('a shared helper still has to predict a separately maintained decision')));
   const routeIds=new Set(contract.routes.map(r=>r.route_id));
   const triggerIds=new Set(contract.triggers.map(t=>t.trigger_id));
   assert.equal(routeIds.size,4); assert.equal(triggerIds.size,6);
