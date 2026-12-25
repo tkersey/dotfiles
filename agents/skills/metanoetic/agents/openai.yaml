@@ -4,8 +4,7 @@ interface:
   display_name: "metanoetic"
   short_description: "Reconsider task framing; follow useful discoveries"
   default_prompt: >-
-    Use $metanoetic on the current task or question. Apply the canonical passage
-    unchanged. When a premise fails, set aside the mechanism that needed it.
-    What would you build from the surviving requirements and evidence today?
-    Keep an adequate solution when warranted. No identified incumbent or
-    advance challenger is required. Return the resulting work.
+    Use $metanoetic on the current task or question. Apply its canonical
+    passage unchanged under its application rules—preserving fixed
+    requirements and keeping an adequate solution when warranted—and return
+    the resulting work.
