@@ -28,6 +28,10 @@ const successPremiseBoundaries = [
     'Could every local guarantee hold while the intended use still fails?',
     'Prefer operations that give callers the guarantee by ordinary use',
     'Try a representative use or extension allowed by the source',
+    'When a counterexample first exposes a dependency between independently maintained decisions',
+    'Vary one side as the source permits while keeping the local guarantees true',
+    'Would a shared helper still have to predict what the consumer needs?',
+    'Preserve independent checks. Leave decisions that need current facts',
     'A direct correction can suffice'
   ]],
   ['construction.md', 'Construction Working Set', [
@@ -104,6 +108,54 @@ function checkOverlappingClaims() {
   assert.deepEqual(outcomes(perStore), [false, false, true]);
 }
 
+function checkOfflinePrinting() {
+  const plain = draw => draw('body');
+  const captioned = draw => { plain(draw); draw('caption'); };
+  const framed = draw => { draw('border'); captioned(draw); draw('border'); };
+
+  function print(layout, prepare, available, cancelled = false) {
+    const reads = [];
+    let online = true;
+    const prepared = prepare(layout, key => {
+      assert(online, 'offline read: ' + key);
+      reads.push(key);
+      assert(available.includes(key), 'unavailable image: ' + key);
+      return key.toUpperCase();
+    });
+    online = false;
+    const output = [];
+    if (!cancelled) prepared(image => output.push(image));
+    return {reads, output};
+  }
+
+  const forecast = keys => (layout, read) => {
+    const images = new Map(keys.map(key => [key, read(key)]));
+    return emit => layout(key => {
+      assert(images.has(key), 'unprepared image: ' + key);
+      emit(images.get(key));
+    });
+  };
+  const record = (layout, read) => {
+    const images = [];
+    layout(key => images.push(read(key)));
+    return emit => images.forEach(emit);
+  };
+
+  const all = ['body', 'caption', 'border'];
+  const patched = forecast(['body', 'caption']);
+  assert.throws(() => print(captioned, forecast(['body']), all), /unprepared image: caption/);
+  assert.deepEqual(print(captioned, patched, all).output, ['BODY', 'CAPTION']);
+  assert.throws(() => print(framed, patched, all), /unprepared image: border/);
+  assert.throws(() => print(plain, forecast(all), ['body']), /unavailable image: caption/);
+  const late = (layout, read) => emit => layout(key => emit(read(key)));
+  assert.throws(() => print(plain, late, all), /offline read: body/);
+  assert.deepEqual(print(plain, record, ['body']), {reads: ['body'], output: ['BODY']});
+  assert.deepEqual(print(captioned, record, all).output, ['BODY', 'CAPTION']);
+  assert.deepEqual(print(framed, record, all).output, ['BORDER', 'BODY', 'CAPTION', 'BORDER']);
+  assert.deepEqual(print(framed, record, all, true).output, []);
+}
+
+checkOfflinePrinting();
 checkOverlappingClaims();
 const controls = checkSuccessPremiseControls(sources);
 console.log(`actuating: success-premise source contract and ${controls} mutation controls passed; model behavior not evaluated`);

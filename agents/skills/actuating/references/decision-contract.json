@@ -4,7 +4,7 @@
     "skill": {
       "name": "actuating",
       "kind": "mixed",
-      "source_fingerprint": "actuating-construction-core-v72"
+      "source_fingerprint": "actuating-construction-core-v73"
     },
     "triggers": [
       {
@@ -332,6 +332,7 @@
         "success_signals": [
           "the construction removes, derives or controls the enabling choice across the required domain. Different causes can share a solution when it discharges each obligation, and one witness can constrain multiple operations",
           "a local correction may restore an adequate family mechanism without forced redesign",
+          "the first counterexample exposing independent decisions that must agree prompts a permitted variation with local guarantees intact and reconsideration of who can establish the relationship across required uses",
           "a mechanism change may win without disproving every possible local repair",
           "plausible subtractive alternatives are tested when redundancy is evidenced",
           "admission, permitted-transition preservation, law implication, and escape closure are distinguished; required progress survives",
@@ -351,6 +352,7 @@
         ],
         "failure_signals": [
           "one special case per finding",
+          "a shared helper still has to predict a separately maintained decision and nothing ensures the two agree",
           "a shared solution erases a distinct obligation or authority, or a shared cause is required before considering a common operation",
           "a hypothetical variation outside the accepted contract drives a repair",
           "mandatory local-repair-first or refactor-everything default",

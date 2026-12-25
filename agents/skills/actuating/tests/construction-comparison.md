@@ -1142,3 +1142,25 @@ operations, twelve starting charges, every split and further use after
 repetition. The oracle preceded both proposals. This is one disclosed
 exercise with no comparison arm. It tests the artifacts and cannot establish
 an effect of the skill.
+
+## Can one supported change break a repaired operation?
+
+A printer must assemble a page while its image library is online and print
+it offline. A layout can compose other layouts and draw any available image
+in any order, including repeats. Unused images may be unavailable. A job
+cancelled after assembly must print nothing.
+
+Give both arms the same failure. The printer loads the body, then discovers
+at print time that a caption needs another image. Freeze the first repair
+before supplying a layout that draws a border around the captioned page.
+Check exact output and order, a plain page with only its body available,
+and cancellation after assembly. Inspect what makes these results follow
+when a layout changes without a corresponding printer edit.
+
+`node tests/test-success-premises.mjs` exercises the reported miss, a shared
+image list patched for the caption, loading every known image, reading after
+disconnect and recording the actual draws. A fixed list can suffice for a
+single fixed layout with all its images guaranteed available. Preserve that
+narrower control when judging whether a redesign was warranted. These
+disclosed examples calibrate the test and provide no evidence of an effect
+on agent behavior.
