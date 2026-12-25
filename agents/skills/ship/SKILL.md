@@ -102,7 +102,7 @@ ship_input:
     open:
   proof_summary:
   actuation:
-    goal_context_digest:
+    goal_binding:
     review_contract_digest:
     review_context_digest: null | sha256-digest
     publication_required: true | false
@@ -111,7 +111,7 @@ ship_input:
 ```
 
 Direct shipping omits `actuation`. For Actuating input, exact repository,
-base/head, validation, task state, and Goal context are mandatory. Ship copies
+base/head, validation, task state, and accepted Goal binding are mandatory. Ship copies
 the Actuating binding into its receipt but never interprets it as architecture,
 review, mutation, or closure authority.
 

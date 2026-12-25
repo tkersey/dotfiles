@@ -71,7 +71,7 @@ app-server operations in [app-server.md](app-server.md). There is no assumed
 
 `thread/goal/get` observes; `thread/goal/set` and `thread/goal/clear` mutate.
 `thread/resume` is a separate lifecycle effect and may resume work. Do not resume
-merely to inspect a goal. Native goal state is not semantic Goal Contract authority.
+merely to inspect a goal. Native goal state is not accepted Goal authority.
 
 ## Retired routes
 

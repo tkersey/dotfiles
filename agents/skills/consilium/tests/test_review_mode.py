@@ -1970,6 +1970,85 @@ class ConsiliumReviewModeTests(unittest.TestCase):
         self.assertNotIn("until every active seat approves", kickoff)
         self.assertNotIn("until there are no open findings", normalized_mode)
 
+    def test_actuating_panel_reviewer_binding_writer_assignments_and_decision_table(self) -> None:
+        skill = read(SKILL_MD)
+        kickoff = section(skill, "## Freeze kickoff parameters")
+        match = re.search(r"^reviewer = \(([^)]+)\)$", kickoff, flags=re.M)
+        self.assertIsNotNone(match, "verdict history needs a stable reviewer binding")
+        components = match.group(1).split(", ")
+        self.assertNotIn("session", components, "a fresh attempt must not change the reviewer key")
+        primary = {
+            "roster_slot": 1, "alternative": "primary", "transport": "/host/cli",
+            "family": "Astra", "model": "same-model", "effort": "high", "session": "initial",
+        }
+        key = lambda b: tuple(b[c] for c in components)
+        for field, other in (
+            ("roster_slot", 2), ("alternative", "fallback"), ("transport", "/other/cli"),
+            ("family", "other-family"), ("model", "other-model"), ("effort", "xhigh"),
+        ):
+            self.assertNotEqual(key(primary), key({**primary, field: other}), field)
+        self.assertEqual(key(primary), key({**primary, "session": "rejoined"}))
+
+        writer_sec = section(skill, "## Writer assignments")
+        writer_rows = [
+            [cell.strip() for cell in line.strip("|").split("|")]
+            for line in writer_sec.splitlines() if line.startswith("|")
+        ][2:]
+        for states, expected in (
+            (["declined", "held"], "edit access held"),
+            (["held", "ready"], "eligible writer"),
+            (["declined", "declined"], "writers exhausted"),
+            (["held", "held"], "edit access held"),
+            (["ready", "declined"], "eligible writer"),
+        ):
+            undeclined = "some" if any(s != "declined" for s in states) else "none"
+            verified = "some" if "ready" in states else "none"
+            self.assertEqual(
+                [row[2] for row in writer_rows if row[0] == undeclined and row[1] == verified],
+                [expected],
+                str(states),
+            )
+        self.assertIn(
+            "A decline belongs to the binding that actually received edit access for that finding.",
+            normalize(writer_sec),
+        )
+
+        panel_sec = section(skill, "## Actuating panel")
+        table_rows = [
+            [cell.strip() for cell in line.strip("|").split("|")]
+            for line in panel_sec.splitlines() if line.startswith("|")
+        ]
+        self.assertEqual(table_rows[0], ["Open liabilities", "Repair capacity", "Review status", "Action"])
+        decisions = table_rows[2:]
+        reached = set()
+        repairs = {
+            "eligible writer": "Assign repair",
+            "edit access held": "HALTED (blocked)",
+            "writers exhausted": "STOPPED (oscillation / policy-split)",
+        }
+        votes = {
+            "missing current-key review": "Collect missing reviews",
+            "all approved": "CONVERGED",
+            "objection awaiting rebuttal": "Rebut",
+            "unresolved after rebuttal": "STOPPED (oscillation / policy-split)",
+        }
+        for open_liab in ("yes", "no"):
+            for capacity, repair_action in repairs.items():
+                for verdict, vote_action in votes.items():
+                    facts = (open_liab, capacity, verdict)
+                    matches = [
+                        (idx, row[3]) for idx, row in enumerate(decisions)
+                        if all(row[i] in ("any", facts[i]) for i in range(3))
+                    ]
+                    for idx, _ in matches:
+                        reached.add(idx)
+                    self.assertEqual(
+                        [action for _, action in matches],
+                        [repair_action if open_liab == "yes" else vote_action],
+                        f"ambiguous, missing, or wrong panel action for {facts}",
+                    )
+        self.assertEqual(len(reached), len(decisions), "unreachable panel decision")
+
 
 if __name__ == "__main__":
     unittest.main()
