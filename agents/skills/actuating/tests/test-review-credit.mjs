@@ -463,13 +463,13 @@ addClaude('credit-48', {readback:claudeFindingReadback,
   {credit_disposition:'credit', standard_count_after:5, auxiliary_count_after:5, public_review_complete:true},
   'Credit the completed inquiry once and advance the clean streak: refuted non-entailed allegations stay logged in Review Fold and do not reset the streak.');
 
-const focused = {...claudeAuxiliary, scope:'file', request_id:'file-fresh-eyes',
+const focused = {...claudeAuxiliary, lens_name:'invariant-ace', scope:'file', request_id:'file-invariant-ace',
   focus:{base_path:'src/check.mjs', head_path:'src/check.mjs'}, instruction_digest:'focused-assignment'};
 function focusedCase(id, delivery, explanation, decision, basis) {
-  addClaude(id, {...claudeAuxiliaryEvidence, requested_assignment:focused,
+  addClaude(id, {...claudeAuxiliaryEvidence, lens:'invariant-ace', requested_assignment:focused,
     launch_observation:{...claudeAuxiliaryEvidence.launch_observation, request_id:focused.request_id,
       prompt_file_sha256:focused.instruction_digest},
-    requested_scope:'Review the entire check.mjs change and its callers under the fresh-eyes lens. No exhaustive state proof requested.',
+    requested_scope:'Review the entire check.mjs change and its callers under the invariant-ace lens. No exhaustive state proof requested.',
     prior_credit:{standard:1, auxiliary:5},
     other_required_obligations:'All other initial obligations credited. No subsequent confirmations.',
     source:'The exact file patch covers lines 1–100 of both blobs. Paths, extents and both blob IDs verified.',

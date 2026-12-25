@@ -118,7 +118,7 @@
         "required_artifacts": ["bound review_context, Stage 1 fast gate, Stage 2 wide wave, and Stage 3 confirmations"],
         "success_signals": [
           "Stage 1 runs one changeset standard first on every reviewable head, failing fast on entailed findings and crediting as Clean #1 on pass",
-          "Stage 2 runs 3 orthogonal changeset auxiliaries plus up to 3 eligible focused files (change-scoped on Epoch 2+ via stability filter)",
+          "Stage 2 runs all 5 orthogonal changeset auxiliaries plus up to 3 eligible focused files with 3 file-local lenses (change-scoped on Epoch 2+ via stability filter)",
           "Stage 3 converges after 3 consecutive credited changeset standard cleans where refuted/non-entailed findings do not reset the streak",
           "invalidated-batch supersession drains live attempts, preserves partial findings, and closes as superseded, not complete"
         ],

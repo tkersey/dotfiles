@@ -107,8 +107,9 @@ ignore tests, comments, formatting, and mechanical hunks. Rank eligible files
 by filtered additions-plus-deletions descending (tie-break by head path, or
 base path on deletion) and take up to three.
 
-- **Epoch 1:** Dispatch all 4 lenses (`standard`, `footgun-finder`,
-  `invariant-ace`, `fresh-eyes`) for each selected file.
+- **Epoch 1:** Dispatch the 3 file-local lenses (`standard`, `footgun-finder`,
+  `invariant-ace`) for each selected file (the 5 auxiliaries cover the full
+  changeset).
 - **Epoch 2+ (change-scoped stability filter):** Re-rank from the full bound
   base, then omit a ranked file **only** when pre-dispatch evidence establishes
   all four conditions since its last adequate review:
@@ -187,12 +188,14 @@ affected obligation, and continue independent authorized work.
 
 ## Lens ownership
 
-| Lens | Role | Starting point |
-|---|---|---|
-| `standard` | `standard` | General best judgment (native Codex, Claude `/review`, or pinned rubric + Actuating precedence) |
-| `footgun-finder` | `auxiliary` | Reasonable caller expectation vs actual behavior, defaults, partial failure, and bypasses |
-| `invariant-ace` | `auxiliary` | Valid admission -> permitted transitions, aliases/interleavings, preservation, and simulator/lifecycle fidelity |
-| `fresh-eyes` | `auxiliary` | Accepted outcome -> independent reconstruction, weakest-premise soundness, and independently maintained truths |
+| Lens | Role | Scope | Starting point |
+|---|---|---|---|
+| `standard` | `standard` | changeset + file | General best judgment (native Codex, Claude `/review`, or pinned rubric + Actuating precedence) |
+| `soundness-skeptic` | `auxiliary` | changeset | Positive judgment -> weakest necessary premise and supporting evidence |
+| `footgun-finder` | `auxiliary` | changeset + file | Reasonable caller expectation vs actual behavior, defaults, partial failure, and bypasses |
+| `invariant-ace` | `auxiliary` | changeset + file | Valid admission -> permitted transitions, aliases/interleavings, preservation, and simulator/lifecycle fidelity |
+| `complexity-mitigator` | `auxiliary` | changeset | Independently maintained truths -> distinct live obligations vs competing owners |
+| `fresh-eyes` | `auxiliary` | changeset | Accepted outcome -> independent end-to-end reconstruction and introduced obligations |
 
 These are search priorities, not exclusive defect categories or quotas.
 Convergence is adversarial falsification evidence, not universal soundness proof.

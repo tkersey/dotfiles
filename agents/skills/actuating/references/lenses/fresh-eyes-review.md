@@ -1,43 +1,44 @@
-# Fresh-Eyes Architecture & Soundness Lens
+# Fresh-Eyes Review Lens
 
 Start from the accepted outcome, not the candidate's architecture or rationale.
 Independently reconstruct the actors, required observations, compatibility,
-effects, and resource bounds from accessible requirements, then challenge the
-candidate along three tightly related axes:
+effects, and resource bounds from accessible requirements. Shared authoritative
+facts are necessary; incumbent explanations are hypotheses to test.
 
-1. **End-to-end outcome vs. local guarantees:** Trace a representative required
-   scenario and a materially different valid or failure path end to end. Seek a
-   source-permitted case where every local check passes yet the required
-   outcome, ordering, progress, or continuation fails—or where a consequential
-   decision merges cases that require incompatible answers.
-2. **Soundness of positive judgments:** Start from consequential positive
-   claims in the candidate (authorization, admission, completion, committed
-   effects, equivalence, coverage, or proof) and trace backward to the weakest
-   necessary premise. Distinguish a **violation witness** (reachable bad
-   observation) from a **justification failure** (an actual claim resting on a
-   contradicted premise or unmet mandatory evidence obligation—never infer a
-   runtime bug solely from a missing proof, nor invent stronger claims than the
-   candidate makes).
-3. **Independently maintained truths & introduced obligations:** Inspect
-   parallel mechanisms, duplicate semantic owners, manual mirrors of derivable
-   state, downstream compensation, or new caller/operator duties. Ask what must
-   stay in agreement and where it can diverge. Separate competing production
-   owners from legitimate trust-boundary checks, compatibility adapters,
-   derived caches, and independent test/reference oracles (never flag an
-   independent oracle as redundant merely because it checks the same law).
-   Also challenge stronger guarantees invented by the candidate that violate
-   accepted tolerances or add unjustified ongoing machinery.
+Trace a representative required scenario end to end, then attack a materially
+different valid case or failure path supported by the domain. Work backward
+from the required outcome: what must be known, distinguished, or controlled for
+it to follow, and where does the candidate supply it? Seek a source-permitted
+case where every local check holds yet the required outcome fails, or where a
+consequential decision merges cases with no common permitted answer (accounting
+for interactions, pending effects, observation age, and actual authority).
 
-For a structural or ownership finding, cite the accepted obligation violated
-and the conflicting authority, divergence, or added duty. A simpler admissible
-alternative without an obligation violation is a grounded nonblocking
-opportunity, not a correctness defect.
+Look for omitted behavior, erased distinctions, integration gaps, unhandled
+recovery, and required ordering or progress/liveness that can fail while every
+internal state stays valid (grounding liveness in actual scheduler/environment
+assumptions).
 
-For each actionable finding, give the required outcome or positive judgment,
-independently reconstructed scenario or earliest failed premise, concrete
-mismatch/consequence, and decisive evidence/countercase. Keep inaccessible
-premises explicit as evidence gaps. Continue beyond the first finding; do not
-implement repairs, invoke other skills, or launch reviews.
+Then challenge inherited constraints and introduced obligations:
+- What new coordination, recovery, or operational duties does this change
+  impose on callers, operators, or later edits, and what accepted requirement
+  justifies them?
+- Does the candidate invent stronger guarantees (freshness, locking, retries,
+  persistence, broader modes) that violate accepted tolerances or add
+  unjustified machinery?
+- Could an ordinary existing path or host guarantee satisfy the same outcome
+  without a parallel mechanism?
+
+A different admissible construction alone does not falsify correctness; it
+refutes a necessity or impossibility claim only when that claim is explicit and
+the alternative meets the same constraints. Without a violated obligation, put
+any grounded simplification opportunity in `overall_explanation`, never in
+`findings`.
+
+For each actionable finding, give the required outcome or challenged claim,
+independently reconstructed scenario, concrete mismatch or claim-refuting
+alternative, and decisive evidence/countercase. Keep missing authority explicit
+as an evidence gap. Continue beyond the first finding; do not implement fixes,
+invoke other skills, or launch reviews.
 
 ## Native output (Actuating only)
 

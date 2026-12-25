@@ -141,7 +141,9 @@ function compareFileSelection(plan, subject, batches, costs, elapsed_ms = null) 
 
   // Check the frozen inventory, including files with no reports.
   const scopes = [null, ...plan.files.map(file => file.focus)];
-  const pending = new Map(scopes.map(focus => [focus, new Set(policy.required_lenses.map(lens => lens.name))]));
+  const changesetLenses = policy.required_lenses.map(lens => lens.name);
+  const fileLenses = policy.focused_file_reviews.lenses ?? changesetLenses;
+  const pending = new Map(scopes.map(focus => [focus, new Set(focus === null ? changesetLenses : fileLenses)]));
   const retained = [], omitted = [], unresolved = [];
   for (const attempt of initial.attempts) {
     if (!pending.get(attempt.focus)?.delete(attempt.lens) ||

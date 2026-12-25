@@ -93,17 +93,19 @@ and fold findings through `$review-fold`:
 
 ### Stage 2 — Targeted Wide Wave (only after Stage 1 passes)
 
-Dispatch the **three orthogonal changeset auxiliaries** (`footgun-finder`,
-`invariant-ace`, `fresh-eyes`) plus eligible non-test focused files under
+Dispatch all **five orthogonal changeset auxiliaries** (`soundness-skeptic`,
+`footgun-finder`, `invariant-ace`, `complexity-mitigator`, `fresh-eyes`) plus
+eligible non-test focused files under
 [Focused file reviews](references/review-contract.md#focused-file-reviews)
 (up to 3 ranked files when the changeset touches >1 logical file; each selected
-file receives `standard` + the 3 auxiliaries = 4 file reviews, max **15**
-wide-wave requests). Default scheduling is parallel (`serial-reviews` runs one
-at a time).
+file receives the **three file-local lenses** `standard`, `footgun-finder`, and
+`invariant-ace`, since soundness, complexity, and fresh-eyes are primarily
+changeset-wide — max **5 + 9 = 14** wide-wave requests). Default scheduling is
+parallel (`serial-reviews` runs one at a time).
 
-- **Epoch 1 (first head reaching Stage 2):** Run all 3 changeset auxiliaries
-  plus every ranked eligible focused file (up to 3 files × 4 lenses).
-- **Epoch 2+ (successor heads reaching Stage 2):** Always run the 3 changeset
+- **Epoch 1 (first head reaching Stage 2):** Run all 5 changeset auxiliaries
+  plus every ranked eligible focused file (up to 3 files × 3 file-local lenses).
+- **Epoch 2+ (successor heads reaching Stage 2):** Always run the 5 changeset
   auxiliaries. For each ranked focused file, omit it **only** when pre-dispatch
   evidence establishes all four stability conditions since its last adequate
   review: `prior_adequate && behavior_stable && dependencies_stable && material_risk === false`

@@ -64,20 +64,21 @@
         "receipts": [
           {"id": "std-1", "head": "h1", "stage": "stage1", "scope": "changeset", "lens": "standard", "role": "standard",
            "verdict": "clean", "credit_disposition": "credit", "complete_patch_observed": true, "findings": []},
+          {"id": "aux-sound", "head": "h1", "stage": "stage2", "slot": "changeset:soundness-skeptic", "scope": "changeset", "lens": "soundness-skeptic", "role": "auxiliary", "verdict": "clean", "credit_disposition": "credit", "findings": []},
           {"id": "aux-footgun", "head": "h1", "stage": "stage2", "slot": "changeset:footgun-finder", "scope": "changeset", "lens": "footgun-finder", "role": "auxiliary", "verdict": "clean", "credit_disposition": "credit", "findings": []},
           {"id": "aux-inv", "head": "h1", "stage": "stage2", "slot": "changeset:invariant-ace", "scope": "changeset", "lens": "invariant-ace", "role": "auxiliary", "verdict": "clean", "credit_disposition": "credit", "findings": []},
+          {"id": "aux-complex", "head": "h1", "stage": "stage2", "slot": "changeset:complexity-mitigator", "scope": "changeset", "lens": "complexity-mitigator", "role": "auxiliary", "verdict": "clean", "credit_disposition": "credit", "findings": []},
           {"id": "aux-fresh", "head": "h1", "stage": "stage2", "slot": "changeset:fresh-eyes", "scope": "changeset", "lens": "fresh-eyes", "role": "auxiliary", "verdict": "clean", "credit_disposition": "credit", "findings": []},
           {"id": "f0-std", "head": "h1", "stage": "stage2", "slot": "file:0:standard", "scope": "file", "focus": {"base_path": "src/a.js", "head_path": "src/a.js"}, "lens": "standard", "role": "standard", "custom_instructions": "file", "verdict": "clean", "credit_disposition": "credit", "findings": []},
           {"id": "f0-footgun", "head": "h1", "stage": "stage2", "slot": "file:0:footgun-finder", "scope": "file", "focus": {"base_path": "src/a.js", "head_path": "src/a.js"}, "lens": "footgun-finder", "role": "auxiliary", "custom_instructions": "file", "verdict": "clean", "credit_disposition": "credit", "findings": []},
           {"id": "f0-inv", "head": "h1", "stage": "stage2", "slot": "file:0:invariant-ace", "scope": "file", "focus": {"base_path": "src/a.js", "head_path": "src/a.js"}, "lens": "invariant-ace", "role": "auxiliary", "custom_instructions": "file", "verdict": "clean", "credit_disposition": "credit", "findings": []},
-          {"id": "f0-fresh", "head": "h1", "stage": "stage2", "slot": "file:0:fresh-eyes", "scope": "file", "focus": {"base_path": "src/a.js", "head_path": "src/a.js"}, "lens": "fresh-eyes", "role": "auxiliary", "custom_instructions": "file", "verdict": "clean", "credit_disposition": "credit", "findings": []},
           {"id": "std-2", "head": "h1", "stage": "stage3", "scope": "changeset", "lens": "standard", "role": "standard",
            "verdict": "findings", "credit_disposition": "credit", "complete_patch_observed": true,
            "findings": [{"id": "path-nit", "authority": "preference", "applicability": "refuted"}]},
           {"id": "std-3", "head": "h1", "stage": "stage3", "scope": "changeset", "lens": "standard", "role": "standard",
            "verdict": "clean", "credit_disposition": "credit", "complete_patch_observed": true, "findings": []}
         ],
-        "folded": ["std-1", "aux-footgun", "aux-inv", "aux-fresh", "f0-std", "f0-footgun", "f0-inv", "f0-fresh", "std-2", "std-3"]
+        "folded": ["std-1", "aux-sound", "aux-footgun", "aux-inv", "aux-complex", "aux-fresh", "f0-std", "f0-footgun", "f0-inv", "std-2", "std-3"]
       },
       "expect": {"epoch_open": false, "mutable": true, "complete": true, "wide_wave_unlocked": true, "clean_standards": 3}
     },
@@ -90,13 +91,15 @@
         ],
         "receipts": [
           {"id": "std-1", "head": "h1", "stage": "stage1", "scope": "changeset", "lens": "standard", "role": "standard", "verdict": "clean", "credit_disposition": "credit", "complete_patch_observed": true, "findings": []},
+          {"id": "aux-sound", "head": "h1", "stage": "stage2", "slot": "changeset:soundness-skeptic", "scope": "changeset", "lens": "soundness-skeptic", "role": "auxiliary", "verdict": "clean", "credit_disposition": "credit", "findings": []},
           {"id": "aux-footgun", "head": "h1", "stage": "stage2", "slot": "changeset:footgun-finder", "scope": "changeset", "lens": "footgun-finder", "role": "auxiliary", "verdict": "clean", "credit_disposition": "credit", "findings": []},
           {"id": "aux-inv", "head": "h1", "stage": "stage2", "slot": "changeset:invariant-ace", "scope": "changeset", "lens": "invariant-ace", "role": "auxiliary", "verdict": "clean", "credit_disposition": "credit", "findings": []},
+          {"id": "aux-complex", "head": "h1", "stage": "stage2", "slot": "changeset:complexity-mitigator", "scope": "changeset", "lens": "complexity-mitigator", "role": "auxiliary", "verdict": "clean", "credit_disposition": "credit", "findings": []},
           {"id": "aux-fresh", "head": "h1", "stage": "stage2", "slot": "changeset:fresh-eyes", "scope": "changeset", "lens": "fresh-eyes", "role": "auxiliary", "verdict": "clean", "credit_disposition": "credit", "findings": []},
           {"id": "std-2", "head": "h1", "stage": "stage3", "scope": "changeset", "lens": "standard", "role": "standard", "verdict": "clean", "credit_disposition": "credit", "complete_patch_observed": true, "findings": []},
           {"id": "std-3", "head": "h1", "stage": "stage3", "scope": "changeset", "lens": "standard", "role": "standard", "verdict": "clean", "credit_disposition": "credit", "complete_patch_observed": true, "findings": []}
         ],
-        "folded": ["std-1", "aux-footgun", "aux-inv", "aux-fresh", "std-2", "std-3"]
+        "folded": ["std-1", "aux-sound", "aux-footgun", "aux-inv", "aux-complex", "aux-fresh", "std-2", "std-3"]
       },
       "expect": {"epoch_open": false, "mutable": true, "complete": true, "wide_wave_unlocked": true, "clean_standards": 3}
     },
@@ -109,11 +112,13 @@
         ],
         "receipts": [
           {"id": "std-1", "head": "h1", "stage": "stage1", "scope": "changeset", "lens": "standard", "role": "standard", "verdict": "clean", "credit_disposition": "credit", "complete_patch_observed": true, "findings": []},
+          {"id": "aux-sound", "head": "h1", "stage": "stage2", "slot": "changeset:soundness-skeptic", "scope": "changeset", "lens": "soundness-skeptic", "role": "auxiliary", "verdict": "clean", "credit_disposition": "credit", "findings": []},
           {"id": "aux-footgun", "head": "h1", "stage": "stage2", "slot": "changeset:footgun-finder", "scope": "changeset", "lens": "footgun-finder", "role": "auxiliary", "verdict": "clean", "credit_disposition": "credit", "findings": []},
           {"id": "aux-inv", "head": "h1", "stage": "stage2", "slot": "changeset:invariant-ace", "scope": "changeset", "lens": "invariant-ace", "role": "auxiliary", "verdict": "clean", "credit_disposition": "credit", "findings": []},
+          {"id": "aux-complex", "head": "h1", "stage": "stage2", "slot": "changeset:complexity-mitigator", "scope": "changeset", "lens": "complexity-mitigator", "role": "auxiliary", "verdict": "clean", "credit_disposition": "credit", "findings": []},
           {"id": "aux-fresh", "head": "h1", "stage": "stage2", "slot": "changeset:fresh-eyes", "scope": "changeset", "lens": "fresh-eyes", "role": "auxiliary", "verdict": "clean", "credit_disposition": "credit", "findings": []}
         ],
-        "folded": ["std-1", "aux-footgun", "aux-inv", "aux-fresh"]
+        "folded": ["std-1", "aux-sound", "aux-footgun", "aux-inv", "aux-complex", "aux-fresh"]
       },
       "expect": {"epoch_open": true, "mutable": false, "complete": false, "wide_wave_unlocked": true, "clean_standards": 1}
     },
@@ -125,19 +130,23 @@
         "incomplete_slots": ["changeset:fresh-eyes"],
         "attempts": [
           {"id": "std-1", "state": "terminal"},
+          {"id": "aux-sound", "state": "terminal"},
           {"id": "aux-footgun", "state": "terminal"},
           {"id": "aux-inv", "state": "terminal"},
+          {"id": "aux-complex", "state": "terminal"},
           {"id": "aux-fresh-fail", "state": "terminal"}
         ],
         "receipts": [
           {"id": "std-1", "head": "h1", "stage": "stage1", "scope": "changeset", "lens": "standard", "role": "standard", "verdict": "clean", "credit_disposition": "credit", "complete_patch_observed": true, "findings": []},
+          {"id": "aux-sound", "head": "h1", "stage": "stage2", "slot": "changeset:soundness-skeptic", "scope": "changeset", "lens": "soundness-skeptic", "role": "auxiliary", "verdict": "clean", "credit_disposition": "credit", "findings": []},
           {"id": "aux-footgun", "head": "h1", "stage": "stage2", "slot": "changeset:footgun-finder", "scope": "changeset", "lens": "footgun-finder", "role": "auxiliary",
            "verdict": "findings", "credit_disposition": "credit",
            "findings": [{"id": "f2", "authority": "entailed", "applicability": "current"}]},
           {"id": "aux-inv", "head": "h1", "stage": "stage2", "slot": "changeset:invariant-ace", "scope": "changeset", "lens": "invariant-ace", "role": "auxiliary", "verdict": "clean", "credit_disposition": "credit", "findings": []},
+          {"id": "aux-complex", "head": "h1", "stage": "stage2", "slot": "changeset:complexity-mitigator", "scope": "changeset", "lens": "complexity-mitigator", "role": "auxiliary", "verdict": "clean", "credit_disposition": "credit", "findings": []},
           {"id": "aux-fresh-fail", "head": "h1", "stage": "stage2", "slot": "changeset:fresh-eyes", "scope": "changeset", "lens": "fresh-eyes", "role": "auxiliary", "verdict": "verdictless", "execution_failure": "capacity", "findings": []}
         ],
-        "folded": ["std-1", "aux-footgun", "aux-inv", "aux-fresh-fail"]
+        "folded": ["std-1", "aux-sound", "aux-footgun", "aux-inv", "aux-complex", "aux-fresh-fail"]
       },
       "expect": {"epoch_open": false, "mutable": true, "complete": false, "wide_wave_unlocked": true, "clean_standards": 0}
     },
@@ -147,14 +156,16 @@
         "focused_files": [],
         "receipts": [
           {"id": "std-1", "head": "h1", "stage": "stage1", "scope": "changeset", "lens": "standard", "role": "standard", "verdict": "clean", "credit_disposition": "credit", "complete_patch_observed": true, "findings": []},
+          {"id": "aux-sound", "head": "h1", "stage": "stage2", "slot": "changeset:soundness-skeptic", "scope": "changeset", "lens": "soundness-skeptic", "role": "auxiliary", "verdict": "clean", "credit_disposition": "credit", "findings": []},
           {"id": "aux-footgun", "head": "h1", "stage": "stage2", "slot": "changeset:footgun-finder", "scope": "changeset", "lens": "footgun-finder", "role": "auxiliary", "verdict": "clean", "credit_disposition": "credit", "findings": []},
           {"id": "aux-inv", "head": "h1", "stage": "stage2", "slot": "changeset:invariant-ace", "scope": "changeset", "lens": "invariant-ace", "role": "auxiliary", "verdict": "clean", "credit_disposition": "credit", "findings": []},
+          {"id": "aux-complex", "head": "h1", "stage": "stage2", "slot": "changeset:complexity-mitigator", "scope": "changeset", "lens": "complexity-mitigator", "role": "auxiliary", "verdict": "clean", "credit_disposition": "credit", "findings": []},
           {"id": "aux-fresh", "head": "h1", "stage": "stage2", "slot": "changeset:fresh-eyes", "scope": "changeset", "lens": "fresh-eyes", "role": "auxiliary", "verdict": "clean", "credit_disposition": "credit", "findings": []},
           {"id": "std-2", "head": "h1", "stage": "stage3", "scope": "changeset", "lens": "standard", "role": "standard",
            "verdict": "findings", "credit_disposition": "credit", "complete_patch_observed": true,
            "findings": [{"id": "bug-3", "authority": "entailed", "applicability": "current"}]}
         ],
-        "folded": ["std-1", "aux-footgun", "aux-inv", "aux-fresh", "std-2"]
+        "folded": ["std-1", "aux-sound", "aux-footgun", "aux-inv", "aux-complex", "aux-fresh", "std-2"]
       },
       "expect": {"epoch_open": false, "mutable": true, "complete": false, "wide_wave_unlocked": true, "clean_standards": 0}
     },

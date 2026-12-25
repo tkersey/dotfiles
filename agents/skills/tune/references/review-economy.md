@@ -68,8 +68,8 @@ closeout falls outside this comparison.
 
 | Arm | Evaluation inventory on an unchanged candidate |
 |---|---|
-| Production baseline | Adaptive Funnel: Standard #1 fast gate, then three orthogonal changeset auxiliaries plus eligible focused files, then two subsequent standard confirmations (three credited clean standards total), with the existing ordering, adjudication, invalidation and recovery rules. |
-| Reduced evaluation | The same Standard #1 fast gate plus the three auxiliaries and eligible focused files; no subsequent standard confirmations. This is a single-standard evaluation, not production convergence. |
+| Production baseline | Adaptive Funnel: Standard #1 fast gate, then five orthogonal changeset auxiliaries plus eligible focused files (three file-local lenses each), then two subsequent standard confirmations (three credited clean standards total), with the existing ordering, adjudication, invalidation and recovery rules. |
+| Reduced evaluation | The same Standard #1 fast gate plus the five changeset auxiliaries and eligible focused files; no subsequent standard confirmations. This is a single-standard evaluation, not production convergence. |
 
 Standard #1 opens every epoch as the fast gate (`review-closeout.md`,
 "Standard review: Adaptive Funnel") and counts as confirmation #1 when credited
@@ -79,7 +79,7 @@ Start with retrospective analysis when complete exact-head owner evidence exists
 Bind each receipt to the actual candidate, model, instructions and review scope.
 Adjudicate supported material defects and duplicates under the same accepted
 requirements, preferably without exposing the discovering arm to the adjudicator.
-Compare the union from Standard #1 and the three auxiliaries with the additional
+Compare the union from Standard #1 and the five auxiliaries with the additional
 material defects uniquely contributed by confirmations two and three. Report
 which rounds were actually reached: production invalidation may stop confirmations,
 and a missing/held result is not a clean review. Do not pool receipts across heads.

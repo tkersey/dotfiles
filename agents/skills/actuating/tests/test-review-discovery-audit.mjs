@@ -183,7 +183,9 @@ const plan = (files, epoch = 2) => ({
   epoch, batch_id: 'batch-1', evidence_ref: 'synthetic:before-dispatch', files
 });
 const inventory = (focus = null) =>
-  ['standard', 'footgun-finder', 'invariant-ace', 'fresh-eyes']
+  (focus === null
+    ? ['standard', 'soundness-skeptic', 'footgun-finder', 'invariant-ace', 'complexity-mitigator', 'fresh-eyes']
+    : ['standard', 'footgun-finder', 'invariant-ace'])
     .map(lens => review(`${focus ?? 'whole'}-${lens}`, [], {focus, scope: focus === null ? 'changeset' : 'file',
       lens, standard_ordinal: focus === null && lens === 'standard' ? 1 : null}));
 
@@ -206,7 +208,7 @@ test('selection compares initial unions, preserving shared, partial and later di
   const report = (id, ids, changes) => Object.assign(initial.find(item => item.id === id),
     {findings: ids.map(witness), verdict: 'findings', credit: 'hold'}, changes);
   report('a-standard', ['shared', 'lost', 'also-on-c'], {cost: null});
-  report('b-fresh-eyes', ['lost', 'partial'], {execution: 'incomplete', inquiry: 'incomplete'});
+  report('b-footgun-finder', ['lost', 'partial'], {execution: 'incomplete', inquiry: 'incomplete'});
   report('whole-standard', ['shared']);
   report('c-invariant-ace', ['also-on-c']);
   const input = sample([initial, [review('later', ['lost'], {lens: 'standard', standard_ordinal: 2})]]);
@@ -218,9 +220,9 @@ test('selection compares initial unions, preserving shared, partial and later di
   assert.deepEqual(input, before);
   assert.deepEqual(actual, baseline);
   assert.deepEqual(file_selection.lost_witnesses, ['lost', 'partial']);
-  assert.deepEqual(file_selection.unresolved_attempts, ['b-fresh-eyes']);
-  assert.deepEqual(file_selection.omitted_cost.tokens, {measured_subtotal: 70, unknown_count: 1});
-  assert.deepEqual(file_selection.retained_cost.execution_ms, {measured_subtotal: 160, unknown_count: 0});
+  assert.deepEqual(file_selection.unresolved_attempts, ['b-footgun-finder']);
+  assert.deepEqual(file_selection.omitted_cost.tokens, {measured_subtotal: 50, unknown_count: 1});
+  assert.deepEqual(file_selection.retained_cost.execution_ms, {measured_subtotal: 180, unknown_count: 0});
   assert.equal(file_selection.initial_elapsed_ms, 35);
   initial.reverse();
   assert.deepEqual(auditReviewDiscovery(input).file_selection, file_selection);

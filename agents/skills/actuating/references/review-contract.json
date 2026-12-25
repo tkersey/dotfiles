@@ -73,6 +73,11 @@
       "instructions_ref": null
     },
     {
+      "name": "soundness-skeptic",
+      "role": "auxiliary",
+      "instructions_ref": "agents/skills/actuating/references/lenses/soundness-review.md"
+    },
+    {
       "name": "footgun-finder",
       "role": "auxiliary",
       "instructions_ref": "agents/skills/actuating/references/lenses/footgun-review.md"
@@ -81,6 +86,11 @@
       "name": "invariant-ace",
       "role": "auxiliary",
       "instructions_ref": "agents/skills/actuating/references/lenses/invariant-review.md"
+    },
+    {
+      "name": "complexity-mitigator",
+      "role": "auxiliary",
+      "instructions_ref": "agents/skills/actuating/references/lenses/complexity-review.md"
     },
     {
       "name": "fresh-eyes",
@@ -109,6 +119,7 @@
   "focused_file_reviews": {
     "maximum_files": 3,
     "single_logical_file_changeset_exempt": true,
+    "lenses": ["standard", "footgun-finder", "invariant-ace"],
     "instructions_ref": "agents/skills/actuating/references/focused-file-review.md",
     "epoch_1_reviews_all_selected_files": true,
     "epoch_2_plus_stability_filter": {

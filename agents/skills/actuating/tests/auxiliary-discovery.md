@@ -189,8 +189,8 @@ Use this optional comparison with a standard review. Before dispatch, rank and
 freeze the full selection as usual. In the existing evaluation context, bind
 the proposal to that initial batch, subject and Goal. Keep its evidence out of
 reviewer inputs. When auditing Epoch 2+ stability filtering offline, compare
-the full four-lens file inventory against the retained subset without altering
-credit or convergence rules.
+the full six-lens changeset plus three-lens file inventory against the retained
+subset without altering credit or convergence rules.
 
 Use `proposeFileSelection(plan)` from `review-discovery-audit.mjs` before
 seeing results. Epoch 1 keeps every file. On a successor reassess every

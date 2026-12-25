@@ -42,6 +42,7 @@ assert.equal(policy.standard_convergence.refuted_findings_reset_streak, false);
 assert.equal(policy.standard_convergence.file_standard_counts_toward_streak, false);
 assert.equal(policy.standard_convergence.self_review_counts_toward_streak, false);
 assert.equal(policy.focused_file_reviews.maximum_files, 3);
+assert.deepEqual(policy.focused_file_reviews.lenses, ['standard', 'footgun-finder', 'invariant-ace']);
 assert.equal(policy.focused_file_reviews.epoch_2_plus_stability_filter.unknown_keeps_file, true);
 assert.equal(policy.review_entry.simulation_and_reinjection_required_when_applicable, true);
 assert.equal(policy.review_entry.anti_weakening_diff_audit_required, true);
@@ -62,8 +63,8 @@ const OUTPUT_BOUNDARY = '\n## Native output (Actuating only)\n';
 const auxLenses = policy.required_lenses.filter(l => l.role === 'auxiliary');
 assert.deepEqual(
   auxLenses.map(l => l.name),
-  ['footgun-finder', 'invariant-ace', 'fresh-eyes'],
-  'expected 3 orthogonal auxiliary lenses',
+  ['soundness-skeptic', 'footgun-finder', 'invariant-ace', 'complexity-mitigator', 'fresh-eyes'],
+  'expected 5 orthogonal auxiliary lenses',
 );
 for (const lens of auxLenses) {
   const fullPath = resolve(repoRoot, lens.instructions_ref);
@@ -122,8 +123,6 @@ for (const retired of [
   'references/counterexample-guided-normalization.md',
   'references/feedback-failures.md',
   'references/post-elimination-falsification.md',
-  'references/lenses/soundness-review.md',
-  'references/lenses/complexity-review.md',
   'tests/test-semantic-hotspot-scenarios.sh',
   'tests/test-success-premises.mjs',
   'tests/test-post-elimination-scenarios.sh',
@@ -139,4 +138,4 @@ assert(read('counterexamples.md').includes('../review-fold/SKILL.md#counterexamp
 assert(read('architecture.md').includes('$negative-ledger'));
 assert(readBytes('SKILL.md').length < 6000, 'SKILL.md should stay concise');
 
-console.log('actuating: machine contract, upstream rubric hash, 3 orthogonal lenses, SKDC-v1 integrity, and retired-surface checks passed');
+console.log('actuating: machine contract, upstream rubric hash, 5 orthogonal lenses + 3 file-local lenses, SKDC-v1 integrity, and retired-surface checks passed');

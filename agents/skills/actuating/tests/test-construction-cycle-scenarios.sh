@@ -14,7 +14,12 @@ assert.equal(fixture.schema, 'actuating-adaptive-funnel-scenarios/v1');
 assert.equal(new Set(fixture.scenarios.map(s => s.id)).size, fixture.scenarios.length);
 
 const auxLenses = policy.required_lenses.filter(l => l.role === 'auxiliary');
-const allLenses = policy.required_lenses;
+const lensByName = new Map(policy.required_lenses.map(l => [l.name, l]));
+const fileLenses = policy.focused_file_reviews.lenses.map(name => {
+  const lens = lensByName.get(name);
+  assert(lens, `unknown focused file lens: ${name}`);
+  return lens;
+});
 const requiredCleans = policy.standard_convergence.required_consecutive_clean_attempts;
 const semantic = r => ['clean', 'findings'].includes(r.verdict);
 const credited = r => semantic(r) && r.credit_disposition === 'credit';
@@ -39,7 +44,7 @@ function observe(input) {
   }
   input.focused_files.forEach((focus, idx) => {
     if (canOmitFile(input.epoch, focus, input.stability_filter ?? [])) return;
-    for (const lens of allLenses) {
+    for (const lens of fileLenses) {
       stage2Slots.set(`file:${idx}:${lens.name}`, {scope: 'file', lens: lens.name, role: lens.role, focus});
     }
   });
