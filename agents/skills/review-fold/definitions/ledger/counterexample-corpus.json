@@ -20,9 +20,12 @@
       "filter",
       "id-lookup",
       "idempotency-key",
+      "limit",
       "rebind-existing",
       "regex",
+      "relevance",
       "sha256",
+      "sort",
       "timestamp",
       "unique"
     ]
@@ -41,6 +44,39 @@
       "required": false
     },
     "expected_revision": {
+      "type": "string",
+      "required": false
+    },
+    "query": {
+      "type": "string",
+      "required": false
+    },
+    "limit": {
+      "type": "integer",
+      "required": false,
+      "default": 20
+    },
+    "goal_digest": {
+      "type": "string",
+      "required": false
+    },
+    "subject_repository": {
+      "type": "string",
+      "required": false
+    },
+    "artifact_state_id": {
+      "type": "string",
+      "required": false
+    },
+    "schema_or_environment": {
+      "type": "string",
+      "required": false
+    },
+    "input_state_or_trace": {
+      "type": "string",
+      "required": false
+    },
+    "observed_fact": {
       "type": "string",
       "required": false
     }
@@ -114,6 +150,10 @@
                   "fields": {
                     "kind": {
                       "enum": [
+                        "codex",
+                        "claude",
+                        "subagent",
+                        "review",
                         "cas",
                         "test",
                         "verifier",
@@ -317,6 +357,10 @@
                   "fields": {
                     "kind": {
                       "enum": [
+                        "codex",
+                        "claude",
+                        "subagent",
+                        "review",
                         "cas",
                         "test",
                         "verifier",
@@ -634,6 +678,309 @@
     }
   },
   "projections": {
+    "recall": {
+      "slot": "events",
+      "required_parameters": [
+        "query"
+      ],
+      "pipeline": [
+        {
+          "op": "relevance",
+          "paths": [
+            "/record/law_ref",
+            "/record/observed_fact",
+            "/record/detection_boundary",
+            "/record/witness_subject/input_state_or_trace",
+            "/record/evidence_refs",
+            "/record/authority_basis_refs",
+            "/record/independence_basis"
+          ],
+          "param": "query",
+          "mode": "tokens",
+          "score_field": "score"
+        },
+        {
+          "op": "sort",
+          "keys": [
+            {
+              "meta": "relevance-score",
+              "order": "descending"
+            },
+            {
+              "path": "/record/captured_at",
+              "order": "descending"
+            },
+            {
+              "meta": "record-order",
+              "order": "descending"
+            }
+          ]
+        },
+        {
+          "op": "export",
+          "fields": [
+            {
+              "name": "id",
+              "path": "/record/id"
+            },
+            {
+              "name": "captured_at",
+              "path": "/record/captured_at"
+            },
+            {
+              "name": "repository_id",
+              "path": "/record/repository_id"
+            },
+            {
+              "name": "goal_digest",
+              "path": "/record/goal_digest"
+            },
+            {
+              "name": "law_ref",
+              "path": "/record/law_ref"
+            },
+            {
+              "name": "law_provenance",
+              "path": "/record/law_provenance"
+            },
+            {
+              "name": "artifact_state_id",
+              "path": "/record/witness_subject/artifact_state_id"
+            },
+            {
+              "name": "detection_boundary",
+              "path": "/record/detection_boundary"
+            },
+            {
+              "name": "observed_fact",
+              "path": "/record/observed_fact"
+            },
+            {
+              "name": "independence_basis",
+              "path": "/record/independence_basis"
+            }
+          ]
+        },
+        {
+          "op": "limit",
+          "param": "limit"
+        }
+      ]
+    },
+    "goal-history": {
+      "slot": "events",
+      "required_parameters": [
+        "goal_digest"
+      ],
+      "pipeline": [
+        {
+          "op": "filter",
+          "path": "/record/goal_digest",
+          "param": "goal_digest"
+        },
+        {
+          "op": "sort",
+          "keys": [
+            {
+              "path": "/record/captured_at",
+              "order": "descending"
+            },
+            {
+              "meta": "record-order",
+              "order": "descending"
+            }
+          ]
+        },
+        {
+          "op": "export",
+          "fields": [
+            {
+              "name": "id",
+              "path": "/record/id"
+            },
+            {
+              "name": "captured_at",
+              "path": "/record/captured_at"
+            },
+            {
+              "name": "repository_id",
+              "path": "/record/repository_id"
+            },
+            {
+              "name": "goal_digest",
+              "path": "/record/goal_digest"
+            },
+            {
+              "name": "law_ref",
+              "path": "/record/law_ref"
+            },
+            {
+              "name": "law_provenance",
+              "path": "/record/law_provenance"
+            },
+            {
+              "name": "artifact_state_id",
+              "path": "/record/witness_subject/artifact_state_id"
+            },
+            {
+              "name": "detection_boundary",
+              "path": "/record/detection_boundary"
+            },
+            {
+              "name": "observed_fact",
+              "path": "/record/observed_fact"
+            },
+            {
+              "name": "independence_basis",
+              "path": "/record/independence_basis"
+            }
+          ]
+        },
+        {
+          "op": "limit",
+          "param": "limit"
+        }
+      ]
+    },
+    "recent": {
+      "slot": "events",
+      "pipeline": [
+        {
+          "op": "sort",
+          "keys": [
+            {
+              "path": "/record/captured_at",
+              "order": "descending"
+            },
+            {
+              "meta": "record-order",
+              "order": "descending"
+            }
+          ]
+        },
+        {
+          "op": "export",
+          "fields": [
+            {
+              "name": "id",
+              "path": "/record/id"
+            },
+            {
+              "name": "captured_at",
+              "path": "/record/captured_at"
+            },
+            {
+              "name": "repository_id",
+              "path": "/record/repository_id"
+            },
+            {
+              "name": "goal_digest",
+              "path": "/record/goal_digest"
+            },
+            {
+              "name": "law_ref",
+              "path": "/record/law_ref"
+            },
+            {
+              "name": "law_provenance",
+              "path": "/record/law_provenance"
+            },
+            {
+              "name": "artifact_state_id",
+              "path": "/record/witness_subject/artifact_state_id"
+            },
+            {
+              "name": "detection_boundary",
+              "path": "/record/detection_boundary"
+            },
+            {
+              "name": "observed_fact",
+              "path": "/record/observed_fact"
+            },
+            {
+              "name": "independence_basis",
+              "path": "/record/independence_basis"
+            }
+          ]
+        },
+        {
+          "op": "limit",
+          "param": "limit"
+        }
+      ]
+    },
+    "exact-witness-match": {
+      "slot": "events",
+      "required_parameters": [
+        "repository",
+        "goal_digest",
+        "law",
+        "subject_repository",
+        "artifact_state_id",
+        "schema_or_environment",
+        "input_state_or_trace",
+        "observed_fact"
+      ],
+      "pipeline": [
+        {
+          "op": "filter",
+          "path": "/record/repository_id",
+          "param": "repository"
+        },
+        {
+          "op": "filter",
+          "path": "/record/goal_digest",
+          "param": "goal_digest"
+        },
+        {
+          "op": "filter",
+          "path": "/record/law_ref",
+          "param": "law"
+        },
+        {
+          "op": "filter",
+          "path": "/record/witness_subject/repository",
+          "param": "subject_repository"
+        },
+        {
+          "op": "filter",
+          "path": "/record/witness_subject/artifact_state_id",
+          "param": "artifact_state_id"
+        },
+        {
+          "op": "filter",
+          "path": "/record/witness_subject/schema_or_environment",
+          "param": "schema_or_environment"
+        },
+        {
+          "op": "filter",
+          "path": "/record/witness_subject/input_state_or_trace",
+          "param": "input_state_or_trace"
+        },
+        {
+          "op": "filter",
+          "path": "/record/observed_fact",
+          "param": "observed_fact"
+        },
+        {
+          "op": "export",
+          "fields": [
+            {
+              "name": "id",
+              "path": "/record/id"
+            },
+            {
+              "name": "captured_at",
+              "path": "/record/captured_at"
+            },
+            {
+              "name": "fingerprint",
+              "path": "/record/fingerprint"
+            }
+          ]
+        }
+      ]
+    },
     "basis": {
       "slot": "events",
       "required_parameters": [
