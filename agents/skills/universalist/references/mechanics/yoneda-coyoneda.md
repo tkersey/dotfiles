@@ -1,91 +1,78 @@
-# Yoneda and Coyoneda
+# Yoneda, Coyoneda, and Defunctionalization
 
-Ordinary observation and deferred-map APIs are useful without these theorems.
-Use a structure proof unless the stronger categorical representation is needed.
+Ordinary observation and deferred-map APIs are useful without universal claims.
+Use a `structure` proof unless the stronger categorical correspondence is needed.
 
 ## Observation preservation versus Yoneda
 
 ```text
-data Observation = ...
 runObservation : Observation -> Subject -> Result
 runNew(obs, repack(subject)) == runOld(obs, subject)
 ```
 
-This law preserves chosen observations. It does not show that those observations
-characterize every required distinction. Before quotienting, test stability under
-permitted operations and future observations; equal current status can conceal
-different legal retries. State any bounded observation domain explicitly.
+This law preserves chosen observations; it does not prove those observations
+characterize every required distinction. Test stability under permitted
+operations and future continuations before quotienting.
 
-For the actual Yoneda claim, specify a locally small category `C`, an object `c`,
-a functor `F : C -> Set`, and the natural correspondence:
+For an actual **Yoneda** claim, specify a locally small category `C`, an object
+`c`, a functor `F : C → Set`, and the natural bijection:
 
 ```text
-Nat(C(c,-), F) ~= F(c)
-eta -> eta_c(id_c)
-x   -> (f : c -> d |-> F(f)(x))
+Nat(C(c, -), F) ≅ F(c)
+η ↦ η_c(id_c)
+x ↦ (f : c → d ↦ F(f)(x))
 ```
 
-Establish naturality and that these maps are inverse in the declared setting.
-A finite probe list, one runner, or a private constructor does not supply this
-argument. See Riehl, [Category Theory in Context, chapter 2](https://emilyriehl.github.io/files/context.pdf).
-Full faithfulness or representation-independence claims need their corresponding
-hypotheses; do not inherit them from a category-shaped API name.
+Establish naturality and inverse maps in the declared setting—a finite probe
+list, single runner, or private constructor never supplies this proof.
 
 ## When can a layout be data?
 
-Two services disagree about where to convert a row's values. One converts
-at the source, the other after choosing output columns. Can the layout
-library support both without depending on a particular converter?
-
-Fix finite input positions `P` and output positions `Q`. Use sets and total
-functions. A row over `X` is `x : P -> X`. A layout supplies `L_X(x) : Q -> X`.
-Agreement for every pointwise conversion `f : X -> Y` means
+Two services disagree about where to convert a row's values: one converts at
+the source, the other after choosing output columns. Fix finite input positions
+`P` and output positions `Q`, over sets and total functions. A row over `X` is
+`x : P → X`; a layout supplies `L_X(x) : Q → X`. Agreement for **every**
+pointwise conversion `f : X → Y` means:
 
 ```text
 L_Y(f ∘ x) = f ∘ L_X(x)
 ```
 
-Both row functors act by postcomposition. Give the layout an unusual
-payload. Put each input's own index in that column. The output
-`r = L_P(id_P)` has type `Q -> P`. Taking the conversion to be the row
-`x` itself forces `L_X(x) = x ∘ r`. Conversely any such `r` works by
-associativity, and applying its layout to `id_P` recovers `r`. These are
-the inverse maps in the Yoneda correspondence above.
+Feed the layout the index row `id_P : P → P`, obtaining `r = L_P(id_P) : Q → P`.
+Taking the conversion to be the row `x` itself forces `L_X(x) = x ∘ r`.
+Conversely, any `r : Q → P` satisfies naturality by associativity, and applying
+it to `id_P` recovers `r`—precisely the Yoneda bijection above.
 
-Store one checked input index per output. Given a second layout `s : R -> Q`,
-the combined index at `k` is `r[s[k]]`. Repetitions and omissions are legal
-under this law. [Conservation](../domain-algebra/algebra-driven-design.md#derive-the-operation-carrier-from-a-required-law)
-can narrow the choices. Which columns a customer ordered still comes from
-the customer. A required audit of each read can rule out skipping the
-intermediate work even when values agree.
+Store one checked input index per output. Given a second layout `s : R → Q`,
+compose layouts by indexing (`r[s[k]]`) with no intermediate row or callback.
+Repetitions and omissions are permitted unless narrowed by a further law (such
+as [conservation](../domain-algebra/algebra-driven-design.md#derive-the-operation-carrier-from-a-required-law)),
+and an audit requirement on each read can still forbid skipping intermediate
+work.
 
-Now allow only bijections between payload types. On three inputs take the
-first value if the first two agree and the third otherwise. This commutes
-with every bijective renaming and selects the third on the index row. But
-merge `a` and `b` while keeping `c` distinct. Layout on `(a,b,c)` then
-conversion returns the image of `c`. Conversion first returns the image
-of `a`. A single fixed routing index cannot implement that policy.
+**Sharpness counterexample (bijections only):** Allow only bijective renamings
+between payload types. On three inputs, return the first value if the first two
+are equal and the third otherwise. This commutes with every bijection and
+returns the third position on `id_P`. Yet merging `a` and `b` while keeping `c`
+distinct gives `f(c)` for convert-after-layout vs. `f(a)` for convert-first.
+Without value-merging conversions, a single routing index is not forced.
 
 ## Deferred maps versus Coyoneda
 
 ```text
 data Generated = { payload, path }
-lowerGenerated(payload,path) == directInterpret(path,payload)
+lowerGenerated(payload, path) == directInterpret(path, payload)
 ```
 
-This is an interpretation law. A Coyoneda claim additionally specifies the
-index category, variance, functor, and reindexing/coend equivalence. In the
-covariant set-valued case, pairs `(x in F(b), f : b -> a)` lower by `F(f)(x)`;
-the reindexing relation identifies `(F(h)(x), f)` with `(x, f composed with h)`.
-The implementation must realize the required representation and equations,
-not merely carry arbitrary provenance metadata. A bounded path vocabulary may
-remain an adequate ordinary artifact without claiming the full correspondence.
+That is an interpretation law. A **Coyoneda** claim additionally specifies the
+index category, variance, functor, and coend reindexing quotient: in the
+covariant `Set`-valued case, pairs `(x ∈ F(b), f : b → a)` lower via `F(f)(x)`
+and identify `(F(h)(x), f) ~ (x, f ∘ h)`.
 
-### Intensional provenance does not generally descend to the quotient
+### Intensional provenance does not descend to the quotient
 
-Consider the small category with one object `B = {0,1}` and all four functions
-`B -> B`, with its inclusion functor into `Set`. Let `id` be identity and `flip`
-exchange 0 and 1. The reindexing equation with `x = 0`, `h = flip`, and `f = id`
+Take the one-object category `B = {0, 1}` with all four functions `B → B` and
+inclusion into `Set`. With `x = 0`, `h = flip`, and `f = id`, reindexing
 identifies:
 
 ```text
@@ -93,19 +80,16 @@ identifies:
 lower(1, id) = 1 = lower(0, flip)
 ```
 
-An observer returning the deferred function distinguishes these representatives,
-so it is not well-defined on this Coyoneda quotient. The correspondence preserves
-the functor's extensional meaning, not arbitrary representative/path history.
+An observer returning the deferred function distinguishes these representatives
+and is not well-defined on the Coyoneda quotient. Coyoneda preserves extensional
+meaning, not representative history. When audit or replay requires path history,
+keep intensional provenance separately and relate its lowering to the
+extensional result.
 
-When audit or replay requires that history, retain intensional path syntax or
-provenance separately and relate its interpretation to the extensional result.
-Alternatively, justify a richer model with its own actions and observations.
-Do not silently alter the reindexing relation and claim the original theorem.
-A plain deferred-map structure with explicitly retained history remains useful;
-neither raw provenance metadata nor finite sample agreement proves Coyoneda.
+## Defunctionalization
 
-## With Kan lifts
-
-Use public observations in `C0` and deferred realization paths in `B` when those
-are the actual boundaries; defunctionalize an evidenced family when it must be
-first-order. Establish any claimed Yoneda, Coyoneda, or Kan property separately.
+When callbacks, closures, handlers, or predicates must cross a serialization,
+inspection, authorization, or ownership boundary, replace them with a
+first-order tagged representation of the evidenced cases plus an `apply`
+interpreter satisfying `apply(encode(cb), x) == cb(x)`. Account for captured
+mutable state, effect order, and resource lifetimes explicitly.

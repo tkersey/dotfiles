@@ -2,7 +2,7 @@
 
 This is a small authoring evaluation using the existing
 [workflow probes](../references/workflow-probes.md), [review economy](../references/review-economy.md), and
-[Universalist contribution comparison](../../universalist/references/efficacy-evaluation.md).
+[Universalist discovery probes](../../universalist/evals/discovery-probes.md).
 It adds no production gate or review credit.
 
 ## Scope and controls

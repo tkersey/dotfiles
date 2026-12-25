@@ -19,6 +19,7 @@ FAST_SUITES=(
   ledger
   review-fold
   seq
+  universalist
   zig
   actuating-fast
 )
@@ -664,6 +665,9 @@ dispatch_suite() {
       node "$SKILLS/seq/tests/test-search.mjs" "$SEQ_BIN" &&
         node "$SKILLS/seq/tests/test-token-usage.mjs" "$SEQ_BIN" &&
         JAQ_BIN="$JAQ_BIN" bash "$SKILLS/seq/tests/test-tool-evidence.sh" "$SEQ_BIN"
+      ;;
+    universalist)
+      node "$SKILLS/universalist/tests/test-contract-integrity.mjs"
       ;;
     zig) run_pytest zig "$SKILLS/zig/tests" ;;
     actuating-fast)

@@ -1,315 +1,205 @@
-# Residuated Composition
+# Residuated Composition and Kan Lifts
 
-Consult when the task fixes a desired composite, known surrounding
-behavior, or a family of mutually constraining components. The unknown
-may be discovered during inquiry. Derive what is admissible before
-searching for a realization, where the actual composition supports
-such a derivation. This is an available constructive move, not a
-mandatory pass, new route, card, or implementation substrate.
+Use when a required composite, surrounding context, or fixed projection leaves
+an unknown component, contract, or minimal key to solve for. Derive what is
+admissible before searching for a realization.
 
 ## What operation would let the caller stop coordinating?
 
-A client checks whether a new record belongs in a log. Other clients can
-append or import while it decides. Holding a client lock across the check
-and the append works only if every writer participates. What would have
-to be true of a single operation at the store?
+A client checks whether a new record belongs in a log while other clients may
+append or import concurrently. Holding a client lock works only if every writer
+participates. What single store operation removes client coordination?
 
-For the same bound slot, let `s` be the revision the client judged and `t`
-the revision the store protects at publication. Include a missing slot as
-an observable state. Suppose the following rule must hold for all pairs
-of observations. Leave the request type open.
+For the same bound slot, let `s` be the revision the client judged and `t` the
+revision protected at publication (including absence as an observable state).
+Leaving the request type open, require for all pairs `(s, t)`:
 
 ```text
 passes(expect(s), t) = (s == t)
 ```
 
-If two distinct observations yield the same request, use the first as
-`t`. One check must pass and the other fail. The store cannot do both.
-The client must therefore convey every revision distinction, including
-absence. Conversely the observation itself suffices for this check.
+Exact factorization of equality forces `expect` to be injective: if two distinct
+observations yielded the same request, taking the first as `t` would require
+the store to both pass and fail. Conversely, the observation itself suffices:
 
 ```text
 appendIf(slot, Absent | Revision(token), record)
 ```
 
-Token equality must match the required revision equality. If any intervening
-publication invalidates a decision, restoring the original bytes must still
-change the token. Even a return to absence then needs `Absent(generation)`.
+Token equality must match revision equality—if any intervening write
+invalidates a decision, restoring prior bytes must still change the token, and
+returning to absence needs `Absent(generation)`. An unconditional append cannot
+express expected absence (two clients seeing absence race). The store must
+compare after recovery and protect the binding through publication against
+**every** competing writer; on conflict, reconsider against fresh evidence, and
+resolve uncertain outcomes before retrying.
 
-An unconditional append cannot express expected absence. Two clients can
-both see absence, then one can publish before the other. Require the
-store to compare after recovery and protect the binding and checked state
-through publication against **every** competing writer. On conflict,
-reconsider the record against fresh evidence. Resolve an uncertain outcome
-before retrying. Admission and authorization remain separate.
-
-Change the promise. If only the chosen record's key must still be free,
-unrelated appends needn't invalidate a decision. An atomic insert by key
-can suffice when the key captures the actual identity rule and no other
-fact can change admission. The stronger revision guard could reject
-required concurrent writes. Derive the check from what the decision uses.
+**Vary the promise:** If only the chosen record's key must remain free, an
+atomic insert-by-key suffices and avoids rejecting lawful concurrent writes on
+unrelated keys. Derive the guard strictly from what the decision actually uses.
 
 ## Composition in both directions
 
-Name the typed composition, comparison, admitted competitors, and
-required observations. For `f:A->B`, `g:B->C`, `h:A->C`, in an
-ordered category with monotone composition, right residuals satisfy:
+In an ordered category with monotone composition, for `f : A → B`, `g : B → C`,
+`h : A → C`, right residuals satisfy (when they exist):
 
 ```text
-g o f <= h  iff  g <= h/f  iff  f <= g\h
+g ∘ f ≤ h   ⇔   g ≤ h/f   ⇔   f ≤ g\h
 ```
 
-Each equivalence holds when its corresponding residual exists.
-The order is the actual semantic comparison, not an assumed refinement
-orientation. For relation inclusion, it denotes permitted behaviors.
-A comparison in the reverse direction has different obligations.
-Composition alone guarantees neither residual. In a quantaloid
-(complete join-semilattice homs, composition preserving arbitrary
-joins separately), both exist as joins of all admissible solutions:
+Check the actual direction of `≤` (e.g. relation inclusion = permitted
+behaviors). In a quantaloid (complete join-semilattice homs, composition
+preserving arbitrary joins in each variable), both exist:
 
 ```text
-h/f = join { g | g o f <= h }
-g\h = join { f | g o f <= h }
+h/f = ⋁ { g | g ∘ f ≤ h }       g\h = ⋁ { f | g ∘ f ≤ h }
 ```
 
-In a bicategory with the appropriate right adjoints to composition,
-replace inequalities with natural bijections of 2-cells:
+In a bicategory, replace inequalities with natural bijections of 2-cells:
 
 ```text
-B(A,C)(g o f,h) ~= B(B,C)(g,h/f) ~= B(A,B)(f,g\h)
+B(A, C)(g ∘ f, h) ≅ B(B, C)(g, h/f) ≅ B(A, B)(f, g\h)
 ```
 
-These are right Kan extension and right Kan lifting, respectively.
-They preserve witnesses of comparison, not necessarily equality.
-Left Kan extension and left Kan lifting have their own dual universal
-properties and need separate existence arguments. In a closed monoidal
-category, internal homs similarly solve for an argument of the tensor;
-Heyting implication is the residual of meet. Distinguish tensor
-composition from sequential composition and effects; do not equate
-different operations because all admit adjoints.
-
-For small categories and Set-valued profunctors F:A^op x B -> Set,
-G:B^op x C -> Set, H:A^op x C -> Set, composition is a coend and
-the two right residuals are ends:
+These are right Kan extension and right Kan lifting. For `Set`-valued
+profunctors `F : A^op × B → Set`, `G : B^op × C → Set`, `H : A^op × C → Set`,
+composition is a coend and right residuals are ends:
 
 ```text
-(G o F)(a,c) = coend_b F(a,b) x G(b,c)
-(H/F)(b,c)   = Nat(F(-,b), H(-,c))
-(G\H)(a,b)  = Nat(G(b,-), H(a,-))
+(G ∘ F)(a, c) = ∫^b F(a, b) × G(b, c)
+(H / F)(b, c) = Nat(F(-, b), H(-, c))
+(G \ H)(a, b) = Nat(G(b, -), H(a, -))
 ```
-
-Use a richer enrichment only when the corresponding tensor, hom,
-ends/coends and coherence exist and the required distinctions justify it.
 
 ## Derive the contract of a contextual hole
 
-For known `f:A->B`, `g:C->D`, required `s:A->D`, and unknown
-`x:B->C`, associativity and the two residuals give:
+For known `f : A → B`, `g : C → D`, required `s : A → D`, and unknown
+`x : B → C`:
 
 ```text
-g o x o f <= s  iff  x <= r
-r = g\(s/f) = (g\s)/f
+g ∘ x ∘ f ≤ s   ⇔   x ≤ r,   where r = g\(s/f) = (g\s)/f
 ```
-
-Derive this from the accepted end-to-end obligation and actual context;
-do not derive it from a candidate's own behavior. The calculation is
-the greatest admissible behavior for that comparison, not necessarily
-a valid implementation. If only a sufficient bound or a restricted
-competitor universe is available, name that weaker conclusion rather
-than claim a greatest solution. Reuse a smaller direct native argument
-whenever it establishes the required relationship.
 
 For an exact composite under the declared ordered semantics:
 
 ```text
-exists x. g o x o f = s   iff   g o r o f = s
+∃ x. g ∘ x ∘ f = s   ⇔   g ∘ r ∘ f = s
 ```
 
-Proof: every exact x is bounded by r; monotonicity gives
-`s <= g o r o f <= s`. Conversely r itself witnesses equality.
-In a preorder use mutual comparison as equality at that level.
-The conclusion ranges over the declared ambient hom; equality does
-not guarantee an exact solution in a narrower executable class.
-A failed exactness check refutes exact solutions in that ambient
-model only if the residual is genuinely greatest and equality is
-adequately decided. An approximation cannot certify nonexistence
-merely by failing to cover the target. Nonrepresentability, missing
-evidence, and lack of effective realization are different claims.
+Proof: any exact `x` satisfies `x ≤ r`, so monotonicity gives
+`s ≤ g ∘ r ∘ f ≤ s`; conversely `r` itself witnesses equality. Note that `r`
+ranges over the ambient hom (e.g. relations)—equality there does not guarantee
+an executable deterministic solution, and a failed check refutes exactness only
+when `r` is genuinely greatest and equality is decided accurately.
 
 ## Finite relational witness and native lowering
 
-For finite sets and relations ordered by inclusion, ordinary relational
-composition is monotone and preserves unions. The greatest subsequent
-relation is:
+For finite sets and relations ordered by inclusion:
 
 ```text
-(h/f)(b,c) iff forall a. f(a,b) implies h(a,c)
-(g\h)(a,b) iff forall c. g(b,c) implies h(a,c)
+(h / f)(b, c)  ⇔  ∀ a. f(a, b) ⇒ h(a, c)
+(g \ h)(a, b)  ⇔  ∀ c. g(b, c) ⇒ h(a, c)
 ```
 
-Check both directions of residuation: each admitted pair must be safe
-for every relevant predecessor/successor, and every pair satisfying
-that condition belongs to the greatest relation. Lower to an ordinary
-intersection, anti-join, predicate or bitset when useful. If a
-normalizer maps several input cases to the same key, the permitted
-outputs at that key are the intersection of their output sets. An
-unreachable key is unconstrained by this obligation, not necessarily
-authorized by the public API. When exactness is required, a key that
-collapses inputs with different required singleton outputs gives an
-empty intersection and refutes exact factorization through that key.
+Lower to an intersection, anti-join, predicate, or bitset. If a normalizer maps
+several inputs to one key, permitted outputs at that key are the **intersection**
+of their allowed output sets.
 
-For example, let three cases at one key permit `{red, blue}`, `{blue, green}`
-and `{green, red}`. Each pair admits a common response. The whole group
-admits none. No downstream rule using only that key can always return one
-valid response. Work back to the producer, recover a distinguishing fact
-within the permitted budget and authority, or place the choice where that
-fact is available. If the key is revisable, isolating any one case suffices
-for this one-step choice. These three partitions are incomparable and their
-only common coarsening fails. There is no unique coarsest adequate partition.
-If every permitted outcome must remain available, intersecting away options
-can itself violate the contract. For continuing decisions preserve the required
-[successor behavior](../effects-and-coalgebras.md#derive-state-from-continuations) too.
+**Pairwise compatibility ≠ group compatibility:** Suppose three cases mapped to
+one key allow `{red, blue}`, `{blue, green}`, and `{green, red}`. Every pair
+shares a reply, yet the group intersection is empty—no downstream rule seeing
+only that key can always return a valid reply. Recover a distinguishing fact or
+move the decision upstream. Isolating any single case yields three incomparable
+partitions whose only common coarsening fails (no unique coarsest adequate
+partition). If every permitted option must remain available, intersecting away
+options violates the contract; for multi-step obligations, also check
+[continuation state](../effects-and-coalgebras.md#derive-state-from-continuations).
 
-For predicates P,Q treated as relations from a singleton, the same
-law relates strongest relational postconditions, weakest liberal
-preconditions, and the most permissive safe relation. Total
-correctness additionally needs progress/termination; relational
-partial correctness alone admits the empty relation. If each reachable
-key must produce an output, verify a permissible choice exists at
-each such key; if every specified behavior is required, prove coverage
-or the appropriate equivalence. Preserve effects, ordering, authority,
-resource bounds and relevant observations at their actual owners.
-A relation may be nondeterministic, partial or noncomputable even
-when it is the exact semantic residual.
-
-Restricting the competitors to total deterministic functions with
-inclusion does not in general preserve residuals. For example a
-function f reaches only one of two keys, and h prescribes one output
-there. If the other key has two possible outputs, two total functions
-satisfy the obligation and are incomparable; no greatest total
-function contains both. Do not broaden the implementable class
-silently to claim a greatest executable solution.
+Watch totals and deterministic restrictions: relational partial correctness
+admits the empty relation (verify a permitted output exists at every reachable
+key for progress). Restricting to total deterministic functions does not
+preserve residuals: if `f` reaches only key 1 and key 2 permits two outputs,
+two incomparable total functions satisfy `g ∘ f ≤ h` with no greatest total
+function containing both.
 
 ### How many keys must survive?
 
-Suppose the encoder sees the full case and may choose any partition.
-A deterministic handler sees only the key and owes one permitted reply.
-Cases and replies are finite, each case allows at least one reply, and
-there are no other observations or constraints. Two questions lead to
-different constructions.
+Suppose an encoder sees the full finite case and chooses any partition, while a
+deterministic handler sees only the key and owes one permitted reply (every
+case allows at least one reply). Two questions yield different constructions:
 
-**Fewest keys.** Find the smallest set of replies meeting every case's
-allowed set (a minimum hitting set). Assign each case to a selected reply
-it accepts. Conversely, the replies used by any adequate handler meet
-every set and number at most one per key. This proves the optimum in key
-count. It gives no efficiency guarantee for finding it.
+- **Fewest keys:** Find a minimum hitting set of the allowed-reply sets; assign
+  each case to a chosen reply it accepts. Conversely, the replies used by any
+  adequate handler form a hitting set of size ≤ key count—proving optimality in
+  key count (not polynomial-time search).
+- **A key recoverable from every adequate key (coarsest adequate partition):**
+  Put an edge between cases sharing a permitted reply. Each edge can be merged
+  in some adequate partition, so any coarsest adequate partition must merge
+  every connected component. It exists **iff** each connected component has a
+  single reply permitted by every case in that component.
 
-**A key derivable from every adequate key.** Join cases that share a
-permitted reply by an edge. Each edge can be merged in some adequate
-partition, leaving other cases separate. A coarsest adequate partition
-must therefore merge every connected component. It exists exactly when
-each component has a common reply. Then the components work, and every
-adequate block lies inside one component.
-
-For `A:{p}, B:{p,q}, C:{q,r}, D:{r}`, A and D force different replies.
-With two keys, B must join A and C must join D. Yet `A | BC | D` is
-adequate and its middle key cannot tell those two groups apart. Even a
-unique optimum by size can be impossible to recover from another design.
-If the consumer needs the exact menu instead, group by equal menus.
-Revisit the argument for future operations, restricted encoders or lookup.
+**Separating example:** For `A:{p}, B:{p,q}, C:{q,r}, D:{r}`, `A` and `D` force
+two keys, with unique minimum partition `AB | CD`. Yet `A | BC | D` is adequate
+and its middle key `BC` cannot determine whether `B` joined `A` or `C` joined
+`D`. Even a unique smallest encoding can be impossible to derive from another
+adequate design.
 
 ### Common actions under uncertainty
 
-For a one-step guarantee over finite sets, let `K(v)` be the nonempty set
-of cases consistent with the actor's information `v`, including a known
-goal `g`. Suppose the promise must hold for every permitted response.
-In case `s` let `A(s)` be the enabled, authorized actions within budget.
-Let `R(s,a)` be the set of permitted responses, with effects, refusal,
-failure or noncompletion where relevant. Let `G(s,g)` specify acceptable
-responses independently of the candidate.
+For a one-step guarantee over finite sets, let `K(v)` be the nonempty set of
+cases consistent with the actor's view `v` and known goal `g`, `A(s)` the
+enabled authorized actions within budget, `R(s, a)` permitted responses
+(including effects, refusal, failure, noncompletion), and `G(s, g)` acceptable
+responses:
 
 ```text
-Good(s,g) = {a in A(s) | R(s,a) is nonempty and R(s,a) is a subset of G(s,g)}
-Safe(v,g) = intersection of Good(s,g) over s in K(v)
+Good(s, g) = { a ∈ A(s) | R(s, a) ≠ ∅  ∧  R(s, a) ⊆ G(s, g) }
+Safe(v, g) = ⋂_{s ∈ K(v)} Good(s, g)
 ```
 
-Work backwards to find a common action, or forwards to find which goals
-a given action guarantees. A command outside the intersection is
-inadmissible or fails to establish the promise in some compatible case.
-Any member works throughout the group. Show how to select one effectively
-from the available information.
-Represent successful completion without a reply as an outcome when applicable.
-An empty response relation cannot witness delivery.
+Any member of `Safe(v, g)` works across every case consistent with `v`. If two
+slots hold `A, B` in unknown order, `Good` is `{0}` in one world and `{1}` in
+the other, giving empty intersection: blind slot selection is impossible. A
+timely layout bit or an owner operation `select(A)` resolved against the live
+binding resolves it; a query before commitment changes the
+[strategy](../effects-and-coalgebras.md#who-can-choose-an-outcome).
 
-Suppose two slots hold `A,B` in an unknown order. Either layout admits a
-slot for `A`, but the good sets `{0}` and `{1}` have empty intersection.
-Learning the layout after committing is too late. A timely, stable layout
-bit would suffice. An authorized owner can instead resolve `select(A)`
-against the binding at use, keeping the layout private. The empty intersection
-rules out only the blind slot choice. An available query before commitment
-changes the [strategy](../effects-and-coalgebras.md#who-can-choose-an-outcome).
+## Mutually determined components and multi-input obligations
 
-## Mutually determined components
+Fixing `h` and intermediate `B`, `f ↦ h/f` and `g ↦ g\h` form an antitone Galois
+connection with closures `C(f) = (h/f)\h` and `D(g) = h/(g\h)` (Isbell polarity).
+Mutual saturation does not guarantee exactness, uniqueness, or global
+optimality: under Boolean conjunction with target `false`, maximal pairs
+`(true, false)` and `(false, true)` are incomparable and their join violates
+the target.
 
-Fix h and the intermediate object B. In a residuated ordered setting,
-f -> h/f and g -> g\h form an antitone Galois connection. Alternating
-them gives closure operators:
+For a multi-argument functor `M(a₁, …, aₙ)`, investigate right adjoints in each
+argument (`D(M(a₁, …, aₙ), b) ≅ Aᵢ(aᵢ, Rᵢ(…))`), or a
+[virtual double category](double-categories.md#virtual-cells) when multi-input
+cells exist without a representing horizontal composite.
+
+## Kan lifts and Freyd's Adjoint Functor Theorem
+
+Given a fixed projection or interpreter `P : B → C₀` and `F : A → C₀`, Kan
+lifts solve for `A → B` behind `P`:
 
 ```text
-C(f) = (h/f)\h
-D(g) = h/(g\h)
-f <= C(f); C(C(f)) = C(f); C is monotone
+Nat(Lft_P F, H) ≅ Nat(F, P ∘ H)        -- left lift (free realization)
+Nat(H, Rft_P F) ≅ Nat(P ∘ H, F)        -- right lift (greatest sound obligation)
 ```
 
-And dually for D. Closed pairs satisfy g=h/f and f=g\h.
-This is an Isbell-style polarity (in appropriate quantale-valued
-matrix/enriched settings, Isbell hulls). Investigate it when both
-producer and consumer contracts remain revisable. Mutual saturation
-does not imply exactness, unique preference, executable realizability,
-or discovery of B. With Boolean conjunction and target false, the
-maximal pairs (true,false) and (false,true) are incomparable; their
-componentwise join violates the target. Do not equate alternating
-closure with globally optimizing multiple unknowns, or force a choice
-without a governing requirement.
+Keep four outcomes separate: exact factorization (`P ∘ H ≃ F`), universal
+lifting (existence/mediation/uniqueness over competitors), effective
+realization within budget, and unresolved evidence.
 
-## More than two inputs
+**When does `P : B → C₀` admit a canonical free builder `Free ⊣ P`?** Freyd's
+General Adjoint Functor Theorem (GAFT) gives **sufficient** conditions:
+1. `B` and `C₀` are locally small, and `B` is small-complete (combines constraints);
+2. `P` is continuous (preserves small limits / constraints);
+3. Solution-set condition: for each `x ∈ C₀`, a small family of templates
+   `(bᵢ, fᵢ : x → P(bᵢ))` factors every `x → P(b)`.
 
-For a functor M of several variables, investigate a right adjoint in
-one argument with the others fixed, or coherent multivariable
-adjunctions when all relevant variables admit them:
-
-```text
-D(M(a1,...,an),b) ~= Ai(ai,Ri(a1,...,omit ai,...,an,b))
-```
-
-Check variance, naturality and compatibility of the claimed family;
-a collection of local solvers alone does not prove a multivariable
-adjunction. This extends contextual contract calculation to
-multi-input constructions without forcing their flattening into
-binary sequential execution. A virtual double category can express a
-multi-input cell before a composite horizontal arrow is available.
-Do not assert an equipment, representable composite or adjoint merely
-because a typed obligation is expressible. See
-[double-category mechanics](double-categories.md) for the actual laws.
-
-## Correspondence, effectivity and scope
-
-Distinguish semantic admissibility, required exactness/coverage, and
-effective realization. Expose the missing premise when one fails.
-Compare the native realization and its invalidation costs to an
-ordinary alternative. Reuse [claim-appropriate proof](../claim-appropriate-proof.md)
-and [resource-sensitive effects](../resource-sensitive-effects.md);
-do not create a second certificate or mandatory theorem invocation.
-For captured continuations, the residual of the surrounding semantics
-may constrain admissible resumptions; a residual obligation is not
-itself the continuation and does not establish replay or multi-shot
-effect laws.
-
-Mathematical sources: [Fujii, Enriched Categories and Tropical Mathematics](https://arxiv.org/abs/1909.07620)
-for matrix composition, extensions, liftings and Isbell hulls;
-[Stubbe, Categorical Structures Enriched in a Quantaloid: Categories, Distributors and Functors](https://doi.org/10.70930/tac/3d34lf7w)
-for quantaloid enrichment; [Cheng, Gurski and Riehl, Multivariable Adjunctions and Mates](https://arxiv.org/abs/1208.4520);
-[Cruttwell and Shulman, A Unified Framework for Generalized Multicategories](https://doi.org/10.70930/tac/mxocppsl)
-for virtual double categories. The local-contract, continuation,
-and native-realization uses above are engineering applications, not
-theorems about a repository or evidence of agent efficacy.
+GAFT is **sufficient, not necessary**: `Id : FinSet → FinSet` has a left
+adjoint even though `FinSet` lacks infinite products. Failure of a GAFT
+hypothesis calls for a direct construction or an actual obstruction (such as
+proving `P` fails to preserve a required limit).
