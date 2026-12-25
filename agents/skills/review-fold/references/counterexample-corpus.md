@@ -1,83 +1,45 @@
 # Counterexample Corpus
 
-Normative when Review Fold accepts a current witness as a counterexample to an
-accepted law.
+Normative when Review Fold recalls prior witnesses or persists an admitted
+counterexample.
 
-## Purpose
+## Purpose and authority
 
-Persist admitted counterexamples with their original authority and provenance:
+Persist only durable, cross-session admitted counterexamples with their original
+authority and provenance:
 
 ```text
 exact owner-issued observation
 + accepted Goal authority
 + original witness subject
--> admitted counterexample
++ cross-session or recurrence retention value
+-> admitted counterexample (CEX-*)
 ```
 
-The corpus is not a bug tracker, current Review Fold, family registry,
-architecture store, or workflow control plane.
+Executors, tests, verifiers, incidents, migrations, and providers own what was
+observed. Review Fold owns the semantic admission decision and immutable witness
+record (`review-fold/counterexample-corpus`). The requesting task owns families,
+repairs, review credit, and closure; stored rows never establish current
+applicability, family membership, or architecture.
 
-## Authority split
+`corpus_write_authorized: true` from the enclosing task is required for
+`ledger transact --operation capture`. Omitted or false authority permits
+bounded recall and adjudication, not capture, tool provisioning, or memory
+writes. Ledger's read-first owner access handles required custody preparation
+automatically without separate approval; honor explicit no-file/custody
+constraints.
 
-```text
-Codex / host runtime / test / verifier / incident / provider
-  owns what was observed and the exact source evidence
-
-Review Fold
-  owns the decision that the witness was current, entailed, and accepted
-  when captured
-
-review-fold/counterexample-corpus
-  preserves that immutable semantic admission and provenance
-
-The requesting task
-  consumes the current fold and owner facts to decide any family, owner, cut,
-  carrier, route, and closure within its authority; stored rows do not supply
-  those decisions
-```
-
-A stored row never proves that the witness remains applicable or belongs to the
-current family. Persist counterexamples; recompile their meaning.
-
-## Effect authority
-
-New semantic capture requires `corpus_write_authorized: true` from the enclosing
-task. Omitted or false authority permits projection and adjudication, not
-`ledger transact --operation capture`, provisioning, or source-memory writes.
-The caller supplies false when its route does not authorize semantic capture.
-This flag does not gate corpus reads or Ledger's required custody preparation,
-including native maintenance transactions. Follow Ledger's read-first owner access
-without requesting separate approval for needed preparation or exact restoration.
-Corpus ownership cannot grant new semantic captures or unrelated effects.
-
-With no capture authority, retain accepted witnesses in context and return empty
-`captured_ids`; report non-persistence only when material to the handoff. This is
-not a failed adjudication or a new workflow mode. Current claims use the available
-source evidence; historical absence still needs a complete relevant horizon.
-
-## Store and definition
+## Store and custody
 
 ```text
-definition
-  <review_fold_skill_root>/definitions/ledger/counterexample-corpus.json
-
-logical slot in Ledger personal custody
-  review-fold/counterexamples/events.jsonl
+definition: <review_fold_skill_root>/definitions/ledger/counterexample-corpus.json
+slot:       review-fold/counterexamples/events.jsonl (Ledger personal custody)
 ```
 
 Before the first Ledger command in the enclosing workflow, load `$ledger` and
-complete `$ledger ensure` with `--min-version 1.11.0` once. Bind `ledger_path`
-to the absolute executable from the ready result's `path`. Use it throughout
-and repeat bootstrap if the executable or environment changes.
-
-Resolve the personal context through Ledger's canonical-custody guidance and use
-its `native_args` for every corpus operation. Preserve existing repository IDs
-and witness provenance when projecting or retrying an earlier submission; moving
-custody does not rename a semantic scope. New independent scopes may use the
-context's stable `repository_id`.
-
-Use the `ledger_home` selected by Ledger. Start a corpus read with its owner-read
-route, including analysis with false or omitted `corpus_write_authorized`:
+complete `$ledger ensure --min-version 1.11.0` once. Bind `ledger_path` to the
+ready result's `path` and resolve personal custody through Ledger's read-first
+owner route:
 
 ```bash
 counterexample_owner="$(realpath "${review_fold_skill_root:?Bind review_fold_skill_root to the loaded Review Fold package}")"
@@ -89,88 +51,58 @@ counterexample_manifest="$counterexample_owner/migration.json"
   --owner-manifest "$counterexample_manifest"
 ```
 
-Use the known `--store-id` instead when no workspace is selected. The
-returned `native_args` select present, healthy custody without legacy-source
-discovery. Ledger's [owner access](../../ledger/references/canonical-custody.md#owner-access)
-owns the route for every other returned condition. Perform only the prescribed
-maintenance and retain its result. Explicit no-maintenance constraints prevent
-those effects. Analysis or a false capture flag alone does not. Preserve other
-blockers while they hold. Never switch to a local store, invent empty history
-or guess another selector.
+Use `--store-id` instead when no workspace is selected. Pass the returned
+`native_args` (`--store-root` and `--store-id`) to every projection and
+transaction. For any non-ready context outcome (such as
+`OwnerPreparationRequired`, `PreparationRequiresQuiescence`, or recovery),
+follow Ledger's [owner access](../../ledger/references/canonical-custody.md#owner-access)
+and [automatic owner upgrade](../../ledger/references/automatic-migration.md#automatic-owner-upgrade).
+Never fall back to a repo-local store, invent empty history, or guess another
+selector. Use `--reconcile-owner` only when a claim requires verified legacy
+source coverage.
 
-Keep one catalog, workspace or verified store ID, definition and manifest
-through owner access. Use Ledger’s own result for that invocation. An
-unresolved selection, a conflicting identity or a missing reply leaves
-maintenance unconfirmed. Preserve the actual failure and any known effects.
-Only a confirmed selection supplies the store root and ID for capture.
+Before the first authorized `capture`, run `context --ensure-owner` with the
+same selection, definition, and manifest (even after a successful read).
 
-Ledger handles waiting, preparation, recovery and archive repair. Use its
-[automatic owner upgrade](../../ledger/references/automatic-migration.md#automatic-owner-upgrade)
-for the indicated operation. Supply an associated workspace when required.
-A `PreparationRequiresQuiescence` refusal requires actual writer quiescence
-before `--confirm-no-legacy-writers`. Use `--reconcile-owner` for claims
-requiring checked source coverage. The check covers the observed family only.
+## Recall before folding
 
-## Project before folding
+Use **bounded projections by default** so recall scales with the question rather
+than dumping megabytes of unrelated PR history into context:
 
-Project the repository basis before current classification. A selected store is
-the custody of one repository, but its records keep the scope labels they were
-captured under: older stores carry historical names or URL spellings next to the
-context's stable `repository_id`. Read the whole corpus with `custody-basis`,
-which needs no scope:
+| Need | Projection | Parameters |
+|---|---|---|
+| Prior witnesses under the active Goal | `goal-history` | `--param goal_digest=<sha256:...>` (optional `limit`, default 20) |
+| Cross-session similarity across renamed laws or repo labels | `recall` | `--param query="<component law boundary terms>"` (optional `limit`, default 20) |
+| Latest captures across the store | `recent` | optional `--param limit=20` |
+| Full detail of a recalled witness | `record` | `--param id=CEX-...` |
+| Exact `law_ref` history (all labels or one scope) | `custody-law-history` / `law-history` | `--param law=...` (and `repository=...`) |
+| Exhaustive store scan *(opt-in only)* | `custody-basis` / `basis` | none / `--param repository=...` |
 
 ```bash
 "$ledger_path" project \
   --definition "$counterexample_definition" \
-  --projection custody-basis \
-  --store-root "<context.store_root>" --store-id "<context.store_id>" \
-  --format json
+  --projection recall \
+  --store-root "$store_root" --store-id "$store_id" \
+  --param "query=<component invariant boundary terms>" \
+  --param limit=20 --format json
 ```
 
-`basis` filters to one exact `repository_id`, so it returns only that label's
-rows; use it only for a deliberately scoped question.
+- Pass bounded rows into `relevant_prior_owner_evidence` and fetch full traces
+  for candidate hits via `--projection record --param id=<CEX-...>`.
+- Bounded recall can establish positive `recurring` evidence across renamed laws
+  and legacy `repository_id` labels. When `records_emitted < records_scanned`,
+  the unsearched remainder leaves negative absence `unknown` rather than
+  `first-observed`; run `custody-basis` only when an explicit exhaustive-horizon
+  audit actually requires proving `first-observed` across the whole store.
+- An absent slot or missing custody is not proof of zero history; record the
+  actual failed operation or access constraint in `missing_or_blocked_sources`.
+  Use `bind-existing` or `rebind-existing` only when `doctor` prescribes it.
 
-Retain the native result and selected context; pass its rows as
-`relevant_prior_owner_evidence`. A supplied projection may be reused when its
-selector, semantic repository scope, definition, and source state remain
-applicable. Empty `basis` rows for one scope do not establish an empty corpus.
-If projection cannot run, retain the actual failed operation or explicit access
-constraint in the existing missing-source fields. Merely declaring history
-incomplete does not substitute for this outcome. Re-check every row against the
-current Goal, exact head, validity horizon, and source evidence.
-Absence from an incomplete horizon never proves `first-observed`, disjointness,
-or family elimination.
+## Decision before retention
 
-An absent slot in an otherwise valid selected store is not proof that no historical
-counterexamples exist. An invalid store or unresolved binding blocks claims
-that depend on complete historical evidence. Use `bind-existing` or
-`rebind-existing` only when the definition-bound doctor prescribes that exact
-operation after validating the complete store.
-
-Use `custody-law-history` for a focused exact-law projection across every scope
-label in the store, `law-history` for one exact scope, and `record` for one known
-`CEX-*` identity. Follow references, obligations and distinguishing traces
-across names in `custody-basis`. Exact-law filters alone can miss a renamed law.
-
-## Capture after folding
-
-Apply [Counterexample admission](../SKILL.md#counterexample-admission) before
-capture. A structured finding or prior admission is not validation of its content.
-Use `authority_basis_refs` for the accepted requirement and `source_refs` and
-`evidence_refs` for recoverable evidence on the original subject. Keep attribution,
-the allegation and proposed fix out of `observed_fact`. State only the established
-consequence. In `input_state_or_trace` preserve the shortest complete distinguishing
-trace, including necessary preconditions and ordering. For long evidence cite an
-exact retrievable case or range. A clipped prefix or a temporary path alone loses
-the distinction. Name the material difference or shared origin in
-`independence_basis`. Another reviewer alone adds provenance.
-Do not persist rejected or unresolved claims as counterexamples, or add current
-adjudication state to the immutable schema.
-
-For a new current witness, enclosing write authority permits one record for each
-independent witness satisfying all of the following. Completing a missed original
-submission follows [delayed capture](#delayed-capture) instead of changing its
-current applicability to satisfy this list.
+Passing [Counterexample admission](../SKILL.md#counterexample-admission) makes a
+witness eligible for capture; it does **not** mandate persisting every transient
+PR review finding. New capture requires **all** eligibility conditions:
 
 ```text
 corpus_write_authorized = true
@@ -181,71 +113,63 @@ Counterexample admission established validity and current Goal relevance
 owner-issued evidence and original subject are exact
 ```
 
-Before the first authorized append use Ledger’s `context --ensure-owner`
-with that selection, definition and owner manifest, even after a successful
-read. Retain the resulting `native_args` and project the full corpus. A
-healthy managed owner may report `source_coverage: not_checked`. This permits
-an independently justified capture and establishes no first occurrence.
+**AND** at least one durable retention criterion:
+
+1. **Recurrence or revocation:** The witness establishes a recurring defect
+   class, sibling-family escape, or post-elimination falsifier.
+2. **Cross-session contract/invariant value:** The witness exposes a non-obvious
+   public-contract, protocol, trust-boundary, or persistent-invariant violation
+   that a future session could plausibly reintroduce or misunderstand.
+3. **Explicit retention request:** The user or enclosing workflow explicitly
+   requests durable corpus capture for this witness.
+
+**Otherwise skip durable capture** (`capture_status: skipped-ephemeral`): keep
+transient single-PR review comments, typos, and branch-local diff polish in the
+fold output or enclosing Working Set rather than bloating permanent custody.
+
+For captured records: use `source_refs[].kind` matching the actual owner
+(`codex`, `claude`, `subagent`, `review`, `test`, `verifier`, `incident`,
+`migration`, `provider`; keep `cas` only for historical CAS receipts; use
+`other` only when none apply). Keep allegations, attribution, and suggested
+repairs out of `observed_fact`; store the shortest complete distinguishing trace
+in `input_state_or_trace` and exact recoverable references in `evidence_refs`.
 
 ### Resolve identity before append
 
-For each admitted law and observation use the original repository scope, Goal
-digest, law reference, subject repository, artifact state ID, schema or
-environment, input or trace, and observed fact. Keep the original wording for
-the same fact and law. A material change in trace can distinguish witnesses
-with identical outcomes. Several laws proved by one run keep separate judgments
-and the shared source.
-
-Validate the original submission and save the full successful `custody-basis`
-result for that selector. Bind the decision to the exact input bytes, selected
-store root and ID, definition digest and snapshot. Use immutable inputs or
-verify their digests before use. Discard the decision if any binding changes.
+Run the read-only lookup helper before appending. It validates `$submission`,
+runs native `exact-witness-match` across all 8 identity fields (matching both v2
+and legacy v1 key-order records in $O(1)$ output bytes), checks `doctor` on the
+same selector **only** when `stats.records_scanned == 0` (to distinguish a
+missing slot from an empty 0-byte log), and verifies the result envelope via
+[match-witness.jq](../scripts/match-witness.jq):
 
 ```bash
-"$ledger_path" validate --definition "$counterexample_definition" \
-  --input "submission=$submission" --format json
+"$counterexample_owner/scripts/resolve-witness.sh" \
+  --ledger "$ledger_path" \
+  --definition "$counterexample_definition" \
+  --store-root "$store_root" --store-id "$store_id" \
+  --submission "$submission"
 ```
 
-Only an empty full projection needs a health check. The digest of empty
-bytes alone cannot distinguish a missing slot from a present empty log.
-Save the healthy result for the same selector and definition in `slot_health`.
-For a nonempty projection, set `slot_health=/dev/null` and skip this command.
+Keep the returned `expected_revision` bound to the exact submission bytes, store
+selector, and definition digest; discard it if any binding changes.
 
-```bash
-"$ledger_path" doctor --definition "$counterexample_definition" \
-  --store-root "$store_root" --store-id "$store_id" --format json >"$slot_health"
-```
+- If `existing_ids` is non-empty (including legacy v1 duplicates), reuse all
+  matching IDs without appending or counting extra independent witnesses.
+- If `existing_ids` is empty, still check your bounded `recall` / `goal-history`
+  hits for aliases or paraphrases of the same execution and reuse the original
+  ID when established. Hold capture on unresolved identity or uncertain prior
+  effect.
 
-Run the [read-only lookup](../scripts/match-witness.jq) after the checks succeed.
-
-```bash
-cat "$submission" "$custody_basis" "$slot_health" |
-  jaq -es -f "$counterexample_owner/scripts/match-witness.jq"
-```
-
-Keep the returned `expected_revision` with the decision. It describes the
-judged state and grants no write authority.
-
-- Preserve all matching `existing_ids`, including legacy duplicates. Keep the
-  references together without appending, rewriting, or counting additional
-  independent witnesses. Verify any disputed match against the originals.
-- Empty results still require comparison with linked and differently worded
-  evidence. Reuse the original ID when the same witness is established across
-  aliases or paraphrases. Hold the dependent capture on unresolved identity,
-  lookup failure or uncertain prior effect. Only append an established new
-  witness under the existing authority rules.
-
-The v2 fingerprint frames each identity field as a canonical JSON string in
-fixed order. The display label, field order and attribution cannot change it.
-Older IDs depended on submitted object order, which stored rows need not
-retain. Never recompute those IDs. Direct `transact` alone cannot recognize
-old encodings or paraphrases.
+The v2 fingerprint hashes the 8 identity fields as canonical JSON strings in
+fixed order, so field order, `artifact_state_label`, and added reviewer
+attribution do not mint duplicate IDs.
 
 ### Conditional append
 
-Submit an authorized, independent new witness once, using the exact bytes
-and selector retained above. The expectation is `absent` for a missing slot
-or the revision of the log you judged.
+Submit an authorized, independent new witness once using the exact bytes,
+selector, and `expected_revision` (`absent` for a missing slot, or the exact log
+revision judged above):
 
 ```bash
 "$ledger_path" transact --definition "$counterexample_definition" \
@@ -254,82 +178,38 @@ or the revision of the log you judged.
   --input submission=- --format json <"$submission"
 ```
 
-Ledger checks the expectation after recovery and protects the slot and
-binding through publication. An import through a second catalog selecting
-the same store can invalidate the decision. Never attach a fresh revision
-to the old judgment.
-
-- On `RevisionMismatch`, the proposed append was refused. Recovery may still
-  have published an earlier write. On conflict or contention, follow owner
-  access and reconsider the witness against a fresh full projection. Reuse
-  any matching IDs before considering a new append.
-- A proven failure to launch means that command made no change. Keep any
-  earlier maintenance result separate. A lost or ambiguous reply after launch
-  leaves the effect uncertain. Resolve it through owner access and projection
-  before another attempt. Never infer success or absence from silence.
-- Confirm the ID from the native result or a fresh projection. An idempotent
-  result may omit generated outputs. Count only confirmed new admissions in
-  `captured_ids`. Keep the original source even when later reports clarify it.
-
-Store bounded summaries and exact references. Exclude transcripts, logs,
-credentials, secrets and speculative architecture.
+Never attach a fresh revision to an old judgment. On `RevisionMismatch`,
+conflict, or an ambiguous/lost reply after launch, re-run owner access and
+`resolve-witness.sh` (plus bounded recall if another writer appended) before
+deciding whether to append. Count only confirmed new admissions in
+`captured_ids`; an idempotent reply may omit generated outputs, so confirm the
+ID from the native result or `exact-witness-match`. Exclude transcripts, raw
+logs, credentials, secrets, and speculative architecture.
 
 ## Delayed capture
 
-With enclosing capture authority, complete a previously missed or interrupted submission
-only after re-establishing that its original evidence and accepted Goal supported
-admission against its original witness subject. Retain the original semantic
-repository scope, law, observed fact, and provenance; inspect a known record or
-prior result and refresh the full basis before any retry. Resolve the original
-effect first. Never retry merely to discover whether it occurred. A retry
-appends only through the [conditional append](#conditional-append). Native
-`captured_at` records the actual append time.
-
-A defect fixed since that admission may now be `already-excluded`; do not relabel
-it as currently applicable or discard its admitted historical witness for that
-reason. Current repair pressure still requires current applicability. This route
-completes an evidenced original admission, not bulk import or acceptance of an
-old report on its own authority. Missing or refuted original premises block capture.
+With enclosing capture authority, complete a missed or interrupted submission
+only after re-establishing that its original evidence and accepted Goal
+supported admission on its original subject and earned retention. Preserve the
+original repository scope, law, observed fact, and provenance; resolve any
+uncertain prior effect through `resolve-witness.sh` first, and append only
+through [conditional append](#conditional-append). If the defect is now
+`already-excluded`, retain that current applicability without relabeling it.
 
 ## Durable fields
 
-A record preserves only:
+Persist only: `repository_id`, `goal_digest`, `law_ref`, `law_provenance`,
+`authority_basis_refs`, `source_refs`, `witness_subject`, `observed_fact`,
+`detection_boundary`, `evidence_refs`, `independence_basis`, and Ledger-derived
+`id`, `fingerprint`, and `captured_at`.
 
-```text
-repository identity
-Goal digest under which the law was accepted
-law and law provenance
-authority basis references
-source owner references
-original witness subject
-observed fact and detection boundary
-evidence references
-independence basis
-capture identity and timestamp
-```
-
-Do not persist as authority:
-
-```text
-current applicability
-observational class
-causal generator
-family membership
-recurrence status
-canonical owner
-earliest enforceable cut
-admitted carrier
-mutation route
-review credit
-closure status
-suggested repair
-```
-
-Those are current projections.
+Never persist as authority: current applicability, observational class, causal
+generator, family membership, recurrence status, owner, cut, carrier, mutation
+route, review credit, closure status, or suggested repair.
 
 ## Handoff
 
-Return the current fold plus:
+Return the fold plus:
 
 ```yaml
 counterexample_corpus:
@@ -339,16 +219,13 @@ counterexample_corpus:
   missing_or_blocked_sources: []
 ```
 
-Distinguish disabled capture, existing IDs, confirmed append, a blocked
-submission, failure and uncertain outcome per witness. Only confirmed new captures belong
-in `captured_ids`. Across interruptions preserve the exact evidence, original
-admission and recoverable operation references in the caller's existing handoff
-within its permissions. Report any recovery gap. Continue independent analysis.
-Missing custody limits only historical claims that depend on it.
+Distinguish `disabled`, `skipped-ephemeral`, `existing`, `captured`, `blocked`,
+`failed`, and `uncertain` per witness. Count only confirmed new writes in
+`captured_ids`.
 
 ## Anti-ceremony falsifier
 
-Narrow or delete the corpus if watched use shows that it merely copies CAS
+Narrow or delete the corpus if watched use shows that it merely copies review
 prose, agents still reason only from the latest wave, persisted interpretation
 becomes stale authority, capture bookkeeping dominates the review, or runs with
 and without the corpus select materially equivalent constructions.

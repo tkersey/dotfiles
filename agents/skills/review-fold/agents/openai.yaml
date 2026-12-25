@@ -1,6 +1,6 @@
 interface:
   display_name: "Review Fold"
-  short_description: "Classify evidence and preserve admitted counterexamples"
-  default_prompt: "Use $review-fold to obtain or reuse the counterexample basis and classify each proposition against the accepted Goal. Apply Counterexample admission to each proposed witness. Preserve its provenance, disposition and relation to prior claims through grouping. Reuse existing IDs and capture only with enclosing authority. Report custody gaps without granting repair or closure authority."
+  short_description: "Classify evidence and preserve durable counterexamples"
+  default_prompt: "Use $review-fold to run bounded counterexample recall and classify each proposition against the accepted Goal. Apply Counterexample admission to each proposed witness. Preserve its provenance, disposition, and relation to prior claims through grouping. Reuse existing IDs and selectively capture only durable cross-session or recurring witnesses with enclosing authority. Report custody gaps without granting repair or closure authority."
 policy:
   allow_implicit_invocation: true

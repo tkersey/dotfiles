@@ -2,7 +2,7 @@
 // Check the answer key against fixture obligations and observed behavior.
 // --case exports evidence alone. These checks cannot measure agent efficacy.
 import assert from 'node:assert/strict';
-import {readFileSync} from 'node:fs';
+import {existsSync, readFileSync} from 'node:fs';
 import {runInNewContext} from 'node:vm';
 
 const cases = [];
@@ -350,12 +350,28 @@ if (args.length === 1 && args[0] === '--list') {
   for (const heading of ['**Obligation.**','**Validity.**','**Relevance.**','**Countercase.**'])
     assert(admission.includes(heading), heading);
   assert(!fold.includes('Assign disposition from authority plus current applicability'));
+  assert(!fold.includes('fold-output.md'));
+  assert(!existsSync(new URL('../references/fold-output.md', import.meta.url)), 'retired fold-output.md still present');
   assert.match(fold,/that passed Counterexample admission/);
   assert.match(fold,/reported_claim:[\s\S]*observed_fact: # established only/);
-  assert.match(read('../references/counterexample-corpus.md'),/Counterexample admission established validity and current Goal relevance/);
+  const corpusDoc = read('../references/counterexample-corpus.md');
+  assert.match(corpusDoc,/Counterexample admission established validity and current Goal relevance/);
+  assert.match(corpusDoc,/Decision before retention/);
+  assert.match(corpusDoc,/resolve-witness\.sh/);
   assert.match(read('../../actuating/SKILL.md'),/\[counterexamples\.md\]\(counterexamples\.md\)/);
   assert.match(read('../../actuating/counterexamples.md'),/review-fold\/SKILL\.md#counterexample-admission/);
   assert.match(read('../agents/openai.yaml'),/Apply Counterexample admission to each proposed witness/);
+  const contract = JSON.parse(read('../references/decision-contract.json')).skill_decision_contract;
+  for (const route of contract.routes)
+    assert.deepEqual(route.aliases, [], `generic route aliases violate NEG-000004: ${route.route_id}`);
+  const def = JSON.parse(read('../definitions/ledger/counterexample-corpus.json'));
+  for (const proj of ['recall', 'goal-history', 'recent', 'exact-witness-match', 'basis', 'custody-basis', 'law-history', 'custody-law-history', 'record'])
+    assert(Object.hasOwn(def.projections, proj), `missing projection: ${proj}`);
+  for (const docName of ['submission', 'event']) {
+    const kinds = def.shape.documents[docName].fields.record.fields.source_refs.items.fields.kind.enum;
+    for (const k of ['codex', 'claude', 'subagent', 'review', 'cas'])
+      assert(kinds.includes(k), `missing ${docName} source_refs.kind: ${k}`);
+  }
   const normalized = admission.replace(/\s+/g,' ');
   for (const rule of [
     'failed assertions, differential mismatches, and verification failures use the same admission decision',

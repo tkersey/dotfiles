@@ -16,10 +16,11 @@ shared premise, against the full relevant basis. Preserve required fresh checks.
 
 ## Evidence horizon
 
-Compare exact prior owner evidence and the whole projected corpus. Follow
-linked IDs and compare obligations, boundaries, traces and consequences across
-law names and repository labels. A shared label can conceal changed authority.
-State what recurs and which prior subject establishes it.
+Compare exact prior owner evidence and the relevant projected corpus (using a
+full-store projection only when proving `first-observed` or exhaustive absence).
+Follow linked IDs and compare obligations, boundaries, traces and consequences
+across law names and repository labels. A shared label can conceal changed
+authority. State what recurs and which prior subject establishes it.
 
 Compare who or what is bound, the required behavior, preconditions and allowed
 exceptions. Requiring a checker to enforce a rule is a distinct obligation

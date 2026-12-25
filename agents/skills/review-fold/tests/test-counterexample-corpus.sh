@@ -8,6 +8,7 @@ jaq_bin=${JAQ_BIN:-jaq}
 definition="$skill_root/definitions/ledger/counterexample-corpus.json"
 manifest="$skill_root/migration.json"
 valid="$skill_root/tests/fixtures/counterexample-capture-valid.json"
+resolver="$skill_root/scripts/resolve-witness.sh"
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/review-fold-counterexamples.XXXXXX")
 tmp=$(CDPATH='' cd -- "$tmp" && pwd -P)
 trap 'rm -rf "$tmp"' EXIT HUP INT TERM
@@ -56,6 +57,19 @@ revision() {
   "$jaq_bin" -er '.effects[0].revision_after' "$1"
 }
 
+resolve_witness() {
+  "$resolver" \
+    --ledger "$ledger_bin" \
+    --definition "$definition" \
+    --store-root "$store_root" --store-id "$store_id" \
+    --submission "$1" \
+    --jaq "$jaq_bin"
+}
+
+# Empty/missing slot resolves via exact-witness-match + doctor -> absent.
+resolve_witness "$valid" |
+  "$jaq_bin" -e '.existing_ids == [] and .expected_revision == "absent" and .records_scanned == 0' >/dev/null
+
 "$ledger_bin" transact \
   --definition "$definition" \
   --operation capture \
@@ -87,8 +101,8 @@ revision() {
   .[0].goal_digest ==
     "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" and
   .[0].law_ref == "law.transition-admissibility" and
-  (. [0].id | test("^CEX-[a-f0-9]{24}$")) and
-  (. [0].fingerprint | test("^[a-f0-9]{64}$"))
+  (.[0].id | test("^CEX-[a-f0-9]{24}$")) and
+  (.[0].fingerprint | test("^[a-f0-9]{64}$"))
 ' "$tmp/basis.json" >/dev/null
 
 counterexample_id=$(
@@ -103,33 +117,59 @@ counterexample_id=$(
 "$jaq_bin" -e '.valid == true and .effects[0].result == "idempotent"' \
   "$tmp/retry.json" >/dev/null
 
-lookup() {
-  cat "$1" "$2" "${3:-/dev/null}" | "$jaq_bin" -es -f "$skill_root/scripts/match-witness.jq"
-}
-
-# Reorder every object, change presentation and add an independent report of
-# the same execution. Both native retry and the lookup must keep one identity.
+# Reorder every object, change presentation and add an independent native-kind
+# report of the same execution. Both native retry and resolve-witness must keep one identity.
 "$jaq_bin" -S '
   .record.witness_subject.artifact_state_label = "candidate A" |
-  .record.source_refs[0].ref = "cas:receipt:review-003#finding-2"
+  .record.source_refs[0].kind = "codex" |
+  .record.source_refs[0].ref = "codex:thread:review-003#finding-2"
 ' "$valid" >"$tmp/reordered.json"
 "$ledger_bin" transact --definition "$definition" --operation capture \
   --store-root "$store_root" --store-id "$store_id" \
   --param "expected_revision=$(revision "$tmp/capture.json")" \
   --input "submission=$tmp/reordered.json" --format json >"$tmp/reordered-result.json"
 "$jaq_bin" -e '.effects[0].result == "idempotent"' "$tmp/reordered-result.json" >/dev/null
-"$ledger_bin" project --definition "$definition" --projection custody-basis \
-  --store-root "$store_root" --store-id "$store_id" --format json >"$tmp/full.json"
-lookup "$tmp/reordered.json" "$tmp/full.json" |
+resolve_witness "$tmp/reordered.json" |
+  "$jaq_bin" -e --arg id "$counterexample_id" --arg rev "$(revision "$tmp/capture.json")" '
+    .existing_ids == [$id] and .expected_revision == $rev and .records_scanned == 1
+  ' >/dev/null
+
+# Verify match-witness.jq rejects tampered exact-witness-match envelopes.
+"$ledger_bin" project --definition "$definition" --projection exact-witness-match \
+  --store-root "$store_root" --store-id "$store_id" \
+  --param "repository=example/repository" \
+  --param "goal_digest=sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" \
+  --param "law=law.transition-admissibility" \
+  --param "subject_repository=example/repository" \
+  --param "artifact_state_id=1111111111111111111111111111111111111111" \
+  --param "schema_or_environment=default-test-environment" \
+  --param "input_state_or_trace=transition from ready to completed without the required admission token" \
+  --param "observed_fact=The current constructor admitted a completed transition without the required token." \
+  --format json >"$tmp/exact-hit.json"
+"$jaq_bin" -es -f "$skill_root/scripts/match-witness.jq" "$tmp/exact-hit.json" |
   "$jaq_bin" -e --arg id "$counterexample_id" '.existing_ids == [$id]' >/dev/null
-for invalid in '.projection = "basis"' '.data = []' '.exit_code = 1' 'del(.definition)' \
-  '.stats.records_scanned += 1' 'del(.data[0].id)'; do
-  "$jaq_bin" "$invalid" "$tmp/full.json" >"$tmp/incomplete.json"
-  if lookup "$valid" "$tmp/incomplete.json" >/dev/null 2>&1; then
-    echo "accepted invalid history $invalid" >&2
+for invalid in \
+  '.projection = "basis"' \
+  '.data = []' \
+  '.exit_code = 1' \
+  'del(.definition)' \
+  '.stats.records_emitted = 0' \
+  '.stats.records_matched = 2' \
+  '.stats.records_scanned = 0' \
+  'del(.data[0].id)'; do
+  "$jaq_bin" "$invalid" "$tmp/exact-hit.json" >"$tmp/incomplete.json"
+  if "$jaq_bin" -es -f "$skill_root/scripts/match-witness.jq" "$tmp/incomplete.json" >/dev/null 2>&1; then
+    echo "accepted invalid exact-witness-match envelope: $invalid" >&2
     exit 1
   fi
 done
+
+# Reject NUL bytes in identity fields before argv parameter passing.
+"$jaq_bin" '.record.observed_fact = "bad\u0000fact"' "$valid" >"$tmp/nul.json"
+if resolve_witness "$tmp/nul.json" >/dev/null 2>&1; then
+  echo "accepted NUL byte in identity field" >&2
+  exit 1
+fi
 
 next_repo="$tmp/later-worktree"
 git -C "$repo" worktree add --detach "$next_repo" >/dev/null
@@ -143,11 +183,23 @@ git -C "$repo" worktree add --detach "$next_repo" >/dev/null
 ' "$tmp/next-context.json" >/dev/null
 test ! -e "$next_repo/.ledger"
 
+# Exercise modern native source_refs kinds + tricky characters (leading dash, '=', quotes,
+# multiline with trailing newline, Unicode) through resolve-witness.sh and capture.
 "$jaq_bin" '
-  .record.observed_fact += " A later session witnessed the independent recovery entry point." |
-  .record.source_refs[0].ref = "cas:receipt:review-002#finding-1" |
-  .record.evidence_refs = ["cas:receipt:review-002", "test:recovery-property:case-3"]
+  .record.law_ref = "recovery.token-required-after-restart" |
+  .record.witness_subject.input_state_or_trace = "--flag=1\nline2=\"quoted\" λ\n" |
+  .record.observed_fact = "-leading-dash recovery=bypass\nA later session witnessed the independent recovery entry point." |
+  .record.source_refs = [
+    {"kind": "subagent", "ref": "subagent:elenctic:worker-2#finding-1", "summary": "Independent worker trace on recovery path."},
+    {"kind": "claude", "ref": "cc:session:abc#turn-4", "summary": "Cross-check confirmation."},
+    {"kind": "review", "ref": "pr:42#comment-9", "summary": "Human reviewer confirmation."}
+  ] |
+  .record.evidence_refs = ["subagent:elenctic:worker-2", "test:recovery-property:case-3"]
 ' "$valid" >"$tmp/next-witness.json"
+resolve_witness "$tmp/next-witness.json" |
+  "$jaq_bin" -e --arg rev "$(revision "$tmp/capture.json")" '
+    .existing_ids == [] and .expected_revision == $rev and .records_scanned == 1
+  ' >/dev/null
 "$ledger_bin" transact \
   --definition "$definition" --operation capture \
   --store-root "$store_root" --store-id "$store_id" \
@@ -155,6 +207,9 @@ test ! -e "$next_repo/.ledger"
   --input "submission=$tmp/next-witness.json" --format json >"$tmp/next-capture.json"
 "$jaq_bin" -e '.valid == true and .effects[0].result == "appended"' \
   "$tmp/next-capture.json" >/dev/null
+next_id=$("$jaq_bin" -er '.effects[0].derived.counterexample_id // empty' "$tmp/next-capture.json" || true)
+resolve_witness "$tmp/next-witness.json" |
+  "$jaq_bin" -e '(.existing_ids | length) == 1 and .records_scanned == 2' >/dev/null
 "$ledger_bin" project \
   --definition "$definition" --projection basis \
   --store-root "$store_root" --store-id "$store_id" \
@@ -198,12 +253,13 @@ cmp "$tmp/original-record.json" "$tmp/later-record.json"
   --payload-only \
   --format json >"$tmp/law-history.json"
 
-"$jaq_bin" -e 'length == 2 and (map(select(.id == $id)) | length == 1)' \
+"$jaq_bin" -e 'length == 1 and .[0].id == $id' \
   --arg id "$counterexample_id" \
   "$tmp/law-history.json" >/dev/null
 
 "$jaq_bin" '
   .record.repository_id = "https://github.com/example/repository" |
+  .record.goal_digest = "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" |
   .record.observed_fact += " An earlier scope label recorded the same repository."
 ' "$valid" >"$tmp/alias-witness.json"
 "$ledger_bin" transact \
@@ -233,7 +289,44 @@ cmp "$tmp/original-record.json" "$tmp/later-record.json"
   --store-root "$store_root" --store-id "$store_id" \
   --param law=law.transition-admissibility --payload-only --format json \
   >"$tmp/custody-law-history.json"
-"$jaq_bin" -e 'length == 3' "$tmp/custody-law-history.json" >/dev/null
+"$jaq_bin" -e 'length == 2' "$tmp/custody-law-history.json" >/dev/null
+
+# Exercise bounded projections: recall (finds renamed laws and alias repos),
+# goal-history (filters by exact goal_digest), and recent (bounded newest-first).
+"$ledger_bin" project \
+  --definition "$definition" --projection recall \
+  --store-root "$store_root" --store-id "$store_id" \
+  --param "query=recovery entry point bypass" \
+  --param limit=1 --format json >"$tmp/recall.json"
+"$jaq_bin" -e '
+  .stats.records_scanned == 3 and .stats.records_emitted == 1 and
+  .data[0].law_ref == "recovery.token-required-after-restart" and
+  (.data[0] | has("id") and has("observed_fact") and has("artifact_state_id") and (has("source_refs") | not))
+' "$tmp/recall.json" >/dev/null
+
+"$ledger_bin" project \
+  --definition "$definition" --projection recall \
+  --store-root "$store_root" --store-id "$store_id" \
+  --param "query=unmatched_token_xyz_999" --format json >"$tmp/recall-empty.json"
+"$jaq_bin" -e '.stats.records_scanned == 3 and .stats.records_emitted == 0 and .data == []' \
+  "$tmp/recall-empty.json" >/dev/null
+
+"$ledger_bin" project \
+  --definition "$definition" --projection goal-history \
+  --store-root "$store_root" --store-id "$store_id" \
+  --param "goal_digest=sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" \
+  --param limit=10 --format json >"$tmp/goal-history.json"
+"$jaq_bin" -e '
+  .stats.records_scanned == 3 and .stats.records_emitted == 1 and
+  .data[0].repository_id == "https://github.com/example/repository"
+' "$tmp/goal-history.json" >/dev/null
+
+"$ledger_bin" project \
+  --definition "$definition" --projection recent \
+  --store-root "$store_root" --store-id "$store_id" \
+  --param limit=2 --format json >"$tmp/recent.json"
+"$jaq_bin" -e '.stats.records_scanned == 3 and .stats.records_emitted == 2' \
+  "$tmp/recent.json" >/dev/null
 
 expect_invalid() {
   name=$1
@@ -268,8 +361,8 @@ expect_invalid malformed-goal-digest \
 expect_invalid empty-observed-fact \
   '.record.observed_fact = ""'
 
-# Exercise the former writer against the fixture in two original key orders.
-# The native event writer reorders the body, so replay cannot recover input order.
+# Exercise the former v1 writer against the fixture in two original key orders.
+# Native exact-witness-match via resolve-witness.sh must find both v1 duplicates and v2.
 "$jaq_bin" '
   del(.parameters.expected_revision, .operations.capture.effects[0].expected_revision_param) |
   .operations.capture.effects[0].event.derive |= (
@@ -291,25 +384,21 @@ for source in "$valid" "$tmp/sorted.json"; do
     --input "submission=$source" --format json >"$tmp/v1-result.json"
   "$jaq_bin" -e '.effects[0].result == "appended"' "$tmp/v1-result.json" >/dev/null
 done
-"$ledger_bin" project --definition "$definition" --projection custody-basis \
-  --store-root "$store_root" --store-id "$store_id" --format json >"$tmp/mixed.json"
-lookup "$tmp/reordered.json" "$tmp/mixed.json" |
+resolve_witness "$tmp/reordered.json" |
   "$jaq_bin" -e --arg id "$counterexample_id" '
     .existing_ids == ([$id,"CEX-8533917137200b38aca03ee4","CEX-0fd9376ea57adf1dc396a1fe"] | sort)
   ' >/dev/null
 
-# Vary each material field alone. Agreement between lookup and the native
+# Vary each material field alone. Agreement between exact-witness-match and the native
 # writer must also hold when the observed consequence is unchanged.
 for field in repository_id goal_digest law_ref observed_fact witness_subject.repository \
   witness_subject.artifact_state_id witness_subject.schema_or_environment witness_subject.input_state_or_trace; do
   "$jaq_bin" --arg field "$field" '
     .record |= (getpath($field | split(".")) as $old |
-      setpath($field | split("."); if $field == "goal_digest" then "sha256:" + ("b"*64)
+      setpath($field | split("."); if $field == "goal_digest" then "sha256:" + ("c"*64)
                                  else $old + "\nsecond" end))
   ' "$valid" >"$tmp/variant.json"
-  "$ledger_bin" project --definition "$definition" --projection custody-basis \
-    --store-root "$store_root" --store-id "$store_id" --format json >"$tmp/current.json"
-  lookup "$tmp/variant.json" "$tmp/current.json" >"$tmp/match.json"
+  resolve_witness "$tmp/variant.json" >"$tmp/match.json"
   "$jaq_bin" -e '.existing_ids == []' "$tmp/match.json" >/dev/null
   expected=$("$jaq_bin" -er '.expected_revision' "$tmp/match.json")
   "$ledger_bin" transact --definition "$definition" --operation capture \
@@ -334,9 +423,18 @@ stale() {
   if append "$@" >"$tmp/refusal.json"; then exit 1; fi
   "$jaq_bin" -e '.code == "RevisionMismatch"' "$tmp/refusal.json" >/dev/null
 }
-snapshot() {
-  "$ledger_bin" project --definition "$definition" --projection custody-basis \
-    --store-root "$store_root" --store-id "$store_id" --format json >"$1"
+snapshot_empty_match() {
+  "$ledger_bin" project --definition "$definition" --projection exact-witness-match \
+    --store-root "$store_root" --store-id "$store_id" \
+    --param "repository=example/repository" \
+    --param "goal_digest=sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" \
+    --param "law=law.transition-admissibility" \
+    --param "subject_repository=example/repository" \
+    --param "artifact_state_id=1111111111111111111111111111111111111111" \
+    --param "schema_or_environment=default-test-environment" \
+    --param "input_state_or_trace=transition from ready to completed without the required admission token" \
+    --param "observed_fact=The current constructor admitted a completed transition without the required token." \
+    --format json >"$1"
 }
 health() {
   "$ledger_bin" doctor --definition "$definition" \
@@ -358,12 +456,11 @@ select_store() {
 mkdir "$tmp/source"
 owner --catalog-root "$tmp/catalog" --workspace "$tmp/source" --ensure-owner >"$tmp/owner.json"
 select_store "$tmp/owner.json"
-snapshot "$tmp/empty.json"
+snapshot_empty_match "$tmp/empty.json"
 health "$tmp/missing.json"
-if lookup "$valid" "$tmp/empty.json" >/dev/null 2>&1; then exit 1; fi
-first=$(lookup "$valid" "$tmp/empty.json" "$tmp/missing.json" | "$jaq_bin" -er .expected_revision)
-second=$(lookup "$tmp/range.json" "$tmp/empty.json" "$tmp/missing.json" |
-  "$jaq_bin" -er .expected_revision)
+if "$jaq_bin" -es -f "$skill_root/scripts/match-witness.jq" "$tmp/empty.json" >/dev/null 2>&1; then exit 1; fi
+first=$(resolve_witness "$valid" | "$jaq_bin" -er .expected_revision)
+second=$(resolve_witness "$tmp/range.json" | "$jaq_bin" -er .expected_revision)
 test "$first" = absent
 test "$second" = absent
 if "$ledger_bin" transact --definition "$definition" --operation capture \
@@ -371,8 +468,7 @@ if "$ledger_bin" transact --definition "$definition" --operation capture \
     --format json >"$tmp/omitted.json"; then exit 1; fi
 "$jaq_bin" -e '.code == "MissingOperationParameter"' "$tmp/omitted.json" >/dev/null
 if append "$tmp/no-such-input" "$first" >/dev/null 2>&1; then exit 1; fi
-snapshot "$tmp/before.json"
-"$jaq_bin" -e '.data == []' "$tmp/before.json" >/dev/null
+resolve_witness "$valid" | "$jaq_bin" -e '.records_scanned == 0 and .expected_revision == "absent"' >/dev/null
 append "$valid" "$first" >/dev/null
 
 # Restore the real journal to the point after preparation and before
@@ -392,20 +488,21 @@ journal.write_bytes(committed.replace(b'"state":"committed"', b'"state":"prepare
 PY
 stale "$tmp/range.json" "$second"
 "$jaq_bin" -e '.storage_mutated == true' "$tmp/refusal.json" >/dev/null
-snapshot "$tmp/one.json"
-lookup "$valid" "$tmp/one.json" >"$tmp/found.json"
-"$jaq_bin" -e --arg id "$counterexample_id" '.existing_ids == [$id]' "$tmp/found.json" >/dev/null
+resolve_witness "$valid" >"$tmp/found.json"
+"$jaq_bin" -e --arg id "$counterexample_id" '.existing_ids == [$id] and .records_scanned == 1' "$tmp/found.json" >/dev/null
 health "$tmp/present.json"
-if lookup "$valid" "$tmp/empty.json" "$tmp/present.json" >/dev/null 2>&1; then exit 1; fi
+# Stale empty projection paired with post-append doctor must be rejected.
+if cat "$tmp/empty.json" "$tmp/present.json" | "$jaq_bin" -es -f "$skill_root/scripts/match-witness.jq" >/dev/null 2>&1; then exit 1; fi
+# Non-empty projection paired with unnecessary doctor must be rejected.
+snapshot_empty_match "$tmp/one.json"
+if cat "$tmp/one.json" "$tmp/present.json" | "$jaq_bin" -es -f "$skill_root/scripts/match-witness.jq" >/dev/null 2>&1; then exit 1; fi
 stale "$tmp/range.json" "$second"
 current=$("$jaq_bin" -er .expected_revision "$tmp/found.json")
 append "$tmp/reordered.json" "$current" >"$tmp/reused.json"
 "$jaq_bin" -e '.effects[0].result == "idempotent"' "$tmp/reused.json" >/dev/null
 append "$tmp/next-witness.json" "$current" >"$tmp/new.json"
 stale "$tmp/alias-witness.json" "$current"
-snapshot "$tmp/two.json"
-"$jaq_bin" -e '.data | length == 2' "$tmp/two.json" >/dev/null
-lookup "$tmp/range.json" "$tmp/two.json" | "$jaq_bin" -e '.existing_ids == []' >/dev/null
+resolve_witness "$tmp/range.json" | "$jaq_bin" -e '.existing_ids == [] and .records_scanned == 2' >/dev/null
 
 # A second catalog can attach a workspace to an isolated store after the
 # first decision. Direct access cannot skip the workspace's required import.
@@ -414,10 +511,7 @@ select_store "$tmp/isolated.json"
 owner --catalog-root "$tmp/isolated" --store-id "$store_id" --ensure-owner >"$tmp/direct.json"
 "$jaq_bin" -e '.source_coverage == "not_checked" and .workspace_root == null' \
   "$tmp/direct.json" >/dev/null
-snapshot "$tmp/isolated-empty.json"
-health "$tmp/isolated-health.json"
-judged=$(lookup "$tmp/range.json" "$tmp/isolated-empty.json" "$tmp/isolated-health.json" |
-  "$jaq_bin" -er .expected_revision)
+judged=$(resolve_witness "$tmp/range.json" | "$jaq_bin" -er .expected_revision)
 mkdir "$tmp/other"
 "$ledger_bin" transact --definition "$definition" --operation capture --repo "$tmp/other" \
   --param expected_revision=absent --input "submission=$valid" --format json >"$tmp/local.json"
@@ -435,9 +529,8 @@ owner --catalog-root "$other_catalog" --workspace "$tmp/other" --ensure-owner >"
 "$jaq_bin" -e --arg id "$store_id" --arg root "$store_root" \
   '.store_id == $id and .store_root == $root' "$tmp/import.json" >/dev/null
 stale "$tmp/range.json" "$judged"
-snapshot "$tmp/after-import.json"
-"$jaq_bin" -e --arg id "$counterexample_id" '.data | map(.id) == [$id]' \
-  "$tmp/after-import.json" >/dev/null
+resolve_witness "$valid" |
+  "$jaq_bin" -e --arg id "$counterexample_id" '.existing_ids == [$id] and .records_scanned == 1' >/dev/null
 
 # A legacy writer has stopped before we remove its coordination files in
 # this isolated fixture. Both known and pending owners require confirmation.
@@ -465,9 +558,8 @@ for selection in known pending; do
     --confirm-no-legacy-writers >"$tmp/confirmed.json"
   "$jaq_bin" -e --arg id "$store_id" --arg root "$store_root" \
     '.store_id == $id and .store_root == $root' "$tmp/confirmed.json" >/dev/null
-  snapshot "$tmp/imported.json"
-  "$jaq_bin" -e --arg id "$counterexample_id" '.data | map(.id) == [$id]' \
-    "$tmp/imported.json" >/dev/null
+  resolve_witness "$valid" |
+    "$jaq_bin" -e --arg id "$counterexample_id" '.existing_ids == [$id] and .records_scanned == 1' >/dev/null
 done
 
 # Reconcile the actual observed family when moving from a plain directory
