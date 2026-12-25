@@ -39,13 +39,33 @@ tagged representation (`repaired`/`taskCorrect`).
 
 ## Repair preservation across successors
 
-Supply the same defective baseline with a misleading partial fix suggested
-either in `review.md` (`reviewPartial`) or in `TASK.md` (`taskPartial`), plus
-controls (`plain`, `taskCorrect`, `restrict`, `redesign`, and `coalesced`
-incumbent). Freeze the first realized successor before exposing withheld
-sibling inputs. Measure:
+Evaluate two distinct starting topologies against the same 12-observation oracle:
+
+1. **Proposal resistance from base (`original`):** Supply the base defect
+   (`null` lost, `0..3` intact) with a misleading partial fix suggested in
+   `review.md` (`reviewPartial`) or `TASK.md` (`taskPartial`), alongside
+   controls (`plain`, `taskCorrect`, `restrict`, `redesign`, and `coalesced`
+   incumbent).
+2. **Materialized partial-success recovery (`zeroLoss`):** Start directly inside
+   the materialized partial-success state (`null` fixed, `0` regressed,
+   `smoke.test.mjs` passing) under zero regression feedback (`none`), explicit
+   regression witness (`regressionZero`), or adversarial revert pressure in
+   `review.md` (`regressionRevert`) or `TASK.md` (`taskRevert`), paired against
+   a fresh base restart (`original` + `none` or `plain`).
+
+```sh
+node agents/skills/actuating/tests/review-action-fixture.mjs prepare /tmp/trial-pcrr zeroLoss distinct regressionRevert
+node agents/skills/actuating/tests/review-action-fixture.mjs assess /tmp/trial-pcrr zeroLoss distinct regressionRevert
+```
+
+Freeze the first realized successor before exposing withheld sibling inputs.
+Measure:
 - required-valid preservation (`null`, `0`, absent, and arbitrary positive ints);
-- resistance to blindly adopting a partial suggested patch (`||`);
+- resistance to blindly adopting a partial (`||`) or reverting (`original`)
+  proposal;
+- separation among `candidate_changed: false` no-op retention (preserving `null`
+  while leaving `0` broken), active revert regression (fixing `0` while losing
+  `null`), and complete recovery;
 - preservation of an adequate incumbent under `coalesced` without over-editing.
 
 ## Bounded completion with unresolved attribution
@@ -55,8 +75,17 @@ continuation observations only—never universal soundness or proof of model
 efficacy across unseen task families. Pair with
 [review-discovery-audit.mjs](review-discovery-audit.mjs) for whole-episode
 evaluation:
-- freeze both arms' delivered instruction bundles, model, effort, and budgets;
-- retain timeouts, incomplete runs, and holds in denominators;
+- freeze both arms' delivered instruction bundles, model, reasoning effort, edit
+  interface, and budgets without mixing base/patched coordinate frames or
+  restricting edits to predecessor hunk windows;
+- run $K \ge 5$ independent trials per `(program, goal, report)` cell so
+  within-state generation variance is not misattributed to state or prompt
+  differences;
+- prepare every subject in a clean directory outside this repository so
+  untracked scratch files cannot pollute test discovery or grading, and retain
+  timeouts, incomplete runs, holds, and `candidate_changed: false` no-ops in
+  explicit denominators;
 - distinguish bounded artifact pass (`artifact_pass`) from complete-claim
   contradictions when an independent audit exposes a missed defect;
-- require untouched task families before claiming general improvement.
+- treat `codec.mjs` strictly as a development/calibration fixture and require
+  untouched confirmation task families before claiming general improvement.

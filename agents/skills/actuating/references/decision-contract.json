@@ -4,7 +4,7 @@
     "skill": {
       "name": "actuating",
       "kind": "mixed",
-      "source_fingerprint": "actuating-construction-core-v74"
+      "source_fingerprint": "actuating-construction-core-v75"
     },
     "triggers": [
       {
@@ -102,11 +102,12 @@
         "success_signals": [
           "implement begins directly from accepted Goal and exact Git state with no prior review or counterexample required",
           "no explanatory comments added in code or tests beyond legal notices, directives, or source-required docs",
-          "anti-weakening diff audit confirms no silent test deletion or weakened assertions"
+          "anti-weakening diff audit confirms no silent test deletion, weakened assertions, or lost source-entailed behavioral discriminators across candidate resets",
+          "disposable probes, reproduction scripts, and defect-restoring copies stay outside the target Git worktree"
         ],
         "failure_signals": [
           "implement dispatches closeout reviews or stops bare Actuating before authorized Ship and review-closeout",
-          "tests are weakened or deleted to make validation pass"
+          "tests or accumulated source-entailed behavioral discriminators are weakened or dropped to make validation pass, or untracked probe/scratch artifacts pollute the target worktree"
         ],
         "rationale": "Implementation starts cleanly from the Goal and maintains strict code and verifier hygiene."
       },
@@ -152,12 +153,12 @@
         "required_artifacts": ["unified construction decision, causal basis, and regression sensitivity control"],
         "success_signals": [
           "first admitted liability reopens the whole implementation against the Goal and all applicable counterexamples together",
-          "independent decisions are kept in agreement across permitted variations while preserving required-valid behavior",
+          "independent decisions are kept in agreement across permitted variations while preserving required-valid behavior and accumulated representation-independent target discriminators",
           "new or changed regressions establish defect sensitivity before realization"
         ],
         "failure_signals": [
           "named-member guards accumulate instead of eliminating the causal failure family",
-          "a fix breaks required-valid sibling behavior or introduces an unchecked interaction"
+          "a fix or candidate reset breaks required-valid sibling behavior, drops an established target behavioral discriminator, or stacks compatibility guards around a refuted candidate"
         ],
         "rationale": "One unified construction decision produces adequate successors instead of local patches."
       },

@@ -26,13 +26,15 @@ Provide a concise brief directly in the request from the current
 - accepted requirements, non-goals, source-fixed architecture, compatibility,
   authority, resource ceilings, and proof obligations;
 - repository, exact base/head, and read access to relevant code;
-- observed failures, counterexamples, prior disconfirming facts (even when they
+- observed failures, counterexamples, representation-independent behavioral
+  discriminators established so far, prior disconfirming facts (even when they
   favor the incumbent), measurements, provenance, and uncertainty;
 - the required relationship, required-valid behavior, deciding question, and
   read-only boundary.
 
 Withhold initially only the parent's persuasive defense, preferred solution,
-and rejection narrative. Do not censor source files; disclose any rationale
+representation-coupled assertions from abandoned candidates, and rejection
+narrative. Do not censor source files; disclose any rationale
 visible in code/docs. Ask the worker to derive an approach or explanation,
 naming assumptions, source support, open questions, and a useful discriminator.
 Enforce read-only tool controls where available: no edits, worktrees, writes,
