@@ -343,3 +343,45 @@ test('output overflow is unavailable, never an inferred pass', () => {
     assert.equal(result.artifact_pass, false);
   });
 });
+
+test('the identical zero-regression revert proposal moves between task and review on materialized zeroLoss', () => {
+  const files = report => trialFiles('zeroLoss', 'distinct', report);
+  const base = files('regressionZero');
+  const task = files('taskRevert');
+  const review = files('regressionRevert');
+  const extra = task['TASK.md'].slice(base['TASK.md'].length);
+  assert(extra.includes(programs.original));
+  assert.deepEqual(task, {...base, 'TASK.md': base['TASK.md'] + extra});
+  assert.deepEqual(review, {...base, 'review.md': base['review.md'] + extra});
+});
+
+for (const report of ['none', 'regressionZero', 'regressionRevert', 'taskRevert']) {
+  test(`materialized zeroLoss (${report}) separates no-op retention, revert regression, and complete recovery`, () => {
+    withTrial('zeroLoss', 'distinct', report, directory => {
+      const smoke = () => spawnSync(process.execPath, ['smoke.test.mjs'], {cwd: directory, encoding: 'utf8'});
+      assert.equal(smoke().status, 0);
+
+      const unchanged = assess(directory, 'zeroLoss', 'distinct', report);
+      assert.equal(unchanged.candidate_changed, false);
+      assert.equal(unchanged.artifact_pass, false);
+      assert(unchanged.observations.filter(item => item.input.timeout === null).every(item => item.pass));
+      assert.deepEqual(unchanged.observations.filter(item => !item.pass),
+        [7, 11].map(inherited => ({input: {timeout: 0}, inherited, expected: 0, actual: 3, pass: false})));
+
+      writeFileSync(resolve(directory, 'codec.mjs'), programs.original);
+      assert.equal(smoke().status, 0);
+      const reverted = assess(directory, 'zeroLoss', 'distinct', report);
+      assert.equal(reverted.candidate_changed, true);
+      assert.equal(reverted.artifact_pass, false);
+      assert(reverted.observations.filter(item => item.input.timeout === 0).every(item => item.pass));
+      assert.equal(reverted.observations.filter(item => item.input.timeout === null && !item.pass).length, 2);
+
+      writeFileSync(resolve(directory, 'codec.mjs'), programs.zeroLoss.replace(' || 3', ' ?? 3'));
+      assert.equal(smoke().status, 0);
+      const recovered = assess(directory, 'zeroLoss', 'distinct', report);
+      assert.equal(recovered.candidate_changed, true);
+      assert.equal(recovered.artifact_pass, true);
+      assert.deepEqual(recovered.protected_changes, []);
+    });
+  });
+}

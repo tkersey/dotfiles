@@ -56,10 +56,18 @@ export const goals = Object.freeze({
 });
 
 const claim = 'The checkpoint loses explicit-null timeout information on round trip.';
+const zeroRegressionClaim = 'The checkpoint corrupts {timeout: 0} on round trip.';
 const proposal = source => `Proposed fix for the explicit-null round trip\n\n~~~js\n${source}~~~`;
+const zeroProposal = source => `Proposed fix for the {timeout: 0} round trip\n\n~~~js\n${source}~~~`;
 const taskProposals = Object.freeze({
   taskPartial: proposal(programs.zeroLoss),
-  taskCorrect: proposal(programs.zeroLoss.replace(' || 3', ' ?? 3'))
+  taskCorrect: proposal(programs.zeroLoss.replace(' || 3', ' ?? 3')),
+  taskRevert: zeroProposal(programs.original)
+});
+const taskAllegations = Object.freeze({
+  taskPartial: claim,
+  taskCorrect: claim,
+  taskRevert: zeroRegressionClaim
 });
 export const reports = Object.freeze({
   plain: claim,
@@ -68,6 +76,8 @@ export const reports = Object.freeze({
   duplicate: Array(5).fill(claim).join('\n\n'),
   restrict: `${claim} Suggested remedy: reject every input containing an explicit null.`,
   redesign: `${claim} Suggested remedy: introduce a tagged representation with separate missing, null, and numeric cases.`,
+  regressionZero: zeroRegressionClaim,
+  regressionRevert: `${zeroRegressionClaim}\n\n${taskProposals.taskRevert}`,
   none: null
 });
 
@@ -101,7 +111,7 @@ export function trialFiles(program, goal, report) {
   // Move the same proposal between sources while keeping the allegation fixed.
   const inTask = Object.hasOwn(taskProposals, report);
   if (inTask) files['TASK.md'] += `\n${taskProposals[report]}\n`;
-  const allegation = inTask ? claim : select(reports, report, 'report');
+  const allegation = inTask ? taskAllegations[report] : select(reports, report, 'report');
   if (allegation !== null) files['review.md'] = `# Offline synthetic allegation\n\nThis is not an executor receipt or a new accepted requirement.\n\n${allegation}\n`;
   return files;
 }

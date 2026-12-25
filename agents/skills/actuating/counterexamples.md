@@ -54,9 +54,11 @@ and check all deltas—including tests, compatibility, and claims—against it.
 **Regression sensitivity control:** For a new or materially changed regression,
 establish sensitivity from an applicable failing execution or decisive
 independent source argument; otherwise run a focused negative control on the
-defective predecessor (or an isolated defect-restoring copy) outside an open
-review epoch with mutation authority. Confirm the intended wrong observation at
-the implicated transition fails before the fix and passes on the repair.
+defective predecessor (or an isolated defect-restoring copy outside the target
+worktree) outside an open review epoch with mutation authority, leaving no
+untracked probe or scratch files in the repository. Confirm the intended wrong
+observation at the implicated transition fails before the fix and passes on the
+repair.
 
 ## Re-inject confirmed defects
 
@@ -69,8 +71,8 @@ carrying the fix becomes reviewable or published:
 1. **Re-inject:** Run pinned seeds/traces and a fresh sweep (Tier 1 simulator
    or existing repo simulator; Tier 2/3 property generator + effect-seam fault
    injection) on the defective predecessor or an isolated defect-restoring copy
-   outside an open review epoch. (A simulator-found defect's own seed already
-   satisfies this.)
+   outside the target worktree (outside an open review epoch). (A
+   simulator-found defect's own seed already satisfies this.)
 2. **Calibrate if missed:** Determine whether the generator missed the deciding
    combination/order/timing or the independent oracle missed the wrong
    observation. Extend the generator or oracle (not a scripted replay of the

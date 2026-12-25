@@ -165,10 +165,14 @@ and verify three questions:
    ([claim-directed correspondence](../universalist/references/claim-appropriate-proof.md#claim-directed-correspondence)).
 
 **Anti-weakening diff audit:** Before accepting validation for completion or
-reviewability, inspect the base-to-candidate diff and check selection for
-deleted tests, weakened assertions, skipped checks, or reduced coverage
-(including your own edits). Require preserved/stronger proof, a source-grounded
-oracle correction with independent evidence, or explicit user authority.
+reviewability, inspect the base-to-candidate diff, check selection, and the
+campaign's accumulated source-entailed behavioral discriminators for deleted
+tests, weakened assertions, skipped checks, or reduced coverage (including your
+own edits and reverted candidates). Replacing or reverting a failed candidate
+may drop assertions coupled only to its abandoned representation, never a
+source-entailed behavioral discriminator it already established. Require
+preserved/stronger proof, a source-grounded oracle correction with independent
+evidence, or explicit user authority.
 
 ## Comments in code
 
@@ -203,10 +207,11 @@ Carry the Goal, source binding, exact base/head, construction, witnesses and
 provenance, [attempt history](recurrence.md#progress-before-another-iteration),
 proof inventory, retirements, residuals, and dormant restrictions across
 delegation, resumption, and compaction. Before dropping detail, confirm the
-next agent can recover deciding facts within its access and budget. For
-multi-turn or long closeouts, you may mirror active review/working-set bindings
-in an optional scratch checkpoint outside the target repository (never inside
-the Git tree) so compaction or quota handoffs recover without losing credit.
+next agent can recover deciding facts within its access and budget. Keep
+disposable probes, reproduction scripts, and optional working-set checkpoints
+outside the target repository (never inside the Git tree) so test discovery,
+uncommitted-diff reviews, and compaction or quota handoffs stay unpolluted
+without losing credit.
 Preserve reusable consequences through
 [Learnings](../learnings/SKILL.md#decision-before-retention) after finishing
 object-level work.
