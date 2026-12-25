@@ -85,7 +85,7 @@ current coverage explicitly incomplete. Do not invent hashes or deployment facts
    admissible alternative. Invoke the installed sibling `$universalist` within
    task-grounded semantic inquiry, including deriving a better carrier, operation
    vocabulary, composition, or proof before a boundary defect is named, through its
-   [Architectonic composition](../universalist/architectonic-composition.md).
+   [Architectonic composition](universalist-composition.md).
    Assign one nomination owner per decision; reuse equivalent existing arguments.
    Unchanged adequate boundaries need no ceremonial Universalist pass.
 4. **Reconcile interactions.** Revalidate findings against the bound subject,

@@ -77,7 +77,7 @@ or a quota of findings. Do not let existing boundaries hide missing behavior.
 
 For task-grounded semantic inquiry, including first-use proposed designs before a
 boundary defect is named, read the installed Universalist entry and its
-[Architectonic composition](../../universalist/architectonic-composition.md).
+[Architectonic composition](../universalist-composition.md).
 Supply attributed requirements, observations, actual code or proposed design,
 constraints, and any provisional formulation. Include an incumbent, pressure, or
 challenger only when present; do not invent them as admission prerequisites.

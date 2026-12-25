@@ -4,114 +4,89 @@
     "skill": {
       "name": "universalist",
       "kind": "mixed",
-      "source_fingerprint": "universalist-v19.0.1-joint-request"
+      "source_fingerprint": "universalist-v20-first-principles-reset"
     },
     "triggers": [
       {
         "trigger_id": "UNI-BOUNDARY",
-        "description": "A grounded task needs semantic derivation of behavior, representation, algorithms, composition, observations, effects, ownership, or proof; a boundary problem or typed hole need not already be named.",
+        "description": "A grounded task needs semantic derivation of behavior, representation, algorithms, composition, observations, effects, ownership, or proof.",
         "cue_literals": [
           "semantic derivation",
           "required uses",
-          "live boundary decision",
-          "semantic owner",
-          "trigger evidence",
-          "material decision delta"
+          "what must preserve",
+          "semantic owner"
         ],
         "cue_regexes": [],
         "exclusions": [
-          "mere boundary presence or crossing without an unresolved semantic question",
-          "purely mechanical realization of a settled construction, unchanged check execution, review bookkeeping, rebasing, Ship, or Land",
-          "unrelated theoretical browsing or an invented task",
-          "category theory exposition without a concrete task unless explicitly invoked"
+          "purely mechanical realization of a settled construction, unchanged checks, formatting, rebasing, Ship, or Land",
+          "unrelated theory exposition without a concrete task unless explicitly invoked"
         ]
       },
       {
         "trigger_id": "UNI-CONSEQUENTIAL",
-        "description": "At least two plausible routes materially differ in behavior, ownership, representation, compatibility, migration, effects, resources, invalidation, or proof.",
+        "description": "At least two plausible routes materially differ in behavior, ownership, representation, compatibility, migration, effects, resources, or proof.",
         "cue_literals": [
+          "consequential comparison",
           "comparison universe",
-          "typed hole",
-          "Boundary Artifact Contract",
-          "proof lease"
+          "material delta"
         ],
         "cue_regexes": [],
         "exclusions": [
           "one uncontested ordinary route",
-          "categorical vocabulary without a material delta"
+          "mathematical vocabulary without a material delta"
         ]
       },
       {
         "trigger_id": "UNI-RECOGNIZE",
-        "description": "A task-grounded question calls for discovering, deriving, or discriminating law-bearing structure. May coincide with UNI-BOUNDARY; a named boundary, existing encoding, duplicated implementation, or completed challenger is not required.",
+        "description": "A task-grounded question calls for discovering, deriving, or discriminating law-bearing structure.",
         "cue_literals": [
-          "required uses",
           "candidate equations",
-          "current encoding",
           "nearest false friend",
           "discriminating law",
-          "generalization dividend"
+          "encoding relation"
         ],
         "cue_regexes": [],
         "exclusions": [
-          "accepting resemblance as proof",
-          "unrelated theory without a task-grounded question",
-          "repeating a sufficient derivation without a new material question"
+          "accepting syntactic resemblance as proof",
+          "repeating an already sufficient derivation without a new question"
         ]
       },
       {
         "trigger_id": "UNI-RECLASSIFY",
-        "description": "New execution evidence fires an invalidator or may materially change a current boundary nomination before the next affected mutation.",
+        "description": "New execution evidence invalidates a deciding premise before the next affected mutation.",
         "cue_literals": [
-          "prior disposition",
-          "new evidence",
-          "material semantic delta",
-          "reclassification"
+          "reclassification",
+          "invalidated premise",
+          "material semantic delta"
         ],
         "cue_regexes": [],
         "exclusions": [
-          "same owner, law, falsifier, route, obligations, and invalidators under routine refinement"
-        ]
-      },
-      {
-        "trigger_id": "UNI-DURABLE",
-        "description": "A consequential standalone Universalist decision must remain independently addressable, rather than serving as a supporting contribution to an enclosing workflow.",
-        "cue_literals": [
-          "independently durable",
-          "cross-session handoff",
-          "migration decision",
-          "supersession"
-        ],
-        "cue_regexes": [],
-        "exclusions": [
-          "The receiving workflow can reconstruct and adjudicate the decision within its current run.",
-          "Supporting analysis in an enclosing workflow does not adopt a standalone durable decision.",
-          "Decision materiality without an independent durability need."
+          "routine refinement preserving owner, law, falsifier, obligations, and invalidators"
         ]
       }
     ],
     "routes": [
       {
         "route_id": "UNI-PRESERVE",
-        "description": "Preserve an adequate incumbent that resolves the live semantic question or survives change pressure; do not emit ambient preservation ceremony.",
+        "description": "Preserve an adequate incumbent that resolves the live semantic question or survives change pressure without ceremony.",
         "aliases": [],
         "terminal": true
       },
       {
         "route_id": "UNI-ORDINARY",
-        "description": "Nominate the smallest adequate native construction or transformation, including results derived with sophisticated mathematics.",
+        "description": "Nominate the smallest adequate native construction or transformation, however sophisticated the derivation.",
         "aliases": [],
         "terminal": false
       },
       {
         "route_id": "UNI-CANONICAL",
-        "description": "Nominate a retained advanced construction with a material native dividend and claim-appropriate effective witness; registry membership is not required and the route does not assert universality.",
+        "description": "Nominate a retained advanced construction with a demonstrated engineering dividend and claim-appropriate effective witness.",
         "aliases": [],
         "terminal": false
       },
       {
         "route_id": "UNI-OBSTRUCT",
-        "description": "Report a witnessed obstruction to the affected required claim after constructive alternatives close; missing evidence and incomparable adequate candidates remain unresolved, not this terminal route.",
+        "description": "Report a witnessed obstruction to the affected required claim after constructive alternatives close; missing evidence and incomparable adequate candidates stay unresolved.",
         "aliases": [],
         "terminal": true
       }
@@ -119,438 +94,157 @@
     "clauses": [
       {
         "clause_id": "UNI-DISPOSITION-001",
-        "trigger_refs": [
-          "UNI-BOUNDARY"
-        ],
-        "expected_routes": [
-          "UNI-PRESERVE",
-          "UNI-ORDINARY",
-          "UNI-CANONICAL",
-          "UNI-OBSTRUCT"
-        ],
+        "trigger_refs": ["UNI-BOUNDARY"],
+        "expected_routes": ["UNI-PRESERVE", "UNI-ORDINARY", "UNI-CANONICAL", "UNI-OBSTRUCT"],
         "prohibited_routes": [],
-        "required_artifacts": [
-          "trigger evidence",
-          "supported correspondence or resulting construction or transformation, with boundary when applicable",
-          "incumbent when present and native comparison baseline when selecting a construction",
-          "owner of any retained construction",
-          "required observations",
-          "law",
-          "falsifier",
-          "supported mathematical consequence, material decision consequence, or explicit unresolved question",
-          "mechanic when a construction is selected",
-          "invalidators"
-        ],
+        "required_artifacts": ["trigger evidence, deciding relationship, law, falsifier, and supported consequence in caller domain language"],
         "success_signals": [
-          "a grounded semantic task activates inquiry before a boundary defect, typed hole, or candidate is named",
-          "owner, carrier, operations, axis, and typed hole may be outputs of inquiry",
-          "an accepted interface does not suppress discovery of an internal algorithm or representation",
-          "the requesting workflow owns its invocation point and receives the supported contribution",
-          "native simplicity governs realization rather than limiting mathematical derivation",
-          "an equivalent sufficient receiving-workflow derivation is reused without a second pass",
-          "applicable evidence is conveyed once using the receiving workflow representation without duplicate packets",
-          "completion follows the authorized task; one coherent seam bounds reasoning rather than ending a multi-seam request",
-          "recognition-only analysis can finish with a supported correspondence, consequences, and limits without a code change or construction route",
-          "feedback-dependent claims trace the necessary causal extent and can close with an ordinary owner without another route or report"
+          "derives owner, carrier, operations, or proof from required uses even behind a fixed public interface",
+          "contributes inline under the requesting workflow's authority and finishes full authorized scope including callers and migration",
+          "recognition-only inquiry closes with supported correspondence and limits without inventing code changes"
         ],
         "failure_signals": [
-          "boundary presence or crossing alone causes ceremonial activation",
-          "purely mechanical work receives an unnecessary disposition",
-          "a named defect, failed ordinary candidate, complete challenger, or typed hole is required before inquiry",
-          "duplicate root and receiving-workflow passes",
-          "a retained construction lacks an actual enforcement or residual owner",
-          "symptom-only patch",
-          "invented incumbent, law, delta, or final route",
-          "candidate hypotheses are credited as established requirements or proofs",
-          "a fixed candidate quota truncates a grounded decision-changing alternative",
-          "a first witness is reported as completion despite remaining authorized callers or migration",
-          "available authorized evidence is returned as unavailable without inspection",
-          "a wider causal explanation automatically merges enforcement owners or requires consequential or advanced mechanics"
+          "ceremonial activation on mechanical work or duplicate pass over an already sufficient derivation",
+          "symptom patch, invented incumbent, or stopping after a first witness despite remaining authorized callers"
         ],
-        "rationale": "Ground inquiry in the task; derive the formulation and earn the conclusion. Required artifacts are conclusion evidence, not admission prerequisites or mandatory reports."
+        "rationale": "Ground inquiry in required uses; earn the construction without ceremony."
       },
       {
         "clause_id": "UNI-MINIMAL-001",
-        "trigger_refs": [
-          "UNI-CONSEQUENTIAL"
-        ],
-        "expected_routes": [
-          "UNI-PRESERVE",
-          "UNI-ORDINARY",
-          "UNI-CANONICAL",
-          "UNI-OBSTRUCT"
-        ],
+        "trigger_refs": ["UNI-CONSEQUENTIAL"],
+        "expected_routes": ["UNI-PRESERVE", "UNI-ORDINARY", "UNI-CANONICAL", "UNI-OBSTRUCT"],
         "prohibited_routes": [],
-        "required_artifacts": [
-          "ordinary candidate",
-          "comparison universe",
-          "derived or justified primary axis and typed hole when applicable, with necessary interacting laws",
-          "alternatives",
-          "material delta",
-          "resource impact"
-        ],
+        "required_artifacts": ["incumbent/native baseline comparison through a real use and supported change, preserving all obligations"],
         "success_signals": [
-          "incomparable minima remain underdetermined",
-          "a minimum under a cost measure is distinguished from a representation recoverable from every adequate alternative",
-          "supporting analysis contributes without independently selecting the requesting workflow's target",
-          "required-valid behavior is preserved as well as invalid behavior excluded",
-          "a complete sufficient interface removes evidenced caller knowledge or lifecycle work and localizes a supported change",
-          "representative use and change evidence refine the existing comparison without new artifacts",
-          "a sophisticated derivation may lower to an ordinary construction without a framework"
+          "preserves required-valid behavior alongside excluded invalid states and measures caller obligations actually removed",
+          "keeps unranked material tradeoffs unresolved and distinguishes smallest size from recoverability across alternatives"
         ],
         "failure_signals": [
-          "supporting analysis independently selects or reopens the requesting workflow's target architecture",
-          "candidate wins by omitted obligations",
-          "interacting state, effect, resource, or observation obligations are certified only in isolation",
-          "relocation, fewer exports, or hidden configuration preserves the same consumer obligations but is credited as reduction",
-          "lower caller burden is treated as a universal property or permits weaker laws, observations, authority, effects, or resource constraints",
-          "an unranked material tradeoff is reported as dominance"
+          "candidate wins by omitting interacting state, effect, resource, or observation obligations",
+          "relocation, fewer exports, or lower caller burden is mistaken for reduction or universality"
         ],
-        "rationale": "Minimality is relative to one complete current obligation set, not sophistication of the derivation."
+        "rationale": "Minimality is relative to one complete obligation set, not derivation sophistication."
       },
       {
         "clause_id": "UNI-RECOGNITION-001",
-        "trigger_refs": [
-          "UNI-RECOGNIZE"
-        ],
-        "expected_routes": [
-          "UNI-PRESERVE",
-          "UNI-ORDINARY",
-          "UNI-CANONICAL",
-          "UNI-OBSTRUCT"
-        ],
+        "trigger_refs": ["UNI-RECOGNIZE"],
+        "expected_routes": ["UNI-PRESERVE", "UNI-ORDINARY", "UNI-CANONICAL", "UNI-OBSTRUCT"],
         "prohibited_routes": [],
-        "required_artifacts": [
-          "current encoding when present or requirement-bound first-use derivation",
-          "carriers, operations, and observations relevant to the question",
-          "candidate laws distinguished from requirements and known non-laws",
-          "nearest plausible mistake and what would falsify the claim",
-          "claim-appropriate argument establishing a difference, a correspondence or the remaining uncertainty",
-          "engineering dividend when recommending a construction or change",
-          "transition witness when material"
-        ],
+        "required_artifacts": ["carriers, operations, observations, laws/non-laws, nearest false friend, and claim-appropriate correspondence"],
         "success_signals": [
-          "a required relationship between computations determines or constrains an operation, representation, owner or proof before the architecture is fixed",
-          "a change permitted by the contract exposes what must agree, which choices must survive or where order matters in the implementation",
-          "requirements and concrete evidence suggest structures while mathematical knowledge suggests task-relevant hypotheses",
-          "focused references may formulate a question before a construction or its prerequisites are established",
-          "recognition identifies the subject, mathematical parameters, and structural operations at the claimed level; only justified consequences transfer",
-          "every relevant corpus concept is investigable through its own defining data, laws, hypotheses, and equality; atlas examples and construction cards do not limit recognition",
-          "mathematical premises are distinguished from construction-selection and realization conditions; recognition can establish an implicit, encoded, distributed, or restricted instance",
-          "a recommended construction removes or centralizes an obligation, derives an algorithm, enables a lawful transformation, or strengthens a reusable proof",
-          "a disputed abstraction separates an omitted behavior-changing premise from a broader unclaimed generalization",
-          "unlisted constructions and combinations can be investigated under the same claim standards",
-          "distinguishing continuations determine a refinement, lawful recovery or decision owner when the available information is inadequate",
-          "one correspondence respects the assignments still binding across shared observations while allowing consistent private renaming",
-          "reuse distinguishes further composition of a finished value from replacement of an internal computation over the permitted choices",
-          "interaction distinguishes possible outcomes, authorized requests and outcomes each participant can guarantee at the required decision point",
-          "joint guarantees hold with a consistent strategy for each participant using only its own available information",
-          "a proved correspondence can eliminate work even when no permitted observation separates the competing formulations",
-          "mixed operations distinguish what the old rules force, what remains open and what the proposed carrier cannot express",
-          "an adequate incumbent survives without a manufactured alternative"
+          "establishes structure from defining data, laws, and permitted variations—including implicit, distributed, or unlisted instances",
+          "distinguishes possible outcomes from participant choices, mixed-rule interactions, and finished-value reuse from stage replacement"
         ],
         "failure_signals": [
-          "a different match is chosen for each view or ending despite a shared commitment, or an unresolved match is treated as fixed",
-          "a finished result is substituted for reusable behavior without accounting for a permitted internal replacement, or an unavailable replacement is used to demand more state",
-          "agreement on common inputs is credited as determining how extensions interact",
-          "a possible outcome is credited as a participant's choice or an environmental choice is incorrectly assigned to the caller",
-          "pairwise compatible decisions are assumed to supply one response valid for the whole group",
-          "an unstated converse is assumed or a proof of agreement is rejected for lacking a separating example",
-          "a sufficient representation is called necessary without distinguishing evidence",
-          "a property of the chosen implementation is claimed to force that architecture without deriving the necessity from required uses",
-          "an equivalence is imposed across a change of meaning or an effect whose order the caller can observe",
-          "pattern selected by name",
-          "a generic law checklist replaces the candidate concept's definition or an adoption prerequisite is mistaken for a necessary mathematical condition",
-          "new abstraction machinery adopted without dividend",
-          "a supported correspondence is dismissed as analogy or left incomplete solely because no code change is warranted",
-          "a law about one representation, transformation, or interface is credited as an unestablished claim about the whole system",
-          "a relevant narrower premise is erased or a useful shared law is rejected because a broader unclaimed law fails",
-          "discovery is withheld until its result is already known",
-          "a catalogue is treated as the limit of available mathematical knowledge",
-          "hypothesis generation is treated as acceptance or authority to mutate",
-          "the entire corpus or a fixed candidate inventory is required for every task"
+          "pattern selected by name, unstated converse assumed, or sufficient representation claimed necessary without a witness",
+          "equivalence imposed across observable effect order, shared commitments, or distinguishing continuations"
         ],
-        "rationale": "Recognition establishes correspondence, laws, consequences, and limits; recommending a construction also requires its engineering dividend and justified native realization."
+        "rationale": "Recognition establishes correspondence and limits; adoption additionally requires an engineering dividend."
       },
       {
         "clause_id": "UNI-CONTEXT-001",
-        "trigger_refs": [
-          "UNI-CONSEQUENTIAL"
-        ],
-        "expected_routes": [
-          "UNI-PRESERVE",
-          "UNI-ORDINARY",
-          "UNI-CANONICAL",
-          "UNI-OBSTRUCT"
-        ],
+        "trigger_refs": ["UNI-CONSEQUENTIAL"],
+        "expected_routes": ["UNI-PRESERVE", "UNI-ORDINARY", "UNI-CANONICAL", "UNI-OBSTRUCT"],
         "prohibited_routes": [],
-        "required_artifacts": [
-          "current evidence fingerprint",
-          "requirements",
-          "observations",
-          "authority",
-          "compatibility",
-          "effects",
-          "resources",
-          "invalidation horizon"
-        ],
+        "required_artifacts": ["current requirements, observations, authority, effects, resources, host enforcement, and invalidation triggers"],
         "success_signals": [
-          "claims are explicitly current-context relative",
-          "material accumulation, pending effects, policy authority, disturbance range, and horizon qualify the existing context argument"
+          "claims stay explicitly bounded by current host enforcement, causal horizon, and pending effects"
         ],
         "failure_signals": [
-          "stale context treated as current",
-          "claim strength exceeds host enforcement",
-          "a local validity or admission bound is treated as aggregate progress, recovery, or stability proof"
+          "stale context treated as current, or local validity treated as aggregate progress, recovery, or stability"
         ],
         "rationale": "Boundary correctness is a freshness-bound proof lease."
       },
       {
         "clause_id": "UNI-ARTIFACT-001",
-        "trigger_refs": [
-          "UNI-CONSEQUENTIAL"
-        ],
-        "expected_routes": [
-          "UNI-PRESERVE",
-          "UNI-ORDINARY",
-          "UNI-CANONICAL"
-        ],
+        "trigger_refs": ["UNI-CONSEQUENTIAL"],
+        "expected_routes": ["UNI-PRESERVE", "UNI-ORDINARY", "UNI-CANONICAL"],
         "prohibited_routes": [],
-        "required_artifacts": [
-          "repository-native carrier or transformation",
-          "owner",
-          "operations",
-          "observations",
-          "compatibility",
-          "bypass prevention",
-          "proof"
-        ],
+        "required_artifacts": ["repository-native carrier or transformation with owner, operations, bypass prevention, and transition witness"],
         "success_signals": [
-          "the nomination lowers to one honest repository-native artifact or transformation",
-          "intermediate mathematical structure can disappear during specialization"
+          "lowers to one honest native artifact or transformation where intermediate mathematical structure may disappear"
         ],
         "failure_signals": [
-          "theorem nomination treated as final architecture",
-          "ceremonial surface invented"
+          "theorem name treated as final architecture or ceremonial wrapper/report surface invented"
         ],
-        "rationale": "Accepted constructions require effective native realization; inquiry may precede that realization."
+        "rationale": "Accepted constructions require effective native realization."
       },
       {
         "clause_id": "UNI-ENFORCEMENT-001",
-        "trigger_refs": [
-          "UNI-CONSEQUENTIAL"
-        ],
-        "expected_routes": [
-          "UNI-PRESERVE",
-          "UNI-ORDINARY",
-          "UNI-CANONICAL",
-          "UNI-OBSTRUCT"
-        ],
+        "trigger_refs": ["UNI-CONSEQUENTIAL"],
+        "expected_routes": ["UNI-PRESERVE", "UNI-ORDINARY", "UNI-CANONICAL", "UNI-OBSTRUCT"],
         "prohibited_routes": [],
-        "required_artifacts": [
-          "one semantic owner per requirement",
-          "primary enforcement locus",
-          "residual owner",
-          "failure behavior",
-          "invalidators"
-        ],
+        "required_artifacts": ["one semantic owner per requirement, primary enforcement locus, residual owners, and failure behavior"],
         "success_signals": [
-          "deferred requirements have effective mechanisms at the required observation point",
-          "derived guards do not become competing owners"
+          "deferred obligations have effective mechanisms at the required observation point without competing authorities"
         ],
         "failure_signals": [
-          "orphan requirement",
-          "competing authority",
-          "unowned residual",
-          "classifying a requirement as residual or obstructed is credited as realizing it"
+          "orphan requirement, competing semantic owners, or treating residual/obstructed labels as realizing the requirement"
         ],
         "rationale": "One semantic owner prevents policy dilution."
       },
       {
         "clause_id": "UNI-MECHANICS-001",
-        "trigger_refs": [
-          "UNI-CONSEQUENTIAL"
-        ],
-        "expected_routes": [
-          "UNI-PRESERVE",
-          "UNI-ORDINARY",
-          "UNI-CANONICAL",
-          "UNI-OBSTRUCT"
-        ],
+        "trigger_refs": ["UNI-CONSEQUENTIAL"],
+        "expected_routes": ["UNI-PRESERVE", "UNI-ORDINARY", "UNI-CANONICAL", "UNI-OBSTRUCT"],
         "prohibited_routes": [],
-        "required_artifacts": [
-          "advanced-mechanics disposition",
-          "concrete artifact or none",
-          "effective proof profile",
-          "falsifier"
-        ],
+        "required_artifacts": ["claim-appropriate proof (structure laws vs. universal witness), execution correspondence, and falsifier"],
         "success_signals": [
-          "ordinary dominance explicitly rejects unnecessary advanced machinery",
-          "selected mechanics change the artifact or deciding proof",
-          "a reduced family of probes is complete only for the implementations, inputs and observations covered by its argument",
-          "structure claims use laws and preservation without invented universality",
-          "universal claims identify a diagram, competitors, maps, factorization equations, and a uniqueness argument",
-          "realization strength and proof kind remain independent; bounded and sampled evidence is labelled",
-          "universal comparisons respect the named structure and distinguish construction, mediation, and uniqueness failures",
-          "transport uses explicit witnesses and preservation laws at the claimed direction and evidence strength",
-          "stronger equality inferences have adequate determination; lifting and distinguishability claims use the relevant endpoint correspondence",
-          "one realizable strategy respects available information, authority and resources across the cases and replies covered by each guarantee",
-          "a transformation preserves required independent replacement, revocation and recovery from the actual state",
-          "reuse of a recursive answer connects the actual step to the old equation and justifies any required agreement with the selected solution",
-          "derived obligations retain their actual sufficient hypotheses without requiring a separate evidence packet",
-          "an unregistered retained construction uses derived:<name> and the same proof obligations without fabricating a card",
-          "virtual cells preserve typed substitution and units without assuming horizontal composites or excusing a stronger claim",
-          "focused theoretical inquiry may precede ordinary comparison; acceptance compares available native candidates, including their unmet requirements",
-          "admitted syntax connects primitive and composition justification, evidence erasure, and actual execution; required successful behavior and the claimed transformation relation are preserved",
-          "compositional laws cover admitted environments and higher-order evaluation; required joint observations with shared context and observable distinctions among retained values, fresh effect occurrences, and replay are preserved"
+          "structure claims prove defining data, laws, and preservation without inventing universality; universal claims prove diagram, competitors, factorization, and uniqueness",
+          "connects syntax/model proofs to actual execution handlers, admitted contexts, resources, and probe sufficiency bounds"
         ],
         "failure_signals": [
-          "decorative terminology",
-          "retained mechanics without evidenced prerequisites",
-          "failing to find a difference is treated as a correspondence proof or a sufficient probe family is used to waive required verification",
-          "opacity or a single interpreter is treated as a uniqueness proof",
-          "an unrelated isomorphism replaces the operative decomposition or satisfying a nonunique equation is credited as preserving a chosen answer",
-          "a coalgebra is assumed final or finite observations are called Yoneda without the correspondence",
-          "a missing universal proof obstructs an otherwise adequate structure-only artifact",
-          "successful runs require advance knowledge of a hidden case, a future request or an unseen reply",
-          "a reachable endpoint is credited as preserving a required path or lifting from existing states is credited as constructing a missing destination",
-          "lawful fusion or phase composition silently changes required effects, failure behavior, or valid traces",
-          "representation independence is inferred from opacity without preservation under permitted operations and required future observations",
-          "a presentation edit or retained judgment is credited as adequate from an archive, reachable owner, unchanged subject, named basis, or equal visible bytes without sufficient evidence for the required judgment and established deciding premises",
-          "original evidence is demanded although retained state, re-observation, or a justified reconstruction determines the required judgment, including a historical fact implied by an established invariant",
-          "a new witness is substituted where provenance, authority, historical occurrence, or exact replay requires original identity, or a current observation is credited for an earlier state without a determining relationship",
-          "canonical IDs, normalization, or factory count replaces structure-respecting mediation and uniqueness",
-          "an arbitrary interpreter is assumed to preserve universal properties or reflect equality without the corresponding argument",
-          "global operation names hide an empty source hom-set or erased required endpoint index",
-          "full faithfulness or literal representation equality is required for an intentionally lossy observation without a stronger claim",
-          "a missing registry card blocks task-relevant inquiry or excuses unsupported acceptance",
-          "formation checks, an erasure equation alone, or a shared broad contract substitute for semantic soundness or required behavioral preservation",
-          "primitive laws or closed definable cases stand in for closure over a larger admitted domain, or marginal agreement erases a required contextual relationship"
+          "opacity, one interpreter, canonical IDs, or sampled passes treated as universal uniqueness or behavioral equivalence",
+          "missing universal proof used to obstruct an adequate structure-only artifact, or lawful fusion silently altering effects/failure"
         ],
-        "rationale": "Inquiry is question-led; retained advanced mechanics remain claim-bound."
+        "rationale": "Inquiry is question-led; retained claims remain strictly proportional to their proof."
       },
       {
         "clause_id": "UNI-DOUBLE-001",
-        "trigger_refs": [
-          "UNI-CONSEQUENTIAL"
-        ],
-        "expected_routes": [
-          "UNI-PRESERVE",
-          "UNI-ORDINARY",
-          "UNI-CANONICAL",
-          "UNI-OBSTRUCT"
-        ],
+        "trigger_refs": ["UNI-CONSEQUENTIAL"],
+        "expected_routes": ["UNI-PRESERVE", "UNI-ORDINARY", "UNI-CANONICAL", "UNI-OBSTRUCT"],
         "prohibited_routes": [],
-        "required_artifacts": [
-          "two composable arrow families",
-          "typed squares",
-          "horizontal and vertical pasting",
-          "interchange or justified coherent comparison",
-          "effective interpretation"
-        ],
+        "required_artifacts": ["horizontal and vertical arrow compositions, typed squares, both pastings, interchange/coherence, and double-functor interpretation"],
         "success_signals": [
-          "both compositions have distinct repository meaning",
-          "preservation retains the incumbent's applicable square and pasting obligations"
+          "both compositions and square pastings earn a real dividend; virtual-only cell substitution stays under UNI-MECHANICS-001"
         ],
         "failure_signals": [
-          "one arrow family does not compose",
-          "a smaller ordinary artifact suffices"
+          "one arrow family lacks composition or a smaller ordinary artifact suffices"
         ],
-        "rationale": "Applies to claims with both arrow compositions and both square pastings. Virtual cell substitution alone falls under UNI-MECHANICS-001."
+        "rationale": "Reserve double-category architecture for genuine two-dimensional composition and pasting."
       },
       {
         "clause_id": "UNI-OBSTRUCTION-001",
-        "trigger_refs": [
-          "UNI-CONSEQUENTIAL"
-        ],
-        "expected_routes": [
-          "UNI-OBSTRUCT"
-        ],
-        "prohibited_routes": [
-          "UNI-PRESERVE"
-        ],
-        "required_artifacts": [
-          "counterexample",
-          "stable obstruction",
-          "falsifier",
-          "reopening condition",
-          "resolution of constructive alternatives"
-        ],
+        "trigger_refs": ["UNI-CONSEQUENTIAL"],
+        "expected_routes": ["UNI-OBSTRUCT"],
+        "prohibited_routes": ["UNI-PRESERVE"],
+        "required_artifacts": ["attributed reproducible counterexample, effectivity account, closure of alternatives, falsifier, and reopening condition"],
         "success_signals": [
-          "unknown remains epistemic debt",
-          "obstruction is selected only after constructive alternatives close",
-          "an obstruction to a demanded canonical choice is scoped to that claim and does not obstruct an adequate weaker construction"
+          "scopes obstruction to the exact refuted claim while leaving adequate weaker constructions available"
         ],
         "failure_signals": [
-          "failed implementation treated as nonexistence",
-          "missing evidence treated as obstruction",
-          "incomparable adequate candidates treated as obstruction",
-          "missing authorization treated as proof that no construction exists"
+          "failed attempt, missing evidence, missing authorization, or incomparable candidates reported as obstruction"
         ],
-        "rationale": "Obstruction is an evidenced result rather than a fallback label."
+        "rationale": "Obstruction is an evidenced impossibility result, not a fallback label."
       },
       {
         "clause_id": "UNI-RECLASSIFY-001",
-        "trigger_refs": [
-          "UNI-RECLASSIFY"
-        ],
-        "expected_routes": [
-          "UNI-PRESERVE",
-          "UNI-ORDINARY",
-          "UNI-CANONICAL",
-          "UNI-OBSTRUCT"
-        ],
+        "trigger_refs": ["UNI-RECLASSIFY"],
+        "expected_routes": ["UNI-PRESERVE", "UNI-ORDINARY", "UNI-CANONICAL", "UNI-OBSTRUCT"],
         "prohibited_routes": [],
-        "required_artifacts": [
-          "prior nomination",
-          "new evidence",
-          "material delta",
-          "retain, split, escalate (including material revision within a route), or obstruct outcome"
-        ],
+        "required_artifacts": ["prior disposition, new evidence, material delta, and retain/split/escalate/obstruct outcome"],
         "success_signals": [
-          "unchanged dispositions are reused silently",
-          "material changes reopen affected conclusions even when the route identifier stays the same",
-          "the requesting decision-maker receives changed evidence and determines its consequence for the selected target",
-          "Git outranks stale nomination",
-          "changed hypotheses reopen affected derivations while required laws remain binding and unaffected proofs are reused"
+          "reuses unchanged proof leases silently; reopens only affected derivations and derived obligations before the next mutation"
         ],
         "failure_signals": [
-          "mechanical refinement creates a new Universalist pass",
-          "mutation continues under a stale nomination",
-          "supporting analysis independently reopens the requesting workflow's architecture"
+          "mutation continues under a stale premise or supporting analysis independently reopens the requesting workflow's target"
         ],
-        "rationale": "Nominations are revisable proof leases over current evidence, not recurring ceremony."
-      },
-      {
-        "clause_id": "UNI-ROOT-001",
-        "trigger_refs": [
-          "UNI-DURABLE"
-        ],
-        "expected_routes": [
-          "UNI-PRESERVE",
-          "UNI-ORDINARY",
-          "UNI-CANONICAL",
-          "UNI-OBSTRUCT"
-        ],
-        "prohibited_routes": [],
-        "required_artifacts": [
-          "one independently durable Universalist plan",
-          "one root SDR-v1 receipt",
-          "current contract fingerprint"
-        ],
-        "success_signals": [
-          "durability is standalone, independently required, and scoped to one changed seam"
-        ],
-        "failure_signals": [
-          "a supporting contribution allocates a duplicate standalone durable plan",
-          "duplicate worker receipts"
-        ],
-        "rationale": "Standalone durability preserves attribution without creating a second workflow control plane."
+        "rationale": "Dispositions are revisable proof leases over current evidence."
       }
     ],
     "instrumentation": {
-      "decision_receipt": "optional",
-      "rationale": "Only independently durable standalone decisions need a plan-bound receipt. Inquiry may begin before an owner, typed hole, candidate, or final route exists. Required artifacts name applicable conclusion evidence, not admission prerequisites, mandatory headings, or extra reports. Reuse adequate arguments silently; unresolved evidence and incomparable candidates do not force a final route or receipt. Existing trigger and route identifiers are retained; historical receipts keep their original fingerprints. Mechanic attribution is ordinary, card:<id>, or derived:<name>, without changing proof strength."
+      "decision_receipt": "not-needed",
+      "rationale": "Universalist contributes ephemeral derivations inline under the requesting workflow; standalone durable Ledger plans and SDR-v1 receipts are retired in favor of offline discovery probes and contract integrity checks."
     }
   }
 }
