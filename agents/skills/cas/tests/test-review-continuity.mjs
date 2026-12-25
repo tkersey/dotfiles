@@ -53,7 +53,7 @@ const rules = [
   ['history is not reset', 'actuating/references/review-contract.md',
     'unknown history as zero spend', 'unknown history as a fresh budget'],
   ['resource ceilings retained', 'actuating/references/review-contract.md',
-    'limits and deadlines without enlarging them', 'limits and deadlines may be enlarged'],
+    'never treat unknown history as zero spend or enlarge task resource limits and deadlines', 'enlarge task limits freely'],
   ['subagent recovery uses shared owner', 'actuating/references/subagent-reviews.md',
     '[shared review recovery](review-contract.md#review-recovery)', '[old retry allowance](review-contract.md#scheduling)'],
   ['supersession requires invalidation', 'actuating/review-closeout.md',
@@ -67,9 +67,9 @@ const rules = [
   ['supersession is not completion', 'actuating/review-closeout.md',
     'Close as **superseded, not complete**', 'close the batch as complete'],
   ['successor receives full review', 'actuating/review-closeout.md',
-    'full initial inventory and five-clean-standard gate on that successor', 'remaining old-head inventory only'],
+    'full fresh Adaptive Funnel epoch on the proved successor', 'remaining old-head inventory only'],
   ['no retroactive authorization', 'actuating/review-closeout.md',
-    'without calling its dispatch compliant or using later success to retroactively authorize it', 'and use later success to authorize it'],
+    'never use later success to retroactively authorize a nonconforming dispatch', 'use later success to authorize it'],
   ['incomplete inquiry not clean', 'actuating/review-closeout.md',
     'hold the obligation, rather than report clean completion', 'report clean completion'],
   ['no queue to RPC duplicate', 'cas/queueing.md',
@@ -110,9 +110,9 @@ function check(source) {
     'A cancelled request earns no credit', 'Neither process exit nor rendered prose is enough'])
     assert(review.includes(retained), retained);
   const closeout = source['actuating/review-closeout.md'];
-  assert(closeout.includes('five consecutive distinct changeset standard cleans'));
-  assert(closeout.includes('up to 24 requests'));
-  assert(closeout.includes('the next four run serially'));
+  assert(closeout.includes('required_consecutive_clean_attempts: 3'));
+  assert(closeout.includes('Stage 1 — Fast Gate'));
+  assert(closeout.includes('two more serial independent changeset standard reviews'));
   assert(source['actuating/references/focused-file-review.md'].includes('Continue after the first finding'));
 }
 

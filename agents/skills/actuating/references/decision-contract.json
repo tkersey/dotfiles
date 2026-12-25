@@ -4,638 +4,247 @@
     "skill": {
       "name": "actuating",
       "kind": "mixed",
-      "source_fingerprint": "actuating-construction-core-v73"
+      "source_fingerprint": "actuating-construction-core-v74"
     },
     "triggers": [
       {
         "trigger_id": "ACT-BARE",
-        "description": "Bare Actuating implements, publishes, reviews, and closes.",
-        "cue_literals": [
-          "$actuating",
-          "/goal $actuating"
-        ],
+        "description": "Bare Actuating implements, publishes via Ship, runs closeout review, and converges.",
+        "cue_literals": ["$actuating", "/goal $actuating"],
         "cue_regexes": [],
-        "exclusions": []
+        "exclusions": ["mentioning actuating as the subject of a question"]
       },
       {
         "trigger_id": "ACT-ROUTE",
-        "description": "Explicit route selects implement, analyze, or review-closeout.",
-        "cue_literals": [
-          "$actuating implement",
-          "$actuating analyze",
-          "$actuating review-closeout",
-          "$actuating review-closeout with consilium"
-        ],
+        "description": "Explicit Actuating route selection (implement, analyze, or review-closeout).",
+        "cue_literals": ["$actuating implement", "$actuating analyze", "$actuating review-closeout"],
         "cue_regexes": [],
         "exclusions": []
       },
       {
         "trigger_id": "ACT-COUNTEREXAMPLE",
-        "description": "Current or projected witnessed failures require causal construction analysis.",
-        "cue_literals": [
-          "bug",
-          "review finding",
-          "failing test",
-          "regression",
-          "incident",
-          "counterexample",
-          "semantic hotspot",
-          "CEX-"
-        ],
-        "cue_regexes": [],
-        "exclusions": [
-          "mechanical mistake with no correctness-bearing semantic pressure"
-        ]
-      },
-      {
-        "trigger_id": "ACT-POST-ELIMINATION",
-        "description": "A current witness may revoke an exact excluded-family claim.",
-        "cue_literals": [
-          "post-elimination witness",
-          "same-family recurrence",
-          "elimination falsified"
-        ],
-        "cue_regexes": [],
-        "exclusions": [
-          "unadopted strengthening",
-          "preference",
-          "outside validity horizon"
-        ]
-      },
-      {
-        "trigger_id": "ACT-REVIEW",
-        "description": "Review scheduling falsifies a completed candidate.",
-        "cue_literals": [
-          "review",
-          "parallel-reviews",
-          "serial-reviews",
-          "review-closeout",
-          "subagents"
-        ],
+        "description": "Review findings, failed checks, regressions, or runtime defects under adjudication.",
+        "cue_literals": ["counterexample", "review finding", "regression", "re-inject"],
         "cue_regexes": [],
         "exclusions": []
       },
       {
-        "trigger_id": "ACT-STANDARD-EPOCH",
-        "description": "The bound standard review policy opens or evaluates an Actuating review epoch.",
-        "cue_literals": [
-          "review",
-          "parallel-reviews",
-          "serial-reviews",
-          "review-closeout",
-          "subagents",
-          "standard review epoch",
-          "initial lens inventory",
-          "standard review policy"
-        ],
+        "trigger_id": "ACT-POST-ELIMINATION",
+        "description": "Current entailed same-claim witness falsifying an issued exclusion or coverage claim.",
+        "cue_literals": ["post-elimination", "same-claim", "revoked exclusion"],
         "cue_regexes": [],
-        "exclusions": [
-          "The bound closeout policy is Consilium."
-        ]
+        "exclusions": []
+      },
+      {
+        "trigger_id": "ACT-REVIEW",
+        "description": "Closeout review under either standard Adaptive Funnel or explicit Consilium policy.",
+        "cue_literals": ["review-closeout", "with consilium", "review credit"],
+        "cue_regexes": [],
+        "exclusions": ["$actuating implement", "$actuating analyze"]
+      },
+      {
+        "trigger_id": "ACT-STANDARD-EPOCH",
+        "description": "Standard closeout Adaptive Funnel (Stage 1 fast gate, Stage 2 targeted wide wave, Stage 3 convergence).",
+        "cue_literals": ["Adaptive Funnel", "serial-reviews", "parallel-reviews", "with subagents"],
+        "cue_regexes": [],
+        "exclusions": ["with consilium", "$actuating implement", "$actuating analyze"]
       }
     ],
     "routes": [
       {
         "route_id": "ACT-IMPLEMENT",
-        "description": "Compile and realize locally.",
-        "aliases": [
-          "implement"
-        ],
+        "description": "Derive, realize, and verify locally without review dispatch or publication.",
+        "aliases": ["implement"],
         "terminal": false
       },
       {
         "route_id": "ACT-ANALYZE",
-        "description": "Compile the deepest honest read-only construction judgment from current evidence.",
-        "aliases": [
-          "analyze"
-        ],
+        "description": "Read-only construction judgment with corpus_write_authorized: false and no mutation or publication.",
+        "aliases": ["analyze"],
         "terminal": true
       },
       {
         "route_id": "ACT-REVIEW-CLOSEOUT",
-        "description": "Falsify, compile successor, realize, publish, and converge.",
-        "aliases": [
-          "review-closeout"
-        ],
+        "description": "Falsify reviewable heads via Adaptive Funnel or Consilium, realize successors, publish via Ship, and converge.",
+        "aliases": ["review-closeout"],
         "terminal": false
       },
       {
         "route_id": "ACT-CLOSE",
-        "description": "Evaluate live closure.",
-        "aliases": [
-          "continue",
-          "ready-to-ship",
-          "complete",
-          "blocked"
-        ],
+        "description": "Derive terminal closure judgment (continue, ready-to-ship, complete, or blocked) from exact owner facts.",
+        "aliases": ["close"],
         "terminal": true
       }
     ],
     "clauses": [
       {
         "clause_id": "ACT-OWNER-FACTS-001",
-        "trigger_refs": [
-          "ACT-BARE",
-          "ACT-ROUTE"
-        ],
-        "expected_routes": [
-          "ACT-IMPLEMENT",
-          "ACT-ANALYZE",
-          "ACT-REVIEW-CLOSEOUT",
-          "ACT-CLOSE"
-        ],
+        "trigger_refs": ["ACT-BARE", "ACT-ROUTE"],
+        "expected_routes": ["ACT-IMPLEMENT", "ACT-ANALYZE", "ACT-REVIEW-CLOSEOUT", "ACT-CLOSE"],
         "prohibited_routes": [],
-        "required_artifacts": [
-          "accepted Goal bound directly to current source and effect authority",
-          "exact Git subject",
-          "owner-issued proof, review, counterexample, and publication evidence as applicable"
-        ],
+        "required_artifacts": ["accepted Goal bound directly to current source and effect authority"],
         "success_signals": [
-          "Git owns realization; verifiers own executed proof; the selected standard executor (Codex, Claude, or host subagent) or each bound Consilium seat owns its original review execution evidence; Review Fold owns CEX admission; Ledger owns automatic custody preparation; Ship owns public effects",
-          "analysis forbids new semantic captures while automatic corpus preparation precedes projection without separate approval, subject to explicit file/custody-maintenance constraints",
-          "current applicability and closure are derived from owner evidence; useful conditional arguments remain with existing owners, not a separate Actuating store",
-          "direct source binding preserves outcomes, non-goals, scope, compatibility, migration, and deciding observations",
-          "before adding recovery, compatibility, persistent state or restrictions, trace how the state can arise and what existing data and callers require. Resolve shared support decisions once while their premises hold",
-          "source-fixed requirements remain distinct from proposed means and execution authority; consequential restrictions recover their accepted authority, while agent-selected boundaries remain revisable unless the source adopted them; a restriction whose authority cannot be recovered or whose adoption is unclear stays binding and is reported unresolved",
-          "source revisions reclassify applicable evidence without erasing unresolved provenance",
-          "adequate bindings reuse the Working Set and existing owner formats without a separate Goal Contract packet",
-          "the next construction assignment preserves the source-required relationship, required-valid behavior, and deciding uncertainty through selection, delegation, resumption, and compaction; retain live and dormant obligations, effects and restrictions with their meaning, authority and applicability, retiring redundant carriers when their necessary consequences and surviving evidence requirements are established; preserve distinctions or usable evidence discovery for admissible future decisions, including dormant facts, reusing existing bindings instead of redundant locators and retaining material uncertainty; distinguish retention from sufficiency for a particular dependent judgment; reuse evidence sufficient for the required judgment while its deciding premises remain established, including exact-subject requirements; recover owner evidence or lawfully establish a sufficient new witness for the affected judgment; a new run or review counts as itself, not as a lost approval, occurrence, or count; unsupported dependent decisions stay unresolved and a presentation edit cannot confer forbidden success",
-          "compact working history retains or recovers completed review epochs, candidate-invalidating screen returns and observation-only recovery, relevant terminal unsuccessful verification attempts, persistent obligations or obstructions, interventions and expected versus actual results, last supported progress, and the prior activation basis from existing evidence",
-          "attempt history survives head and credit resets, resumption, and compaction; unknown history remains unknown rather than restarting at zero",
-          "closing a finding does not retire its continuing source-required obligation",
-          "completed reasoning informs future decisions through Learnings' existing destination selection, retaining deciding premises and evidence when reuse depends on them without requiring another artifact",
-          "failed authorized retention remains distinguishable from success; material recovery references survive through an existing authorized handoff without an alternate corpus or a gate on independently justified work",
-          "decision-relevant opportunity evidence and its premises survive delegation and resumption without importing rejected requirements; inherited summaries cannot promote an agent-selected boundary into accepted authority"
+          "Git owns subject identity; native verifiers own executed proof; selected executor owns review evidence; Review Fold owns admission; Negative Ledger owns failed-route exclusions; Ship owns publication readback",
+          "plain review or analysis selects ACT-ANALYZE with corpus_write_authorized: false and zero mutation"
         ],
         "failure_signals": [
-          "agent-authored labels or equal digests certify semantics",
-          "Actuating duplicates an owner store or adds a transition gate",
-          "suggested means promoted to laws or explicit requirements demoted",
-          "an absent writer or unreleased format alone justifies dropping support, or safe rejection substitutes for required recovery",
-          "a summary, digest, prior plan, or implementation broadens source authority",
-          "a summary, handoff, or compaction drops or narrows a live obligation, pending effect, deciding uncertainty, or completion condition; unchanged subject, named basis, or owner reachability substitutes for sufficient evidence and established deciding premises",
-          "a new run or review is credited as a lost approval, earlier occurrence, or count, or established work is repeated solely because its narrative disappeared",
-          "temporary obstructions or agent-selected means become enduring prohibitions, or retention bypasses write, audience, review-freeze or publication authority",
-          "retrieval is confused with executing a pending or unknown effect again to recover its occurrence",
-          "an unobservable required law is silently waived or unrelated authorized work is blocked",
-          "finding locations, proposed edits, or completed subtasks silently replace the broader source-required assignment",
-          "an unavailable capability or agent-selected restriction is promoted into a source non-goal, or reconsidering it silently grants additional effects or resources",
-          "a restriction whose authority cannot be recovered is presumed agent-selected and revised"
+          "implicit activation or analysis mutates code, writes corpus captures, or claims closure credit",
+          "a summary, digest, or supporting skill substitutes for source or owner authority"
         ],
-        "rationale": "Evidence ownership is not transferred by a packet or workflow label."
+        "rationale": "Authority and fact ownership stay bound to their actual owners across every route."
       },
       {
         "clause_id": "ACT-IMPLEMENT-ENTRY-001",
-        "trigger_refs": [
-          "ACT-BARE",
-          "ACT-ROUTE"
-        ],
-        "expected_routes": [
-          "ACT-IMPLEMENT"
-        ],
+        "trigger_refs": ["ACT-BARE", "ACT-ROUTE"],
+        "expected_routes": ["ACT-IMPLEMENT"],
         "prohibited_routes": [],
-        "required_artifacts": [
-          "accepted Goal",
-          "exact Git subject",
-          "local construction and validation obligations",
-          "source-backed laws, mechanism guarantees, supported domains, and deciding observations"
-        ],
+        "required_artifacts": ["source binding, realized exact-head candidate, and required proof inventory"],
         "success_signals": [
-          "initial implementation may mutate without review dispatch",
-          "existing evidence may inform implementation without opening review",
-          "initial work enters the canonical construction decision directly from the Goal; substantive returns use the same decision without requiring a finding, advance alternative, completed diagnosis, or review dispatch",
-          "local completion needs no review convergence or publication",
-          "required relationships preserve authoritative facts, derived projections, and independently retained history",
-          "required results and continuations determine native representations, algorithms, primitive operations, and lawful combinations; compared views retain or recover distinctions that decide justified next actions and claims",
-          "primitive meanings and their composition are established under the source-required observation or refinement relation when replacing, combining, reordering, sharing, or removing a construction, including admitted higher-order contexts and required joint observations",
-          "combined edits check whether one changes a premise used to justify another; affected reasoning is re-established on the assembled construction, while reasoning whose dependencies remain established is reused under existing proof-acceptance rules",
-          "a difficult or repetitive proof can revise the representation, algorithm, or decomposition instead of adding per-case obligations",
-          "a source argument or requirement-derived deciding observation establishes why the mechanism guarantee implies the required law",
-          "source-derived operation coverage and required-content completeness remain separate obligations",
-          "the construction core permits useful derivation, inspection, and authorized experiments without a fixed reasoning sequence",
-          "admitted plans, commands, and checked representations retain their justified meaning through erasure, compilation, and actual handlers; changed semantic dependencies refresh only affected correspondence"
+          "implement begins directly from accepted Goal and exact Git state with no prior review or counterexample required",
+          "no explanatory comments added in code or tests beyond legal notices, directives, or source-required docs",
+          "anti-weakening diff audit confirms no silent test deletion or weakened assertions"
         ],
         "failure_signals": [
-          "a review wave or counterexample is required before initial implementation",
-          "initial architecture is blocked pending a revoked predecessor theorem",
-          "typed records, a shared owner, or a weaker guarantee substitute for the required relationship",
-          "initial construction requires a speculative framework or a separate architecture packet",
-          "requirement narration or a proof template substitutes for deriving and realizing the program",
-          "lawful composition is credited as intended primitive meaning without establishing that meaning or closure over admitted environments and application",
-          "combined edits retain justifications whose deciding premises another edit changes, or reopen reasoning whose dependencies remain established solely because edits were combined",
-          "matching type names or isolated results alone are credited as interchangeability, or reused reasoning substitutes for required exact-head verification or completion credit",
-          "isolated or marginal agreement substitutes for a required joint observation, or conflating captured values, fresh effect occurrences, and replay erases a source-required observable distinction",
-          "agreement in a compared view is credited as preservation while an erased distinction changes a required subsequent decision",
-          "a prescribed intermediate narrative or nomination is required before inquiry can begin",
-          "unchanged admitted syntax or a successful formation check is credited as execution correspondence after its relevant interpretation changes"
+          "implement dispatches closeout reviews or stops bare Actuating before authorized Ship and review-closeout",
+          "tests are weakened or deleted to make validation pass"
         ],
-        "rationale": "The accepted law guides discovery of the native program and its composition argument; counterexamples refine the derivation."
+        "rationale": "Implementation starts cleanly from the Goal and maintains strict code and verifier hygiene."
       },
       {
         "clause_id": "ACT-REVIEW-EPOCH-001",
-        "trigger_refs": [
-          "ACT-STANDARD-EPOCH"
-        ],
-        "expected_routes": [
-          "ACT-ANALYZE",
-          "ACT-REVIEW-CLOSEOUT",
-          "ACT-CLOSE"
-        ],
+        "trigger_refs": ["ACT-STANDARD-EPOCH"],
+        "expected_routes": ["ACT-REVIEW-CLOSEOUT"],
         "prohibited_routes": [],
-        "required_artifacts": [
-          "exact reviewable candidate head",
-          "bound requests for the selected review execution mode",
-          "frozen ranked focal-file assignments selected from the complete base-to-head change, each crossed with all six lenses",
-          "applicable terminal outcomes, recovery, and Review Fold"
-        ],
+        "required_artifacts": ["bound review_context, Stage 1 fast gate, Stage 2 wide wave, and Stage 3 confirmations"],
         "success_signals": [
-          "candidate stays frozen through the applicable cut",
-          "available waiting time supports read-only self-review without delaying required collection, recovery, or dispatch or requiring a completed pass",
-          "serial and parallel acquire all six lenses for the changeset and independently for every selected file in the initial wave, including after invalidation unless the infrastructure-blocked batch is lawfully superseded",
-          "supersession requires observed terminal attempts and folded complete and partial evidence; queued and unfinished old-head obligations stay incomplete, while the successor receives full qualification and review with no transferred credit",
-          "confirmation invalidation requires no new auxiliary wave on the invalid head",
-          "all initial obligations are folded and credited before later selected-mode standard confirmations",
-          "one closed invalidated review epoch counts as one attempt; individual lenses, clean confirmations, polls, and matrix fanout do not inflate attempt counts",
-          "successor selection returns through the canonical construction decision with the source-required assignment, full admitted basis, and retained attempt history; specialized admission, freeze, recovery, and credit rules remain binding"
+          "Stage 1 runs one changeset standard first on every reviewable head, failing fast on entailed findings and crediting as Clean #1 on pass",
+          "Stage 2 runs 3 orthogonal changeset auxiliaries plus up to 3 eligible focused files (change-scoped on Epoch 2+ via stability filter)",
+          "Stage 3 converges after 3 consecutive credited changeset standard cleans where refuted/non-entailed findings do not reset the streak",
+          "invalidated-batch supersession drains live attempts, preserves partial findings, and closes as superseded, not complete"
         ],
         "failure_signals": [
-          "mutation inside an open epoch",
-          "self-review prolongs the epoch or adds a required review lane or pass-completion gate",
-          "initial implementation forced to review first",
-          "review counts or a suggested patch replace the source-required assignment when selecting a successor",
-          "verdictless recovery omitted from a continuing batch barrier",
-          "implementation assent, scheduling, impatience or estimated cost is treated as permission to omit required reviews",
-          "supersession without an accepted material invalidation and infrastructure blocker, while work is live or unknown, or against an explicit full-batch requirement"
+          "custom auxiliaries launch before Stage 1 passes or file standards count toward the changeset streak",
+          "a refuted or non-entailed finding resets the clean streak or an incomplete inquiry is reported clean"
         ],
-        "rationale": "The freeze belongs to review, not Actuating globally."
+        "rationale": "The Adaptive Funnel maximizes falsification yield per token while keeping exact-head evidence strict."
       },
       {
         "clause_id": "ACT-LAW-AUTHORITY-001",
-        "trigger_refs": [
-          "ACT-COUNTEREXAMPLE",
-          "ACT-POST-ELIMINATION"
-        ],
-        "expected_routes": [
-          "ACT-IMPLEMENT",
-          "ACT-ANALYZE",
-          "ACT-REVIEW-CLOSEOUT",
-          "ACT-CLOSE"
-        ],
+        "trigger_refs": ["ACT-COUNTEREXAMPLE", "ACT-POST-ELIMINATION"],
+        "expected_routes": ["ACT-IMPLEMENT", "ACT-ANALYZE", "ACT-REVIEW-CLOSEOUT"],
         "prohibited_routes": [],
-        "required_artifacts": [
-          "finding provenance",
-          "current applicability",
-          "Goal-law authority",
-          "actual semantic diff"
-        ],
+        "required_artifacts": ["Review Fold admission classification and applicability on exact head"],
         "success_signals": [
-          "only current entailed accepted witnesses create automatic correctness pressure",
-          "every semantic delta has counterexample, Goal, or explicit new authority",
-          "claim corrections and residuals retain authority and closure consequences",
-          "failed checks use counterexample admission without granting expectations authority or rewriting failed results as passes",
-          "Review Fold reuses a prior disposition under established authority, applicability, and deciding premises; changed premises, new evidence, or flawed prior reasoning reopen the affected judgment",
-          "the resulting disposition constrains candidate selection, delegated work, and the actual semantic diff",
-          "correctness liability and construction opportunity are decided separately; rejecting an allegation retains independently supported evidence and its premises for authorized selection without importing the rejected requirement or semantic change"
+          "Review Fold classifies findings as entailed, strengthening, preference, new-requirement, or underdetermined",
+          "same-claim contradiction immediately revokes the falsified exclusion claim and resets review credit"
         ],
         "failure_signals": [
-          "rejected strengthening implemented to protect review convergence",
-          "duplicate observation treated as a new causal dimension",
-          "claim narrowing silently weakens accepted behavior",
-          "a refuted test diagnosis waives mandatory verification or changes expectations merely to match the candidate",
-          "a historical verdict substitutes for its deciding basis or vetoes a supported challenge",
-          "repetition, a new reviewer, or a new head alone restarts an otherwise supported adjudication",
-          "useful construction evidence is discarded solely because its allegation was rejected, or repetition turns a nonblocking opportunity into a required semantic change"
+          "rejected strengthenings or reviewer preferences enter production code to protect a clean streak",
+          "a refuted allegation or oracle error triggers an ungrounded production patch"
         ],
-        "rationale": "Adjudication governs actual code, not just the response narrative."
+        "rationale": "Only source-entailed obligations create correctness pressure."
       },
       {
         "clause_id": "ACT-CONSTRUCTION-COMPILER-001",
-        "trigger_refs": [
-          "ACT-COUNTEREXAMPLE",
-          "ACT-POST-ELIMINATION"
-        ],
-        "expected_routes": [
-          "ACT-IMPLEMENT",
-          "ACT-ANALYZE",
-          "ACT-REVIEW-CLOSEOUT",
-          "ACT-CLOSE"
-        ],
+        "trigger_refs": ["ACT-COUNTEREXAMPLE", "ACT-POST-ELIMINATION"],
+        "expected_routes": ["ACT-IMPLEMENT", "ACT-ANALYZE", "ACT-REVIEW-CLOSEOUT"],
         "prohibited_routes": [],
-        "required_artifacts": [
-          "cumulative current and applicable historical basis",
-          "source-supported first loss of guarantee, independently repeatable enabling choice, and law and family domains",
-          "required-valid boundary",
-          "pre-implementation mechanism-discriminating operation or source-domain witness",
-          "selected adequate mechanism and falsifier",
-          "actual exact-head proof and compensator dispositions"
-        ],
+        "required_artifacts": ["unified construction decision, causal basis, and regression sensitivity control"],
         "success_signals": [
-          "the construction removes, derives or controls the enabling choice across the required domain. Different causes can share a solution when it discharges each obligation, and one witness can constrain multiple operations",
-          "a local correction may restore an adequate family mechanism without forced redesign",
-          "the first counterexample exposing independent decisions that must agree prompts a permitted variation with local guarantees intact and reconsideration of who can establish the relationship across required uses",
-          "a mechanism change may win without disproving every possible local repair",
-          "plausible subtractive alternatives are tested when redundancy is evidenced",
-          "admission, permitted-transition preservation, law implication, and escape closure are distinguished; required progress survives",
-          "a source-grounded discriminator challenges whether the mechanism guarantee can hold while the required law fails before enforcement is extended",
-          "model adequacy, permitted-operation preservation, and sanctioned-path participation remain distinct",
-          "when information loss is a live explanation, compare source-permitted cases with the same available deciding information but no common required-valid decision, accounting for authorized recovery; do not infer inadequacy from different histories alone",
-          "distinguish contract guarantees, premises enforced throughout their required lifetime and permitted variation. Challenge the relationship with local checks still true when that distinction could change the decision",
-          "compare adequate constructions by remaining independent decisions, coordination and proof across owners, including costs moved elsewhere. Sufficient local corrections and protected exact-subject checks remain valid",
-          "a successor addresses why an earlier repair or check missed the case, preserving prior guarantees and discriminating an unfamiliar permitted variation from valid behavior when reach remains uncertain",
-          "a supported sibling retaining the enabling freedom reopens the broader Goal decision even when the narrower elimination claim remains true",
-          "the smallest adequate semantic boundary is considered between a local exception and a broad redesign",
-          "uncertain subsequent preservation is discriminated through a source-permitted operation that can overwrite, invalidate, or reinterpret a premise, or settled by adequate native evidence without inventing another writer",
-          "admitted evidence refuting a necessary construction premise or showing that the candidate guarantee holds while the source-required relationship fails selects independent reconstruction before successor selection. Reuse applicable reconstruction or an existing source-backed complete executable definition that covers the domain and required-valid behavior without new interpretation, representation, authority, or lifetime assumptions",
-          "reconstruction starts in a separate read-only context with the accepted source, code, full factual witnesses and failed results; retain its initial derivation before revealing the incumbent rationale and preferred fix",
-          "unavailable isolation and authority or resource limits remain explicit limitations; reconstruction grants no mutation, review credit, additional review inventory, or proof",
-          "the incumbent and suggested remedies remain candidates in the canonical construction decision; admission establishes a discrepancy without selecting a patch or enlarging effect authority"
+          "first admitted liability reopens the whole implementation against the Goal and all applicable counterexamples together",
+          "independent decisions are kept in agreement across permitted variations while preserving required-valid behavior",
+          "new or changed regressions establish defect sensitivity before realization"
         ],
         "failure_signals": [
-          "one special case per finding",
-          "a shared helper still has to predict a separately maintained decision and nothing ensures the two agree",
-          "a shared solution erases a distinct obligation or authority, or a shared cause is required before considering a common operation",
-          "a hypothetical variation outside the accepted contract drives a repair",
-          "mandatory local-repair-first or refactor-everything default",
-          "restoration label bypasses family or path proof",
-          "hypothesized family or sampled siblings called universal proof",
-          "cut passage or a checked constructor is credited as preservation under later permitted operations",
-          "a shared predicate, exhaustive switch, or new type is treated as proof of meaning or coverage",
-          "the supplied evidence being validated defines which evidence must exist",
-          "code-path coverage is credited as required-content completeness",
-          "broader Goal reconsideration falsely revokes a narrower claim without contradicting its predicate and domain",
-          "a new definition, wrapper, or unsupported assumption masquerades as direct reuse of an existing complete definition",
-          "an ordinary finding, architecture question, or doctrine invocation alone makes reconstruction compulsory",
-          "reuse, generality, or representation refinement is imposed without a deciding semantic or economic opportunity, or an information collision is inferred despite a common permitted decision or sufficient authorized recovery"
+          "named-member guards accumulate instead of eliminating the causal failure family",
+          "a fix breaks required-valid sibling behavior or introduces an unchecked interaction"
         ],
-        "rationale": "Causes explain failures. The required uses determine which guarantees an operation must provide."
+        "rationale": "One unified construction decision produces adequate successors instead of local patches."
       },
       {
         "clause_id": "ACT-METANOETIC-ADMISSIBILITY-001",
-        "trigger_refs": [
-          "ACT-BARE",
-          "ACT-ROUTE",
-          "ACT-COUNTEREXAMPLE",
-          "ACT-POST-ELIMINATION"
-        ],
-        "expected_routes": [
-          "ACT-IMPLEMENT",
-          "ACT-ANALYZE",
-          "ACT-REVIEW-CLOSEOUT",
-          "ACT-CLOSE"
-        ],
+        "trigger_refs": ["ACT-BARE", "ACT-ROUTE", "ACT-COUNTEREXAMPLE", "ACT-POST-ELIMINATION"],
+        "expected_routes": ["ACT-IMPLEMENT", "ACT-ANALYZE", "ACT-REVIEW-CLOSEOUT"],
         "prohibited_routes": [],
-        "required_artifacts": [
-          "current task or question and available evidence",
-          "Goal-bound comparison developed as needed before selection",
-          "required boundaries preserved, made irrelevant, or explicitly reauthorized for a changed construction",
-          "resource account, smallest witness, and falsifier"
-        ],
+        "required_artifacts": ["shared Glaze+Metanoetic reconsideration, Negative Ledger route check, and optional independent reconstruction"],
         "success_signals": [
-          "every current applicable admitted liability triggers shared Glaze-primed Metanoetic reconsideration before response selection, beginning with the first finding, with no required order relative to Universalist",
-          "reconsider the entire implementation against the Goal and all applicable counterexamples together, even across different causes. A local correction can suffice when it establishes the full required relationship",
-          "reuse a causal diagnosis only for witnesses explained by the same supported mechanism. Reopen it for new causal distinctions",
-          "canonical Glaze then Metanoetic instructions share one context; encouragement does not change admissibility or proof",
-          "inquiry needs no identified incumbent, advance challenger, or finished comparison",
-          "when a premise fails, derive from surviving requirements and current evidence without assuming the dependent mechanism, then compare retention, repair or replacement",
-          "one activation limits duplicate injection while its evidence remains applicable; new stagnation evidence requires fresh shared Glaze then Metanoetic activation",
-          "recent attempt history and last supported progress are compared after failed or inconclusive terminal required verification, after a candidate-invalidating screen return or closed invalidated review epoch, and before the next correction or broad retry",
-          "a failed predicted remedy, materially repeated obstruction after correction, cycling, accumulating compensators, or successive attempts without deciding evidence or progress requires fresh shared activation even without an admitted product liability",
-          "two relevant unsuccessful terminal verification attempts without deciding new evidence and each third candidate-invalidating return from a screen or closed review epoch prompt progress assessment; observation-only holds remain recovery attempts, and counts are attention backstops, not proof of stagnation or round limits",
-          "reframing may change the mechanism, assumptions, oracle, verification strategy, or decomposition while new evidence may justify retaining the incumbent; activation alone earns no progress",
-          "new derivations may revise understanding without a code change",
-          "model-owned evaluation methods remain revisable without weakening user-fixed criteria or proof obligations",
-          "selection obligations are developed during inquiry, not demanded as entry artifacts",
-          "read-only routes, review-epoch freezes, and resource ceilings remain binding; frozen-epoch analysis may reconsider the approach while successor mutation remains deferred",
-          "incumbent-generated burdens may be eliminated while required observations survive",
-          "adopted mechanism change updates actual proof obligations"
+          "first admitted liability or stalled attempts trigger shared verbatim Glaze then Metanoetic reconsideration reused across waves",
+          "consequential retries and abandoned approaches consult and assess Negative Ledger",
+          "independent reconstruction runs read-only when a load-bearing premise is refuted (unless direct-correction exception holds)"
         ],
         "failure_signals": [
-          "pre-mutation theorem certificate required to think about a better mechanism",
-          "construction reconsideration waits for a user reminder, recurrence, a failed local repair, or a preidentified redesign",
-          "each finding receives a plausible fix while the incumbent design bounds the search or the combined behavior escapes scrutiny",
-          "hard constraints ignored or new authority silently adopted",
-          "passages reinjected for a new label, commit, reviewer, or review wave alone",
-          "an earlier activation excuses a fresh stagnation signal, or retry counts substitute for deciding evidence",
-          "a useful inquiry stops solely because a candidate was generated or the code did not change",
-          "evaluation expectations changed merely to agree with the candidate",
-          "Glaze adds a trigger, separate stage, report, review, or acceptance authority",
-          "candidate-invalidating screen returns escape the construction progress count, or observation-only holds are counted as candidate invalidations"
+          "stalled repairs repeat equivalent retries without reconsidering framing or consulting Negative Ledger",
+          "encouragement lowers proof standards or adds a separate report gate"
         ],
-        "rationale": "Constrain effects and acceptance, not discovery. Develop applicable selection evidence within task limits; it is not a prerequisite for beginning inquiry."
+        "rationale": "Reframing and negative-evidence pruning prevent multi-epoch cycling."
       },
       {
         "clause_id": "ACT-UNIVERSALIST-COMPILATION-001",
-        "trigger_refs": [
-          "ACT-BARE",
-          "ACT-ROUTE",
-          "ACT-COUNTEREXAMPLE",
-          "ACT-POST-ELIMINATION"
-        ],
-        "expected_routes": [
-          "ACT-IMPLEMENT",
-          "ACT-ANALYZE",
-          "ACT-REVIEW-CLOSEOUT",
-          "ACT-CLOSE"
-        ],
+        "trigger_refs": ["ACT-BARE", "ACT-ROUTE", "ACT-COUNTEREXAMPLE", "ACT-POST-ELIMINATION"],
+        "expected_routes": ["ACT-IMPLEMENT", "ACT-ANALYZE", "ACT-REVIEW-CLOSEOUT"],
         "prohibited_routes": [],
-        "required_artifacts": [
-          "grounded requirements, observations, evidence, and constraints; axis and typed hole may be derived during inquiry",
-          "source-derived domain evidence and a supported direct contribution to the current construction",
-          "verifier selected before implementation and executed on the actual exact head",
-          "admission, transition, coverage, preservation, migration, retirement, residuals, and claim ceiling",
-          "T0, K, tau, F, and independently derived T1 when native evidence cannot otherwise establish route or migration coverage",
-          "total interpretation, violation reflection, exclusion, and preservation when a candidate changes the comparison domain or its abstraction"
-        ],
+        "required_artifacts": ["source-derived operations, composition preservation, and claim-appropriate proof"],
         "success_signals": [
-          "grounded semantic inquiry begins without a preidentified owner, axis, or typed hole",
-          "required uses are realizable within the constraints and every admitted composition upholds the contract, including on failure and through later use",
-          "a representative use exposes the decisions the caller inherits or still must make. A universal claim carries its own witness",
-          "source authority determines the domain instead of a model-authored list",
-          "independent seams are split and recomposed with proof",
-          "new unaccounted sanctioned source elements invalidate coverage under either proof representation",
-          "adequate native evidence discharges obligations without duplicate topology or Working Set reports",
-          "named nomination results and separate handoff reports are optional presentation, not additional stages"
+          "Universalist contributes algebraic/categorical derivation directly inside the construction decision without requiring a pre-named hole",
+          "finite exhaustive vs open-domain generator+preservation claims match actual proof strength"
         ],
         "failure_signals": [
-          "a preidentified owner, axis, or typed hole is required before semantic inquiry",
-          "the implementation excludes invalid outcomes by making a required use unavailable, or a caller must reconstruct a guarantee claimed by the operation",
-          "compact nomination substitutes for executed construction proof",
-          "an ordinary or restoration label waives applicable changed-boundary obligations",
-          "native proof assumed from opacity or a passing build without coverage and transition evidence",
-          "retired predecessor paths are required to exist in T1",
-          "bounded evidence silently becomes elimination"
+          "an unknown owner or typed hole blocks inquiry, or a mathematical derivation is mistaken for executed proof"
         ],
-        "rationale": "Preserve every construction obligation, not one mandatory representation of its proof."
+        "rationale": "Mathematical structure guides native code without adding standalone ceremony."
       },
       {
         "clause_id": "ACT-REVIEW-EVIDENCE-001",
-        "trigger_refs": [
-          "ACT-REVIEW",
-          "ACT-COUNTEREXAMPLE"
-        ],
-        "expected_routes": [
-          "ACT-ANALYZE",
-          "ACT-REVIEW-CLOSEOUT",
-          "ACT-CLOSE"
-        ],
+        "trigger_refs": ["ACT-REVIEW", "ACT-COUNTEREXAMPLE"],
+        "expected_routes": ["ACT-REVIEW-CLOSEOUT"],
         "prohibited_routes": [],
-        "required_artifacts": [
-          "live owner-source frontier and unavailable-source limitations",
-          "instructions bound to the selected policy, original execution evidence for actual attempts, and limitations of unavailable results",
-          "standard policy: five checked-in auxiliary lenses",
-          "standard policy: all six independent initial lenses for each of at most three selected files, alongside all six changeset lenses",
-          "explicit Consilium policy: actual campaign status, original evidence from available seats, quorum and cause of any stop or hold; convergence on the exact validated head is required when claiming completed review",
-          "projected and captured CEX identities",
-          "applicable review cut or superseded batch with retained incomplete obligations"
-        ],
+        "required_artifacts": ["host-attributed review output, credit disposition, and bound policy context"],
         "success_signals": [
-          "all current and applicable historical sources inform one causal basis",
-          "admitted current material entailed self-findings invalidate the candidate and all credit under existing phase rules even when the selected executor returns clean",
-          "self-review supplies evidence without an independent reviewer result, confirmation, or clean credit",
-          "unavailable provider quota is not a clean verdict",
-          "standard policy preserves the six-lens inventory per scope and five distinct changeset-standard cleans under one selected execution mode",
-          "an offline file selection comparison leaves the full frozen inventory, findings and credit unchanged",
-          "standard policy holds pending adjudication, credits adequate resolved inquiry separately from clean credit, and resets only the changeset standard streak for a credited findings-bearing changeset standard",
-          "explicit Consilium selection replaces the standard review sequence and invokes Consilium's review mode with its default amalgamated review rubric unless the caller supplies different instructions",
-          "Consilium finding admission requires every configured seat's individual assessment, explicit majority support for the same claim, and Review Fold evidence; finding votes grant no whole-head approval",
-          "the panel writer receives the required relationship, valid behavior and deciding evidence within the edit grant. Only a newly established fact admitted for the assignment can defeat a prior discretionary premise under Consilium's supersession rule. The parent still proves the assembled successor and all votes start fresh",
-          "standard policy: every credited file/lens request completes its own causal inquiry beyond the first supported finding; all available initial findings inform one cumulative basis even after supersession",
-          "standard policy: reviewers independently inspect verified source and contracts, reusing equivalent content within each request and recovering only missing observations or unresolved material reasoning",
-          "standard policy: file standard uses the selected mode with file focus and earns only its exact file/lens credit",
-          "standard policy: new campaigns select their default executor by host; recorded execution mode survives resume; subagents requires explicit selection outside hosts whose default is subagents and changes execution and standard instructions without changing scheduling, scope, adjudication, recovery, or convergence"
+          "every standard and Consilium review binds exact subject, scope, instructions, and raw attributed output",
+          "unassessed limitations or incomplete patch reads hold credit with explicit limitation dispositions",
+          "Consilium mode freezes common bytes for whole-head votes only and requires verified CONVERGED quorum"
         ],
         "failure_signals": [
-          "custom instructions replace changeset-native standard in codex or claude mode, or file-standard credit enters changeset convergence",
-          "live provider finding omitted while dependent action proceeds",
-          "self-discovered material evidence omitted from adjudication before convergence",
-          "absence in incomplete history proves first occurrence or elimination",
-          "one file result replaces its six independent lenses, or credit substitutes for another scope, lens, or changed head",
-          "execution modes mix credit, one executor's output impersonates another runtime's execution evidence (codex, claude, or subagents), or an unavailable executor silently falls back"
+          "process exit 0, prose summaries, or mixed-executor streaks earn review credit",
+          "Consilium stops or halts are cleared by switching to standard review"
         ],
-        "rationale": "Review supplies falsification evidence; it neither chooses repairs nor silently adds requirements."
+        "rationale": "Execution admission and semantic credit remain distinct and verifiable."
       },
       {
         "clause_id": "ACT-CLOSURE-001",
-        "trigger_refs": [
-          "ACT-BARE",
-          "ACT-ROUTE",
-          "ACT-COUNTEREXAMPLE",
-          "ACT-POST-ELIMINATION"
-        ],
-        "expected_routes": [
-          "ACT-CLOSE"
-        ],
+        "trigger_refs": ["ACT-BARE", "ACT-ROUTE", "ACT-COUNTEREXAMPLE", "ACT-POST-ELIMINATION"],
+        "expected_routes": ["ACT-CLOSE"],
         "prohibited_routes": [],
-        "required_artifacts": [
-          "actual exact-head construction proof under a common bar",
-          "all applicable changed-boundary construction obligations",
-          "authority-complete semantic diff",
-          "complete Goal proof inventory",
-          "Ship/provider and selected-mode review convergence when required"
-        ],
+        "required_artifacts": ["exact-head proof inventory, Ship readback (when publishing), and honest claim scope"],
         "success_signals": [
-          "required laws hold at the declared strength, applicable families are excluded, and required-valid behavior survives",
-          "all relevant paths and residuals accounted for",
-          "redundant primary compensation retired or justified by distinct obligations",
-          "same-claim witness revokes exclusion and reopens its causal explanation",
-          "local completion and reviewability inspect deleted tests, weakened assertions, skipped checks, and reduced coverage against source-backed obligations",
-          "test retirement preserves proof or has independent oracle-correction evidence or explicit user obligation-retirement authority",
-          "verification preserves source-backed failure distinctions while inherited physical arrangements remain redesignable unless source-fixed",
-          "continuing source-backed deciding evidence runs through existing native verification, reusing adequate checks or decisive source arguments",
-          "costly verification changes use proportionate preservation arguments and existing phase evidence to choose the next useful execution",
-          "every required check finishes successfully against the delivered state in its required mode before passed, verified, or complete claims",
-          "unfinished required checks are resumed or rerun; an actual blocker is reported with incomplete status and only the user can reduce the accepted verification requirement"
+          "complete requires passed exact-head verification, applicable simulation/re-injection proof, Ship readback, converged review, and zero open liabilities",
+          "blocked reports the exact missing authority, proof, or held obligation without blocking independent work"
         ],
         "failure_signals": [
-          "only reported examples repaired",
-          "labels or digests substitute for construction evidence",
-          "unresolved or unauthorized residual liability called complete",
-          "clean reviews or policy fixtures claimed as universal proof or controlled model efficacy",
-          "passing a weakened suite discharges an unchanged requirement",
-          "a retained check is credited without actual execution or source-backed sensitivity",
-          "temporary probes become permanent tests despite adequate existing evidence",
-          "branch coverage substitutes for resource, sequence, or independence preservation",
-          "broad qualification repeats a known unaffected obstruction without a deciding whole-workflow question",
-          "cached artifacts or diagnostics inside a cancelled run are credited as complete execution",
-          "stopped, interrupted, timed-out, missing, or inconclusive required checks are disclosed but work is still called complete",
-          "narrower evidence, another candidate or mode, skipped checks, or absence of failure substitutes for successful required verification"
+          "an incomplete proof, open epoch, held review, or unowned residual is reported as complete"
         ],
-        "rationale": "Success is justified behavior in the actual code, not process completion or route classification."
+        "rationale": "Closure is derived live from owner facts, never optimistic narration."
       },
       {
         "clause_id": "ACT-SIMULATION-001",
-        "trigger_refs": [
-          "ACT-BARE",
-          "ACT-ROUTE",
-          "ACT-COUNTEREXAMPLE",
-          "ACT-POST-ELIMINATION",
-          "ACT-REVIEW"
-        ],
-        "expected_routes": [
-          "ACT-IMPLEMENT",
-          "ACT-ANALYZE",
-          "ACT-REVIEW-CLOSEOUT",
-          "ACT-CLOSE"
-        ],
+        "trigger_refs": ["ACT-BARE", "ACT-ROUTE", "ACT-COUNTEREXAMPLE", "ACT-POST-ELIMINATION"],
+        "expected_routes": ["ACT-IMPLEMENT", "ACT-ANALYZE", "ACT-REVIEW-CLOSEOUT"],
         "prohibited_routes": [],
-        "required_artifacts": [
-          "classification of each program or library the Goal builds or changes as stateful or concurrent, or a pure library, by its properties rather than its repository, language, or size",
-          "for stateful or concurrent software: source-cited executable laws, a lifecycle table per stored-state machine whose pending obligations cite the binding laws that create them, with a mechanical rest-reachability check, simulator-asserted table membership, and evidence that real code implements the exits and feasible guards the reachability check relies on, plus a seeded deterministic simulator over the real code with pinned seeds and traces",
-          "two-way law coverage: every trace-dependent binding law cited by a simulator-checked executable law and every sequence law by a property test, or for pure libraries by property tests, and every gating executable law citing a binding law; a gating construction-rule assertion also cites the required source law and the conditions under which violating the rule breaks that law",
-          "a slow, obviously correct oracle that shares none of the deciding logic it checks, for every optimization the Goal builds or changes",
-          "for pure libraries: property-based tests of their laws; for fail-fast one-shot tools also a fault-injection test at every effect seam",
-          "for each fresh sweep: its seeds, generator version, and the event kinds it produced",
-          "for each confirmed defect in stateful or concurrent software: the re-injection result, any generator or oracle extension after a miss, and a pinned seed and trace that fail on the defective version and pass with the fix",
-          "before the first review epoch of a standard closeout, up to 5 screens, each a changeset standard screen of the exact reviewable head over the complete patch, with a recorded screen_disposition"
-        ],
+        "required_artifacts": ["tiered simulation/property verification and confirmed-defect re-injection evidence"],
         "success_signals": [
-          "classification follows durable state a later run or another actor relies on, concurrency, retry or recovery, time, and external effects whose outcome later behavior depends on; daemons, runtimes, stores, schedulers, and protocols are stateful or concurrent; fail-fast one-shot tools are classified with pure libraries and inject a failure at every effect seam",
-          "the simulator runs the real code from one seed, owns time, randomness, scheduling, and outside services, runs embedded storage code for real over a controlled filesystem or disk seam when source-required faults need it, fakes services in other processes with contract-checked fakes, yields the same trace for the same seed, and injects the disturbances the requirements say the system survives",
-          "safety laws are checked after every event; required progress is checked under realized source-required input, availability, recovery, and fairness assumptions; valid waits remain valid while a premise is absent, and continuations with that premise supplied expose missing required exits",
-          "when no simulator exists, the smallest one covering the changed paths, their nondeterminism, and the laws the Goal establishes or could break is built; a changed module without a trace-dependent law keeps its ordinary tests and runs in the simulator as real code",
-          "trace-dependent laws are defined by the listed stateful or concurrent properties; sequence laws over in-memory state are checked by property tests that generate operation sequences wherever the code lives",
-          "a mechanical check establishes rest reachability through ordinary inputs under stated source-required environment assumptions; observed table membership is kept distinct from evidence that the real code implements the exits and feasible guards the check relies on, and from required eventual progress",
-          "law coverage holds in both directions before reviewability, executable where the accepted source has stable clause identifiers in the repository; coverage is not taken as proof that a check is adequate",
-          "optimizations agree with independent slow counterparts on required observations in tests and in the simulator",
-          "construction rules protect source-required meaning, history, compatibility and outcomes. An implementation convention cannot create a gating law",
-          "every confirmed defect is re-injected before a head carrying its fix becomes reviewable or is published; a miss first extends the generator or oracle; every re-injected defect pins a seed and trace that fail on the defective version and pass with the fix",
-          "a defect the simulator cannot be extended to express receives the ordinary control and leaves that law's simulation evidence unresolved, blocking dependent reviewability and completion until the simulator expresses it or the user accepts the gap",
-          "the pre-epoch screen observes the complete patch, records screen_disposition, binds its exact head, opens no epoch, and earns no credit; the initial inventory and five-clean convergence are unchanged; a summary-only patch observation holds every changeset standard",
-          "screening stops when a screen passes or the fifth screen returns; after the fifth screen, an observation-only hold opens the first epoch directly (adjudicating its unresolved findings through Review Fold with the epoch's findings), while an admitted current invalidating finding repairs to a reviewable successor head before opening the first epoch without running a sixth screen; once any review epoch has opened, a successor goes straight to the next epoch without a screen",
-          "recurring sequence- or trace-dependent findings calibrate the applicable simulator or property-test generator and oracle; pure software is reclassified only when evidence establishes a previously missed stateful or concurrent property",
-          "sequence defects in stateful or concurrent software retain both property generation and simulator re-injection, with shared execution when both are established",
-          "candidate-invalidating screen returns count toward construction progress while observation-only holds retain recovery history and applicable causal triggers; neither counts as a review epoch or earns review credit; each hold basis states whether an admitted finding invalidated the candidate",
-          "analyze classifies and judges against these rules without building, extending, or running mutating controls",
-          "an observation-only hold requires evidence recovery rather than successor mutation; findings independently supported by partial inquiry still undergo admission on their own evidence"
+          "changed software is classified accurately into Tier 1 (core stateful/concurrent simulator + lifecycle tables + executable laws), Tier 2 (scoped local change in stateful repo), or Tier 3 (pure/one-shot property + seam fault tests)",
+          "confirmed runtime defects are re-injected and calibrated in the applicable simulator/generator before reviewability or publication"
         ],
         "failure_signals": [
-          "stateful or concurrent software is called complete or reviewable without its laws, lifecycle check, or simulator, absent user authority reducing that verification",
-          "an abstract model, wall-clock time, live outside services, unseeded randomness or scheduling, a fake that cannot produce its contract's failures, or final-state-only checking substitutes for the simulator over real code",
-          "a pure library is required to build a simulator",
-          "recurring sequence-dependent findings alone reclassify pure software as stateful without evidence of a listed stateful or concurrent property",
-          "a valid wait is failed or forced to terminate while its source-required progress premise is absent, or the required exit remains unchecked when that premise holds",
-          "observed transition membership is treated as proof that a declared exit or its guard is implemented and feasible",
-          "a process restart with surviving operating system caches is credited as power-loss durability evidence, or source-required storage faults are left outside simulator control",
-          "a fail-fast one-shot tool is required to build a simulator, or skips fault injection at an effect seam",
-          "a sweep is credited without its seeds and generator version, or without producing the event kinds the changed code handles",
-          "the separate presence of event kinds is credited as detection of the deciding combination, order or timing",
-          "a confirmed defect's fix enters a reviewable or published head before re-injection, a scripted replay stands in for a generator or oracle extension, or a defect the current simulator does not reach is called outside the simulated behavior",
-          "screen results are recorded as credit_disposition or credited as review lenses, confirmations, or clean counts, or a screen finding triggers the initial evidence barrier",
-          "a screen runs after a review epoch has opened, a closeout runs more than five screens, or a held fifth screen blocks the epoch",
-          "analyze builds or extends a simulator or runs mutating controls",
-          "runtime guidance cites one repository's history as policy",
-          "a trace-dependent binding law has no executable law, a law citing no binding law gates the code, or a construction-rule assertion gates code without the required source law and its applicability",
-          "the simulator law inventory is added to review requests instead of being checked against the source binding",
-          "a sequence law is left to indirect simulator generation instead of a property test, or a trace-dependent law to property tests that cannot produce its interleavings, faults, restarts, or time",
-          "a lifecycle state holds a pending obligation that cites no binding law, leaving its rest-reachability check without source authority",
-          "an observation gap is treated as a production defect or suppresses an independently supported finding"
+          "a Tier 1 stateful/concurrent change is silently downgraded to Tier 2 or skips defect re-injection",
+          "a Tier 2 local pure fix is blocked on building an unrelated full-system simulator from scratch"
         ],
-        "rationale": "Reviews and example tests sample traces; a seeded simulator over the real code explores them and keeps every caught defect caught, and re-injection measures whether it does. Progress premises, source authority, and implementation correspondence keep those checks faithful to the required behavior. A changeset standard that observes only a summary of the patch misses its assigned inquiry; a complete pre-epoch reading can reject a candidate before the wide initial inventory. tests/construction-comparison.md#simulation-first-construction defines the held-out comparison that informs revision of these rules."
+        "rationale": "Simulation-first rigor scales proportionally to actual trace-dependent risk."
       }
     ],
     "instrumentation": {
       "decision_receipt": "not-needed",
-      "rationale": "Current judgments are ephemeral; existing owner evidence and offline audits evaluate results. Counterexample source: review-fold/counterexample-corpus."
+      "rationale": "Current judgments are ephemeral (with optional scratch checkpointing); existing owner evidence and offline eval harnesses evaluate outcomes."
     }
   }
 }

@@ -178,7 +178,7 @@ Use the existing semantic owners:
 
 ```text
 Review Fold classification
--> Actuating review-closeout or isolated owner-local repair
+-> Actuating review-closeout (or a direct correction when existing code and source establish the complete relation)
 -> strongest relevant validation
 -> Ship publication
 -> Land current-head discharge proof

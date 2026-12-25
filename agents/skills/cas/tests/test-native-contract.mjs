@@ -26,7 +26,8 @@ function check(source) {
     'current_git_subject_required','raw_result_preserved','executor_fallback_forbidden',
     'fabricated_legacy_receipt_forbidden']) assert.equal(quality[key], true, key);
   assert.equal(quality.process_exit_or_rendered_text_sufficient, false);
-  assert.equal(policy.standard_convergence.required_consecutive_clean_attempts, 5);
+  assert.equal(policy.standard_convergence.required_consecutive_clean_attempts, 3);
+  assert.equal(policy.standard_convergence.refuted_findings_reset_streak, false);
   assert.equal(policy.review_execution.mixed_mode_credit_forbidden, true);
   const review = normalized(source['cas/reviews.md']);
   for (const law of [
@@ -53,7 +54,7 @@ function check(source) {
 check(sources);
 const mutations = [
   ['legacy default','actuating/references/review-contract.json','"codex": "codex"','"codex": "cas"'],
-  ['count reduced','actuating/references/review-contract.json','"required_consecutive_clean_attempts": 5','"required_consecutive_clean_attempts": 4'],
+  ['count reduced','actuating/references/review-contract.json','"required_consecutive_clean_attempts": 3','"required_consecutive_clean_attempts": 2'],
   ['prose credit','actuating/references/review-contract.json','"process_exit_or_rendered_text_sufficient": false','"process_exit_or_rendered_text_sufficient": true'],
   ['no structured result','actuating/references/review-contract.json','"native_structured_review_output_required": true','"native_structured_review_output_required": false'],
   ['mixed old credit','actuating/references/review-contract.json','"mixed_mode_credit_forbidden": true','"mixed_mode_credit_forbidden": false'],

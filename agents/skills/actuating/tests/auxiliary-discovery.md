@@ -188,9 +188,9 @@ and reported separately, never added to its constituent review costs.
 Use this optional comparison with a standard review. Before dispatch, rank and
 freeze the full selection as usual. In the existing evaluation context, bind
 the proposal to that initial batch, subject and Goal. Keep its evidence out of
-reviewer inputs. **Run all six changeset reviews and all six lenses on each
-selected file.** The proposed omissions have no effect on dispatch, recovery,
-adjudication, credit, resets or the five-clean requirement.
+reviewer inputs. When auditing Epoch 2+ stability filtering offline, compare
+the full four-lens file inventory against the retained subset without altering
+credit or convergence rules.
 
 Use `proposeFileSelection(plan)` from `review-discovery-audit.mjs` before
 seeing results. Epoch 1 keeps every file. On a successor reassess every
@@ -199,7 +199,7 @@ comparison only when all four judgments support omission.
 
 | Field | Evidence needed for omission |
 | --- | --- |
-| `prior_adequate` | All six prior inquiries for this file were adequate. A new focus has no such basis. |
+| `prior_adequate` | All prior lens inquiries for this file were adequate. A new focus has no such basis. |
 | `behavior_stable` | Supported behavior, including failure and recovery, is unchanged since that inquiry. |
 | `dependencies_stable` | Relevant callers, callees, data, contracts and interactions still justify that reasoning. Identical file bytes alone are insufficient. |
 | `material_risk` | False. Keep risks of silent wrong answers, lost state, false success, or unresolved recurring failures even on stable paths. |
@@ -270,7 +270,7 @@ isolation and resource rules, and assess promising changes on untouched task
 families before claiming improvement.
 
 For complete implementation/review/repair outcomes, continue with
-[whole-episode assessment](construction-comparison.md#whole-episode-review-assessment).
+[whole-episode assessment](construction-comparison.md#bounded-completion-with-unresolved-attribution).
 The distinction between undiscovered failure mass and total failure follows
 [Li et al., section 2](https://arxiv.org/html/2611.15835v1#S2). This evaluator reports
 bounded observations; it does not implement that paper's statistical stopping rule.

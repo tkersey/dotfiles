@@ -37,7 +37,7 @@ ship_record:
     result:
     pr_url:
   actuation_binding: null | {
-    goal_context_digest: sha256-digest,
+    goal_binding: string | sha256-digest,
     review_contract_digest: sha256-digest,
     review_context_digest: null | sha256-digest,
     publication_required: boolean
@@ -81,7 +81,7 @@ ship_observation_record:
     result: observed
     mutation_performed: false
   actuation_binding:
-    goal_context_digest:
+    goal_binding:
     review_contract_digest:
 ```
 
@@ -146,13 +146,14 @@ ship_adoption_record:
     result: adopted
     mutation_performed: false
   actuation_binding:
-    goal_context_digest:
+    goal_binding:
     review_contract_digest:
     review_context_digest:
 ```
 
 Ship resolves `publication_observation_ref`, recomputes its digest, and
-exact-matches repository, canonical ref, base/head, Goal context, and Review
+exact-matches repository, canonical ref, base/head, Goal binding (retaining
+compatibility with historical `goal_context_digest` records), and Review
 Contract. Record the `review_context_digest` verified under the
 [pre-review observation binding](../existing-publication.md#existing-publication-observation).
 The separate `publication_observation_ref` identifies Ship's observation.

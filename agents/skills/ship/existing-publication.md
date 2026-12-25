@@ -21,7 +21,7 @@ canonical default-branch ref
 base SHA
 head SHA
 provider readback
-goal context digest
+goal binding
 review contract digest
 observed time
 mutation_performed = false
@@ -57,7 +57,7 @@ Require a non-null `publication_observation_ref` resolving to the exact
 
 - repository and canonical default-branch ref;
 - immutable base and reviewed head;
-- Goal context digest and Review Contract digest;
+- Goal binding and Review Contract digest;
 - current provider branch readback;
 - the context digest and original execution evidence for the bound review policy, as verified above.
 

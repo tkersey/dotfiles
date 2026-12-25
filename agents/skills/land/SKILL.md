@@ -34,8 +34,8 @@ fresh merge admission, exact-head merge, live terminal readback, and cleanup.
 It does not duplicate semantic owners:
 
 - `$review-fold` classifies a concern's authority and current applicability;
-- `$actuating review-closeout` repairs accepted current concerns, with its direct
-  owner-local repair path available for an isolated mistake;
+- `$actuating review-closeout` repairs accepted current concerns (using a direct
+  correction when existing code and source already establish the complete relation);
 - [Ship](../ship/SKILL.md) publishes validated repair successor heads; when
   repository policy requires refreshing the PR branch against base, `$land` may
   invoke the authorized `gh pr update-branch` exception (preferring `--rebase`)

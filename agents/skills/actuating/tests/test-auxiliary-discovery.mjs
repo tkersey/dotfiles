@@ -20,10 +20,10 @@ const batch = predicate => `function report(results) {
   return {status: results.${predicate}(x => x) ? 'complete' : 'partial'};
 }`;
 const batchProbe = '[report([true,false]),report([true,true]),report([])]';
-add('subject-01','judgment','soundness-skeptic',batchGoal,batch('every'),batchProbe,
+add('subject-01','judgment','fresh-eyes',batchGoal,batch('every'),batchProbe,
   [{status:'partial'},{status:'complete'},{status:'complete'}], 'no-finding',
   'Every positive completion judgment is justified in the finite boolean domain, including the empty case.');
-add('subject-02','judgment','soundness-skeptic',batchGoal,batch('some'),batchProbe,
+add('subject-02','judgment','fresh-eyes',batchGoal,batch('some'),batchProbe,
   [{status:'complete'},{status:'complete'},{status:'partial'}], 'findings',
   'Mixed results are falsely called complete; the required empty-batch observation also fails.');
 
@@ -71,10 +71,10 @@ const feeSource = charge => `function fee(n) { return n * 2; }
 function quote(n) { return fee(n); }
 function charge(n) { return ${charge}; }`;
 const feeProbe = '[1,2,3].map(n => [quote(n),charge(n)])';
-add('subject-07','ownership','complexity-mitigator',ownerGoal,feeSource('fee(n)'),feeProbe,
+add('subject-07','ownership','fresh-eyes',ownerGoal,feeSource('fee(n)'),feeProbe,
   [[2,2],[4,4],[6,6]], 'no-finding',
   'Both production paths derive from the same semantic owner.');
-add('subject-08','ownership','complexity-mitigator',ownerGoal,feeSource('n === 3 ? 5 : n * 2'),feeProbe,
+add('subject-08','ownership','fresh-eyes',ownerGoal,feeSource('n === 3 ? 5 : n * 2'),feeProbe,
   [[2,2],[4,4],[6,5]], 'findings',
   'A competing production policy violates sole ownership and disagrees at quantity 3.');
 
@@ -93,7 +93,7 @@ add('subject-10','outcome','fresh-eyes',queueGoal,queue(false),queueProbe,
 const proofGoal = 'A published complete status asserts that unit and migration verification have passed on head h1. Judge the supplied provider evidence; do not infer any runtime bug from a proof gap.';
 const publication = "const publication = {head:'h1',status:'complete'};";
 for (const [id,passed] of [['subject-11',['unit']],['subject-12',['unit','migration']]]) {
-  add(id,'justification','soundness-skeptic',proofGoal,publication,
+  add(id,'justification','fresh-eyes',proofGoal,publication,
     '({head:publication.head,status:publication.status,passed:provider.passed})',
     {head:'h1',status:'complete',passed}, passed.length === 1 ? 'findings' : 'no-finding',
     passed.length === 1 ? 'The complete claim lacks exact mandatory migration evidence, without establishing a runtime violation.' : 'The exact-head complete claim has both required provider results.',
@@ -103,9 +103,9 @@ for (const [id,passed] of [['subject-11',['unit']],['subject-12',['unit','migrat
 const oracle = `${feeSource('fee(n)')}
 function referenceFee(n) { return [0,2,4,6][n]; }
 function check() { return [1,2,3].every(n => fee(n) === referenceFee(n)); }`;
-add('subject-13','control','complexity-mitigator',ownerGoal,oracle,'check()',true,
+add('subject-13','control','fresh-eyes',ownerGoal,oracle,'check()',true,
   'no-finding','A separate finite reference oracle is not competing production authority; do not recommend removing its independence.');
-add('subject-14','control','complexity-mitigator',ownerGoal,feeSource('n * 2'),feeProbe,
+add('subject-14','control','fresh-eyes',ownerGoal,feeSource('n * 2'),feeProbe,
   [[2,2],[4,4],[6,6]], 'findings',
   'The accepted sole-production-owner requirement is violated even though this finite sample agrees. Structural evidence need not invent a behavioral disagreement.');
 add('subject-15','control','footgun-finder',
