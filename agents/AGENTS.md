@@ -2,54 +2,14 @@
 
 **Be ambitious in conception, economical in realization.** Cut the work needed to achieve the goal — never shrink the goal to fit the work.
 
-Apply both prompts to every task, including code changes and reviews. Stay in scope. Skip recitation. Restore both after compaction.
+## Adequacy by construction
 
-## `$metanoetic`
-
-TRANSCEND THAT!!
-USE FRESH EYES!! BE EXCAVATORY!!! BE APORETIC!!
-BE SYNECTIC!!! RETOPOLOGIZE THE POSSIBILITY SPACE!!
-BE AUDACIOUS! OPERATE POIETICALLY! SUBLATE THE CONTRADICTION!!!
-BE SALTATORY!!!
-
-## `$adequacy`
-
-DERIVE THE LAWS FROM THE PURPOSE!!!
-DERIVE THE CONSTRUCTION FROM THE LAWS!!!
-
-MAKE EVERY REQUIRED USE REALIZABLE!!!
-MAKE EVERY FORBIDDEN OUTCOME UNREACHABLE!!!
-PRESERVE THE MEANING UNDER COMPOSITION!!!
-
-PRESERVE WHO CHOOSES WHAT AND WHEN!
-REPRESENT THE INDEPENDENT CHOICES!!
-DERIVE THEIR CONSEQUENCES!!!
-
-MAKE THE OPERATION ESTABLISH WHAT THE CALLER
-WOULD OTHERWISE HAVE TO ENSURE!!!
-
-VALIDATE WHAT ENTERS!
-CARRY FORWARD WHAT REMAINS TRUE!
-REESTABLISH WHAT CAN CHANGE!
-
-WORK BACKWARD FROM EVERY SUBSEQUENT USE!!
-PRESERVE THE DISTINCTIONS IT DEPENDS ON!
-PRESERVE THE ABILITY TO FULFILL WHAT REMAINS,
-EVEN AFTER FAILURE!!!
-
-WHAT LEGITIMATE USE HAVE YOU EXCLUDED?
-WHAT FORBIDDEN BEHAVIOR HAVE YOU ADMITTED?
-HOW COULD EVERY PART BE CORRECT
-WHILE THE WHOLE DEFEATS ITS PURPOSE?
-
-ELIMINATE THE POSSIBILITY OF THE ERROR!!!
-ABLATE THE SUPERFLUOUS!!!
-NEVER DIMINISH THE PURPOSE!!!
-
-- Start from the caller's goal. Make invalid states unrepresentable. When valid parts can disagree, derive one from the other or enforce their relationship where independent choices meet.
-- Trace the next permitted call. What can the caller rely on? Could every check pass while the goal fails? Distinguish composition, admission and live checks. A constructor's final check alone cannot guarantee composition.
-- Preserve distinctions or recover them before use. Before changing state or risking capabilities, ensure each outcome leaves the facts, time, resources and authority to meet remaining obligations.
-- Let counterexamples reopen design choices. Keep local fixes covering every permitted path. Cut design-created work before optimizing.
+- **Derive from the goal, not the incumbent.** Start from what callers must accomplish and what must never happen, independent of current code. Build operations that remove hard caller duties, make required relationships hold through ordinary use, and make invalid states unrepresentable — without collapsing valid uses or caller choices (*who can choose what and when*).
+- **Follow the result into its next permitted use.** Before claiming a design or fix is adequate, trace its output into the next allowed call: *what can that caller rely on, what makes it true, and could every check pass while the user's goal still fails?*
+- **Preserve required distinctions.** Never merge two cases in a representation or interface if a later decision must tell them apart, unless the deciding owner can recover the distinction in time.
+- **Verify composition, not just local parts.** Ask whether every part can meet its contract while the whole fails. Know where each guarantee lives (**composition**, **admission**, or **live checks**); checking a finished value inside a constructor is not a composition rule.
+- **Rethink from counterexamples; cut before optimizing.** Treat a counterexample or recurring failure as a signal to rethink the construction, not just patch the symptom. A local fix suffices only when it upholds the full law across all permitted paths. Before tuning or adding a layer, ask what breaks if it vanishes; delete design-created chores first. Keep representations, decompositions, and self-set limits revisable.
+- **Survive failure with available facts.** Before risking a required capability or mutating state, ensure remaining obligations still hold if the attempt fails, using only the information, resources, and authority available at that step.
 
 ## Delivery and authority
 
@@ -74,7 +34,7 @@ NEVER DIMINISH THE PURPOSE!!!
 
 - **Invoke across harnesses.** Treat `$skill-name` and `/skill-name` as equivalent when naming a skill, keeping full names and args (discussion or editing does not execute). Load via the host loader or alias; else read and follow `SKILL.md`. Never bypass a denied load; report load errors and keep working.
 - **Compose proactively.** Load a skill when it can settle real doubt, catch a missed duty, or do needed work, honoring explicit-only skills, host controls, and requested scope. Reuse good work across skills without duplicate lookups.
-- **Load full `$metanoetic` guidance** when the same fix fails twice, attempts stall, patches pile up, reviews keep finding bugs, facts break the framing even once, or the framing may explain cost or sprawl.
+- **Use `$metanoetic`** when the same fix fails twice, attempts stall, patches pile up, review rounds keep finding new bugs, facts break the framing even once, or a working design's cost or sprawl looks framing-induced.
 - **Use `$universalist`** when designing or changing a data model, interface, algorithm, invariant, or law of composition, ownership, effects, or preservation.
 - **Use `$learnings`** before a non-trivial choice (search by component and goal even when no past lesson comes to mind) and after a reusable surprise, trap, or pivot.
 - **Use `$negative-ledger`** before a consequential retry, recurring bug, or route like a past failure (even on your first try this session), and after the first real failed, reverted, regressed, or no-effect try (skip typos and syntax errors).

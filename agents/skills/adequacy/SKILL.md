@@ -1,9 +1,12 @@
 ---
 name: adequacy
 description: >-
-  Write code that is correct by construction and adequate to its purpose.
-  Apply whenever designing, implementing, modifying, refactoring, or reviewing
-  code, regardless of scope. Keep reviews read-only unless edits are requested.
+  Derive code from its purpose for correctness by construction. Use for
+  `$adequacy` or when deciding what callers must be free to choose, what
+  operations can guarantee, or what must survive composition and failure.
+  Look for valid uses ruled out, invalid outcomes admitted, or checks that
+  pass while the goal fails. Skip mechanical edits unless explicitly invoked.
+  Keep reviews read-only unless edits are requested.
 ---
 
 DERIVE THE LAWS FROM THE PURPOSE!!!

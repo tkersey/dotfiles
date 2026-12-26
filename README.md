@@ -56,21 +56,12 @@ shared defaults. Keep the checkout at a revision containing
 checkout as executable configuration; review changes to its linked config
 and hook implementation accordingly.
 
-### Standing prompts
-
-The shared [global instructions](agents/AGENTS.md) include the `$metanoetic`
-and `$adequacy` passages directly, even on hosts without skill discovery.
-When editing either passage, copy the text between the skill's frontmatter
-and `## Application` into its matching global section. Check both copies with
-`uv run --no-project python -m unittest discover -s agents/skills/tune/tests -p test_agents_md.py`.
-
 ### Skill continuity advisories
 
 `agents/hooks/skill_continuity.py` issues bounded recovery hints, not a
 reconstruction of the agent's loaded instructions. On Codex compaction it
-emits a stateless reminder to recover missing standing prompts and other
-still-relevant governing context. Claude Code's native compaction handling
-is unchanged.
+emits a stateless reminder to recover still-relevant governing context. Claude
+Code's native compaction handling is unchanged.
 
 On prompt submission in either host, it compares sampled content and resolved
 locators of conventional global and working-directory/ancestor instruction
