@@ -1,0 +1,6 @@
+policy:
+  allow_implicit_invocation: true
+interface:
+  display_name: "adequacy"
+  short_description: "Derive correct-by-construction code from its purpose"
+  default_prompt: "Use $adequacy to test the contract against its purpose. Derive what each decision forces and keep every promised choice available to its owner."
