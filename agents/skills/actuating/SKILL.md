@@ -59,9 +59,10 @@ impossible while preserving every required use?**
 Starting with the first current entailed liability admitted by `$review-fold`,
 reconsider the whole implementation against the Goal and all applicable
 counterexamples together. Apply [architecture compilation](architecture.md)
-(shared `$glaze` + `$metanoetic`, `$universalist`, and `$negative-ledger`
-route checks) before choosing a response. Recover working state and attempt
-history on return; reuse valid evidence without repeating adequate work.
+(shared `$glaze` + `$metanoetic`, `$universalist`, conditional `$reduce`, and
+`$negative-ledger` route checks) before choosing a response. Recover working
+state and attempt history on return; reuse valid evidence without repeating
+adequate work.
 
 ## Selected guidance
 
@@ -71,7 +72,7 @@ Load only the module needed for the active phase; do not preload unselected guid
 |---|---|
 | Implementing, proving, or analyzing | [construction.md](construction.md) (analysis stays read-only) |
 | Findings, failed checks, or confirmed-defect re-injection | [counterexamples.md](counterexamples.md) |
-| Supporting skills (`$universalist`, `$glaze`/`$metanoetic`, `$negative-ledger`, independent reconstruction) | [architecture.md](architecture.md) |
+| Supporting skills (`$universalist`, `$glaze`/`$metanoetic`, conditional `$reduce`, `$negative-ledger`, independent reconstruction) | [architecture.md](architecture.md) |
 | Failed verification, recurrence, stall, or falsified exclusion | [recurrence.md](recurrence.md) |
 | Costly verification or slow qualification | [verification.md](verification.md) |
 | Closeout review (standard Adaptive Funnel or Consilium) | [review-closeout.md](review-closeout.md) |

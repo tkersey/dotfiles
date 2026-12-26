@@ -91,7 +91,7 @@ no separate report packet is required.
   can resolve it against the right state.
 - **Retire displaced compensators.** Remove redundant production checks once a
   construction discharges them; keep a second production check only for a
-  distinct obligation or justified [defense/observation role](../reduce/SKILL.md).
+  distinct obligation or justified [defense/observation role](../reduce/SKILL.md#check-duties).
 
 ## Simulation-first correctness
 

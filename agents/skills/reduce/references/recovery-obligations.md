@@ -22,6 +22,9 @@ For feedback, identify the observation, its age, the decision it changes, and th
 actor's actual ability to respond. A second alert that cannot change an action
 may be removable; a quiet channel that enables required recovery may not be.
 Source and behavior evidence decide the role, not the label "control point."
+When removing a throttle, queue bound or backoff risks retry storms or feedback
+amplification, check
+[system dynamics](../../universalist/references/system-dynamics.md).
 
 ## Cut the surface only after its obligation is discharged
 
@@ -32,11 +35,13 @@ retained owner, or preserved by an adequate successor. Name the actual successor
 and residual costs. Fewer layers or successful steady-state samples do not prove
 the recovery obligation has moved.
 
-For example, a retry supervisor may keep work recoverable across worker failure.
-If a durable queue already owns delivery and retries across the same failure
-boundary, prove that its lifecycle covers the supervisor's remaining duties before
-removing the wrapper. If it only holds an in-memory copy, the similar API does not
-establish that coverage. A permanent supervisor may be the rightful owner.
+For example, a lease-expiry reaper may reclaim stalled jobs after a process
+crash even though healthy runs finish within milliseconds. If a durable queue's
+visibility timeout already reclaims abandoned work across the same crash
+boundary, prove that its lifecycle covers the reaper's remaining duties before
+removing the wrapper. If the replacement only clears leases on graceful
+shutdown, the similar API does not establish crash coverage. A permanent reaper
+may be the rightful owner.
 
 Independent verification and production recovery have different roles. A test can
 show that recovery works; it does not perform recovery when production fails.
@@ -44,9 +49,9 @@ Conversely, retaining a production fallback does not by itself justify every tes
 or duplicate guard around it. Apply the existing owner and oracle criteria to each.
 
 If the remaining role is uncertain, identify the smallest check that could
-settle it. For example, interrupt the worker after it has acknowledged a job
-but before the proposed successor has persisted it. Can a fresh worker find
-the job, finish it and avoid a second effect when the first reply was lost?
+settle it. For example, kill a process mid-flight after it acquires a lease but
+before it checkpoints progress. Does the proposed successor reclaim the work
+within the accepted recovery horizon without executing a second external effect?
 Use only failure windows and guarantees in the accepted contract.
 
 Source: Donella H. Meadows, *Thinking in Systems: A Primer*, edited by Diana
