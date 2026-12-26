@@ -17,6 +17,7 @@ FAST_SUITES=(
   land
   learnings
   ledger
+  reduce
   review-fold
   seq
   universalist
@@ -652,6 +653,9 @@ dispatch_suite() {
       require_bin ledger "$LEDGER_BIN" || return 77
       LEDGER_BIN="$LEDGER_BIN" run_pytest ledger \
         --ignore="$SKILLS/ledger/tests/test_owner_upgrade.py" "$SKILLS/ledger/tests"
+      ;;
+    reduce)
+      node "$SKILLS/reduce/tests/test-contract-integrity.mjs"
       ;;
     review-fold)
       require_bin ledger "$LEDGER_BIN" || return 77

@@ -28,6 +28,14 @@ counterexamples together so fixes that work in isolation cannot fail in
 combination. A local correction suffices when it establishes the required
 guarantees across their full domain.
 
+**Reduction check (`$reduce`):** Invoke [`$reduce`](../reduce/SKILL.md#actuating-composition)
+only when a candidate adds a layer, indirection, or recurring coordination duty;
+retires or replaces an existing mechanism, fallback, check, or compatibility
+boundary; or when `$metanoetic` opens a subtraction alternative. Reuse the
+current candidate, obligations, and evidence directly; silence means no
+material challenge. Actuating retains selection and mutation authority; routine
+local fixes do not trigger this check.
+
 **Independent reconstruction:** Use
 [independent reconstruction](references/independent-reconstruction.md) before
 selecting a successor when admitted evidence refutes a premise the construction

@@ -136,6 +136,11 @@ const skillMd = read('SKILL.md');
 assert(skillMd.includes('[counterexamples.md](counterexamples.md)'));
 assert(read('counterexamples.md').includes('../review-fold/SKILL.md#counterexample-admission'));
 assert(read('architecture.md').includes('$negative-ledger'));
+assert(read('architecture.md').includes('../reduce/SKILL.md#actuating-composition'));
+assert(read('construction.md').includes('../reduce/SKILL.md#check-duties'));
+const reduceSkillMd = readFileSync(resolve(repoRoot, 'agents/skills/reduce/SKILL.md'), 'utf8');
+assert(reduceSkillMd.includes('## Actuating composition'));
+assert(reduceSkillMd.includes('<a id="check-duties"></a>'));
 assert(readBytes('SKILL.md').length < 6000, 'SKILL.md should stay concise');
 
 console.log('actuating: machine contract, upstream rubric hash, 5 orthogonal lenses + 3 file-local lenses, SKDC-v1 integrity, and retired-surface checks passed');
