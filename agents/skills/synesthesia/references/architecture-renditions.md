@@ -98,3 +98,75 @@ Completed-job latencies can omit the very job in question. Track identities
 across departures to distinguish the two policies. The count trace alone
 cannot tell us which score played. A long finite wait cannot establish
 permanent starvation.
+
+## Two hands, one window
+
+“Is the editor ready for pair programming?” One demo shows the view
+following your typing. Another shows it following your partner. Both work.
+
+> Put a hand on each edge of a small window over a long page. Your left
+> hand follows your cursor. Your right follows your partner’s. Now keep
+> typing as your partner jumps to the end. Feel the frame pull taut.
+
+The hands are two demands on the viewport. Both demos could play exactly
+as shown under several policies. **Who steers when you type while following?**
+Check what the combined interaction permits. The tension suggests a question.
+It establishes no particular behavior or defect.
+
+Try lifting the right hand off the frame and giving it a little window of
+its own. A second view could preserve both positions if the design permits
+it. If everyone must see the same frame, that move breaks the requirement.
+
+If the task is simply to describe either demo, read it directly. If a
+combined demo already settles the requested behavior, use that evidence.
+
+## The suspended bolt
+
+One save commits at 8 ms. Two confirmations appear at 10 and 17 ms.
+
+> Rest a fingertip on the brass key. A steel bolt slides home. Two taps
+> rise through the key, the second lighter than the first. Now hold the
+> bolt halfway through its travel. Can you feel the first tap?
+
+The bolt is durable completion. Each tap is a visible confirmation. The
+first tap might run on a 10 ms timer, or it might require both the timer
+and a successful commit. The second follows the first by 7 ms in both
+models. The lighter touch only helps tell the taps apart.
+
+Both mechanisms fit even the exact timestamps. Imagine delaying the commit
+to 25 ms with the timer unaffected. One key taps twice before the bolt
+moves home. The other waits. Inspect what permits the first confirmation
+or seek a trace that separates the conditions. The question has shifted
+from how many writes occurred to what the first tap guarantees.
+
+## Two fingers, one note
+
+> Press two fingers against the same humming pane. Lift one. The glass
+> should still sing. Now let the sound of that lift arrive again.
+> Can an echo take the weight off a finger?
+
+Open the [instrument](../assets/one-note.html) locally in a browser or
+play it mentally. Sound is optional. Each column represents one gesture,
+regardless of how long you wait.
+One note should sound while either finger is down. Presses and lifts arrive
+in order, but the most recent lift can be delivered again. The listener
+can see an echo. Each implementation receives a copy of the original lift
+with no indication that it was replayed.
+
+Press A, lift A, press A again. Compare lifting A now with echoing the
+old lift. A receiver that sees only the finger and gesture gets the same
+four events either way. One ending needs silence and the other needs sound.
+Even a complete history of those fields cannot tell it which to produce.
+
+A finger can lift only once per press. A message can arrive twice. Could
+the software recover the physical constraint? Give each press a fresh
+identity and let its lift remove only that press from the active set.
+Removing an absent press leaves the note alone. This also lets the other
+finger keep holding. Forbidding A to press again would lose a valid choice.
+
+This suffices under the stated delivery rules. It needs a source that can
+put the press identity on both messages. A receiver cannot invent that link
+after delivery. Delayed duplicate presses could revive an ended note. A
+reliable way to read current contacts could eliminate event accounting
+altogether. Check what the actual boundary provides before carrying over
+the design.

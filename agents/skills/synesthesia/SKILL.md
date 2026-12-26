@@ -1,16 +1,17 @@
 ---
 name: synesthesia
 description: >-
-  Render software through the senses, compare designs by feel, or use a
-  sensory model to tell plausible readings of structure, timing, interaction
-  or boundaries apart. Explore a sensation like “saving feels like a key
-  clicking twice” when it raises such a question. Use for “what would this architecture
-  sound like?”, “which design feels lighter?”, or to reuse, remember, correct,
-  reject, retract or reopen a sensory mapping or activation boundary.
-  Skip routine architecture and performance work, vague “feels slow” reports
-  alone, and literal questions like “what does valid JSON look like?”.
+  Render software through the senses. Probe blind spots when a view drives
+  a decision, even without a known gap. Use when totals stand for success,
+  separate demos imply fit or a diagram rules out a design. Skip simple
+  readouts. Compare by feel or illuminate hidden relationships and competing
+  readings of structure, timing, interaction or boundaries. Reuse, remember,
+  correct, reject, retract or reopen a sensory mapping or activation boundary.
+  Skip routine technical work, “feels slow” alone and literal syntax. Use for
+  “what would this architecture sound like?”, “which design feels lighter?”
+  or a clue like “saving feels like a key clicking twice”.
 metadata:
-  version: "5.0.0"
+  version: "5.1.0"
   activation_cost: low
   default_depth: adaptive
 ---
@@ -21,11 +22,11 @@ metadata:
 
 **Make the imperceptible perceptible.**
 
-Let software inhabit representations in which its relationships become easier
-to experience, manipulate, question, and understand. Seek the representation
-that reveals what the current one conceals. Let unfamiliar sensations suggest
-unfamiliar possibilities. Preserve the distinctions that matter, make uncertainty
-perceptible, and translate what you discover into precise engineering meaning.
+**Invent the sense the problem deserves.** What would you like to be able to
+hear, see or feel directly? Give the reader a way to experience a relationship,
+act on it and discover something for themselves. Let unfamiliar sensations
+suggest unfamiliar possibilities. Preserve the distinctions that matter, make
+uncertainty perceptible, and translate discoveries into precise engineering meaning.
 
 **Explore representations freely. Make claims literally.**
 
@@ -36,13 +37,30 @@ not merely a technical paraphrase with a metaphor attached.
 
 ## Activation and ownership
 
-Activate for explicit sensory intent, including a rendition of an already
-understood architecture; compare-by-feel requests; or a concrete structural,
-temporal, interaction, or boundary ambiguity that recoding may illuminate.
-The root or an owning workflow may identify that ambiguity. For this implicit
-use, name the competing readings and what the representation could help
-distinguish. Generic uncertainty alone is insufficient. An explicit rendition
-needs neither a defect nor competing readings.
+Activate for explicit sensory intent or comparison by feel. A rendition of
+an understood architecture needs neither a defect nor competing readings.
+
+**Notice when a view starts deciding for us.** Probe what a representation
+makes seem equivalent, complete or possible, even when it looks sound.
+A summary may stand in for a guarantee. Separate demos may convince us
+that two features work together. The root or owning workflow can start
+with the view and the decision it shapes. No suspected omission, competing
+reading or symptom is needed.
+
+**Your own framing counts.** If every design you consider keeps the order
+you drew on a whiteboard, try hearing the stages as a chord. Which notes
+actually have to wait for others to finish?
+
+Keep the facts fixed. Change what the reader can do. Follow one voice or
+feel two forces at once. Can the original view stay the same while the
+answer changes? Can you make a move the picture seemed to forbid? Check
+what the evidence and requirements actually allow. If nothing useful
+emerges, end the unsolicited exploration quietly.
+
+Also use this lens for competing readings or a specific obscured relationship
+when recoding can clarify structure, timing, interaction or boundaries.
+For implicit use, skip generic uncertainty, routine reading of a view and
+claims already established directly for the intended use.
 
 The user's own sensation can supply the model. “Saving feels like a key
 clicking twice” might describe two applied edits or two confirmations of
@@ -72,22 +90,21 @@ engineering translation.
 ## Reasoning contract
 
 ```text
-literal evidence and question
--> sensory exploration and rendition
--> relationships, dissonances, or candidate mechanisms
--> engineering translation and challenge
--> clearer understanding, comparison, discriminator, or next move
+literal evidence and purpose
+<-> sensory exploration and rendition
+<-> engineering translation and challenge
+-> clearer understanding, comparison, discriminator, or candidate design
 ```
 
 Start from inspected code, architecture, tests, traces, logs, behavior, or a
 supplied description or experience. Distinguish observations, reports,
 stipulated facts, unknowns, and hypotheses. Do not invent unseen behavior.
 
-Let the representation help discover the technical hypothesis. Do not require
-a finished diagnosis before exploration or restrict the search to recoloring
-an existing explanation. A representation can suggest a possibility without
-establishing it. Recoding cannot manufacture missing evidence: identifying the
-measurement that would distinguish two hypotheses is a useful result.
+Let the scene generate questions. Hold a gate, transfer a burden, interrupt
+a rhythm. Who can make that move? What must change, what might, and what
+stays fixed? Two mechanisms can play the same sequence until disturbed.
+Distinguish what happened from an imagined intervention. Recoding cannot
+manufacture missing evidence. Finding the missing observation can be the result.
 
 **Reversibility is relative to the question.** A reader should be able to
 recover the relationship that matters without reconstructing the whole system.
@@ -95,11 +112,14 @@ Ground each material sensory claim in evidence or marked assumptions. Check
 that the relationships can hold together. Name important omissions and
 misleading implications.
 
-When a relationship is hard to see, try changing one thing in the scene.
-Hold a gate, separate the voices, follow a single item. What changes in the
-system, and what stays the same? If the picture hides a difference that
-matters, change the picture. If it settles something the evidence leaves open,
-let the uncertainty show. An imagined variation can reveal what to look for.
+**Investigate where the analogy breaks.** If the picture hides a decisive
+difference or settles an open question, repair it or expose the limit.
+What can the software do that the scene rules out? What does the scene
+guarantee that callers must arrange for themselves? Could the software
+give them that guarantee? Translate a promising change into a candidate
+design. Follow it into the caller’s next move. Which choices disappear?
+Does every required use survive? Keep proposals distinct from observed
+behavior. Return selection and proof to the owner.
 
 Choose modalities for their structural affordances. Explore alternatives as
 useful; present a coherent selection, usually one or two. This is not a search
@@ -108,7 +128,8 @@ place through independent dimensions or consequential interactions—even when
 they answer the same question. Do not stack synonyms or impose a universal
 color/sound/texture dictionary. Use [modality-selection.md](references/modality-selection.md)
 when selection or combination needs care. See the [worked examples](references/architecture-renditions.md)
-for architectural renditions or how a sensory change can suggest a measurement.
+for architectural renditions, an [implicit probe](references/architecture-renditions.md#two-hands-one-window)
+or a playable model of ownership.
 
 Keep mappings consistent within the analysis. Compare alternatives on the same
 axes without making one sound better by changing the vocabulary. Endorsed
@@ -141,17 +162,18 @@ space, motion, rhythm, texture, contrast, or pressure—not just the translation
 back out of them. Keep engineering correspondences near enough to recover and
 important limits visible. Directness excludes empty ornament, not vividness.
 
-Use prose, a diagram, a comparison, or an optional compact mapping card as the
-task warrants. A card can connect evidence, sensory representation, translation,
-limits/uncertainty, diagnostic falsifier, and explanation/decision delta; it is
-not mandatory headings or a demand to expose exploratory reasoning.
+A sentence can give the imagination everything it needs. Use a diagram, score,
+mapping card or interactive instrument when it serves the request. When the
+reader varies the scene, derive the response from the modeled relationships
+and make the assumptions legible. A simulation demonstrates its own rules.
+Real experiments and changes remain with the authorized owner.
 
 Finish each requested rendition, comparison, and explanation with its
 correspondences and limits. Stop optional exploration when another view adds
-no useful distinction or the technical owner has the next move. Literal
-sufficiency can settle an unsolicited pass. It never cancels an explicit
-rendition. Bound the model or name missing evidence when necessary. Return to
-literal engineering terms for implementation.
+no useful distinction or the technical owner has the next move. Direct
+evidence for the intended use can settle an unsolicited pass. It never
+cancels an explicit rendition. Bound the model or name missing evidence
+when necessary. Return to literal engineering terms for implementation.
 
 ## Durable mappings and boundaries
 

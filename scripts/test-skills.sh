@@ -31,6 +31,7 @@ EXTRA_SUITES=(
   ledger-upgrade
   elenctic-browser
   elenctic-native-browser
+  synesthesia-browser
   extract-taste
   cc
   cas-native
@@ -711,6 +712,10 @@ dispatch_suite() {
       ELENCTIC_NATIVE_BROWSER=1 PYTHONPATH="$SKILLS/elenctic/tests" \
         uv run --no-project --with playwright python -m unittest \
         test_resolution_browser.NativeResolutionTests.test_native_refresh -v
+      ;;
+    synesthesia-browser)
+      probe_playwright_browser SYNESTHESIA_CHROMIUM "" || return $?
+      uv run --no-project --with playwright python -I "$SKILLS/synesthesia/tests/test_one_note.py"
       ;;
     cc) uv run --no-project python -I "$SKILLS/cc/tests/test_cc.py" ;;
     cas-native)

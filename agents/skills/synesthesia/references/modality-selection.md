@@ -7,10 +7,35 @@ structure. For worked renditions, read [architecture-renditions.md](architecture
 ## Selection and combination
 
 What should the listener be able to do with the scene? Choose a sensation
-that lets them notice the relevant relationship. They might trace who sets
-a shape, feel when a catch releases, or hear one voice sustained through a
-changing chord. The operation may suggest a question before you know the
-technical explanation. Check the answer against the artifact.
+that makes that operation natural. A single voice is easy to follow through
+a changing chord. A fingertip resting on a catch can feel exactly which
+movement frees it. The operation may suggest a question before you know
+the technical explanation. Check the answer against the artifact.
+
+Invent a sense when familiar ones leave too much work to the reader. Imagine
+being able to hear unfinished obligations through walls. Let a note keep its
+pitch across a handoff but change timbre with its owner. Now close the room
+that started the work. Can the note still sound? If your evidence ends at
+the door, put the listener out of earshot. Silence would imply an answer.
+
+Or give the reader a sense for the futures still open to them. Suppose two
+print queues both say “waiting.” In one you can cancel until the first mark
+on paper. In the other you lose that choice when the printer takes the job.
+
+> Hold one job in each hand. Feel a pulse under each thumb. Both printers
+> draw breath. In one hand the pulse goes out. Both sheets are still white.
+
+The breath is pickup. The pulse is the caller’s power to prevent printing.
+Pause after pickup and before ink. “Waiting” can accurately describe both
+jobs while only the first can still be cancelled. If all you have is the
+display, neither pulse is known.
+
+Try the transformation in both directions. What can the reader do that a
+caller cannot? If a scene lets you rewind a payment by turning a dial, show
+where that promise fails. Perhaps the caller can undo a draft, or request
+a separate refund after settlement. Each possibility needs its own evidence.
+Conversely, what can the system do that the scene rules out? See
+[Two fingers, one note](architecture-renditions.md#two-fingers-one-note).
 
 When a picture could mislead, try a nearby case. Would reversing a dependency
 leave the very feature meant to show its direction unchanged? Would a gap in
