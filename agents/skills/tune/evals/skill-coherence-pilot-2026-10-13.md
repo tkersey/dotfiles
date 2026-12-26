@@ -1,7 +1,7 @@
 # Skill coherence pilot — 2026-10-13
 
 This is a small authoring evaluation using the existing
-[workflow probes](../references/workflow-probes.md), [review economy](../references/review-economy.md), and
+[workflow probes](../references/workflow-probes.md), [review economy](../../cybernating/references/review-economy.md), and
 [Universalist discovery probes](../../universalist/evals/discovery-probes.md).
 It adds no production gate or review credit.
 

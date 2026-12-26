@@ -183,9 +183,10 @@ reference; mechanical changes do not acquire a cognitive-compilation ritual.
 For a catalog/disclosure, observation-authority, or cross-workflow change, use the
 relevant cases in [workflow-probes.md](references/workflow-probes.md) as package
 validation, not a startup checklist. An explicitly requested review-economy or
-review-context evaluation uses [review-economy.md](references/review-economy.md)
-via `$cybernating` ([evaluation.md](../cybernating/references/evaluation.md))
-rather than a parallel optimizer in Tune; it grants no production review credit.
+review-context evaluation belongs to `$cybernating`
+([review-economy.md](../cybernating/references/review-economy.md) and
+[evaluation.md](../cybernating/references/evaluation.md)) rather than a parallel
+optimizer in Tune; it grants no production review credit.
 
 <a id="progressive-disclosure"></a>
 Progressive disclosure: [authoring.md](authoring.md#progressive-disclosure).

@@ -5,8 +5,7 @@ tool/harness code and specified optimizations in `edit` mode). When Tune is
 selected, its authority and protected-contract rules apply. Before the first
 experiment, read [software-performance.md](references/software-performance.md).
 Agent-system and prompt/skill eval comparisons are owned by `$cybernating`
-([evaluation.md](../cybernating/references/evaluation.md); see the thin pointer
-in [agent-performance.md](references/agent-performance.md)). Skill-package edits
+([evaluation.md](../cybernating/references/evaluation.md)). Skill-package edits
 additionally retain authoring rules, not a second optimizer or a second
 experiment dossier.
 
