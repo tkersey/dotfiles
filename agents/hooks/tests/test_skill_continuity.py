@@ -63,6 +63,9 @@ class ContinuityTests(unittest.TestCase):
     def test_compaction_is_stateless_and_needs_no_transcript(self):
         message = self.hook(event="SessionStart", raw=json.dumps({"hook_event_name": "SessionStart", "source": "compact"}))
         self.assertIn("Context was compacted", message)
+        self.assertIn("$metanoetic", message)
+        self.assertIn("$adequacy", message)
+        self.assertIn("active global instructions", message)
         self.assertIn("host's supported source resolution", message)
         self.assertIn("explicit-only", message)
         self.assertIn("frozen policy bindings", message)

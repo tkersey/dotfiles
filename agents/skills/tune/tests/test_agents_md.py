@@ -69,6 +69,17 @@ class GlobalAgentsMdTests(unittest.TestCase):
             f"Stale $skill references in agents/AGENTS.md: {missing}",
         )
 
+    def test_standing_prompts_match_their_skills(self) -> None:
+        for name in ("metanoetic", "adequacy"):
+            with self.subTest(skill=name):
+                source = (SKILLS_DIR / name / "SKILL.md").read_text(encoding="utf-8")
+                _, body = source.split("\n---\n", 1)
+                passage, _ = body.split("\n## Application\n", 1)
+                passage = passage.strip()
+                self.assertTrue(passage)
+                self.assertEqual(self.text.count(passage), 1)
+                self.assertIn(f"## `${name}`\n\n{passage}\n", self.text)
+
     def test_ledger_custody_delegation(self) -> None:
         self.assertIn("`$ledger`", self.text)
         self.assertNotIn(".ledger", self.text)

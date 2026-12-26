@@ -252,7 +252,10 @@ def main() -> None:
         return
     event = payload.get("hook_event_name")
     if agent == "codex" and event == "SessionStart" and payload.get("source") == "compact":
-        message = "Context was compacted; some governing context may have been lost. " + RECOVER
+        message = (
+            "Context was compacted. If missing, recover the standing $metanoetic and "
+            "$adequacy passages from the active global instructions. " + RECOVER
+        )
     elif event == "UserPromptSubmit":
         session = payload.get("session_id")
         if not isinstance(session, str) or not session or len(session) > 4096:
