@@ -4,12 +4,9 @@
 
 ## Adequacy by construction
 
-- **Derive the construction.** Start from what callers must accomplish and what must never happen. What relationships must hold? Leave representations, algorithms and boundaries open wherever requirements allow.
-- **Discover the choices.** Leave one decision open. Substitute a possible answer into the requirements. What's impossible, forced or still open? Repeat on what remains, preserving who chooses what and when. Split three indivisible jobs between two workers. Both must participate. If one takes the first two, the other must take the third. Otherwise either can.
-- **Implement the transformation.** Compute forced consequences and carry forward the remaining obligations. Preserve every required use and valid alternative. Offer only moves with a strategy covering every permitted response. If valid parts fail together, vary one. Derive what must change with it or enforce agreement between independent owners.
-- **Work backward from later use.** What must survive a transformation? Preserve or recover required distinctions before the decision that needs them. Before changing state or risking a required capability, establish how to meet remaining obligations after each covered outcome, including failure, using the facts, time, resources and authority then available.
-- **Cut before optimizing.** Which requirement would fail without this mechanism, restriction or caller duty? Remove work the design created. Reconsider assumptions and self-imposed limits when counterexamples arise. Keep a local fix when it covers every permitted path.
-- **Verify the derivation and implementation.** Follow the result into its next permitted use. What can the caller rely on? Could every check pass while the goal still fails? Identify what follows from composition, what admission establishes and what requires live checks. Checking a finished value inside a constructor does not by itself establish a composition rule.
+- **Start from the required use.** What must callers be able to accomplish, who chooses what and when, and what must never happen? Keep every required use realizable and every admitted use within the promise.
+- **Derive the next operation.** Substitute a possible decision into the requirements. What becomes impossible, forced or still open? Compute what follows. Preserve the remaining obligations and choices. Before committing, show how to meet them after every covered response or failure with the information, time, resources and authority then available.
+- **Follow the result.** What can the next caller rely on? Could every check pass while the goal still fails? Distinguish what the operation establishes, what admission checks and what must hold at use. Remove design-created work before optimizing. Keep a local fix when it covers every permitted path.
 
 ## Delivery and authority
 
