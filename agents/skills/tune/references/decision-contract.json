@@ -4,457 +4,199 @@
     "skill": {
       "name": "tune",
       "kind": "mixed",
-      "source_fingerprint": "unified-create-edit-evidence-tune-v23-project-benchmarks"
+      "source_fingerprint": "tune-v24-dual-branch-reset"
     },
     "triggers": [
       {
         "trigger_id": "TUNE-CREATE-REQUEST",
         "description": "The user requests a new agent skill and no existing skill is yet known to own the intent.",
-        "cue_literals": [
-          "create a skill",
-          "new skill",
-          "$tune create"
-        ],
+        "cue_literals": ["create a skill", "new skill", "$tune create"],
         "cue_regexes": [],
-        "exclusions": [
-          "update an existing skill",
-          "analyze existing skill behavior"
-        ]
+        "exclusions": ["update an existing skill", "analyze existing skill behavior"]
       },
       {
         "trigger_id": "TUNE-DIRECT-EDIT",
         "description": "The user identifies an existing skill and a concrete package change or known defect.",
-        "cue_literals": [
-          "edit the skill",
-          "update the skill",
-          "fix the skill",
-          "$tune edit"
-        ],
+        "cue_literals": ["edit the skill", "update the skill", "fix the skill", "$tune edit"],
         "cue_regexes": [],
-        "exclusions": [
-          "what should change",
-          "do not edit"
-        ]
+        "exclusions": ["what should change", "do not edit"]
       },
       {
         "trigger_id": "TUNE-EVIDENCE-QUESTION",
-        "description": "The user asks whether, why, or how an existing skill should change from observed use, outcomes, or a regression.",
-        "cue_literals": [
-          "intended-vs-observed",
-          "missed activation",
-          "false activation",
-          "skill regression",
-          "$tune tune"
-        ],
+        "description": "The user asks for a bounded Seq decision-history audit of an existing skill.",
+        "cue_literals": ["intended-vs-observed", "skill decision history", "$tune tune"],
         "cue_regexes": [],
-        "exclusions": [
-          "specified wording replacement only"
-        ]
+        "exclusions": ["specified wording replacement only"]
       },
       {
         "trigger_id": "TUNE-SOFTWARE-PERFORMANCE",
-        "description": "The user requests software performance diagnosis or optimization, including a specified code optimization in edit mode; a skill package is not required.",
-        "cue_literals": [
-          "optimize this code",
-          "profile",
-          "bottleneck",
-          "hotspot",
-          "p95",
-          "p99",
-          "latency",
-          "throughput",
-          "allocation",
-          "algorithmic improvement"
-        ],
+        "description": "The user requests deterministic software performance profiling or optimization (including specified code optimizations in edit mode); no skill package is required.",
+        "cue_literals": ["optimize this code", "profile", "bottleneck", "hotspot", "p95", "p99", "latency", "throughput", "allocation"],
         "cue_regexes": [],
-        "exclusions": [
-          "unrelated feature development",
-          "cosmetic application edits",
-          "skill-only wording change without a performance objective"
-        ]
+        "exclusions": ["unrelated feature development", "cosmetic edits", "skill-only wording change without performance objective"]
       },
       {
         "trigger_id": "TUNE-AGENT-PERFORMANCE",
-        "description": "The user requests eval failure attribution or iterative prompt/skill/agent-system eval optimization (quality, accuracy, prompt caching, orchestration overhead); routes to $cybernating while keeping deterministic tool/harness code profiling in Tune.",
-        "cue_literals": [
-          "agent performance",
-          "agent effectiveness",
-          "task success",
-          "cost per successful task",
-          "prompt caching",
-          "tool latency",
-          "orchestration overhead",
-          "agent reliability"
-        ],
+        "description": "The user requests eval failure attribution or iterative prompt, skill, or agent eval optimization (accuracy, caching, orchestration, review economy); hands off to $cybernating.",
+        "cue_literals": ["agent performance", "eval regression", "prompt caching", "orchestration overhead", "review economy"],
         "cue_regexes": [],
-        "exclusions": [
-          "skill activation question without an agent-performance objective",
-          "unrelated feature development"
-        ]
+        "exclusions": ["deterministic software code optimization without eval campaign"]
       }
     ],
     "routes": [
       {
         "route_id": "TUNE-CREATE",
         "description": "Create one lean skill package after confirming no existing owner covers the intent.",
-        "aliases": [
-          "create"
-        ],
+        "aliases": [],
         "terminal": false
       },
       {
         "route_id": "TUNE-EDIT",
         "description": "Apply one coherent authorized intervention to an existing skill package.",
-        "aliases": [
-          "edit",
-          "apply"
-        ],
+        "aliases": [],
         "terminal": false
       },
       {
         "route_id": "TUNE-PROPOSE",
-        "description": "Return one bounded expected delta and intervention without protected-target mutation; disposable observations require separate authority and respect no-file limits.",
-        "aliases": [
-          "proposal",
-          "inspect"
-        ],
+        "description": "Return a bounded expected delta or diagnosis without protected-target mutation.",
+        "aliases": [],
         "terminal": true
       },
       {
         "route_id": "TUNE-NO-ACTION",
-        "description": "Stop because an existing owner already covers creation intent, the package already satisfies the request, or no consequential delta is supported.",
-        "aliases": [
-          "no-change",
-          "retire"
-        ],
+        "description": "Stop because an existing owner covers the intent or no consequential delta is supported.",
+        "aliases": [],
         "terminal": true
       },
       {
         "route_id": "TUNE-BLOCKED",
-        "description": "Stop because required target, authority, evidence, expected delta, or package boundary is missing.",
-        "aliases": [
-          "blocked"
-        ],
+        "description": "Stop because required target, authority, evidence, or package boundary is missing.",
+        "aliases": [],
         "terminal": true
       },
       {
         "route_id": "TUNE-HANDOFF-CYBERNATING",
-        "description": "Hand off eval failure attribution and iterative prompt, skill, or agent eval optimization to $cybernating (without running a parallel optimizer inside Tune).",
-        "aliases": [
-          "handoff-cybernating"
-        ],
+        "description": "Hand off eval failure attribution and iterative prompt, skill, or agent eval optimization to $cybernating.",
+        "aliases": [],
         "terminal": true
       },
       {
         "route_id": "TUNE-PERFORMANCE-EXPERIMENT",
-        "description": "Baseline and diagnose the selected software (or deterministic tool/harness code) target, then execute one authorized attributable experiment with protected-contract validation.",
-        "aliases": [
-          "performance-experiment"
-        ],
+        "description": "Baseline, profile, and run one authorized attributable deterministic software experiment with oracle validation.",
+        "aliases": [],
         "terminal": false
       },
       {
         "route_id": "TUNE-PERFORMANCE-ACCEPT",
-        "description": "Retain a measured objective improvement after correctness or quality guardrails pass, then continue from the new baseline if the objective still requires work.",
-        "aliases": [
-          "retain-gain"
-        ],
+        "description": "Retain a measured software objective gain after correctness guardrails pass and continue from the new baseline if needed.",
+        "aliases": [],
         "terminal": false
       },
       {
         "route_id": "TUNE-PERFORMANCE-REJECT",
-        "description": "Reject an invalid or regressing candidate, restore only session-owned changes when authorized, and continue from the accepted baseline where justified.",
-        "aliases": [
-          "reject-experiment"
-        ],
+        "description": "Reject an invalid or regressing software candidate and restore only session-owned changes when authorized.",
+        "aliases": [],
         "terminal": false
       },
       {
         "route_id": "TUNE-PERFORMANCE-INCONCLUSIVE",
-        "description": "Report a performance candidate as unverified or inconclusive when available measurements cannot establish its claimed effect; do not count it as an accepted gain.",
-        "aliases": [
-          "inconclusive",
-          "unverified"
-        ],
+        "description": "Report an unmeasured or inconclusive software candidate without claiming an accepted gain.",
+        "aliases": [],
         "terminal": true
       },
       {
         "route_id": "TUNE-PERFORMANCE-COMPLETE",
-        "description": "Close with measured results and a stopping reason when the objective is met, no worthwhile supported candidate remains, or the authorized budget is exhausted.",
-        "aliases": [
-          "performance-complete"
-        ],
+        "description": "Close software optimization with measured results, regression guard, and stopping reason.",
+        "aliases": [],
         "terminal": true
       }
     ],
     "clauses": [
       {
         "clause_id": "TUNE-CREATE-001",
-        "trigger_refs": [
-          "TUNE-CREATE-REQUEST"
-        ],
-        "expected_routes": [
-          "TUNE-CREATE",
-          "TUNE-PROPOSE",
-          "TUNE-NO-ACTION",
-          "TUNE-BLOCKED"
-        ],
-        "prohibited_routes": [
-          "TUNE-EDIT"
-        ],
-        "required_artifacts": [
-          "existing-skill check using available harness discovery and explicit source scope",
-          "trigger and non-trigger boundary",
-          "progressive-disclosure map"
-        ],
-        "success_signals": [
-          "one lean package or an identified existing owner",
-          "aligned SKILL.md and applicable consumer metadata"
-        ],
-        "failure_signals": [
-          "synonym skill created without search",
-          "instrumentation added without a decision need",
-          "assumed installation roots treated as the available catalog"
-        ],
-        "rationale": "Creation begins from an uncovered capability, not a preferred new package name."
+        "trigger_refs": ["TUNE-CREATE-REQUEST"],
+        "expected_routes": ["TUNE-CREATE", "TUNE-PROPOSE", "TUNE-NO-ACTION", "TUNE-BLOCKED"],
+        "prohibited_routes": ["TUNE-EDIT"],
+        "required_artifacts": ["existing-owner check via harness discovery", "trigger and non-trigger boundary", "progressive-disclosure map"],
+        "success_signals": ["one lean package or identified existing owner", "aligned SKILL.md and applicable consumer metadata"],
+        "failure_signals": ["synonym skill created without search", "software benchmarks demanded for skill creation"]
+      ,
+        "rationale": "Creation starts from an uncovered capability with strict branch isolation."
       },
       {
         "clause_id": "TUNE-EDIT-001",
-        "trigger_refs": [
-          "TUNE-DIRECT-EDIT"
-        ],
-        "expected_routes": [
-          "TUNE-EDIT",
-          "TUNE-PROPOSE",
-          "TUNE-NO-ACTION",
-          "TUNE-BLOCKED"
-        ],
-        "prohibited_routes": [
-          "TUNE-CREATE"
-        ],
-        "required_artifacts": [
-          "expected delta",
-          "protected behavior",
-          "mutation authority"
-        ],
-        "success_signals": [
-          "one coherent authorized intervention",
-          "stable contract IDs preserved",
-          "selected editable source distinguished from installed or loaded versions"
-        ],
-        "failure_signals": [
-          "historical dossier manufactured for a known direct edit",
-          "unrelated package rewrite",
-          "same-name package substituted without resolving source identity"
-        ],
-        "rationale": "A known skill change should proceed directly without inter-skill handoff ceremony."
+        "trigger_refs": ["TUNE-DIRECT-EDIT"],
+        "expected_routes": ["TUNE-EDIT", "TUNE-PROPOSE", "TUNE-NO-ACTION", "TUNE-BLOCKED"],
+        "prohibited_routes": ["TUNE-CREATE"],
+        "required_artifacts": ["expected delta", "protected behavior", "mutation authority"],
+        "success_signals": ["one coherent authorized edit preserving stable contract IDs", "editable authoring source distinguished from cached/loaded versions"],
+        "failure_signals": ["historical dossier or benchmarks manufactured for a known direct edit", "same-name package substituted without resolving source identity"],
+        "rationale": "Known skill edits proceed directly without unrelated ceremony."
       },
       {
         "clause_id": "TUNE-EVIDENCE-001",
-        "trigger_refs": [
-          "TUNE-EVIDENCE-QUESTION"
-        ],
-        "expected_routes": [
-          "TUNE-EDIT",
-          "TUNE-PROPOSE",
-          "TUNE-NO-ACTION",
-          "TUNE-BLOCKED"
-        ],
-        "prohibited_routes": [
-          "TUNE-CREATE"
-        ],
-        "required_artifacts": [
-          "evidence source and limits",
-          "expected decision or execution delta",
-          "outcome observation"
-        ],
-        "success_signals": [
-          "activation, decision influence, and outcome causality remain distinct",
-          "one dominant delta or no-change"
-        ],
-        "failure_signals": [
-          "raw mention treated as activation",
-          "successful outcome treated as causal proof",
-          "broad edit from weak evidence"
-        ],
-        "rationale": "Evidence-backed tuning must diagnose a consequential gap before mutation."
+        "trigger_refs": ["TUNE-EVIDENCE-QUESTION"],
+        "expected_routes": ["TUNE-EDIT", "TUNE-PROPOSE", "TUNE-NO-ACTION", "TUNE-BLOCKED", "TUNE-HANDOFF-CYBERNATING"],
+        "prohibited_routes": ["TUNE-CREATE"],
+        "required_artifacts": ["bounded Seq selector set and limits", "expected decision delta or no-change"],
+        "success_signals": ["mention, activation, decision influence, and outcome causality kept distinct", "multi-arm eval campaigns handed off to $cybernating"],
+        "failure_signals": ["raw mention treated as activation or causality", "parallel eval optimizer started inside Tune"],
+        "rationale": "Historical skill inspection distinguishes attribution strength and delegates full eval campaigns to Cybernating."
       },
       {
         "clause_id": "TUNE-SELECTION-001",
-        "trigger_refs": [
-          "TUNE-DIRECT-EDIT",
-          "TUNE-EVIDENCE-QUESTION"
-        ],
-        "expected_routes": [
-          "TUNE-EDIT",
-          "TUNE-PROPOSE",
-          "TUNE-NO-ACTION",
-          "TUNE-BLOCKED"
-        ],
-        "prohibited_routes": [
-          "TUNE-CREATE"
-        ],
-        "required_artifacts": [
-          "validity gate",
-          "semantic-weakness basis or single-candidate justification",
-          "physical realization basis"
-        ],
-        "success_signals": [
-          "weakest valid intervention supportable by current evidence",
-          "physical size considered only after semantic selection"
-        ],
-        "failure_signals": [
-          "description length used as a generalization proxy",
-          "unnecessary global rule",
-          "incomparability silently collapsed"
-        ],
-        "rationale": "Tune changes no more future behavior than the requested or evidenced delta requires."
+        "trigger_refs": ["TUNE-DIRECT-EDIT", "TUNE-EVIDENCE-QUESTION"],
+        "expected_routes": ["TUNE-EDIT", "TUNE-PROPOSE", "TUNE-NO-ACTION", "TUNE-BLOCKED"],
+        "prohibited_routes": ["TUNE-CREATE"],
+        "required_artifacts": ["validity gate", "weakest valid semantic policy basis"],
+        "success_signals": ["weakest valid policy selected before physical minimality", "canonical verbatim skills ($metanoetic, $glaze) preserved unchanged"],
+        "failure_signals": ["overbroad global ban added to patch one episode", "private operator jargon injected into target skill"],
+        "rationale": "Skill policy changes restrict no more lawful future behavior than evidenced."
       },
       {
         "clause_id": "TUNE-PERFORMANCE-001",
-        "trigger_refs": [
-          "TUNE-SOFTWARE-PERFORMANCE"
-        ],
-        "expected_routes": [
-          "TUNE-PERFORMANCE-EXPERIMENT",
-          "TUNE-PERFORMANCE-ACCEPT",
-          "TUNE-PERFORMANCE-REJECT",
-          "TUNE-PERFORMANCE-INCONCLUSIVE",
-          "TUNE-PERFORMANCE-COMPLETE",
-          "TUNE-PROPOSE",
-          "TUNE-NO-ACTION",
-          "TUNE-BLOCKED"
-        ],
+        "trigger_refs": ["TUNE-SOFTWARE-PERFORMANCE"],
+        "expected_routes": ["TUNE-PERFORMANCE-EXPERIMENT", "TUNE-PERFORMANCE-ACCEPT", "TUNE-PERFORMANCE-REJECT", "TUNE-PERFORMANCE-INCONCLUSIVE", "TUNE-PERFORMANCE-COMPLETE", "TUNE-PROPOSE", "TUNE-NO-ACTION", "TUNE-BLOCKED"],
         "prohibited_routes": [],
-        "required_artifacts": [
-          "target objective, representative workload, and protected acceptance criteria",
-          "baseline and mechanism evidence or explicit execution limit",
-          "attributable experiment, before/after observations, and stopping reason"
-        ],
-        "success_signals": [
-          "target selects evidence and procedures before mutation",
-          "specified edits do not bypass performance validation",
-          "mixed targets share an objective and only load implicated guides",
-          "baseline shifts only after a supported accepted gain",
-          "an enclosing workflow may reuse performance methods under its own selection, effect, and completion authority"
-        ],
-        "failure_signals": [
-          "software work requires skill-package discovery or activation history",
-          "optimization chosen from grep or fixed score without mechanism evidence",
-          "first win ends a still-incomplete requested objective",
-          "noisy or unmeasured change reported as verified improvement",
-          "reference reuse starts a competing optimizer or enlarges the enclosing workflow's authority"
-        ],
-        "rationale": "Software and agent optimization share an evidence-driven loop without inheriting irrelevant skill-authoring prerequisites."
+        "required_artifacts": ["representative workload and baseline", "profiled limiting mechanism", "attributable before/after observations"],
+        "success_signals": ["software work skips skill discovery, openai.yaml, and Seq skill history", "specified code optimizations still run baseline and oracle checks"],
+        "failure_signals": ["optimization picked from grep without profiling", "microbenchmark or asymptotic claim reported as end-to-end speedup"],
+        "rationale": "Software optimization is strictly isolated from skill-authoring ceremony and grounded in profiles."
       },
       {
         "clause_id": "TUNE-SOFTWARE-PRESERVATION-001",
-        "trigger_refs": [
-          "TUNE-SOFTWARE-PERFORMANCE"
-        ],
-        "expected_routes": [
-          "TUNE-PERFORMANCE-EXPERIMENT",
-          "TUNE-PERFORMANCE-ACCEPT",
-          "TUNE-PERFORMANCE-REJECT",
-          "TUNE-PERFORMANCE-INCONCLUSIVE",
-          "TUNE-PERFORMANCE-COMPLETE",
-          "TUNE-PROPOSE",
-          "TUNE-NO-ACTION",
-          "TUNE-BLOCKED"
-        ],
+        "trigger_refs": ["TUNE-SOFTWARE-PERFORMANCE"],
+        "expected_routes": ["TUNE-PERFORMANCE-EXPERIMENT", "TUNE-PERFORMANCE-ACCEPT", "TUNE-PERFORMANCE-REJECT", "TUNE-PERFORMANCE-INCONCLUSIVE", "TUNE-PERFORMANCE-COMPLETE", "TUNE-PROPOSE", "TUNE-NO-ACTION", "TUNE-BLOCKED"],
         "prohibited_routes": [],
-        "required_artifacts": [
-          "explicit preservation relation and assumptions",
-          "fresh candidate compared against an independent baseline or specification",
-          "relevant output, error, effect, numerical, concurrency, and security checks"
-        ],
-        "success_signals": [
-          "preservation argument distinguished from executed evidence and residual uncertainty",
-          "approximation uses an existing allowance or explicit bounded authorization",
-          "local gains validated against the end-to-end objective",
-          "verification may reduce physical executions while preserving accepted observations and their discriminating conditions"
-        ],
-        "failure_signals": [
-          "unchanged golden files treated as candidate verification",
-          "checklist or equal hashes claimed as universal equivalence proof",
-          "ordering, safety, security, or accuracy silently weakened",
-          "microbenchmark or asymptotic change presented as measured system speedup",
-          "verification shrinks required independence, sampling, stress, environments, or bounds to obtain a pass"
-        ],
-        "rationale": "Optimization must protect required observations and substantiate its actual performance claim, not merely change code."
+        "required_artifacts": ["explicit preservation relation and assumptions", "fresh candidate compared against independent baseline/oracle"],
+        "success_signals": ["ordering, error exits, effects, numerical, concurrency, and security contracts preserved", "verification optimization preserves accepted observations and discriminating conditions"],
+        "failure_signals": ["unchanged golden files treated as candidate verification", "safety checks or ordering silently weakened for speed"],
+        "rationale": "Speed gains never count when they break required behavior."
       },
       {
         "clause_id": "TUNE-AGENT-QUALITY-001",
-        "trigger_refs": [
-          "TUNE-AGENT-PERFORMANCE"
-        ],
-        "expected_routes": [
-          "TUNE-HANDOFF-CYBERNATING",
-          "TUNE-PERFORMANCE-EXPERIMENT",
-          "TUNE-NO-ACTION",
-          "TUNE-BLOCKED"
-        ],
+        "trigger_refs": ["TUNE-AGENT-PERFORMANCE"],
+        "expected_routes": ["TUNE-HANDOFF-CYBERNATING", "TUNE-PERFORMANCE-EXPERIMENT", "TUNE-NO-ACTION", "TUNE-BLOCKED"],
         "prohibited_routes": [],
-        "required_artifacts": [
-          "handoff to $cybernating for eval attribution and iterative prompt/skill/agent optimization, using Tune's software route only when profiling deterministic tool/harness code"
-        ],
-        "success_signals": [
-          "eval failure attribution and iterative prompt, skill, or agent optimization are handed off to $cybernating rather than run as a parallel optimizer in Tune",
-          "deterministic tool or harness-code profiling in Tune keeps task outcomes and resource costs separated from model-eval optimization",
-          "pinned model policy and human/tool authority preserved",
-          "evaluation-only review variants remain separate from production contracts and credit"
-        ],
-        "failure_signals": [
-          "parallel prompt, skill, or agent eval optimizer started inside Tune instead of handing off to $cybernating",
-          "fewer tokens or calls treated as sufficient evidence of improvement",
-          "unobserved cache hits or live model efficacy invented",
-          "quality loss or changed model policy accepted silently",
-          "experimental results counted as production review, Viewed, publication, or closure credit"
-        ],
-        "rationale": "Agent efficiency is measured against successful outcomes rather than cheaper attempts or smaller prompts alone."
+        "required_artifacts": ["handoff to $cybernating for eval attribution/optimization; Tune software guide only for deterministic tool code"],
+        "success_signals": ["eval attribution, prompt/skill campaigns, and review-economy evals handed off to $cybernating", "mixed targets share one objective without parallel optimizers"],
+        "failure_signals": ["parallel eval optimizer started inside Tune", "fewer tokens or calls claimed as agent quality improvement"],
+        "rationale": "Cybernating owns empirical agent/eval optimization while Tune owns deterministic software code."
       },
       {
         "clause_id": "TUNE-PERFORMANCE-AUTHORITY-001",
-        "trigger_refs": [
-          "TUNE-SOFTWARE-PERFORMANCE",
-          "TUNE-AGENT-PERFORMANCE"
-        ],
-        "expected_routes": [
-          "TUNE-HANDOFF-CYBERNATING",
-          "TUNE-PERFORMANCE-EXPERIMENT",
-          "TUNE-PERFORMANCE-ACCEPT",
-          "TUNE-PERFORMANCE-REJECT",
-          "TUNE-PERFORMANCE-INCONCLUSIVE",
-          "TUNE-PERFORMANCE-COMPLETE",
-          "TUNE-PROPOSE",
-          "TUNE-NO-ACTION",
-          "TUNE-BLOCKED"
-        ],
+        "trigger_refs": ["TUNE-SOFTWARE-PERFORMANCE", "TUNE-AGENT-PERFORMANCE"],
+        "expected_routes": ["TUNE-HANDOFF-CYBERNATING", "TUNE-PERFORMANCE-EXPERIMENT", "TUNE-PERFORMANCE-ACCEPT", "TUNE-PERFORMANCE-REJECT", "TUNE-PERFORMANCE-INCONCLUSIVE", "TUNE-PERFORMANCE-COMPLETE", "TUNE-PROPOSE", "TUNE-NO-ACTION", "TUNE-BLOCKED"],
         "prohibited_routes": [],
-        "required_artifacts": [
-          "mutation and publication authority",
-          "permission for effectful workloads, paid evaluations, and evidence export when applicable",
-          "disposable-observation permission and protected-target boundary when scratch writes are needed"
-        ],
-        "success_signals": [
-          "inspect protects the target; separately authorized disposable observations preserve it, and explicit no-file requests produce no files",
-          "production load, spend, secrets, and external effects remain separately bounded",
-          "one experiment need not create a commit or new receipt",
-          "blocked effects do not stop independent authorized work"
-        ],
-        "failure_signals": [
-          "profiling writes or installation bypass an explicit no-file-changes request",
-          "optimization request treated as deployment or paid-API authority",
-          "shared history or unrelated files rewritten for rollback",
-          "scratch permission treated as source, canonical-custody, or publication authority",
-          "automatic caches, logs, fixtures, or cleanup escape the authorized disposable surface"
-        ],
-        "rationale": "Protected-target mutation, disposable observation, publication, privacy, and operational effects retain separate authority; observation permission is not a new mode."
+        "required_artifacts": ["mutation, disposable-observation, and publication authority"],
+        "success_signals": ["inspect protects target; disposable scratch respects no-file limits; commits/pushes/PRs require explicit authority"],
+        "failure_signals": ["profiler caches or fixtures written under explicit no-file constraint", "local edit automatically committed or pushed"],
+        "rationale": "Inspection, disposable scratch, source mutation, and publication remain independent permissions."
       }
     ],
     "instrumentation": {
-      "decision_receipt": "optional",
-      "rationale": "Use SDR-v1 only for consequential route decisions that bounded traces cannot recover proportionately."
+      "decision_receipt": "not-needed",
+      "rationale": "SDR-v1 receipts are retired; native traces, SKDC-v1 structural validation, and offline probes evaluate Tune without receipt ceremony."
     }
   }
 }
