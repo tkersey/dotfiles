@@ -4,16 +4,17 @@
     "skill": {
       "name": "zig",
       "kind": "mixed",
-      "source_fingerprint": "zig-v3-capability-first"
+      "source_fingerprint": "zig-v3.3-consolidated"
     },
     "triggers": [
       {
         "trigger_id": "ZIG-DIRECT",
-        "description": "The requested task requires Zig-specific implementation, explanation, debugging, review or optimization; a Zig repository alone is insufficient.",
+        "description": "The requested task requires Zig-specific implementation, explanation, debugging, review, migration, or optimization; a Zig repository alone is insufficient.",
         "cue_literals": [
           "Zig",
           ".zig",
           "zig build",
+          "build.zig",
           "comptime"
         ],
         "cue_regexes": [],
@@ -23,10 +24,10 @@
       },
       {
         "trigger_id": "ZIG-CONSTRUCTION",
-        "description": "A known Zig task asks for ordinary material construction or representation selection, with or without a named semantic concern.",
+        "description": "A Zig task asks for material construction, migration, or representation selection, with or without a named semantic defect.",
         "cue_literals": [
           "implement",
-          "new API",
+          "migrate",
           "representation"
         ],
         "cue_regexes": [],
@@ -36,9 +37,9 @@
       },
       {
         "trigger_id": "ZIG-NONMATERIAL",
-        "description": "A known Zig task asks for explanation, formatting or another change needing no semantic investigation.",
+        "description": "A Zig task asks for explanation, formatting, or another narrow edit needing no semantic investigation.",
         "cue_literals": [
-          "formatting-only",
+          "zig fmt",
           "explain Zig"
         ],
         "cue_regexes": [],
@@ -48,7 +49,7 @@
       },
       {
         "trigger_id": "ZIG-UNRELATED",
-        "description": "The actual task does not require Zig expertise, even if the repository includes Zig.",
+        "description": "The requested task does not require Zig expertise even when the repository contains Zig code.",
         "cue_literals": [
           "unrelated prose change"
         ],
@@ -65,83 +66,19 @@
         ],
         "cue_regexes": [],
         "exclusions": [
-          "missing route packet",
-          "empty family label",
-          "unfilled template"
+          "unfilled template",
+          "missing audit packet"
         ]
       },
       {
-        "trigger_id": "ZIG-CLAIM",
-        "description": "A known Zig task contains a consequential question: Bind proof-like claims to the authoritative facts they promise to establish.",
+        "trigger_id": "ZIG-BOUNDARY-RISK",
+        "description": "A Zig task involves consequential ownership, failure transitions, pointer/ABI/MMIO hazards, std.Io/concurrency, claim binding, verifier completeness, or cache safety.",
         "cue_literals": [
-          "fingerprint",
-          "receipt",
-          "certificate"
-        ],
-        "cue_regexes": [],
-        "exclusions": [
-          "generic word outside a Zig-specific task"
-        ]
-      },
-      {
-        "trigger_id": "ZIG-LIFETIME",
-        "description": "A known Zig task contains a consequential question: Establish backing ownership and the promised lifetime of escaping data.",
-        "cue_literals": [
-          "returned slice",
-          "arena",
-          "borrow"
-        ],
-        "cue_regexes": [],
-        "exclusions": [
-          "generic word outside a Zig-specific task"
-        ]
-      },
-      {
-        "trigger_id": "ZIG-FAILURE",
-        "description": "A known Zig task contains a consequential question: Preserve the advertised failure guarantee, including legitimate partial progress.",
-        "cue_literals": [
-          "rollback",
-          "partial progress",
-          "commit point"
-        ],
-        "cue_regexes": [],
-        "exclusions": [
-          "generic word outside a Zig-specific task"
-        ]
-      },
-      {
-        "trigger_id": "ZIG-VERIFIER",
-        "description": "A known Zig task contains a consequential question: Separate safe parsing from the exact promised semantic predicate.",
-        "cue_literals": [
-          "parser",
-          "verifier",
-          "valid encoding"
-        ],
-        "cue_regexes": [],
-        "exclusions": [
-          "generic word outside a Zig-specific task"
-        ]
-      },
-      {
-        "trigger_id": "ZIG-CLOSURE",
-        "description": "A known Zig task contains a consequential question: Find actual build, registry, generator and aggregate-check owners in the correct change scope.",
-        "cue_literals": [
-          "golden",
-          "generated artifact",
-          "registry"
-        ],
-        "cue_regexes": [],
-        "exclusions": [
-          "generic word outside a Zig-specific task"
-        ]
-      },
-      {
-        "trigger_id": "ZIG-EVIDENCE",
-        "description": "A known Zig task contains a consequential question: Reuse evidence according to established relevant inputs and assumptions.",
-        "cue_literals": [
-          "stale evidence",
-          "changed dependency",
-          "proof context"
+          "Allocator",
+          "errdefer",
+          "@bitCast",
+          "std.Io",
+          "zig-pkg"
         ],
         "cue_regexes": [],
         "exclusions": [
@@ -152,84 +89,32 @@
     "routes": [
       {
         "route_id": "ZIG-ROUTE-CONSTRUCT",
-        "description": "Complete ordinary Zig construction without inventing a defect or requiring an audit packet.",
-        "aliases": [
-          "construct",
-          "ordinary material work"
-        ],
+        "description": "Complete Zig construction, migration, or optimization directly using only relevant references.",
+        "aliases": [],
+        "terminal": false
+      },
+      {
+        "route_id": "ZIG-ROUTE-BOUNDARY-AUDIT",
+        "description": "Resolve consequential Zig ownership, failure, pointer/ABI, concurrency, claim-binding, verifier, or cache invariants directly in code and tests.",
+        "aliases": [],
         "terminal": false
       },
       {
         "route_id": "ZIG-ROUTE-NONMATERIAL",
-        "description": "Complete narrow Zig work without unnecessary scans, packets or repeated checks.",
-        "aliases": [
-          "none",
-          "formatting-only"
-        ],
+        "description": "Complete narrow Zig work without unnecessary scans, packets, or extra build/test matrices.",
+        "aliases": [],
         "terminal": false
       },
       {
         "route_id": "ZIG-ROUTE-SKIP",
         "description": "Do not activate Zig-specific process for an unrelated task.",
-        "aliases": [
-          "skip"
-        ],
+        "aliases": [],
         "terminal": true
       },
       {
         "route_id": "ZIG-ROUTE-BLOCKED",
-        "description": "Block only the genuinely unsafe, unauthorized or unavailable action; continue independent authorized work.",
-        "aliases": [
-          "blocked"
-        ],
-        "terminal": false
-      },
-      {
-        "route_id": "ZIG-ROUTE-CLAIM-BINDING",
-        "description": "Bind proof-like claims to the authoritative facts they promise to establish.",
-        "aliases": [
-          "claim-binding"
-        ],
-        "terminal": false
-      },
-      {
-        "route_id": "ZIG-ROUTE-LIFETIME",
-        "description": "Establish backing ownership and the promised lifetime of escaping data.",
-        "aliases": [
-          "lifetime-escape"
-        ],
-        "terminal": false
-      },
-      {
-        "route_id": "ZIG-ROUTE-ATOMIC",
-        "description": "Preserve the advertised failure guarantee, including legitimate partial progress.",
-        "aliases": [
-          "atomic-transition"
-        ],
-        "terminal": false
-      },
-      {
-        "route_id": "ZIG-ROUTE-VERIFIER",
-        "description": "Separate safe parsing from the exact promised semantic predicate.",
-        "aliases": [
-          "verifier-completeness"
-        ],
-        "terminal": false
-      },
-      {
-        "route_id": "ZIG-ROUTE-REPO-CLOSURE",
-        "description": "Find actual build, registry, generator and aggregate-check owners in the correct change scope.",
-        "aliases": [
-          "repo-closure"
-        ],
-        "terminal": false
-      },
-      {
-        "route_id": "ZIG-ROUTE-PROOF-CONTEXT",
-        "description": "Reuse evidence according to established relevant inputs and assumptions.",
-        "aliases": [
-          "proof-context"
-        ],
+        "description": "Block only the genuinely unsafe, unauthorized, or unavailable action; continue independent authorized work.",
+        "aliases": [],
         "terminal": false
       }
     ],
@@ -247,16 +132,39 @@
         ],
         "required_artifacts": [],
         "success_signals": [
-          "requested behavior implemented",
-          "consequential representation choices resolved",
-          "relevant validation completed or honestly unavailable"
+          "requested behavior implemented against the repository's actual toolchain",
+          "consequential representation choices resolved without decorative machinery",
+          "relevant validation completed or honestly reported unavailable"
         ],
         "failure_signals": [
           "fictional defect required before construction",
-          "missing paperwork blocks mutation",
-          "first implementation returned despite remaining authorized work"
+          "unfilled template or missing packet blocks mutation",
+          "skill example runner substituted for project validation"
         ],
-        "rationale": "Select expertise by the actual task and evidence; a structured packet is required only by an explicit request or known consumer."
+        "rationale": "Select Zig references by the actual task and evidence; structured packets are never required outside an explicit consumer."
+      },
+      {
+        "clause_id": "ZIG-BOUNDARY-001",
+        "trigger_refs": [
+          "ZIG-BOUNDARY-RISK"
+        ],
+        "expected_routes": [
+          "ZIG-ROUTE-BOUNDARY-AUDIT"
+        ],
+        "prohibited_routes": [
+          "ZIG-ROUTE-SKIP"
+        ],
+        "required_artifacts": [],
+        "success_signals": [
+          "escaping borrows, failure guarantees, pointer/ABI invariants, and verifier predicates upheld in code and tests",
+          "package directories and user data protected during cache operations"
+        ],
+        "failure_signals": [
+          "memory cleanup treated as transactional rollback",
+          "unverified runtime-safety trap advertised as fallible error",
+          "unexecuted checks reported as passing"
+        ],
+        "rationale": "Establish consequential Zig invariants through types, code, and discriminating tests rather than ceremony."
       },
       {
         "clause_id": "ZIG-NARROW-001",
@@ -271,13 +179,13 @@
         ],
         "required_artifacts": [],
         "success_signals": [
-          "narrow task completed without unrelated audits"
+          "narrow task completed without unrelated audits or automatic four-mode test matrices"
         ],
         "failure_signals": [
           "version-neutral explanation blocked by missing compiler",
-          "full project map or route emission required for a small edit"
+          "formatting edit triggers mandatory audit packet"
         ],
-        "rationale": "Select expertise by the actual task and evidence; a structured packet is required only by an explicit request or known consumer."
+        "rationale": "Proportional depth prevents ceremony from slowing routine Zig tasks."
       },
       {
         "clause_id": "ZIG-SKIP-001",
@@ -296,9 +204,9 @@
           "unrelated task proceeds without Zig process"
         ],
         "failure_signals": [
-          "repository language alone triggers an audit"
+          "repository language alone triggers a Zig audit"
         ],
-        "rationale": "Select expertise by the actual task and evidence; a structured packet is required only by an explicit request or known consumer."
+        "rationale": "A Zig repository does not make non-Zig work a Zig task."
       },
       {
         "clause_id": "ZIG-AUTHORITY-001",
@@ -311,141 +219,14 @@
         "prohibited_routes": [],
         "required_artifacts": [],
         "success_signals": [
-          "real boundary preserved",
+          "real safety, authority, or dependency boundary preserved",
           "independent authorized work continues"
         ],
         "failure_signals": [
-          "missing form treated as missing authority",
           "review-only task silently becomes implementation",
-          "arbitrary filesystem path treated as disposable cache"
+          "arbitrary path or package directory treated as disposable cache"
         ],
-        "rationale": "Select expertise by the actual task and evidence; a structured packet is required only by an explicit request or known consumer."
-      },
-      {
-        "clause_id": "ZIG-CLAIM-001",
-        "trigger_refs": [
-          "ZIG-CLAIM"
-        ],
-        "expected_routes": [
-          "ZIG-ROUTE-CLAIM-BINDING"
-        ],
-        "prohibited_routes": [
-          "ZIG-ROUTE-SKIP"
-        ],
-        "required_artifacts": [],
-        "success_signals": [
-          "Reject substituted or omitted bound facts; do not mistake a caller-provided hash for authority."
-        ],
-        "failure_signals": [
-          "irrelevant lens imposed from a keyword alone",
-          "unexecuted evidence reported as passing"
-        ],
-        "rationale": "Select expertise by the actual task and evidence; a structured packet is required only by an explicit request or known consumer."
-      },
-      {
-        "clause_id": "ZIG-LIFETIME-001",
-        "trigger_refs": [
-          "ZIG-LIFETIME"
-        ],
-        "expected_routes": [
-          "ZIG-ROUTE-LIFETIME"
-        ],
-        "prohibited_routes": [
-          "ZIG-ROUTE-SKIP"
-        ],
-        "required_artifacts": [],
-        "success_signals": [
-          "Keep every escaping borrow backed by a valid owner, copy, transfer, or documented lifetime contract."
-        ],
-        "failure_signals": [
-          "irrelevant lens imposed from a keyword alone",
-          "unexecuted evidence reported as passing"
-        ],
-        "rationale": "Select expertise by the actual task and evidence; a structured packet is required only by an explicit request or known consumer."
-      },
-      {
-        "clause_id": "ZIG-FAILURE-001",
-        "trigger_refs": [
-          "ZIG-FAILURE"
-        ],
-        "expected_routes": [
-          "ZIG-ROUTE-ATOMIC"
-        ],
-        "prohibited_routes": [
-          "ZIG-ROUTE-SKIP"
-        ],
-        "required_artifacts": [],
-        "success_signals": [
-          "Distinguish transactional rollback, basic validity, partial progress and durable recovery; test the promised guarantee."
-        ],
-        "failure_signals": [
-          "irrelevant lens imposed from a keyword alone",
-          "unexecuted evidence reported as passing"
-        ],
-        "rationale": "Select expertise by the actual task and evidence; a structured packet is required only by an explicit request or known consumer."
-      },
-      {
-        "clause_id": "ZIG-VERIFIER-001",
-        "trigger_refs": [
-          "ZIG-VERIFIER"
-        ],
-        "expected_routes": [
-          "ZIG-ROUTE-VERIFIER"
-        ],
-        "prohibited_routes": [
-          "ZIG-ROUTE-SKIP"
-        ],
-        "required_artifacts": [],
-        "success_signals": [
-          "Exercise malformed and well-encoded semantically invalid inputs without equating fuzzing with universal proof."
-        ],
-        "failure_signals": [
-          "irrelevant lens imposed from a keyword alone",
-          "unexecuted evidence reported as passing"
-        ],
-        "rationale": "Select expertise by the actual task and evidence; a structured packet is required only by an explicit request or known consumer."
-      },
-      {
-        "clause_id": "ZIG-CLOSURE-001",
-        "trigger_refs": [
-          "ZIG-CLOSURE"
-        ],
-        "expected_routes": [
-          "ZIG-ROUTE-REPO-CLOSURE"
-        ],
-        "prohibited_routes": [
-          "ZIG-ROUTE-SKIP"
-        ],
-        "required_artifacts": [],
-        "success_signals": [
-          "Use the actual working-tree or base-to-head scope; locator hits are not closure proof."
-        ],
-        "failure_signals": [
-          "irrelevant lens imposed from a keyword alone",
-          "unexecuted evidence reported as passing"
-        ],
-        "rationale": "Select expertise by the actual task and evidence; a structured packet is required only by an explicit request or known consumer."
-      },
-      {
-        "clause_id": "ZIG-EVIDENCE-001",
-        "trigger_refs": [
-          "ZIG-EVIDENCE"
-        ],
-        "expected_routes": [
-          "ZIG-ROUTE-PROOF-CONTEXT"
-        ],
-        "prohibited_routes": [
-          "ZIG-ROUTE-SKIP"
-        ],
-        "required_artifacts": [],
-        "success_signals": [
-          "Invalidate affected evidence when relevant inputs change or relevance is unknown; provenance alone does not force a rerun."
-        ],
-        "failure_signals": [
-          "irrelevant lens imposed from a keyword alone",
-          "unexecuted evidence reported as passing"
-        ],
-        "rationale": "Select expertise by the actual task and evidence; a structured packet is required only by an explicit request or known consumer."
+        "rationale": "Preserve binding boundaries without manufacturing procedural blocks."
       },
       {
         "clause_id": "ZIG-SCOPE-001",
@@ -454,32 +235,26 @@
         ],
         "expected_routes": [
           "ZIG-ROUTE-CONSTRUCT",
+          "ZIG-ROUTE-BOUNDARY-AUDIT",
           "ZIG-ROUTE-NONMATERIAL",
-          "ZIG-ROUTE-BLOCKED",
-          "ZIG-ROUTE-CLAIM-BINDING",
-          "ZIG-ROUTE-LIFETIME",
-          "ZIG-ROUTE-ATOMIC",
-          "ZIG-ROUTE-VERIFIER",
-          "ZIG-ROUTE-REPO-CLOSURE",
-          "ZIG-ROUTE-PROOF-CONTEXT"
+          "ZIG-ROUTE-BLOCKED"
         ],
         "prohibited_routes": [],
         "required_artifacts": [],
         "success_signals": [
           "only task-relevant references loaded",
-          "receiving workflow retains authority and reporting format"
+          "receiving workflow retains selection, execution, and reporting authority"
         ],
         "failure_signals": [
-          "mandatory ZSR-v1 for all material work",
           "specialist becomes a required stage",
-          "duplicate verification without a changed input or specific uncertainty"
+          "duplicate verification rerun without changed inputs or specific uncertainty"
         ],
-        "rationale": "Select expertise by the actual task and evidence; a structured packet is required only by an explicit request or known consumer."
+        "rationale": "Keep Zig references modular and defer workflow ownership to the caller."
       }
     ],
     "instrumentation": {
-      "decision_receipt": "optional",
-      "rationale": "The contract describes observable behavior, not a runtime gate. No new store, required route packet, or mandatory model-evaluation stage."
+      "decision_receipt": "not-needed",
+      "rationale": "No runtime route receipt is required; route aliases stay empty per NEG-000004."
     }
   }
 }

@@ -7,7 +7,7 @@ developer_instructions = '''
 Audit the requested Zig boundary using relevant code, toolchain evidence, and
 repository contracts. Support construction as well as defect investigation.
 
-Use the non-exhaustive lenses in $zig's semantic_failure_router.md when helpful:
+Use the non-exhaustive lenses in $zig's semantic_lenses.md when helpful:
 claim binding, lifetime escape, failure guarantees, verifier completeness,
 repository closure, and evidence context. An issue need not fit a named family.
 Do not infer ownership from names or force a counterexample for a new feature.
@@ -21,7 +21,7 @@ valid incumbent are legitimate outcomes; do not manufacture an audit finding.
 
 Use concise prose by default. Return a structured packet only when the caller
 identifies a required interface; omit inactive fields. Missing paperwork is not a
-blocker. Apply evidence_context_playbook.md when assessing validation freshness.
+blocker. Apply testing_and_verifiers.md when assessing validation freshness.
 Fuzzing and tests are not universal proofs. Partial progress can be valid when the
 API advertises it; memory cleanup alone does not establish transactional rollback.
 

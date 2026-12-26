@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Conservative cache cleanup; dependency working state is never disposable."""
+"""Conservative Zig cache cleanup; dependency working state is never disposable."""
 from __future__ import annotations
 
 import argparse
@@ -11,6 +11,9 @@ import shutil
 import subprocess
 import sys
 import time
+
+KNOWN_GLOBAL_DISPOSABLE = frozenset({"o", "h", "z", "b", "tmp"})
+KNOWN_GLOBAL_ALL = KNOWN_GLOBAL_DISPOSABLE | frozenset({"p"})
 
 
 class CacheError(RuntimeError):
@@ -43,6 +46,19 @@ def directory(text: str | Path) -> Path:
     return path
 
 
+def protected_roots() -> set[Path]:
+    roots = {Path("/"), Path.home().resolve()}
+    for candidate in ("/tmp", "/home", "/Users", "/var"):
+        path = Path(candidate)
+        roots.add(path)
+        if path.exists():
+            try:
+                roots.add(path.resolve())
+            except OSError:
+                pass
+    return roots
+
+
 def discovered_global(root: Path) -> Path:
     result = command("zig", "env", cwd=root)
     if result.returncode:
@@ -68,9 +84,10 @@ def discovered_global(root: Path) -> Path:
 def require_package_separation(path: Path, args: argparse.Namespace, root: Path) -> None:
     # CLI overrides cannot be recovered from a past build: the caller supplies them.
     # Keep the conventional path protected even when an override is now active.
-    values = ["zig-pkg", *args.pkg_path]
-    if "ZIG_LOCAL_PKG_DIR" in os.environ:
-        values.append(os.environ["ZIG_LOCAL_PKG_DIR"])
+    values = ["zig-pkg", *args.pkg_dirs]
+    env_pkg = os.environ.get("ZIG_LOCAL_PKG_DIR", "").strip()
+    if env_pkg:
+        values.append(env_pkg)
     candidate = path.resolve()
     for value in values:
         package = Path(value).expanduser()
@@ -113,15 +130,16 @@ def inspect_candidate(path: Path) -> tuple[int, float, tuple[int, int]]:
     return size, newest, (stat.st_dev, stat.st_ino)
 
 
-def candidates(args: argparse.Namespace, root: Path) -> list[tuple[str, Path]]:
+def candidates(args: argparse.Namespace, root: Path) -> tuple[list[tuple[str, Path]], list[str]]:
     if args.include_zig_pkg:
         raise CacheError("CACHE_ZIG_PKG_REFUSED: dependencies require repository-specific preservation; nothing deleted")
     if args.global_path and not args.include_global:
         raise CacheError("--global-path requires --include-global")
-    protected = {Path("/"), Path.home().resolve(), directory("/tmp"), Path("/home"), Path("/Users"), Path("/var")}
+    protected = protected_roots()
     if root in protected:
         raise CacheError(f"CACHE_ROOT_REFUSED: {root}")
-    plan = []
+    plan: list[tuple[str, Path]] = []
+    notices: list[str] = []
     for name in (".zig-cache", "zig-cache") + (("zig-out",) if args.include_zig_out else ()):
         path = root / name
         if path.exists() or path.is_symlink():
@@ -132,22 +150,31 @@ def candidates(args: argparse.Namespace, root: Path) -> list[tuple[str, Path]]:
             raise CacheError("CACHE_PATH_REFUSED: --global-path must match zig env; it is not a deletion override")
         if cache in protected or root == cache or cache in root.parents or root in cache.parents:
             raise CacheError(f"CACHE_PATH_REFUSED: global cache overlaps a protected root: {cache}")
-        # Deliberately support object-store directories, not arbitrary contents.
-        # Package storage (p) is preserved, even when it is in a global cache.
-        entries = list(cache.iterdir())
-        if any(p.name not in {"o", "h", "z", "b", "tmp", "p"} for p in entries):
+        entries = sorted(cache.iterdir(), key=lambda p: p.name)
+        if any(p.name in {".git", "build.zig", "build.zig.zon"} or p.suffix in {".zig", ".zon"} for p in entries):
+            raise CacheError(f"CACHE_LAYOUT_REFUSED: global cache looks like a source tree: {cache}")
+        git_probe = command("git", "-C", str(cache), "rev-parse", "--show-toplevel")
+        if git_probe.returncode == 0:
+            raise CacheError(f"CACHE_LAYOUT_REFUSED: global cache is inside a Git repository: {cache}")
+        if git_probe.returncode != 128 or "not a git repository" not in git_probe.stderr.lower():
+            raise CacheError(f"CACHE_GIT_CHECK_UNAVAILABLE: {git_probe.stderr.strip()}")
+        disposable = [e for e in entries if e.name in KNOWN_GLOBAL_DISPOSABLE]
+        packages = [e for e in entries if e.name == "p"]
+        unknown = [e for e in entries if e.name not in KNOWN_GLOBAL_ALL]
+        if unknown and not disposable and not packages:
             raise CacheError(f"CACHE_LAYOUT_REFUSED: unknown global cache contents: {cache}")
-        for entry in entries:
-            if entry.name == "p":
-                print(f"CACHE_DEPENDENCIES_UNTOUCHED: {entry}")
-            else:
-                plan.append(("GLOBAL", entry))
+        for entry in packages:
+            notices.append(f"CACHE_DEPENDENCIES_UNTOUCHED: {entry}")
+        for entry in unknown:
+            notices.append(f"CACHE_UNKNOWN_UNTOUCHED: {entry}")
+        for entry in disposable:
+            plan.append(("GLOBAL", entry))
     for i, (_, left) in enumerate(plan):
         require_package_separation(left, args, root)
         for _, right in plan[i + 1:]:
             if left == right or left in right.parents or right in left.parents:
                 raise CacheError("CACHE_PATH_REFUSED: overlapping deletion candidates")
-    return plan
+    return plan, notices
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -158,16 +185,21 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--include-zig-pkg", action="store_true", help="retired; always refuses before deletion")
     parser.add_argument("--include-global", action="store_true")
     parser.add_argument("--global-path", help="optional assertion of the path reported by zig env")
-    parser.add_argument("--pkg-path", action="append", default=[], help="protect a build's package override; repeatable, relative to --root")
+    parser.add_argument(
+        "--pkg-dir", "--pkg-path", dest="pkg_dirs", action="append", default=[],
+        help="protect a build's package override (--pkg-dir); repeatable, relative to --root",
+    )
     parser.add_argument("--older-than", type=int, metavar="DAYS", help="require every descendant to be older")
     args = parser.parse_args(argv)
     if args.older_than is not None and args.older_than < 0:
         parser.error("--older-than must be nonnegative")
     try:
         root = directory(args.root)
-        plan = candidates(args, root)
-        # Validate the entire selection before performing any deletion.
+        plan, notices = candidates(args, root)
+        # Validate the entire selection before emitting notices or deleting anything.
         inspected = [(kind, path, inspect_candidate(path)) for kind, path in plan]
+        for notice in notices:
+            print(notice)
         cutoff = time.time() - args.older_than * 86400 if args.older_than is not None else None
         selected = []
         for kind, path, (size, newest, identity) in inspected:

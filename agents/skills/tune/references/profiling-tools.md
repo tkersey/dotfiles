@@ -47,14 +47,15 @@ Read the pinned Zig version, `build.zig`, and available build steps first:
 ```bash
 zig version
 zig build --help
-# Only when the project exposes these standard options/steps:
-zig build -Doptimize=ReleaseSafe
-zig build test -Doptimize=ReleaseSafe
+# Only when the project exposes these standard options/steps (Zig 0.17+ lowercase tags; <=0.16 used ReleaseSafe/ReleaseFast/ReleaseSmall):
+zig build -Doptimize=safe
+zig build test -Doptimize=safe
 ```
 
 Benchmark the production-representative mode on both revisions, with symbols
-where supported. `ReleaseSafe` retains safety checks; `ReleaseFast`/`ReleaseSmall`
-change defaults. Do not present disabling runtime safety as a lossless speedup.
+where supported. `safe` (<=0.16 `ReleaseSafe`) retains safety checks; `fast` /
+`small` (<=0.16 `ReleaseFast` / `ReleaseSmall`) change defaults. Do not present
+disabling runtime safety as a lossless speedup.
 Verify both production behavior and the relevant checked build. Follow the
 [language reference for the pinned version](https://ziglang.org/documentation/master/#Build-Mode),
 not assumed APIs from a different release.
