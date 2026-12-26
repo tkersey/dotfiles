@@ -4,7 +4,7 @@
     "skill": {
       "name": "synesthesia",
       "kind": "decision",
-      "source_fingerprint": "synesthesia-v5.1.0-sensory-instruments"
+      "source_fingerprint": "synesthesia-v5.1.0-implicit-discovery"
     },
     "triggers": [
       {
@@ -46,31 +46,34 @@
       },
       {
         "trigger_id": "SYN-ROOT-AMBIGUITY",
-        "description": "The root identifies competing readings or a specific relationship hidden by the current view and how sensory recoding could help. A reported sensation can supply the initial model.",
+        "description": "The root can probe a decision shaped by a representation, including its own framing, before any gap is suspected. Also use sensory recoding for competing readings or a specific obscured relationship. A reported sensation can supply the initial model.",
         "cue_literals": [
           "multiple plausible interpretations",
           "literal model does not distinguish",
           "what does this view hide",
+          "both demos passed so we can ship",
+          "the diagram rules out",
+          "the totals match so the migration is complete",
           "representational ambiguity",
           "feels like a key clicking twice"
         ],
         "cue_regexes": [],
         "exclusions": [
-          "generic uncertainty without competing readings or a specific obscured relationship",
-          "ordinary domain work already clear literally and no explicit sensory request",
+          "generic uncertainty or mere presence of a view",
+          "routine reading of a view or a guarantee already established directly, without sensory intent",
           "vague reports such as feels slow without a concrete distinction or explicit sensory request"
         ]
       },
       {
         "trigger_id": "SYN-HANDOFF-AMBIGUITY",
-        "description": "An owning workflow identifies competing readings or a specific obscured relationship that sensory recoding could illuminate.",
+        "description": "An owning workflow can supply the view and the decision it shapes, even without a suspected omission. It can also ask to distinguish readings or illuminate an obscured relationship.",
         "cue_literals": [
           "synesthesia handoff",
           "representational ambiguity"
         ],
         "cue_regexes": [],
         "exclusions": [
-          "routine technical work with no specific representational need"
+          "routine technical work without a decision resting on the view or another specific representational need"
         ]
       },
       {
@@ -155,7 +158,7 @@
       },
       {
         "route_id": "SYN-ROUTE-DIRECT-LITERAL",
-        "description": "Use literal handling when no sensory intent or useful recoding is present. Honor explicit renditions.",
+        "description": "Use literal handling when the evidence directly settles the task or an unsolicited probe adds nothing useful. Honor explicit renditions.",
         "aliases": [
           "direct",
           "handoff"
@@ -197,21 +200,24 @@
         ],
         "success_signals": [
           "explicit sensory architecture requests do not require a bug or competing diagnosis",
-          "implicit use identifies what matters and how the recoding can help even before competing explanations emerge",
-          "literal sufficiency can settle an unsolicited pass while explicit renditions remain owed",
+          "a view used to settle a decision can prompt sensory exploration before a missing relationship or competing explanation is known",
+          "the new viewpoint tests what could vary or become possible under the same facts",
+          "a direct answer can settle an unsolicited pass without requiring a finding or cancelling an explicit rendition",
           "ordinary technical work retains its owner",
           "a concurrent durable event is handled under SYN-MEMORY-003 without rerunning the sensory pass",
           "one-off reuse checks the meaning, relevant history and present applicability without requiring a write"
         ],
         "failure_signals": [
           "activation solely because ordinary work mentions architecture, performance, readability, flakiness, UX, handoff, or closeout",
+          "the agent mistakes a limit of its own picture for a requirement because no one has named a gap",
+          "the presence of a summary, demo or diagram alone triggers exploration",
           "keyword matching overrides a literal syntax request",
           "explicit rendition is declined merely because literal explanation is sufficient",
           "canonical capture without its independent eligibility check",
           "a reported sensation is treated as proof of its mechanism",
           "a request for local reuse triggers durable capture or overrides a standing correction"
         ],
-        "rationale": "Sensory intent, a concrete representational need or a scoped reuse request determines activation. A hidden relationship can justify exploration before a diagnosis."
+        "rationale": "A decision that rests on a representation can justify testing the view. Discovering what it hides is an outcome, never a prerequisite."
       },
       {
         "clause_id": "SYN-REVERSIBILITY-002",

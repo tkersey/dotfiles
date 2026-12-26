@@ -1,13 +1,15 @@
 ---
 name: synesthesia
 description: >-
-  Render software through the senses. Compare by feel or use a sensory model
-  to uncover a hidden relationship or distinguish plausible readings of
-  structure, timing, interaction or boundaries. Reuse, remember,
+  Render software through the senses. Probe blind spots when a view drives
+  a decision, even without a known gap. Use when totals stand for success,
+  separate demos imply fit or a diagram rules out a design. Skip simple
+  readouts. Compare by feel or illuminate hidden relationships and competing
+  readings of structure, timing, interaction or boundaries. Reuse, remember,
   correct, reject, retract or reopen a sensory mapping or activation boundary.
-  Skip routine architecture and performance work, “feels slow” alone and
-  literal syntax. Use for “what would this architecture sound like?”, “which
-  design feels lighter?” or a clue like “saving feels like a key clicking twice”.
+  Skip routine technical work, “feels slow” alone and literal syntax. Use for
+  “what would this architecture sound like?”, “which design feels lighter?”
+  or a clue like “saving feels like a key clicking twice”.
 metadata:
   version: "5.1.0"
   activation_cost: low
@@ -38,12 +40,27 @@ not merely a technical paraphrase with a metaphor attached.
 Activate for explicit sensory intent or comparison by feel. A rendition of
 an understood architecture needs neither a defect nor competing readings.
 
-For implicit use, the root or owning workflow must identify competing
-readings or a specific relationship the current view obscures. Say
-what matters about the structure, timing, interaction or boundary and how
-recoding could help. A queue chart shows depth but hides whether individual
-jobs advance. Following one voice through a chord can reveal what to ask
-before you have competing explanations. Generic uncertainty alone is insufficient.
+**Notice when a view starts deciding for us.** Probe what a representation
+makes seem equivalent, complete or possible, even when it looks sound.
+A summary may stand in for a guarantee. Separate demos may convince us
+that two features work together. The root or owning workflow can start
+with the view and the decision it shapes. No suspected omission, competing
+reading or symptom is needed.
+
+**Your own framing counts.** If every design you consider keeps the order
+you drew on a whiteboard, try hearing the stages as a chord. Which notes
+actually have to wait for others to finish?
+
+Keep the facts fixed. Change what the reader can do. Follow one voice or
+feel two forces at once. Can the original view stay the same while the
+answer changes? Can you make a move the picture seemed to forbid? Check
+what the evidence and requirements actually allow. If nothing useful
+emerges, end the unsolicited exploration quietly.
+
+Also use this lens for competing readings or a specific obscured relationship
+when recoding can clarify structure, timing, interaction or boundaries.
+For implicit use, skip generic uncertainty, routine reading of a view and
+claims already established directly for the intended use.
 
 The user's own sensation can supply the model. “Saving feels like a key
 clicking twice” might describe two applied edits or two confirmations of
@@ -111,7 +128,8 @@ place through independent dimensions or consequential interactions—even when
 they answer the same question. Do not stack synonyms or impose a universal
 color/sound/texture dictionary. Use [modality-selection.md](references/modality-selection.md)
 when selection or combination needs care. See the [worked examples](references/architecture-renditions.md)
-for architectural renditions, discovery, or a playable model of ownership.
+for architectural renditions, an [implicit probe](references/architecture-renditions.md#two-hands-one-window)
+or a playable model of ownership.
 
 Keep mappings consistent within the analysis. Compare alternatives on the same
 axes without making one sound better by changing the vocabulary. Endorsed
@@ -152,10 +170,10 @@ Real experiments and changes remain with the authorized owner.
 
 Finish each requested rendition, comparison, and explanation with its
 correspondences and limits. Stop optional exploration when another view adds
-no useful distinction or the technical owner has the next move. Literal
-sufficiency can settle an unsolicited pass. It never cancels an explicit
-rendition. Bound the model or name missing evidence when necessary. Return to
-literal engineering terms for implementation.
+no useful distinction or the technical owner has the next move. Direct
+evidence for the intended use can settle an unsolicited pass. It never
+cancels an explicit rendition. Bound the model or name missing evidence
+when necessary. Return to literal engineering terms for implementation.
 
 ## Durable mappings and boundaries
 

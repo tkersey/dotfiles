@@ -99,6 +99,27 @@ across departures to distinguish the two policies. The count trace alone
 cannot tell us which score played. A long finite wait cannot establish
 permanent starvation.
 
+## Two hands, one window
+
+“Is the editor ready for pair programming?” One demo shows the view
+following your typing. Another shows it following your partner. Both work.
+
+> Put a hand on each edge of a small window over a long page. Your left
+> hand follows your cursor. Your right follows your partner’s. Now keep
+> typing as your partner jumps to the end. Feel the frame pull taut.
+
+The hands are two demands on the viewport. Both demos could play exactly
+as shown under several policies. **Who steers when you type while following?**
+Check what the combined interaction permits. The tension suggests a question.
+It establishes no particular behavior or defect.
+
+Try lifting the right hand off the frame and giving it a little window of
+its own. A second view could preserve both positions if the design permits
+it. If everyone must see the same frame, that move breaks the requirement.
+
+If the task is simply to describe either demo, read it directly. If a
+combined demo already settles the requested behavior, use that evidence.
+
 ## The suspended bolt
 
 One save commits at 8 ms. Two confirmations appear at 10 and 17 ms.
