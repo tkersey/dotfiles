@@ -1,12 +1,12 @@
 ---
 name: adequacy
 description: >-
-  Derive code from its purpose for correctness by construction. Use for
-  `$adequacy` or when deciding what callers must be free to choose, what
-  operations can guarantee, or what must survive composition and failure.
-  Look for valid uses ruled out, invalid outcomes admitted, or checks that
-  pass while the goal fails. Skip mechanical edits unless explicitly invoked.
-  Keep reviews read-only unless edits are requested.
+  Use `$adequacy` when correct parts fail together, callers lose choices
+  or must keep facts in sync. Skip mechanical edits unless explicitly invoked.
+  Reviews are read-only unless edits are requested. Before choosing an API
+  or representation, use it to decide which choices belong to the caller
+  and what the operation must guarantee through failure. Reconsider this
+  skill when new evidence shows checks can pass while the user's goal fails.
 ---
 
 DERIVE THE LAWS FROM THE PURPOSE!!!
@@ -43,21 +43,40 @@ NEVER DIMINISH THE PURPOSE!!!
 
 ## Application
 
-Start with a use the caller must be able to complete. What must the next
-operation be able to rely on? Imagine two parts disagreeing while each passes
-its checks. Which facts may vary independently? Where one choice determines
-another, make the operation derive the consequence. Where both choices
-belong to callers, preserve them and establish their required relationship
-where they meet.
+Start with a use the caller must be able to complete. Could a correct
+implementation of the contract still defeat that purpose? Try to construct
+one. Could the contract itself rule out a required use?
 
-For a fixed batch with exactly one worker per job, choose a worker for each
-job and derive the rosters by grouping those choices. If jobs may await
-assignment, represent that case. If workers choose the order of their jobs,
-membership alone cannot recover that order.
+Leave one decision open. Substitute a possible answer into the requirements.
+What becomes impossible, forced or still open? Make the operation compute
+the forced consequences. Repeat with what remains, preserving who chooses
+what and when. Where choices belong to independent callers, establish their
+required relationship where they meet.
+
+Split three jobs between A and B. Each job needs exactly one worker and
+both must participate. Tentatively assign the next job. Count the workers
+still without work. Each needs one more job and either can do any job, so
+the assignment is feasible exactly when that count is at most the number
+of jobs left. After `AA` the third job must go to B. After `AB` either
+worker can take it.
+
+A scheduler asked for any valid schedule can always return `ABA`. An editor
+promising every feasible assignment must also let the user choose `ABB`.
+Checking only completed schedules misses that lost choice. In both cases
+derive each worker's roster from the assignments.
+
+If two histories look identical now, try the same next operation on both.
+If it must produce different results, preserve the distinction before it
+disappears or recover it in time. Offer a move only if one strategy can
+meet the remaining obligations for every permitted response using the
+facts, resources and authority available at each decision.
 
 Follow the result through the next permitted call and through failure.
 Distinguish what composition guarantees, what input checks establish and
 what must still be true at the point of use. Test the contract against the
-purpose and the implementation against the contract. Keep a local fix when
-it covers every permitted path. Apply this directly within the requested
-scope, without reciting the passage or adding a separate report.
+purpose and the implementation against the contract.
+
+Which requirement would fail if you removed this mechanism, restriction
+or caller duty? Keep a local fix when it covers every permitted path.
+Apply this directly within the requested scope, without reciting the
+passage or adding a separate report.
