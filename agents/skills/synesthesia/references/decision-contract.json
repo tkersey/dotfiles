@@ -4,7 +4,7 @@
     "skill": {
       "name": "synesthesia",
       "kind": "decision",
-      "source_fingerprint": "synesthesia-v5.0.0-canonical-history"
+      "source_fingerprint": "synesthesia-v5.1.0-sensory-instruments"
     },
     "triggers": [
       {
@@ -41,37 +41,36 @@
         ],
         "cue_regexes": [],
         "exclusions": [
-          "ordinary optimization wording without sensory intent or representational ambiguity"
+          "ordinary optimization wording without sensory intent or a specific representational need"
         ]
       },
       {
         "trigger_id": "SYN-ROOT-AMBIGUITY",
-        "description": "A concrete ambiguity about structure, timing, interaction or a boundary could benefit from recoding. A reported sensation can supply the initial model.",
+        "description": "The root identifies competing readings or a specific relationship hidden by the current view and how sensory recoding could help. A reported sensation can supply the initial model.",
         "cue_literals": [
           "multiple plausible interpretations",
           "literal model does not distinguish",
+          "what does this view hide",
           "representational ambiguity",
           "feels like a key clicking twice"
         ],
         "cue_regexes": [],
         "exclusions": [
-          "generic uncertainty with no competing interpretations",
+          "generic uncertainty without competing readings or a specific obscured relationship",
           "ordinary domain work already clear literally and no explicit sensory request",
           "vague reports such as feels slow without a concrete distinction or explicit sensory request"
         ]
       },
       {
         "trigger_id": "SYN-HANDOFF-AMBIGUITY",
-        "description": "An owning workflow identifies a concrete representational ambiguity that cross-modal recoding may clarify.",
+        "description": "An owning workflow identifies competing readings or a specific obscured relationship that sensory recoding could illuminate.",
         "cue_literals": [
           "synesthesia handoff",
           "representational ambiguity"
         ],
         "cue_regexes": [],
         "exclusions": [
-          "generic architecture task with no ambiguity",
-          "generic performance task with no ambiguity",
-          "generic readability task with no ambiguity"
+          "routine technical work with no specific representational need"
         ]
       },
       {
@@ -113,7 +112,7 @@
     "routes": [
       {
         "route_id": "SYN-ROUTE-DIAGNOSE",
-        "description": "Explore sensory representations to generate or distinguish technical hypotheses and discriminating tests.",
+        "description": "Let sensory exploration reveal the question, suggest hypotheses or distinguish them with a test.",
         "aliases": [
           "diagnose"
         ],
@@ -139,7 +138,7 @@
       },
       {
         "route_id": "SYN-ROUTE-IMPLEMENTATION-LENS",
-        "description": "Return route-shaping sensory insight and a literal next move to the implementation owner.",
+        "description": "Translate a sensory insight or a mismatch into an engineering move or candidate design, preserving required choices and the owner’s authority.",
         "aliases": [
           "implementation-lens"
         ],
@@ -156,7 +155,7 @@
       },
       {
         "route_id": "SYN-ROUTE-DIRECT-LITERAL",
-        "description": "Use literal handling when there is no sensory intent or useful representational ambiguity; not a veto on explicit rendition.",
+        "description": "Use literal handling when no sensory intent or useful recoding is present. Honor explicit renditions.",
         "aliases": [
           "direct",
           "handoff"
@@ -198,6 +197,8 @@
         ],
         "success_signals": [
           "explicit sensory architecture requests do not require a bug or competing diagnosis",
+          "implicit use identifies what matters and how the recoding can help even before competing explanations emerge",
+          "literal sufficiency can settle an unsolicited pass while explicit renditions remain owed",
           "ordinary technical work retains its owner",
           "a concurrent durable event is handled under SYN-MEMORY-003 without rerunning the sensory pass",
           "one-off reuse checks the meaning, relevant history and present applicability without requiring a write"
@@ -210,7 +211,7 @@
           "a reported sensation is treated as proof of its mechanism",
           "a request for local reuse triggers durable capture or overrides a standing correction"
         ],
-        "rationale": "Sensory intent, a concrete representational need or a scoped reuse request determines activation."
+        "rationale": "Sensory intent, a concrete representational need or a scoped reuse request determines activation. A hidden relationship can justify exploration before a diagnosis."
       },
       {
         "clause_id": "SYN-REVERSIBILITY-002",
@@ -218,7 +219,8 @@
           "SYN-EXPLICIT-SENSORY",
           "SYN-COMPARE-FEEL",
           "SYN-ROOT-AMBIGUITY",
-          "SYN-HANDOFF-AMBIGUITY"
+          "SYN-HANDOFF-AMBIGUITY",
+          "SYN-SCOPED-REUSE"
         ],
         "expected_routes": [
           "SYN-ROUTE-DIAGNOSE",
@@ -238,6 +240,9 @@
         "success_signals": [
           "representations may discover hypotheses before a finished technical translation",
           "varying a scene can reveal a new question or discriminator without requiring a second rendition",
+          "a model of change preserves who can act and which consequences are required, possible or unknown",
+          "a mismatch can suggest a candidate design checked against required uses and choices",
+          "comparisons preserve common axes and connect trade-offs to a decision",
           "task-relative accountability does not demand lossless isomorphism",
           "independent modalities may jointly answer one question",
           "a missing measurement is identified rather than fabricated"
@@ -247,11 +252,13 @@
           "invented runtime facts",
           "the image erases a distinction that changes the answer",
           "the image presents one of several compatible histories as observed",
+          "a simulated response is treated as evidence of how the real system responds to intervention",
+          "a candidate silently removes a valid caller choice or claims implementation authority",
           "several modalities restate the same claim",
           "explanatory imagery requires an irrelevant experimental falsifier",
           "minimum output becomes a cap on useful exploration"
         ],
-        "rationale": "Let exploration generate possibilities. Preserve the relationships and uncertainty needed to answer the question."
+        "rationale": "Apply to material sensory claims, including reused mappings. Preserve the relationships and uncertainty needed to answer the question."
       },
       {
         "clause_id": "SYN-MEMORY-003",
@@ -310,14 +317,15 @@
           "architecture remains perceptible through space, sound, rhythm, motion, texture, contrast, or pressure",
           "requested richness is preserved without redundant modalities",
           "existing structure can justify an explanation without an action list",
-          "the scene conveys the relationship being taught and makes material uncertainty perceptible"
+          "the scene conveys the relationship being taught and makes material uncertainty perceptible",
+          "where the reader can vary the scene, responses follow from the stated model"
         ],
         "failure_signals": [
           "the requested sensory experience is replaced by technical paraphrase",
           "sensory richness is treated as inherently unrigorous",
           "examples become a fixed universal property-to-sensation dictionary",
           "a technical next step cuts short a requested rendition",
-          "a new variation or experiment is demanded for an already clear explanation"
+          "a new variation, interactive instrument or experiment is demanded for an already clear explanation"
         ],
         "rationale": "Preserve architecture-to-senses translation as a first-class capability, not decorative output or a diagnosis-only permission."
       }

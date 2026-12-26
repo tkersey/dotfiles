@@ -1,0 +1,210 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Two fingers, one note · Synesthesia</title>
+<style>
+  :root { --ink: #173f39; --note: #087465; --paper: #faf8ef; --miss: #ac381e }
+  * { box-sizing: border-box }
+  body { margin: auto; max-width: 46rem; padding: clamp(1rem, 5vw, 3rem); color: var(--ink);
+    background: var(--paper); font: 1rem/1.5 system-ui, sans-serif }
+  h1 { margin: .2em 0; font: normal clamp(1.8rem, 6vw, 3.2rem) Georgia, serif }
+  header, footer { display: flex; align-items: center; flex-wrap: wrap; gap: .6rem;
+    justify-content: space-between; font-size: .875rem }
+  header span { font: .75rem monospace; letter-spacing: .16em; text-transform: uppercase }
+  button, select { padding: .55rem .75rem; min-height: 44px; color: inherit; font: inherit;
+    border: 1px solid currentColor; border-radius: .5rem; background: transparent; cursor: pointer }
+  button:disabled { opacity: .45; cursor: default }
+  button:hover:enabled { box-shadow: inset 0 0 0 1px }
+  button[data-held] { background: var(--ink); color: var(--paper) }
+  #summary { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%) }
+  .controls { display: grid; gap: .6rem; grid-template-columns: 1fr 1fr 1.5fr; margin: 1.5rem 0 }
+  table { width: 100%; table-layout: fixed; border-collapse: collapse; margin: 1rem 0 }
+  th, td { text-align: center; padding: .5em 0; font-weight: normal }
+  tr > :first-child { text-align: left; width: 6rem }
+  tr > :last-child { text-align: right; width: 4rem; white-space: nowrap }
+  thead, tbody tr:first-child { border-bottom: 1px solid #b2c1b7 }
+  thead { font: .8rem monospace }
+  thead th { overflow-wrap: anywhere }
+  svg { display: block; width: 100%; height: 2rem; fill: none; stroke: var(--note); stroke-width: 2 }
+  .miss { stroke: var(--miss); color: var(--miss); font-weight: bold }
+  details { margin-top: 1.5rem; border-top: 1px solid #b2c1b7; padding-top: 1rem }
+  summary { cursor: pointer; font-weight: 600 }
+  @media (max-width: 32rem) {
+    .controls { grid-template-columns: 1fr 1fr }
+    #echo { grid-column: span 2 }
+    table { font-size: .85rem }
+    thead { font-size: .7rem }
+    tr > :first-child { width: 4.5rem }
+    tr > :last-child { width: 2.9rem }
+  }
+</style>
+
+<header><span>Synesthesia</span><button id="reset">Reset</button></header>
+<h1>Two fingers, one note</h1>
+<p>The glass should hum as long as either finger touches it. Press and lift in any
+order. Echo repeats the last lift message without moving a finger.</p>
+<div class="controls">
+  <button id="A">Press A</button><button id="B">Press B</button>
+  <button id="echo" disabled>Echo last lift</button>
+</div>
+<table aria-label="Last six gestures and resulting sound">
+  <thead></thead>
+  <tbody></tbody>
+</table>
+<span id="summary" aria-live="polite" aria-atomic="true"></span>
+<footer>
+  <span>↓ Press · ↑ Lift · ↺ Echo · <b class="miss">× Mismatch</b></span>
+  <label>Listen to
+    <select id="listen">
+      <option>Sound off</option><option>Switch</option><option>Count</option>
+      <option>Finger ID</option><option>Press ID</option>
+    </select>
+  </label>
+</footer>
+<p role="status"></p>
+<details>
+  <summary>What do the four receivers know?</summary>
+  <p>Each column is a gesture. A wave means contact in the first row and a
+  sounding note in the other rows. Each press gets a number. A lift carries
+  that same number, even on replay. Only you can see the echo symbol.</p>
+  <p>The switch follows the last gesture. The count adds a press or subtracts
+  a lift, stopping at zero. Finger ID tracks which fingers are down. Press ID
+  tracks each individual contact until the matching lift arrives.</p>
+  <p>Try pressing A, lifting it, then pressing A again. Which receivers can
+  tell the difference between lifting now and hearing the old lift again?</p>
+</details>
+<script>
+function instrument() {
+  const hands = new Map(), fingers = new Set(), presses = new Set()
+  let lastLift, count = 0, serial = 0
+
+  function receive({down, finger, press}) {
+    count = Math.max(0, count + (down ? 1 : -1))
+    if (down) {
+      fingers.add(finger)
+      presses.add(press)
+    } else {
+      fingers.delete(finger)
+      presses.delete(press)
+    }
+    return [down, count > 0, fingers.size > 0, presses.size > 0]
+  }
+
+  return function move(key) {
+    let event
+    if (key === 'echo') {
+      if (!lastLift) return
+      event = lastLift
+    } else if (hands.has(key)) {
+      event = {down: false, finger: key, press: hands.get(key)}
+      hands.delete(key)
+      lastLift = event
+    } else {
+      event = {down: true, finger: key, press: ++serial}
+      hands.set(key, event.press)
+    }
+    return {
+      gesture: key === 'echo' ? '↺' + event.finger : key + (event.down ? '↓' : '↑'),
+      action: (key === 'echo' ? 'Echo lift ' : event.down ? 'Press ' : 'Lift ') + event.finger,
+      press: event.press, contacts: [...hands.keys()], echo: lastLift?.finger, sound: receive(event)
+    }
+  }
+}
+
+const $ = selector => document.querySelector(selector)
+const listen = $('#listen')
+const names = ['Fingers', 'Switch', 'Count', 'Finger ID', 'Press ID']
+const historySize = 6
+const steps = []
+let move = instrument(), audio, volume
+
+function level() {
+  if (!volume) return
+  const on = steps.at(-1)?.sound[listen.selectedIndex - 1]
+  volume.gain.setTargetAtTime(on && !document.hidden ? .04 : 0, audio.currentTime, .012)
+}
+
+listen.onchange = async () => {
+  try {
+    if (listen.selectedIndex && !audio) {
+      audio = new AudioContext()
+      const tone = audio.createOscillator()
+      tone.frequency.value = 294
+      volume = audio.createGain()
+      volume.gain.value = 0
+      tone.connect(volume).connect(audio.destination)
+      tone.start()
+    }
+    if (listen.selectedIndex) await audio.resume()
+  } catch {
+    listen.selectedIndex = 0
+    listen.disabled = true
+    $('[role=status]').textContent = 'Audio unavailable. The traces show the same events.'
+  }
+  level()
+}
+function mute() {
+  listen.selectedIndex = 0
+  level()
+}
+document.onvisibilitychange = () => { if (document.hidden) mute() }
+window.onpagehide = mute
+
+function trace(step, index) {
+  if (!step) return '<td></td>'
+  const held = step.contacts.length > 0
+  const on = index ? step.sound[index - 1] : held
+  const path = on ? 'M0 13 Q5 -6 10 13 T20 13 T30 13 T40 13 T50 13 T60 13'
+    : held ? 'M0 13H23 M37 13H60 M25 8L35 18 M25 18L35 8' : 'M0 13H60'
+  const label = (on ? 'on' : 'off') + (on !== held ? ', mismatch' : '')
+  return `<td aria-label="${label}"><svg aria-hidden="true" viewBox="0 0 60 26"
+    preserveAspectRatio="none" class="${on !== held ? 'miss' : ''}"><path d="${path}"/></svg></td>`
+}
+
+function render() {
+  const now = steps.at(-1)
+  const held = now?.contacts ?? []
+  for (const key of ['A', 'B']) {
+    const button = $('#' + key)
+    button.textContent = (held.includes(key) ? 'Lift ' : 'Press ') + key
+    button.toggleAttribute('data-held', held.includes(key))
+  }
+  $('#echo').disabled = !now?.echo
+  $('#echo').textContent = now?.echo ? 'Echo lift ' + now.echo : 'Echo last lift'
+  const columns = Array.from({length: historySize}, (_, i) => steps[i])
+  $('thead').innerHTML = `<tr><th>Gesture<br>Press ID</th>${columns.map(step =>
+    step ? `<th>${step.gesture}<br>#${step.press}</th>` : '<th>·</th>'
+  ).join('')}<th>Now</th></tr>`
+  const misses = []
+  $('tbody').innerHTML = names.map((name, i) => {
+    const on = now?.sound[i - 1] ?? false
+    const wrong = i && on !== Boolean(held.length)
+    if (wrong) misses.push(name)
+    const value = i ? (on ? 'On' : 'Off') : (held.join('+') || 'None')
+    return `<tr><th scope="row">${name}</th>${columns.map(step => trace(step, i)).join('')}
+      <td class="${wrong ? 'miss' : ''}">${value}${wrong ? ' ×' : ''}</td></tr>`
+  }).join('')
+  $('#summary').textContent = now
+    ? `${now.action}, press ${now.press}. Holding ${held.join(' and ') || 'none'}. `
+      + (misses.length ? `Mismatch for ${misses.join(', ')}.` : 'All agree.')
+    : 'Reset. No fingers down.'
+  level()
+}
+
+for (const button of document.querySelectorAll('.controls button')) {
+  button.onclick = () => {
+    steps.push(move(button.id))
+    if (steps.length > historySize) steps.shift()
+    render()
+  }
+}
+$('#reset').onclick = () => {
+  mute()
+  move = instrument()
+  steps.length = 0
+  render()
+}
+render()
+</script>
+</html>

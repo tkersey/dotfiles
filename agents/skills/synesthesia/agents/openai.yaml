@@ -2,11 +2,5 @@ policy:
   allow_implicit_invocation: true
 interface:
   display_name: "Synesthesia"
-  short_description: "Hear, see or feel software and uncover hidden distinctions"
-  default_prompt: >-
-    Use $synesthesia to make software perceptible or explore a sensation I
-    describe. Preserve the richness I ask for. When helpful, vary the scene to
-    reveal a hidden relationship or a missing observation. Translate it back
-    into engineering terms and make uncertainty clear. Explanation needs no
-    defect. Check the scope of reused vocabulary. Only qualifying durable
-    events can be recorded. The task owner retains implementation and proof.
+  short_description: "Hear, see or feel software and explore what a view hides"
+  default_prompt: "Use $synesthesia to make this software perceptible or explore a sensation I describe. Where useful, let me vary the scene and discover what changes. Show where the analogy breaks, what that suggests for the design and what the evidence supports in engineering terms."
