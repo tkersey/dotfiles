@@ -12,7 +12,7 @@
 ## Workload and measurement
 
 - Workload/task distribution, dataset, and exact reproduction commands:
-- Hardware/OS, toolchain/runtime/model, concurrency and offered load:
+- Hardware/OS, toolchain/runtime, concurrency and offered load:
 - Cold/warm state, warmup, run order, sample count and unit sampled:
 - Raw evidence locations; variability/intervals and coverage limits:
 
@@ -30,17 +30,9 @@
 ## Protected behavior and evidence
 
 - Required observations, assumptions, and preservation argument:
-- Correctness/quality commands and actually observed results:
+- Correctness commands and actually observed results:
 - Independent oracle and fresh baseline/candidate comparison, when applicable:
 - Inputs, schedules, numerical cases, effects, or environments not covered:
-
-## Agent outcomes, when applicable
-
-- Matched tasks and holdout/regression coverage:
-- Successes / total attempts, failures, retries, timeouts, and quality guards:
-- Total cost across attempts and cost per successful task, or undefined at zero successes:
-- End-to-end latency, model/reasoning configuration, and cache-state conditions:
-- Missing usage/trace coverage and attribution limits:
 
 ## Experiments, when needed
 
@@ -50,7 +42,7 @@
 
 ## Regression guard and closeout
 
-- Existing benchmark/evaluation case and workload-specific threshold:
+- Existing benchmark/regression case and workload-specific threshold:
 - Cumulative original/final comparison and second-order regressions checked:
 - Rollback/state-compatibility considerations; rollout only when authorized:
 - Stopping reason, remaining bottleneck, and exact blocked reproduction steps:
