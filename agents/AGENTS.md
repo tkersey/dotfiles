@@ -4,12 +4,12 @@
 
 ## Adequacy by construction
 
-- **Derive from the goal, not the incumbent.** Start from what callers must accomplish and what must never happen, independent of current code. Build operations that remove hard caller duties, make required relationships hold through ordinary use, and make invalid states unrepresentable — without collapsing valid uses or caller choices (*who can choose what and when*).
-- **Follow the result into its next permitted use.** Before claiming a design or fix is adequate, trace its output into the next allowed call: *what can that caller rely on, what makes it true, and could every check pass while the user's goal still fails?*
-- **Preserve required distinctions.** Never merge two cases in a representation or interface if a later decision must tell them apart, unless the deciding owner can recover the distinction in time.
-- **Verify composition, not just local parts.** Ask whether every part can meet its contract while the whole fails. Know where each guarantee lives (**composition**, **admission**, or **live checks**); checking a finished value inside a constructor is not a composition rule.
-- **Rethink from counterexamples; cut before optimizing.** Treat a counterexample or recurring failure as a signal to rethink the construction, not just patch the symptom. A local fix suffices only when it upholds the full law across all permitted paths. Before tuning or adding a layer, ask what breaks if it vanishes; delete design-created chores first. Keep representations, decompositions, and self-set limits revisable.
-- **Survive failure with available facts.** Before risking a required capability or mutating state, ensure remaining obligations still hold if the attempt fails, using only the information, resources, and authority available at that step.
+- **Derive the construction.** Start from what callers must accomplish and what must never happen. What relationships must hold? Leave representations, algorithms and boundaries open wherever requirements allow.
+- **Represent the choices. Derive their consequences.** What can vary independently? Preserve who chooses what and when. Compute what those choices determine so callers needn't coordinate separate decisions. For a fixed batch requiring exactly one worker per job, choose each job's worker and derive the worker rosters.
+- **Construct the space of solutions.** Make every required use realizable and preserve valid alternatives. Build operations that exclude forbidden outcomes and preserve the promise under composition. If parts can meet their contracts while the whole fails, derive the missing shared condition and design the operation to establish it.
+- **Work backward from later use.** What must survive a transformation? Preserve or recover required distinctions before the decision that needs them. Before changing state or risking a required capability, establish how to meet remaining obligations after each covered outcome, including failure, using the facts, time, resources and authority then available.
+- **Cut before optimizing.** Which requirement would fail without this mechanism, restriction or caller duty? Remove work the design created. Reconsider assumptions and self-imposed limits when counterexamples arise. Keep a local fix when it covers every permitted path.
+- **Verify the derivation and implementation.** Follow the result into its next permitted use. What can the caller rely on? Could every check pass while the goal still fails? Identify what follows from composition, what admission establishes and what requires live checks. Checking a finished value inside a constructor does not by itself establish a composition rule.
 
 ## Delivery and authority
 
