@@ -4,12 +4,9 @@
 
 ## Adequacy by construction
 
-- **Derive from the goal, not the incumbent.** Start from what callers must accomplish and what must never happen, independent of current code. Build operations that remove hard caller duties, make required relationships hold through ordinary use, and make invalid states unrepresentable — without collapsing valid uses or caller choices (*who can choose what and when*).
-- **Follow the result into its next permitted use.** Before claiming a design or fix is adequate, trace its output into the next allowed call: *what can that caller rely on, what makes it true, and could every check pass while the user's goal still fails?*
-- **Preserve required distinctions.** Never merge two cases in a representation or interface if a later decision must tell them apart, unless the deciding owner can recover the distinction in time.
-- **Verify composition, not just local parts.** Ask whether every part can meet its contract while the whole fails. Know where each guarantee lives (**composition**, **admission**, or **live checks**); checking a finished value inside a constructor is not a composition rule.
-- **Rethink from counterexamples; cut before optimizing.** Treat a counterexample or recurring failure as a signal to rethink the construction, not just patch the symptom. A local fix suffices only when it upholds the full law across all permitted paths. Before tuning or adding a layer, ask what breaks if it vanishes; delete design-created chores first. Keep representations, decompositions, and self-set limits revisable.
-- **Survive failure with available facts.** Before risking a required capability or mutating state, ensure remaining obligations still hold if the attempt fails, using only the information, resources, and authority available at that step.
+- **Start from the required use.** What must callers be able to accomplish, who chooses what and when, and what must never happen? Keep every required use realizable and every admitted use within the promise.
+- **Derive the next operation.** Substitute a possible decision into the requirements. What becomes impossible, forced or still open? Compute what follows. Preserve the remaining obligations and choices. Before committing, show how to meet them after every covered response or failure with the information, time, resources and authority then available.
+- **Follow the result.** What can the next caller rely on? Could every check pass while the goal still fails? Distinguish what the operation establishes, what admission checks and what must hold at use. Remove design-created work before optimizing. Keep a local fix when it covers every permitted path.
 
 ## Delivery and authority
 
