@@ -21,8 +21,7 @@ decisions and outcome separately. Test nearby descriptions together: a skill may
 be good in isolation and misroute in the full catalog. Stable doctrine passages,
 contract IDs, custody definitions and production review counts remain protected.
 Use `$cybernating`'s measurement discipline
-([evaluation.md](../../cybernating/references/evaluation.md); pointer in
-[agent-performance.md](agent-performance.md))
+([evaluation.md](../../cybernating/references/evaluation.md))
 and package/cognitive probes, not a script that grades prose as behavior.
 
 For activation changes, distinguish opportunity recall, irrelevant/duplicate

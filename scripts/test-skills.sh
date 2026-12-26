@@ -630,7 +630,7 @@ dispatch_suite() {
     cas)
       node "$SKILLS/cas/tests/test-native-contract.mjs"
       ;;
-    cybernating) node "$SKILLS/cybernating/tests/test-codec-handoff-fixture.mjs" ;;
+    cybernating) node "$SKILLS/cybernating/tests/test-contract-integrity.mjs" ;;
     elenctic)
       run_pytest elenctic \
         --ignore="$SKILLS/elenctic/tests/test_construction_browser.py" \

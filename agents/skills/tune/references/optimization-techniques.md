@@ -136,7 +136,7 @@ concurrency, and failure caching. Test hit/miss ratios, churn, stampedes, stale
 entries, key collisions, and tenant isolation. TTL alone is not proof of freshness.
 Choose LRU, another eviction policy, or no cache from the observed workload.
 Agent prefix and semantic caches additionally use
-[agent-performance.md](agent-performance.md#cache-aware-experiments).
+[context-and-caching.md](../../cybernating/references/context-and-caching.md#cache-aware-experiments).
 
 For a static membership prefilter, consider an
 [xor filter](https://github.com/FastFilter/xor_singleheader) when its construction
