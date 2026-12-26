@@ -6,54 +6,28 @@
 - Zig 0.17.1 release notes: https://ziglang.org/download/0.17.1/release-notes.html
 - Zig download/release index: https://ziglang.org/download/index.json
 - Zig build system guide (match examples to the selected release): https://ziglang.org/learn/build-system/
+- Official C translator package: https://codeberg.org/ziglang/translate-c
 - LLVM LTO design: https://llvm.org/docs/LinkTimeOptimization.html
 - OpenAI, Rethinking skills and prompts for GPT-6 Astra (2026-09-11): https://developers.openai.com/blog/rethinking-skills-and-prompts-for-gpt-6-astra
-- Codex skills documentation: https://developers.openai.com/codex/skills
 
 The 0.17 release notes own the migration delta; the versioned language reference,
-installed help and matching stdlib source own exact signatures and behavior.
-A release index entry is not compiler execution evidence. A repository's selected
-pin still governs unless an upgrade is requested. Distinguish minimum support,
-development snapshots and exact releases.
-
-Relevant areas include ownership, pointer/sentinel/alignment contracts, Illegal
-Behavior/runtime safety, errors, atomics, layout, build caches, targets/linkers/LTO,
-reflection, fuzzing, explicit I/O and packages. Zlinter and zprof are independently
-versioned; retain compatible repository pins rather than installing historical
-0.16 recipes or assuming a compiler upgrade proves third-party compatibility.
-
-## Historical operational evidence
-
-The 2026-06-20 local `$seq` report identified recurring signatures involving claim
-binding, lifetime escape, fallible mutation, verifier completeness, repository
-closure, evidence freshness and cache/sandbox mismatches. It established recurring
-signatures and outcomes, not causal influence from `$zig`.
-
-These remain non-exhaustive semantic lenses. Witness construction, owner-first
-invariants, small hazardous cores, independent reference paths and repository-
-specific validation remain useful; their presence in prose is not correctness or
-model-efficacy evidence.
+installed compiler help, and matching stdlib source own exact signatures and
+behavior. A release index entry is not compiler execution evidence. A repository's
+selected pin still governs unless an upgrade is requested.
 
 ## Revision rationale and evidence boundaries
 
-Version 3.1 updated executable reflection examples, migration guidance and
-version/mode selection, expanded example discovery and protected custom package
-locations. Version 3.2 carries the adaptive operating contract through hazard,
-boundary, concurrency, I/O, testing, linting and profiling references. It removes
-compulsory classification/reporting sequences and lock substitution based on an
-unfilled template, while retaining technical obligations and detailed audit support
-when requested. It fixes documented runner arguments and distinguishes skill
-maintenance from validation of the user's actual project.
+Version 3.3 consolidates the 22 overlapping playbooks into 10 single-owner Zig
+0.17.1 references, fixes verified 0.17.1 discrepancies (`std.heap.BufferFirstAllocator`,
+`--pkg-dir`, `zig ast-check` on `.zon`, `std.Io.{Mutex,Condition,RwLock,Semaphore,Group}`,
+`errdefer |err|` removal), hardens `scripts/zig_cache_drain.py` for real host
+global-cache layouts and macOS protected roots, adds runnable 0.17.1 `std.Io`
+examples (`references/io_0_17_patterns.zig`), links `references/fuzz_differential.zig`,
+and retires unreferenced scripts, broken/orphaned `.zig` fixtures, pre-v3.2 YAML
+audit templates, and the unused generic closure scanner.
 
-The Astra article motivates contextual reference loading, concise activation,
-reconsidering inherited procedures and preserving authorized completion. It does
-not establish that these edits improve model outcomes. The existing behavioral
-probes now separate technical corrections from instruction-shaping experiments;
-keep facts, examples and deterministic tools matched when testing that hypothesis.
-
-Helper regressions test tools, documented CLI arguments and failure classification.
-Real Zig example checks cover instantiated behavior; cross-compilation is not
-execution. The build-cost driver does not measure runtime, peak memory, warm
-configuration hits or persistent incremental compilation. Source comparisons and
-compiler conformance do not measure Astra quality. Report actual execution and
-unmeasured claims separately in the PR.
+Helper regressions test `zig_cache_drain.py`, contract/link integrity, documented
+commands, and runner classification. Real Zig example checks cover instantiated
+behavior in `references/*.zig` and forced compile-fail fixtures in `tests/compile_fail/`;
+cross-compilation is not execution. Source comparisons and compiler conformance do
+not establish model-efficacy improvements.

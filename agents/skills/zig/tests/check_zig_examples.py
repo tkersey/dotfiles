@@ -75,7 +75,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"PASS: {len(positives)} positive files and {len(negatives)} forced compile-fail cases ({args.optimize}; {lane})")
         return 0
     except (OSError, subprocess.TimeoutExpired) as exc:
-        print(f"COMPTIME_PROOF_UNAVAILABLE: {exc}", file=sys.stderr)
+        print(f"ZIG_EXAMPLES_UNAVAILABLE: {exc}", file=sys.stderr)
         return 2
     except ValueError as exc:
         print(f"INVALID_TEST_INPUT: {exc}", file=sys.stderr)

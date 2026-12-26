@@ -1,6 +1,7 @@
-"""Structural integrity and runner classification, not model-efficacy tests."""
+"""Structural, link, contract, and runner-classification tests (not model-efficacy tests)."""
 import json
 from pathlib import Path
+import re
 import subprocess
 import sys
 import tomllib
@@ -12,34 +13,57 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 class ContractTests(unittest.TestCase):
-    def test_decision_contract_references_are_closed_and_unique(self):
+    def test_decision_contract_references_are_closed_unique_and_neg000004_clean(self):
         contract = json.loads((ROOT / "references" / "decision-contract.json").read_text())["skill_decision_contract"]
         triggers = [t["trigger_id"] for t in contract["triggers"]]
         routes = [r["route_id"] for r in contract["routes"]]
         clauses = [c["clause_id"] for c in contract["clauses"]]
         for names in (triggers, routes, clauses):
             self.assertEqual(len(names), len(set(names)))
+        for route in contract["routes"]:
+            self.assertEqual(route["aliases"], [], f"NEG-000004 forbids generic aliases on {route['route_id']}")
         for clause in contract["clauses"]:
             self.assertTrue(set(clause["trigger_refs"]) <= set(triggers))
             self.assertTrue(set(clause["expected_routes"] + clause["prohibited_routes"]) <= set(routes))
             self.assertFalse(set(clause["expected_routes"]) & set(clause["prohibited_routes"]))
-
-    def test_constructive_and_narrow_work_do_not_require_packets(self):
-        contract = json.loads((ROOT / "references" / "decision-contract.json").read_text())["skill_decision_contract"]
-        self.assertEqual(contract["instrumentation"]["decision_receipt"], "optional")
-        for clause in contract["clauses"]:
             self.assertEqual(clause["required_artifacts"], [], clause["clause_id"])
-        routes = {r["route_id"] for r in contract["routes"]}
-        self.assertIn("ZIG-ROUTE-CONSTRUCT", routes)
-        self.assertIn("ZIG-ROUTE-SKIP", routes)
+        self.assertEqual(contract["instrumentation"]["decision_receipt"], "not-needed")
+        self.assertIn("ZIG-ROUTE-CONSTRUCT", set(routes))
+        self.assertIn("ZIG-ROUTE-SKIP", set(routes))
 
-    def test_specialist_is_read_only_without_an_independent_effort_override(self):
+    def test_markdown_links_resolve_and_no_playbooks_or_zig_examples_are_orphaned(self):
+        md_files = sorted(ROOT.rglob("*.md"))
+        link_re = re.compile(r"\[[^\]]+\]\(([^)#]+)(?:#[^)]*)?\)")
+        referenced_from_skill = set()
+        referenced_anywhere = set()
+        for source in md_files:
+            text = source.read_text(encoding="utf-8")
+            for raw_target in link_re.findall(text):
+                if raw_target.startswith(("http://", "https://", "mailto:")):
+                    continue
+                target = (source.parent / raw_target).resolve()
+                self.assertTrue(target.exists(), f"Broken link in {source.relative_to(ROOT)}: {raw_target}")
+                referenced_anywhere.add(target)
+                if source == ROOT / "SKILL.md":
+                    referenced_from_skill.add(target)
+
+        for ref_md in sorted((ROOT / "references").glob("*.md")):
+            self.assertIn(ref_md.resolve(), referenced_from_skill, f"Orphaned playbook not in SKILL.md: {ref_md.name}")
+        for ref_zig in sorted((ROOT / "references").glob("*.zig")):
+            self.assertIn(ref_zig.resolve(), referenced_anywhere, f"Orphaned Zig example not linked in docs: {ref_zig.name}")
+
+    def test_specialist_is_read_only_without_effort_override_and_links_valid_refs(self):
         path = ROOT.parents[2] / "codex" / "agents" / "zig-semantic-failure-auditor.toml"
+        if not path.exists():
+            self.skipTest("monorepo codex agent config not present outside dotfiles")
         with path.open("rb") as handle:
             agent = tomllib.load(handle)
         self.assertEqual(agent["sandbox_mode"], "read-only")
         self.assertNotIn("model", agent)
         self.assertNotIn("model_reasoning_effort", agent)
+        instructions = agent["developer_instructions"]
+        for ref_name in re.findall(r"\b([a-z0-9_]+\.md)\b", instructions):
+            self.assertTrue((ROOT / "references" / ref_name).exists(), f"Auditor cites missing reference: {ref_name}")
 
 
 FAKE_ZIG = '''import os, pathlib, re, sys
@@ -72,7 +96,7 @@ class RunnerTests(Fixture):
     def test_missing_compiler_is_unavailable_not_passed(self):
         result = self.checker("--zig", str(self.base / "absent"))
         self.assertEqual(result.returncode, 2)
-        self.assertIn("COMPTIME_PROOF_UNAVAILABLE", result.stderr)
+        self.assertIn("ZIG_EXAMPLES_UNAVAILABLE", result.stderr)
 
     def test_wrong_version_is_unavailable(self):
         self.stub("zig", FAKE_ZIG)
@@ -99,7 +123,8 @@ class RunnerTests(Fixture):
         self.stub("zig", FAKE_ZIG)
         result = self.checker()
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn("4 forced compile-fail cases", result.stdout)
+        expected_negatives = len(list((ROOT / "tests" / "compile_fail").glob("*.zig")))
+        self.assertIn(f"{expected_negatives} forced compile-fail cases", result.stdout)
         for source in (ROOT / "references").glob("*.zig"):
             self.assertIn(f"PASS positive: {source.name}", result.stdout)
 
@@ -152,41 +177,6 @@ class RunnerTests(Fixture):
         for value in ("nan", "inf", "0", "-1"):
             with self.subTest(value=value):
                 self.assertEqual(self.checker("--timeout", value).returncode, 2)
-
-    def test_measurement_driver_records_only_measured_metrics(self):
-        self.stub("zig", FAKE_ZIG)
-        result = subprocess.run([sys.executable, str(ROOT / "tests" / "measure_comptime.py"),
-                                 "--sizes", "8", "--samples", "1", "--cpu", "baseline"],
-                                env=self.env, capture_output=True, text=True, timeout=120)
-        self.assertEqual(result.returncode, 0, result.stderr)
-        body = json.loads(result.stdout)
-        self.assertEqual(len(body["samples"]), 3)
-        self.assertTrue(all(r["object_bytes"] == 3 for r in body["samples"]))
-        self.assertTrue(all("-mcpu=baseline" in r["command"] for r in body["samples"]))
-        self.assertEqual(body["zig_version"], ZIG_VERSION)
-        self.assertIsNone(body["runtime_latency"])
-        self.assertIsNone(body["compiler_peak_memory"])
-
-
-class MigrationScanTests(Fixture):
-    def scan(self):
-        return subprocess.run(["sh", str(ROOT / "scripts" / "zig_0_17_audit_rg.sh")],
-                              cwd=self.root, env=self.env, capture_output=True, text=True, timeout=30)
-
-    def test_locator_preserves_no_match_success(self):
-        self.stub("rg", 'raise SystemExit(1)')
-        self.assertEqual(self.scan().returncode, 0)
-
-    def test_locator_propagates_search_errors(self):
-        self.stub("rg", 'raise SystemExit(2)')
-        self.assertEqual(self.scan().returncode, 2)
-
-    def test_locator_excludes_nested_generated_and_dependency_trees(self):
-        self.stub("rg", 'import sys\nprint("\\n".join(sys.argv[1:]))')
-        result = self.scan()
-        self.assertEqual(result.returncode, 0)
-        for name in (".zig-cache", "zig-cache", "zig-out", "zig-pkg", "vendor", "node_modules"):
-            self.assertIn(f"!**/{name}/**", result.stdout)
 
 
 if __name__ == "__main__":
