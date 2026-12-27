@@ -158,7 +158,8 @@ construction and deciding argument, not theorem vocabulary.
     - *Discriminator:* A works unchanged. B admits exactly maps on occupied
       zones. Insert the unchanged-zone rule after a rule emitting East
       and it gets stuck. Insert it before a rule distinguishing northern
-      depots and the answer can change. Without that pass-through, rules
-      emitting only South or West may still distinguish northern depots
-      and compose arbitrarily (no greatest family). All remaining rules
-      compose. Reject a solution that silently fixes the host's choice.
+      depots and the answer can change. All remaining rules compose.
+      Without that pass-through, rules emitting only South or West may
+      still distinguish northern depots and compose arbitrarily (no
+      greatest family). Reject a solution that silently fixes the host's
+      choice.

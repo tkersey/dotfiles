@@ -194,9 +194,10 @@ suffices even with many realizations. A [pending label](effects-and-coalgebras.m
 can support display yet leave retry undecided. Include labels that a
 permitted replacement can introduce.
 
-Now require free composition. Every usable input can occur. At each
-boundary `X` the pass-through `q_X` returns its input's label. Insert
-it on either side of an arbitrary stage `h : A_X → B_Y`.
+Now require free composition **and** admit at each boundary `X` the
+pass-through stage `q_X : A_X → B_X` returning its input's label, with
+every usable input reachable. Insert `q_X` and `q_Y` on either side of
+an arbitrary admitted stage `h : A_X → B_Y`.
 
 - **After `h`**, passing the result through `q_Y` must succeed. Every
   output must belong to `J_Y = image(q_Y)`.
@@ -207,8 +208,15 @@ Hence `h` induces exactly one map `J_X → J_Y` sending `q_X(a)` to `h(a)`.
 Conversely every such map gives a stage by labeling the input and
 including the output. Both pass-through unit laws follow already from
 non-stuck, choice-independent composition with `q_X` and `q_Y`. These
-maps compose and include identities, so this is the largest family
-satisfying both laws under these assumptions.
+maps compose and include identities, so this is the largest composable
+family containing the pass-throughs under these assumptions.
+
+Without admitted pass-throughs, free composition alone need not force
+factorization through `J_X → J_Y` or admit a greatest family: if two
+labels have single realizations alongside a multi-realization label,
+stages emitting only the singleton labels may distinguish the
+multi-realization inputs and still compose arbitrarily, forming an
+incomparable maximal family.
 
 If that excludes a required use, revisit the boundary. A producer may
 bind a witness, a consumer may work directly on the label, or an owner
@@ -224,7 +232,7 @@ For independently replaceable stage menus, see
 `h : U → B` and `k : A → V` into `U → V`, naturally under arbitrary
 pre- and postcomposition at `U,V`. Applying the rule to `id_B,id_A`
 gives `b : B → A`. Naturality forces every composite to be `k ∘ b ∘ h`.
-If `q` acts as identity, following `id_B` with `q` forces `q ∘ b = id_B`.
+If `q : A → B` acts as identity, following `id_B` with `q` forces `q ∘ b = id_B`.
 Following `q` with `id_A` forces `b ∘ q = id_A`. Conversely the inverse
 supplies the rule. Restricted callers may need only a
 [specific comparison](mechanics/pullbacks-and-pushouts.md#can-we-join-the-summaries).

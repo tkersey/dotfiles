@@ -3,8 +3,8 @@
 Use the rows as hypotheses. If the question itself is open, work out
 what a caller could still demand of an arbitrary part. Apply the same
 reasoning to whatever that calculation leaves unknown. Changing the
-order of two decisions can turn a [representation question into a
-strategy question](semantic-compression.md#what-could-the-reader-ask-instead).
+order of two decisions can turn a
+[representation question into a strategy question](semantic-compression.md#what-could-the-reader-ask-instead).
 Investigate unlisted constructions freely. Check hypotheses, laws,
 interpretation and native alternatives before retaining one.
 

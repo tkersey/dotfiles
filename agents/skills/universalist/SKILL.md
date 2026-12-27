@@ -75,8 +75,8 @@ Follow the question that changes the design or its proof. One can suffice.
   covered replies, keeping strategies compatible and
   [earlier commitments](references/claim-appropriate-proof.md#which-matches-must-survive)
   consistent.
-- **What determines the whole computation?** Could [one input reveal
-  the operation](references/mechanics/yoneda-coyoneda.md#when-can-a-layout-be-data)?
+- **What determines the whole computation?** Could
+  [one input reveal the operation](references/mechanics/yoneda-coyoneda.md#when-can-a-layout-be-data)?
   Derive [primitives and equations](references/domain-algebra/algebra-driven-design.md)
   from use. Interpret a program through its parts and check equivalent
   descriptions agree, including
@@ -86,9 +86,9 @@ Follow the question that changes the design or its proof. One can suffice.
   [replace a stage](references/domain-algebra/algebra-driven-design.md#what-can-the-caller-replace)
   after specialization, or
   [combine stages freely](references/claim-appropriate-proof.md#which-stages-can-callers-combine)?
-- **What must every adequate alternative provide?** Construct the map
-  from an arbitrary implementation to the proposed one. For a
-  [universal property](references/claim-appropriate-proof.md#universal-witness-contract),
+- **What must every adequate alternative provide?** Try to construct
+  the map that relates an arbitrary implementation to the proposed one.
+  For a [universal property](references/claim-appropriate-proof.md#universal-witness-contract),
   prove competitors, direction, factorization and uniqueness. A
   [setter](references/mechanics/tambara-modules.md#which-edits-must-agree)
   can force hidden state even when a reader needs one bit. Use a weaker
@@ -116,9 +116,10 @@ when the claim depends on them.
 
 Compare against any incumbent and ordinary native baseline; when
 candidates differ materially, complete the
-[consequential comparison](references/consequential-boundary.md). Test a
-real use and supported change through the caller's interface, counting
-work moved elsewhere. Keep an adequate incumbent; leave unranked
+[consequential comparison](references/consequential-boundary.md) before
+recommending or making a change. Test a real use and supported change
+through the caller's interface, counting work moved elsewhere. Keep an
+adequate incumbent without inventing a challenger; leave unranked
 tradeoffs unresolved.
 
 Connect the argument to actual code through permitted compositions,
