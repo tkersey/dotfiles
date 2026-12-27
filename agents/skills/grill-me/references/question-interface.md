@@ -1,37 +1,39 @@
 # Question Interface
 
-Load this reference only after a candidate question passes the `$grill-me` ownership, materiality, dependency, and observation checks.
+Use this guide when a question survives the discovery step.
 
-## Preflight
+[Preflight](#before-sending) · [Context](#local-context) ·
+[Channels](#choose-the-supported-question-channel) · [Fallback](#fallback) ·
+[Replies](#answer-handling) · [Delivery](#ambiguous-delivery)
 
-Ask only when every answer is `yes`:
+## Before sending
 
-```text
-Is the answer unavailable from evidence?
-Does the user own the decision?
-Can different answers materially change the admissible downstream outcome?
-Are all prerequisites settled?
-Can conversation honestly settle it?
-Is it one conceptual decision?
-Has it not already been answered?
-Is no equivalent question already pending?
-Can the consequence of each live option be explained?
-```
+What would you have to assume without this answer now? What concrete
+consequence would that assumption have?
+If one authorized approach preserves the required outcomes and choices,
+use it. If a narrower question removes the assumption, ask that instead.
 
-If an equivalent question is pending, do not send another. Otherwise research,
-decide, default, defer to observation, or prune as appropriate.
+- Can this user make the commitment or supply the indispensable missing fact?
+  Ask a witness what was agreed. Ask an owner what they authorize.
+- Would plausible replies change an outcome or permission before the next
+  reliable chance to ask? Can the user decide on settled prerequisites?
+- Have evidence, earlier answers, delegation or an outstanding question
+  already covered this? If so, use the evidence or await the reply.
 
 ## Local context
 
-The user must be able to tell why the question follows and what it controls. Use the smallest natural-language bridge that supplies that information.
+Give the smallest fact or example that makes the choice real. Explain what
+each answer permits, forecloses or leaves open. Omit internal state and
+routine progress reports. Use the user's language.
 
-Default shape:
+If the released importer keeps the last value for a repeated label while the
+manual says “ignore duplicates”, the consequence can make the question concrete.
 
-```text
-Why this is next: <settled prerequisite or relevant evidence>; this decides <downstream consequence>.
-```
+> For `x=1, x=2`, should we preserve the released result of 2, or keep 1
+> and accept a behavior change for existing imports?
 
-Add a continuity sentence only when the relation to the previous answer is not already obvious. Do not emit a mandatory mini-report, lane matrix, hidden scores, or premature summary.
+Ask this only if the governing contract remains open. When the request is
+to diagnose the discrepancy, report the two readings and their consequences.
 
 ## Choose the supported question channel
 
@@ -52,7 +54,7 @@ call. The live schema is authoritative; do not transfer fields between tools.
 
 ### Synchronous questions
 
-For `request_user_input`, use the live question fields: `id`, `header`, `question`,
+For `request_user_input`, use the live question fields `id`, `header`, `question`,
 and `options` containing `label`/`description` objects. Keep the conceptual id stable,
 the header short, and the question atomic. State each option's consequence in its
 description.
@@ -67,7 +69,7 @@ does not make a free-text-only request with omitted or empty options valid.
 For `request_user_input_async`, the `questions` entries use a `title` and optional
 string `options`, not synchronous `id`, `header`, `question`, or option objects.
 Keep conceptual ids internally. Make each title self-contained, including the
-context needed to decide; put consequences in the title or concise option strings.
+context needed to decide. Put consequences in the title or concise option strings.
 Omit `options` for a free-text-only question rather than fabricating choices. When
 async is not permitted for that question, consider the synchronous UI under its
 mode and schema restrictions before using the plain-text fallback.
@@ -88,32 +90,34 @@ banner. Keep the conceptual ID internally if the decision must be re-asked.
 
 ## Answer handling
 
-- Interpret actual user responses: selected labels and `user_note:` text when
+- Interpret selected labels and `user_note:` text when
   supplied by the synchronous tool, or later user messages for async questions.
   The async tool result itself is not an answer.
 - Use question context or host-provided correlation to match delayed replies.
   When a reply cannot be matched unambiguously, clarify only the material
-  ambiguity; do not guess or settle unrelated pending decisions.
+  ambiguity. Do not guess or settle unrelated pending decisions.
 - Strip ` (Recommended)` before interpreting the selected label.
 - Mine notes for scope changes, dependencies, constraints, risks, and new decisions.
-- A missing answer remains unresolved only when the question is still material.
-- `I don't know` is a valid answer. Reclassify the decision as model-owned, observation-owned, safely defaultable, or explicitly nonblocking.
-- When the user says “use your judgment,” make and own the model decision; do not record it as independently user-authored.
-- When an answer introduces several decisions, split them in the graph before asking; keep visible questions atomic.
+- A partial reply settles only the part it covers. A scoped yes leaves other
+  uses undecided. A refusal of one option does not authorize another.
+- “I don't know” can end a delivery without settling the issue. Seek
+  independent evidence or a safe way forward. If a required commitment is
+  still withheld, name what waits and what would reopen it. Never turn
+  uncertainty into delegation.
+- Own choices explicitly delegated to you within the stated scope. Keep
+  any separate authorization requirements intact.
+- Split new independent commitments. When choices constrain each other,
+  derive the feasible alternatives before asking.
 
-## Question quality
+## Ambiguous delivery
 
-Prefer:
+If delivery is uncertain, recover the original event's status if the host
+allows. Hold dependent work and avoid a duplicate. Only confirmed failure
+permits another attempt at the same delivery.
 
-```text
-Which compatibility posture should govern the public API?
-```
-
-over:
-
-```text
-Should we preserve compatibility, migrate consumers, update docs, add telemetry,
-and decide the rollout window?
-```
-
-The first locks a prerequisite. Its consequences may create descendants for later rounds; they do not belong in the same question.
+When replies may arrive without correlation, use distinct answer labels
+or ask separately. If “yes” could refer to multiple pending questions,
+settle none by inference. Clarify just the referent within the outstanding
+limit. At capacity, use a supported replacement that retires the affected
+deliveries and preserves their unresolved decisions. Otherwise yield with
+the ambiguity visible.

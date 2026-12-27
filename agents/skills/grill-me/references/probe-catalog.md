@@ -1,6 +1,41 @@
 # Probe Catalog
 
-Load this reference only when the material judgment graph needs a deeper domain probe or a high-regret decision needs one strongest stress test. These are search prompts, not mandatory lanes.
+Use one relevant probe when the problem itself may be wrong or a consequential
+distinction is hard to find. Work through it yourself before asking anything.
+
+[Distinctions](#derive-the-missing-distinction) · [Scope](#change-the-stopping-point) ·
+[General](#general-decision-probes) · [Domains](#domain-probes) ·
+[Stress tests](#stress-test-operators) · [Observation](#observation-boundary)
+
+## Derive the missing distinction
+
+“Show the team's first successful build each day.” A single noon success
+fits many rules. Try two repositories with successes on the same day.
+Would both appear? Move one success across UTC midnight within one team
+workday. Would the display reset? Reverse the order in which two builds
+start and finish. Which wins?
+
+Look up established product conventions and the events actually recorded.
+A log with only finish times establishes what can be computed today.
+It cannot decide what “first” should promise. Ask only about a surviving
+difference the user must settle for this deliverable.
+
+## Change the stopping point
+
+A crash just before or after a remote posting can leave the same local
+checkpoint. Without deduplication or a way to recover the outcome, retry
+can duplicate a posting and skipping can lose one.
+
+- **Feasibility.** These histories refute a guarantee of exactly one posting
+  by checkpointing alone. No preference is needed.
+- **Recovery policy.** Check for a service guarantee or existing policy.
+  Offer manual reconciliation only if an independent record can settle
+  the outcome in time. If neither history can be distinguished, show
+  which guarantee each available action would sacrifice. Ask only about
+  a change the owner can authorize.
+- **New evidence.** If durable deduplication covers every retry using the
+  same key, revisit the conflict. Verify key reuse and progress before
+  claiming delivery. Drop questions that lost their premise.
 
 ## General decision probes
 
@@ -46,8 +81,6 @@ Load this reference only when the material judgment graph needs a deeper domain 
 
 Use when public contracts, state, concurrency, failure isolation, data migration, security boundaries, or operational ownership are consequential.
 
-Candidate questions:
-
 - Which state or interface is authoritative?
 - What must be impossible rather than merely checked?
 - Which compatibility contract is user-owned?
@@ -58,8 +91,6 @@ Candidate questions:
 
 Use when the primary user, behavior change, adoption path, success metric, pricing, support burden, or user-visible scope remains genuinely normative.
 
-Candidate questions:
-
 - Whose outcome dominates when stakeholder incentives conflict?
 - What behavior must change for the work to count as successful?
 - Which user-visible compromise is acceptable?
@@ -68,8 +99,6 @@ Candidate questions:
 ### Data, AI, and evaluation
 
 Use when ground truth, acceptable error, review authority, unsafe outputs, retention, or escalation policy requires user judgment.
-
-Candidate questions:
 
 - Who defines correctness where labels disagree?
 - Which failure class is unacceptable even at lower aggregate performance?
@@ -80,8 +109,6 @@ Candidate questions:
 
 Use when trust, privacy, secrets, auditability, fail-closed behavior, or regulatory risk crosses an authority boundary.
 
-Candidate questions:
-
 - Which assets and actors define the threat boundary?
 - Which residual risk can the user actually accept?
 - What must fail closed?
@@ -91,8 +118,6 @@ Candidate questions:
 
 Use when command contracts, automation compatibility, stdout/stderr behavior, exit codes, configuration precedence, or destructive operations are public commitments.
 
-Candidate questions:
-
 - Which existing scripts or clients must remain valid?
 - What output is machine-consumed rather than human-facing?
 - Which operation requires dry-run, idempotency, or explicit confirmation?
@@ -100,7 +125,7 @@ Candidate questions:
 
 ## Stress-test operators
 
-Choose at most the strongest relevant operator for a live high-regret decision:
+Choose the strongest relevant challenge to the proposed means or commitment.
 
 - **Contradiction** — two locked commitments cannot both hold.
 - **Counterexample** — one concrete case defeats an overbroad claim.
@@ -114,17 +139,18 @@ Do not apply every operator. A probe earns its place only when its answer could 
 
 ## Observation boundary
 
-Reclassify a question as `observation-needed` when its discriminator depends on experience or evidence that conversation does not contain, including:
+After checking existing evidence, isolate the part that still requires
+observation. Keep any permission to run a probe separate. Consider these cases.
 
-- interaction feel or comprehension;
-- empirical user behavior;
-- latency, throughput, cost, or reliability;
-- integration feasibility;
-- model quality or failure distribution;
-- migration behavior on real data;
+- interaction feel or comprehension
+- empirical user behavior
+- latency, throughput, cost, or reliability
+- integration feasibility
+- model quality or failure distribution
+- migration behavior on real data
 - comparative maintainability visible only in a concrete slice.
 
-Select the smallest reversible evidence-producing action:
+Consider the smallest reversible probe with a deciding result.
 
 ```text
 throwaway prototype
@@ -137,4 +163,7 @@ small evaluation set
 fault injection
 ```
 
-State the decision, probe, discriminator, and unblocked descendants. Do not design a full experiment when a smaller observation can decide the branch.
+Suppose the median across three matched runs must reach 1,000 queries/s.
+If two comparable runs yielded 970 and 1,030, one matched run decides it.
+A result of 1,000 or more passes. A lower one fails. An invalid run leaves
+the choice open. Failure grants no authority to buy a faster service.
