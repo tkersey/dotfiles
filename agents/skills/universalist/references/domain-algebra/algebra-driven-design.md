@@ -7,20 +7,61 @@ effects, authority, and native realization.
 
 ## Grow the algebra from required uses
 
-```text
-required uses -> primitive operations -> interacting equations & observations
-             -> revised vocabulary or carrier -> native realization
-```
+Start with a use someone must finish. Remove a step the implementation
+introduced. Can the caller still finish? If the answer depends on what
+happens next, leave that continuation open. Look for the first point
+where a later promise depends on an earlier choice. Try drawing the
+boundary there, then try discharging the promise on one side.
 
-Start from representative required uses and awkward compositions rather than the
-incumbent container. Propose the smallest useful constructors, combinators, and
-eliminators. An identity, distributive law, or factoring often reveals missing
-operations or collapses special cases; an awkward interaction exposes a conflated
-operation or false law.
+Propose the smallest useful constructors, combinators, and eliminators
+rather than mirroring the incumbent container. An identity, distributive
+law, or factoring often reveals missing operations or collapses special
+cases; an awkward interaction exposes a conflated operation or false law.
 
 Attribute every equation to accepted requirements, a justified derivation, or a
 candidate regularity (observed behavior is never requirement authority). Never
 weaken an accepted obligation merely to obtain a cleaner algebra.
+
+### Generate the questions a part must answer
+
+Suppose pure total operations take finitely many arguments and compose
+freely wherever types match. Each input can vary independently. Exact
+observations must be available on every value (input or result) of the
+appropriate type; if bare inputs cannot be observed before applying an
+operation, keep raw inputs and results as separate sorts. Start with
+just these observations. Given a question `q` on the output
+of an operation, fix all but one argument in every permitted way. Each
+expression
+
+```text
+x ↦ q(op(a, ..., x, ..., b))
+```
+
+is a question about that input. Repeat on the new questions, in every
+position. A demand can involve an arbitrarily long surrounding use.
+Look for a family closed under this calculation, or a rule computing
+the new answers from ones already available.
+
+Two inputs agree when every generated question gives the same answer.
+Substitute agreeing inputs one at a time. Each substitution preserves
+every answer about the result by construction. Hence the operations
+on these classes are well defined and the original observations survive.
+Conversely each generated question comes from a legal use, so any
+exact compositional summary working alone must determine its answer.
+This gives the coarsest such distinction. Extra questions introduced
+to simplify the calculation need their own necessity argument.
+
+For finite tables, group inputs by the original answers. When
+substituting members in one argument sends results to different current
+groups, split the group by the result's current group. Keep the exposing
+caller as a witness. Repeat to stability. With
+unbounded inputs prove closure symbolically or leave it open. Even an
+exact characterization may have no compact or effective representation.
+
+If intermediate substitutions are illegal, work with the actual joint
+uses. If a participant can still [obtain information](../semantic-compression.md#what-could-the-reader-ask-instead)
+or choose among outcomes, derive what one [strategy](../effects-and-coalgebras.md#who-can-choose-an-outcome)
+can achieve before imposing equality of answers.
 
 ## Discharge derived obligations under their actual hypotheses
 

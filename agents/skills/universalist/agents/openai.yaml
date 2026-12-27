@@ -4,9 +4,10 @@ interface:
   brand_color: "#6D5EF6"
   default_prompt: >-
     Use $universalist to derive the design from the computations that must
-    work together. What can change independently? What must still agree,
-    remain possible or happen in order? Solve for the missing operation,
-    representation or owner. Test the deciding premise against the actual
+    work together. Leave a part open. What does a permitted use force it
+    to provide? Turn any demand you cannot yet express into the next
+    question. Where a decision can move, derive what changes with it.
+    Preserve promised choices. Test the deciding premise against the actual
     requirements. Show the consequence in the simplest adequate implementation
     or argument. Respect the requesting workflow's scope and authority.
 policy:

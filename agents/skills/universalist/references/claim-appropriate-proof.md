@@ -125,9 +125,11 @@ requires all six elements over the declared category, diagram, and equivalence:
 - **Existence:** the native artifact (or explicitly bounded approximation) can be built.
 - **Preservation:** required observations, invariants, compatibility, and effects commute.
 - **Mediation:** every admissible competitor has the required comparison path.
-- **Canonicality:** the structure-respecting mediator is unique under the declared
-  equivalence (the universal object includes its projections/injections/legs—an
-  isomorphism of underlying carriers alone does not establish uniqueness).
+- **Canonicality:** fix the competitor and all required legs. In ordinary
+  hom-sets require a unique structure-preserving mediator. For a universal
+  property in an ∞-category require a contractible space of mediators,
+  including the witnesses that the legs agree. Isomorphic carriers alone
+  settle neither claim.
 - **Effectivity:** construction, comparison, validation, interpretation, and
   invalidation fit the resource budget.
 - **Falsifier:** what breaks commutation, coverage, or uniqueness.
@@ -135,11 +137,11 @@ requires all six elements over the declared category, diagram, and equivalence:
 Opacity, a single factory or public interpreter, canonical IDs, and removed
 bypasses enforce policy—they never prove mediation or uniqueness. Sampled tests
 falsify or exhaust a finite universe; they do not prove universality on an open
-domain. When a universal claim fails, separate the three failure modes: no
-admissible object exists, a competitor fails to factor, or two inequivalent
-mediators satisfy the equations. A missing universal proof leaves an adequate
-`structure` implementation valid—downgrade the claim honestly instead of
-blocking sound code.
+domain. Look for a missing object, a competitor that cannot factor, or
+distinct solutions. With mapping spaces even one equivalence class can
+hide a nontrivial automorphism (`BC₂` is connected with a nontrivial loop).
+Keep an adequate `structure` implementation when only the universal claim
+lacks proof.
 
 For universal specification refinement under framing, see
 [resource-sensitive effects](resource-sensitive-effects.md#a-core-refines-specifications).
@@ -166,6 +168,74 @@ verify those uses lift to compatible source realizations. Copying
 `review_complete = true` cannot turn one invocation into two independent
 reviews; a lossy summary may serve display while credit still requires original
 subject, invocation, scope, and limitations.
+
+### Which stages can callers combine?
+
+Which surrounding uses does the promise admit? If only a final result
+is visible, try extending a run until a difference matters. A caller
+may stop extending a run without being able to store or insert an empty
+stage. Justify any test input or pass-through you use. Requiring it as
+a public operation can change the problem.
+
+Write down what the producer delivers and what the consumer needs.
+Knowing how to summarize an input leaves open how to use that summary
+as an input again. Even two universal constructions can give a comparison
+pointing the wrong way. To justify interchanging them, try showing that
+applying one to the other's universal map still solves the defining
+problem on the transformed input. Agreement on already valid objects
+alone leaves this open.
+
+Let `q : A → B` assign public labels to usable realizations. Suppose
+any realization of a label may be supplied, getting stuck is observable,
+and pure total stages owe exact answers. For a fixed consumer `k`, form
+`{k(a) | q(a) = y}` for each label `y` the producer can emit. Empty means
+no usable input. Several answers expose a lost distinction. A singleton
+suffices even with many realizations. A [pending label](effects-and-coalgebras.md#current-equality-is-not-behavioral-equality)
+can support display yet leave retry undecided. Include labels that a
+permitted replacement can introduce.
+
+Now require free composition **and** admit at each boundary `X` the
+pass-through stage `q_X : A_X → B_X` returning its input's label, with
+every usable input reachable. Insert `q_X` and `q_Y` on either side of
+an arbitrary admitted stage `h : A_X → B_Y`.
+
+- **After `h`**, passing the result through `q_Y` must succeed. Every
+  output must belong to `J_Y = image(q_Y)`.
+- **Before `h`**, passing the input through `q_X` must leave the result
+  unchanged. Inputs with the same label must give the same output.
+
+Hence `h` induces exactly one map `J_X → J_Y` sending `q_X(a)` to `h(a)`.
+Conversely every such map gives a stage by labeling the input and
+including the output. Both pass-through unit laws follow already from
+non-stuck, choice-independent composition with `q_X` and `q_Y`. These
+maps compose and include identities, so this is the largest composable
+family containing the pass-throughs under these assumptions.
+
+Without admitted pass-throughs, free composition alone need not force
+factorization through `J_X → J_Y` or admit a greatest family: if two
+labels have single realizations alongside a multi-realization label,
+stages emitting only the singleton labels may distinguish the
+multi-realization inputs and still compose arbitrarily, forming an
+incomparable maximal family.
+
+If that excludes a required use, revisit the boundary. A producer may
+bind a witness, a consumer may work directly on the label, or an owner
+may [choose a common solution](mechanics/residuated-composition.md#finite-relational-witness-and-native-lowering)
+when one acceptable answer suffices. Check what can be done in time with
+the available authority, including [effects](#contextual-cancellation)
+and failure. Never discard a promised choice to make the proof work.
+
+For independently replaceable stage menus, see
+[whether freedoms can coexist](mechanics/residuated-composition.md#can-the-freedoms-coexist).
+
+**When is an inverse forced?** Suppose a single rule combines *all*
+`h : U → B` and `k : A → V` into `U → V`, naturally under arbitrary
+pre- and postcomposition at `U,V`. Applying the rule to `id_B,id_A`
+gives `b : B → A`. Naturality forces every composite to be `k ∘ b ∘ h`.
+If `q : A → B` acts as identity, following `id_B` with `q` forces `q ∘ b = id_B`.
+Following `q` with `id_A` forces `b ∘ q = id_A`. Conversely the inverse
+supplies the rule. Restricted callers may need only a
+[specific comparison](mechanics/pullbacks-and-pushouts.md#can-we-join-the-summaries).
 
 ## Restricting a recursive solution
 

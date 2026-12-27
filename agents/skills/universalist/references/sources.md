@@ -15,6 +15,13 @@ inference**, or **repository observation**.
   pp. 118, 121–122, 150–152, 383–384; cancellation & split witnesses §§15.3–15.6,
   20.5, 22.6; structure-respecting uniqueness §§16.4, 16.6, 18.3–18.4; full &
   faithful functors §21.5).
+- **Transport and higher uniqueness.** Akasaka, [*Higher Dagger Category
+  Theory I*](https://arxiv.org/html/2612.39976v1) (Prop. 3.4.2, Thm. 3.4.3,
+  Cor. 3.5.3) proves compatibility for specific adjoints. The
+  [stage argument](claim-appropriate-proof.md#which-stages-can-callers-combine)
+  is a separate ordinary derivation. See [Kerodon §4.7.3](https://kerodon.net/tag/02H6)
+  for contractibility and [Mathlib, DenseIff](https://leanprover-community.github.io/mathlib4_docs/Mathlib/CategoryTheory/Functor/KanExtension/DenseIff.html)
+  for the restricted Yoneda characterization of density.
 - **Domain algebra & folds:** Maguire, *Algebra-Driven Design*; Gibbons,
   [*Unifying Theories of Programming with Monads*](https://www.cs.ox.ac.uk/people/jeremy.gibbons/publications/utp-monads.pdf);
   Gibbons, Kidney, Schrijvers & Wu, [*Phases in Software Architecture*](https://www.cs.ox.ac.uk/people/jeremy.gibbons/publications/phases.pdf);

@@ -12,46 +12,46 @@ description: >-
 
 # Universalist
 
-**Derive the construction from the relationships it must preserve.**
+**Derive the construction from the relationships and laws required uses force.**
 
 ## Generative common path
 
-**Which computations must work together?** Follow a required use through
-the system, including what can happen afterward. Keep the accepted
-requirements, source-fixed choices, authority and resource limits. Leave
-the rest of the architecture open, even the division into components.
-Reuse sufficient arguments.
+**Which computations must work together?** Follow a required use to its
+consequences within accepted promises, fixed choices, authority and
+resource limits. Can the use work without design-invented steps or
+splits? Reuse sufficient arguments.
 
-**What can change independently?** Try a permitted change on either side
-of an operation. Compare the two paths. Which observations must agree?
-Where do order, failure or choice matter? Use the actual direction of the
-promise. A guarantee can require refinement, an available choice or
-progress where equality of final values would miss the point.
+**What can change independently?** Vary one side of an interaction and
+compare paths. What must agree, refine, stay possible or happen in
+order, including progress after failure?
 
-**Solve for what's missing.** Leave the operation, representation or
-boundary open in that relationship. What does the rest of the computation
-force it to do? If the existing interface makes that impossible, derive
-the [operation a caller would need](references/mechanics/residuated-composition.md#what-operation-would-let-the-caller-stop-coordinating)
-and who could implement it. Can that remove the need for clients to coordinate?
+**Derive the next question.** Leave part of the use arbitrary; supply a
+permitted input, caller or reply and compute what the whole now forces
+of that part. Make each unexpressed demand the next unknown and repeat,
+or find a
+[rule generating them](references/domain-algebra/algebra-driven-design.md#generate-the-questions-a-part-must-answer).
+Test proposed laws for a wrong model that passes every law yet breaks
+the use, or a required use the laws exclude; revise operations or
+boundaries until demands close.
 
-For example, two services lay out a row with fixed input and output
-positions. One converts field values before layout, the other afterward.
-They must agree for **every** pure total conversion applied uniformly to
-the fields, across arbitrary payload types. What can a pure total layout do?
+**Who decides when?** Shift an open decision's owner or timing: what
+must cross the boundary, or can the choice disappear? Require one
+strategy across indistinguishable cases, and check whether separate
+[freedoms can coexist](references/mechanics/residuated-composition.md#can-the-freedoms-coexist)
+without dropping a caller's choice.
 
-Feed it a row of source positions. Call the result `route`. Every row `x`
-is that input with position `i` converted to `x[i]`. Moving that conversion
-past layout determines every output field.
+Count `ABA` subsequences (gaps allowed), joining arbitrary chunks from
+their summaries. Appending `A` exposes `#AB`; prepending `A` exposes
+`#BA`. Repeating on `AB` with trailing `B` or leading `A` exposes `#A`
+and `#B`. Every exact summary must determine all five. Do they suffice?
 
 ```text
-layout(x)[j] = x[route[j]]
+count(w, xy) = sum over splits w = uv of count(u, x) * count(v, y)
 ```
 
-One source index per output suffices. Compose layouts by indexing one
-route with the other. No client callbacks or intermediate row are needed
-to compose them. The argument uses conversions that can merge values. With
-only [bijective renamings](references/mechanics/yoneda-coyoneda.md#when-can-a-layout-be-data),
-a layout may choose fields based on which values are equal.
+Each match splits once at the cut (`count("", _) = 1`), using only those
+five counts. Four counters suffice because `#BA = #A * #B - #AB`. With
+only single-event appends, just `#A`, `#AB` and `#ABA` suffice.
 
 **Generalize in the reasoning. Specialize in the realization. Prove the connection.**
 
@@ -61,33 +61,36 @@ Follow the question that changes the design or its proof. One can suffice.
 
 - **What can this component forget?** Hold its view fixed. Could a permitted
   [continuation](references/effects-and-coalgebras.md#derive-state-from-continuations)
-  require different answers? For one acceptable action, find a
+  need different answers? For one acceptable action, find a
   [choice valid across the whole group](references/mechanics/residuated-composition.md#finite-relational-witness-and-native-lowering).
-  Preserve every promised option. Distinguish
+  Could a [later question](references/semantic-compression.md#what-could-the-reader-ask-instead)
+  replace stored state? Distinguish
   [a smaller encoding](references/mechanics/residuated-composition.md#how-many-keys-must-survive)
   from one recoverable from every adequate implementation.
-- **Who can make the decision?** Work back from the
-  [required composite](references/mechanics/residuated-composition.md).
-  A possible outcome may be beyond the caller's control. Show how each
-  [participant](references/effects-and-coalgebras.md#separate-decision-makers)
-  can act with the facts, authority and resources available then, across
-  covered replies. Keep their strategies compatible and
+- **Who can make the decision?** Can an
+  [operation remove caller coordination](references/mechanics/residuated-composition.md#what-operation-would-let-the-caller-stop-coordinating)?
+  Separate caller choice from outcomes beyond a caller's control. Show
+  each [participant](references/effects-and-coalgebras.md#separate-decision-makers)
+  can act with the facts, authority and resources then available across
+  covered replies, keeping strategies compatible and
   [earlier commitments](references/claim-appropriate-proof.md#which-matches-must-survive)
-  consistent across futures.
-- **What determines the whole computation?** Derive the
-  [primitive operations and equations](references/domain-algebra/algebra-driven-design.md)
-  from use. Can you interpret any program by interpreting its parts? Check
-  that equivalent descriptions still agree, including
+  consistent.
+- **What determines the whole computation?** Could
+  [one input reveal the operation](references/mechanics/yoneda-coyoneda.md#when-can-a-layout-be-data)?
+  Derive [primitives and equations](references/domain-algebra/algebra-driven-design.md)
+  from use. Interpret a program through its parts and check equivalent
+  descriptions agree, including
   [mixed cases](references/domain-algebra/algebra-driven-design.md#when-rules-meet).
   Do consumers need inspectable data or only
-  [what they can compute from it](references/syntax-semantics-pivot.md)?
-  Can they [replace a stage](references/domain-algebra/algebra-driven-design.md#what-can-the-caller-replace)
-  after specialization?
+  [what they can compute](references/syntax-semantics-pivot.md)? Can they
+  [replace a stage](references/domain-algebra/algebra-driven-design.md#what-can-the-caller-replace)
+  after specialization, or
+  [combine stages freely](references/claim-appropriate-proof.md#which-stages-can-callers-combine)?
 - **What must every adequate alternative provide?** Try to construct
   the map that relates an arbitrary implementation to the proposed one.
   For a [universal property](references/claim-appropriate-proof.md#universal-witness-contract),
-  establish the competitors, direction, factorization and uniqueness.
-  A [setter](references/mechanics/tambara-modules.md#which-edits-must-agree)
+  prove competitors, direction, factorization and uniqueness. A
+  [setter](references/mechanics/tambara-modules.md#which-edits-must-agree)
   can force hidden state even when a reader needs one bit. Use a weaker
   structure claim when it suffices.
 
@@ -95,11 +98,10 @@ Follow the question that changes the design or its proof. One can suffice.
 
 Let code suggest [structure](references/latent-structure-recognition.md)
 and mathematics suggest possibilities. Consult the
-[derivation atlas](references/derivation-atlas.md) as soon as a question
-warrants focused theory—any construction is investigable, including
-implicit, distributed and unlisted ones. Match proof obligations to the
-actual claim: a lawful structure needs its operations, laws and
-interpretation, never an invented universal property.
+[derivation atlas](references/derivation-atlas.md) as soon as theory
+helps, including implicit, distributed or unlisted constructions. Prove
+the operations, laws and interpretation the claim needs—never an
+invented universal property.
 
 **Which premise could change the answer?** Vary it. Seek a
 [deciding observation or proof](references/claim-appropriate-proof.md#premise-guided-investigation)
@@ -112,20 +114,19 @@ Check [retained evidence](references/syntax-semantics-pivot.md#mutable-presentat
 [resource-sensitive effects](references/resource-sensitive-effects.md)
 when the claim depends on them.
 
-Compare against the incumbent when present and ordinary native solutions.
-When plausible candidates differ materially, complete the
+Compare against any incumbent and ordinary native baseline; when
+candidates differ materially, complete the
 [consequential comparison](references/consequential-boundary.md) before
-recommending or making a change. Try a real use and a supported change
-through the caller's interface. What can another engineer now do without
-coordination? Count work moved elsewhere. Keep an adequate incumbent
-without inventing a challenger. Leave unranked tradeoffs unresolved.
+recommending or making a change. Test a real use and supported change
+through the caller's interface, counting work moved elsewhere. Keep an
+adequate incumbent without inventing a challenger; leave unranked
+tradeoffs unresolved.
 
-Connect the argument to actual code. Show where the relationship holds
-through permitted compositions, mutation, aliasing and failure. Account
-for valid uses, bypasses, enforcement and residual owners, effects,
-feasibility and migration. Intermediate mathematical structure may
-disappear during native lowering; prefer the least burdensome adequate
-realization, not the least sophisticated derivation.
+Connect the argument to actual code through permitted compositions,
+mutation, aliasing and failure, accounting for valid uses, bypasses,
+enforcement, residual owners, effects, feasibility and migration.
+Intermediate structure may disappear on lowering; prefer the least
+burdensome adequate realization.
 
 ## Scope, authority and reclassification
 

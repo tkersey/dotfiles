@@ -45,18 +45,81 @@ If comparing against an oracle, it too must satisfy the hypotheses.
 Effects, timing and other inputs need their own coverage. A proof of
 sufficiency grants no authority to omit required checks.
 
-## Dense probe presentations (codensity intuition)
+## What can be recovered after a change?
 
-When an algebraic generator-and-equation presentation of a large semantic object
-is awkward or infinitary, ask whether a small **dense** family of probes
-determines it up to the required observations:
+For a saved label `q(x)` and a newly required exact answer `r(x)`, group
+possible histories by label. Where `r` is constant, derive that answer
+from the label. Where it varies, recover the missing distinction from
+valid evidence in time or leave that use unresolved. Check each old
+judgment against its own premises. If future **saved data alone** must
+determine both answers, the reachable pairs `(q(x), r(x))` give the
+coarsest exact refinement. Every adequate encoding then determines
+the pair. A later authorized observation changes this problem.
+
+If only one of a hundred histories behind a label needs a different
+answer, one flag recorded up front would suffice. After erasure **all
+hundred** are ambiguous from the label alone. Picking a representative
+that re-encodes correctly cannot recover the actual history.
+
+## What could the reader ask instead?
+
+Leave the encoding open. Which histories could share a symbol? Try a
+group `C`. A request `d` arrives. The reader may make one observation
+`t` and owes one answer from `W(x,d)` for the actual history `x`.
+Assume finite tables, the same requests possible in every history,
+pure total observations and a deterministic reader. Include a constant
+observation if skipping the read is allowed.
+
+Work back from the answer. For each request, find an observation legal
+across the group such that for **every reachable reply** `z`,
 
 ```text
-Probe -> ObservationResult  +  coherence across probes  ->  reconstructed behavior
+intersection of W(x,d) over x in C with t(x) = z is nonempty
 ```
 
-Examples: finite conformance/trace probes over a large API, finite basis queries
-over a capability model, or compact observation tables characterizing a state
-machine. Establish density (every required distinction is separated by the probe
-family) and coherence (probe answers cannot contradict one another); missing a
-separating probe yields a direct falsifier.
+The reader has to give the same answer throughout each reply slice
+`{x in C | t(x) = z}`. Conversely, choosing one member of each
+intersection builds the reader.
+One request that defeats every legal observation rules out sharing.
+Test the whole group. Different pairs might need incompatible observations.
+With an unrestricted writer that sees the history, a cover by such
+groups gives an encoding by assigning each history to a covering group.
+Every encoding supplies such a cover, so minimizing symbols means
+minimizing the cover. Require the old label to agree within a group if
+it must remain recoverable from the symbol alone.
+
+Move the choice of observation before the request. Now **one** observation
+must work across requests. For two independent bits, a caller may ask for
+either bit. Without a read, four symbols are necessary. With one bit read
+chosen after the request, one symbol suffices. If the reader chooses which
+bit to read beforehand, two symbols suffice by saving the other bit. Each
+symbol admits at most two histories since the one reply must then allow
+both questions to be answered. Saving the first bit, the second bit, or
+their XOR all achieve two symbols while being mutually unrecoverable, so
+even exact answers lose a unique coarsest encoding once a later read is
+allowed.
+
+For effects or further decisions, derive the [remaining obligations](effects-and-coalgebras.md#who-can-choose-an-outcome)
+after each covered reply or failure. Check authority, cost, progress and
+the compatibility of shared commitments before reusing this argument.
+
+## What does the probe argument prove?
+
+- **Separation.** Can two admitted operations agree on every probe
+  and still differ? Ruling this out suffices to detect disagreement.
+- **Realization.** Does each required compatible action on probe answers
+  come from an admitted operation? For categorical density of a full
+  probe inclusion `J`, establish full faithfulness of `X ↦ Hom(J−, X)`.
+  In groups, maps from `ℤ` probe every element and separate homomorphisms.
+  Inversion commutes with all integer powers, hence with every such probe
+  reindexing, yet reverses multiplication in a nonabelian group. Adding
+  the free group on two generators lets us test the word `xy` on any pair.
+- **Stage.** Each finite restriction of `id : ℕ → ℕ` fits in some finite
+  initial segment. The whole map fits in none. For compactness in an
+  ordinary category show maps from the proposed compact object into
+  filtered colimits factor at a stage and equalities become visible at
+  a common later stage. For ∞-categories check that the comparison for
+  the entire mapping space is an equivalence, including higher paths.
+
+Prove separately that the required recovery or decision is implementable
+with the information, authority and resources available at use.
