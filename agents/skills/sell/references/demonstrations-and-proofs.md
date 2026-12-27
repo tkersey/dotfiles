@@ -1,75 +1,87 @@
 # Choose the evidence before the event
 
 “If this worked exactly as hoped, what could still prevent you from going
-ahead?” Use the answer to find the real uncertainty. If the team lacks
-permission to change the process at all, resolve that before staging a trial.
+ahead?” Ask that before staging a trial. If the buyer lacks budget ownership,
+executive priority or permission to change the process, address that gate
+first ([Account mapping](account-mapping.md)).
 
-Choose the cheapest credible way to change a decision. A calculation, an
-existing result with comparable conditions, a review of one exception or
-a conversation with the operator may suffice. Stop if no plausible result
-would change the choice.
+Choose the cheapest credible evidence that can change the decision: a
+calculation, a peer reference under comparable conditions, a sandbox check
+or a single-workflow walkthrough may settle what a four-week pilot wouldn't.
+Skip the pilot if no plausible result changes the choice.
 
-## Design the demonstration around a difference
+## Design and run the live demonstration
 
-Ask the user of the product to walk through one ordinary case and the last
-one that broke the routine. Use a permitted example or synthetic data.
-Identify preparatory work, exceptions and the step that consumes the most
-effort. Replay the same case using the proposed approach. Show who takes
-on new work, give the operator a chance to try it where permitted, then
-stop and ask what would still fail.
+Ask the actual operator to walk through one ordinary case and the last case
+that broke the routine using permitted or synthetic data. Replay the same
+case with our approach, showing who takes on new work and letting the
+operator test it where permitted—then pause and ask what would still fail.
 
-A concise demo can conceal the only difference the buyer cares about.
-If screening depends on multiple criteria, showing a single yes/no filter
-can make a better option look identical to the incumbent. Check what the
-audience actually saw before treating missing information as opposition.
+- **Manage mixed rooms cleanly.** When executives and engineers share a call,
+  open with the resulting business output and decision in the first five
+  minutes, then go deep into the workflow and edge cases for operators.
+- **Check landing as you go.** Use tight Tell–Show–Tell loops tied to the
+  buyer's criteria rather than a long feature tour. Check what the audience
+  actually saw—a concise demo that hides multi-criteria handling can make a
+  stronger product look identical to the incumbent
+  ([Competition and positioning](competition.md)).
+- **Handle product gaps honestly.** When a requested capability is missing,
+  say so plainly, distinguish an available workaround from a true gap and
+  never invent roadmap dates.
 
-For an executive, start with the resulting decision or output. Show just
-enough of the mechanism to establish credibility. Have the advocate speak
-to their own observed results if they choose. A successful demonstration
-can justify further investigation without establishing operational impact.
+## Choose the right commercial proof structure
 
-## Design the test and the decision together
+Prevent "free-consulting pilot purgatory" by matching proof cost to buyer
+commitment:
 
-A narrow proof of concept can settle feasibility. A pilot can test the
-whole practice with a limited group. State which inference is needed.
+- **Guided sandbox or reverse demo:** best for proving specific workflow fit
+  or competitive differentiation in days with low effort.
+- **Scoped PoC (feasibility) vs. Pilot (live practice):** state explicitly
+  which inference is needed before designing scope.
+- **Paid pilot or opt-out production agreement:** when a full live pilot
+  demands significant seller engineering or customer migration effort, propose
+  a modest paid pilot (credited toward Year 1) or an annual agreement with an
+  objective 45–60 day opt-out clause—eliminating double procurement and legal
+  cycles while fully containing buyer downside
+  ([Buying journey](buying-journey.md)).
 
-- Ask the buyer who owns the decision and who can verify results. Agree on
-  the comparator, disputed claim, prediction and what would disprove it.
-  Ask which results adoption requires and keep them distinct from the
-  prediction. Get the affected operator's view before settling the measure.
-- Define the population and exceptions, permitted data, baseline, target,
-  quality limits and measurement window. Compare like workloads. Track the
-  work displaced, including rework and supplier help that won't be available
-  in production. Name what falls outside the test.
-- Bound time, effort and exposure. Identify who can stop, what triggers an
-  early stop and how to return to the old process. Confirm the readout date
-  and what the team could decide at that point.
+## Design the test and decision criteria together
 
-## Write the other endings before the success story
+- Confirm who owns the buying decision, who verifies results and what the
+  team will decide at readout. Agree on the comparator, disputed claim,
+  prediction and disproof condition, keeping **pilot predictions** distinct
+  from **mandatory adoption requirements**. Get the affected operator's view
+  before locking metrics.
+- Define population, exceptions, permitted data, baseline, target, quality
+  limits and measurement window. Compare like workloads, track displaced work
+  and supplier hand-holding that won't exist in production, and name what
+  sits outside the test.
+- Bound duration, effort and exposure; confirm early-stop triggers, rollback
+  and the readout date.
 
-Report the question, result against the baseline and the buyer's
-requirements, exceptions, remaining risks and the recommendation the
-evidence supports.
+## Pre-register the endings and report cleanly
 
-- **Fail.** Name the prediction or requirement that failed. Stop or revert
-  as agreed. A missed prediction stays missed. Don't move a threshold or
-  waive a requirement to rescue the test, and don't recommend an approach
-  that misses what the buyer requires. If the approach meets every
-  requirement, the buyer can still weigh it on results they verified, such
-  as parity at a lower net cost. If the reference process meets the buyer's
-  needs and can cover the period required, recommend keeping it over an
-  approach no better on the deciding criteria. The failure stands even if
-  the old process is retiring. The comparison ranks no other options.
-  Judge each remaining option on its own evidence.
-- **Inconclusive.** Say what remains unknown. Extend only if a specific
-  bounded check could change a consequential decision and is worth its cost.
-  Otherwise leave the decision open or stop.
-- **Pass.** Limit the recommendation to what was demonstrated. If weekday
-  handling time fell but weekends require an absent supervisor, price or
-  test weekday use separately. If the economics require weekend savings,
-  even a clean weekday result cannot justify the full rollout.
+Report the question tested, results against baseline and buyer requirements,
+exceptions, open risks and the supported recommendation:
 
-Distinguish a pre-agreed price, permission to recommend a purchase and an
-actual binding commitment. Check existing terms and authority before
-promising an exit or expansion. If an obligation conflicts with the evidence,
-flag it for the responsible person rather than assuming it disappears.
+- **Fail.** State which prediction or requirement failed and stop or revert
+  as agreed. A missed prediction stays missed—never move thresholds or waive
+  requirements covertly, and never recommend an option that misses mandatory
+  buyer requirements. If the reference process still covers the required
+  period and meets needs, recommend keeping it over an option no better on
+  deciding criteria; even if the old process is retiring, a failure still
+  stands and ranks no third option (each alternative stands on its own
+  evidence). If the pilot uncovers that the original requirement wasn't the
+  real constraint, only the buyer's decision owner may explicitly revise
+  scope and requirements before re-evaluating.
+- **Inconclusive.** Name what remains unknown. Extend only if one bounded
+  check can change a consequential decision and earns its cost; otherwise
+  leave the choice open or stop.
+- **Pass.** Match the recommendation to the scope proven. If a two-team pilot
+  cut onboarding rework by 45% with zero security exceptions while
+  multi-region SSO remained out of scope, advance to contracting for those
+  two teams (with SSO as a gated expansion milestone) rather than either
+  over-claiming global readiness or stalling a clean phase-1 win.
+
+Distinguish pre-agreed pricing, permission to recommend and a binding
+commitment. Verify existing terms before promising exits or expansions.

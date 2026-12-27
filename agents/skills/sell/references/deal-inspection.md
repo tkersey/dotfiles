@@ -1,67 +1,94 @@
 # Inspect a deal from the buyer's side
 
-Lead with whether to advance, narrow, investigate, pause or exit, and why.
-Compare the last buyer action with what was expected. Which choice became
-easier or harder? Identify the strongest contrary fact and what would
-change the call. If the record is thin, make a conditional recommendation.
+Lead with whether to **advance, narrow, investigate, pause or exit**, and
+why. Compare the last buyer action against what was expected: which choice
+got easier or harder? Name the strongest contrary fact and the observation
+that would change the call. If the record is thin, give a conditional
+recommendation.
 
 ## Diagnose the stall
 
-| What you observe | What could separate the explanations? | Useful response |
+| What you observe | What separates the explanations? | Useful response |
 |---|---|---|
-| An enthusiastic user, no funded work | What did leadership actually authorize or displace? | Establish project priority before competing on features. |
-| The advocate goes quiet | Did they take the case forward themselves, lose access, hit a review queue or ask for space? | Check existing evidence and permissions. Offer one useful input if appropriate, then leave room. |
-| Everyone says yes but nobody implements | Who would absorb the work? Did that person agree? | Surface the missing trade-off and revise scope or timing. |
-| Procurement asks for a reduction | Is the buyer choosing suppliers, trying to fit a ceiling or questioning the benefit? | Settle scope and the reason before trading terms. |
-| A past loss returns | Has the original reason for declining changed? | Respect contact limits. A new executive alone doesn't cure a product gap. |
+| Enthusiastic user, no funded work | Did leadership authorize budget or displace another priority? | Pair a Business Champion and settle priority before competing on features ([Champions](champions.md)). |
+| Contact goes quiet | Carrying it solo, stuck in a queue, lost power or politely declining? | Check permissions and evidence; send one useful input or decision check, then leave room. |
+| Everyone agrees, nobody implements | Who absorbs migration and daily work—and did they agree? | Surface the hidden effort trade-off and adjust scope, support or timing. |
+| Verified ROI, buyer still hesitates | Is personal career risk, migration fear or internal scrutiny blocking action? | Contain downside explicitly (phased rollout, opt-out, peer reference) and make a clear recommendation rather than adding more options. |
+| Stuck in Security, Legal or Procurement | Missing trust docs, redline impasse or no internal executive pulling the queue? | Parallelize open reviews, separate commercial from legal terms and confirm an internal escalation owner ([Buying journey](buying-journey.md)). |
+| Procurement asks for a discount | Choosing vendors, hitting a hard budget ceiling or doubting value? | Confirm scope and reason first; route live price/term trades to `$negotiate`. |
+| Late rival threat or incumbent price slash | Genuine capability gap, switching fear or defensive incumbent discount? | Test whether the discount actually fixes the operational gap ([Competition and positioning](competition.md)). |
+| Champion leaves or reorg hits mid-deal | Did the mandate and budget survive under a new owner? | Re-qualify from scratch without assuming inherited consent or contact permission ([Champions](champions.md)). |
+| Past loss returns | Did the buyer's original reason for declining actually change? | Verify the blocker cleared before re-engaging; respect contact limits. |
 
-When the seller hears “we need to discuss it,” ask what outcome of that
-discussion would make another meeting unnecessary. If contact is welcome,
-offer something the buyer can use for the decision. A clear refusal ends
-the pursuit.
+When a buyer says *“we need to discuss it,”* ask what outcome of that
+discussion would make another meeting unnecessary, and offer one editable
+input if welcome. A clear refusal ends the pursuit.
 
-## Forecast from dependencies
+## Forecast from dependencies, not stage percentages
 
-Distinguish the customer outcome date, the last feasible decision date
-and the seller's target. Work back through actual review times. A single
-confirmed release of funds can matter more than four urgent calls about a
-freeze. Never infer a probability from activity, title or stage.
+Distinguish the customer outcome date, the last feasible decision date and
+the seller's target. Work backward through real review times (InfoSec, Legal,
+Finance, Procurement). One confirmed budget release beats four urgent calls
+about a freeze. Never invent close probabilities from activity, title or CRM
+stage.
 
-Separate contracted amounts from proposed amounts, and committed scope from
-contingent expansion. State the measure and period. Where useful, give a
-downside, a supportable base case and an upside tied to specific conditions.
-Don't count mutually exclusive options together. If no scenario is supported
-as most likely, say so. Surface bad news while someone can act on it.
+Use evidence-gated forecast buckets instead of stage percentages:
 
-Write for the decision the manager needs to make. If delivery needs to
-reserve people, include likely start dates and unusual support needs.
-For example, a manager considering a proposal could use this update.
+- **Commit:** verified business case, confirmed Economic Buyer alignment,
+  paper process (Security/Legal/Procurement) underway with known completion
+  dates inside the period, and no unresolved competitive or scope blocker.
+- **Upside (Best Case):** credible buyer need and active engagement, with
+  one or two specific, named dependencies still open that could realistically
+  close in period.
+- **Pipeline / Slip:** early discovery, single-threaded through a `Coach`,
+  unstarted enterprise paper process with insufficient calendar left, or an
+  unmet mandatory gate.
 
-> Keep the $180,000 rollout out of this quarter's committed total. The site
-> lead approved testing only. The last review slot is Thursday. If Operations
-> accepts weekend coverage in time for that slot, a rollout at the first
-> site alone can still be considered. I need our delivery lead to verify
-> the staffing cost.
+Separate contracted amounts from proposed amounts, and committed phase-1
+scope from contingent expansion. State measure and period, never sum mutually
+exclusive options, and surface bad news while leadership can still act.
 
-Now suppose both parties sign a firm $24,000 order for the first site
-within that $180,000 opportunity. Report $24,000 contracted and start
-the agreed handoff. The other $156,000 still depends on a separate
-decision. Don't wait for it to help the first site succeed.
+> Keep the $180,000 global rollout out of Q4 Commit (move to Q1 Pipeline).
+> Platform Engineering completed the pilot, but Legal hasn't started MSA
+> redlines and InfoSec's review takes three weeks. If Security accepts our
+> SOC2 pack by Thursday and VP Eng approves phase 1 under her $30,000 tier,
+> a $28,000 two-team start can still close in Q4; delivery must confirm
+> onboarding bandwidth.
 
-For a portfolio, compare the next investments of scarce time. Which buyer
-choice could each change? A small deal awaiting a verifiable answer may
-deserve the engineer's afternoon over a larger one awaiting budget next
-year. Check for shared blockers before treating forecasts as independent.
+Once both sides sign that firm $28,000 phase-1 order, report $28,000
+contracted and begin the agreed handoff immediately. Treat the remaining
+$152,000 expansion as a separate decision—don't withhold phase-1 success
+while waiting for it.
+
+For a portfolio, allocate scarce seller and engineering time by **marginal
+decision impact**: a smaller deal awaiting one verifiable proof can beat a
+larger deal waiting on next year's budget. Check for **shared blockers**
+(the same unshipped compliance feature or overloaded Legal queue) before
+treating multiple deals as independent.
 
 ## Recheck the result after purchase
 
-At renewal, compare the original promise with actual use, cost and outcomes.
-Which shortfall reflects unmet obligations, rollout friction, changed need
-or a mistaken original estimate? Repair what is owed without conditioning
-it on a new order. Check notice dates and continuity before suggesting a
-change. A smaller renewal can serve both sides.
+At renewal, compare original promises against actual usage, cost and
+outcomes. Separate unmet supplier obligations, onboarding friction, changed
+need and mistaken original estimates. Repair what is owed unconditionally—
+never condition an owed fix on a new order. Check notice dates and continuity
+before proposing changes; a right-sized renewal can serve both sides.
 
-Expansion is another decision. Identify the new population, its owner and
-what differs from the first deployment. Carry forward evidence only where
-it applies. If the original sponsor has left, re-establish ownership and
-the case for value without assuming permission to approach a successor.
+Watch for cohort and ownership drift: a former advocate who changes employers
+may introduce a net-new logo, which does nothing for retention in the
+original customer cohort. To protect renewal, verify who inherited the
+original account's goals and whether usage has slipped.
+
+Expansion is a new buying decision: identify the new population, its owner
+and what differs from phase 1, carrying forward prior evidence only where it
+applies and verifying outreach permission before approaching new leaders.
+
+## Review a closed loss
+
+Diagnose closed-lost deals cleanly using verified buyer feedback rather than
+internal folklore. Separate four causes that call for different fixes:
+(1) **never qualified** (no compelling event or budget owner), (2) **unmet
+product or compliance requirement**, (3) **competitive loss** (lost criteria,
+incumbent switching cost or unaddressed FUD), and (4) **execution miss**
+(single-threaded Coach, late paper process or uncontained buyer risk). Treat a bare
+“price” excuse as unverified until checked against value and alternatives.

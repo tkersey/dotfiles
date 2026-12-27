@@ -1,53 +1,69 @@
 # Work backward from a buyer outcome
 
 A decision memo helps someone decide whether to act. A mutual plan tells
-people what acting would cost and how to succeed. A buyer may use the latter
-to decide that the work isn't worth doing. Make that an acceptable outcome.
+people what acting takes, which parallel tracks must clear and how to succeed
+after signature. Make declining or narrowing an acceptable outcome if the
+effort isn't worth the payoff.
 
 ## Find the clock that matters
 
-What breaks if the project starts a month later? Establish the source,
-owner and flexibility of the date. A launch, notice period or expiring
-budget may matter. Check whether a workaround preserves the outcome and
-whether waiting is actually costly. The seller's quarter end creates no
-customer deadline.
+What actually breaks if the project starts a month later? Establish the
+source, owner and flexibility of the target date—a regulatory audit, contract
+notice period, product launch or expiring budget. Check whether a workaround
+preserves the outcome. The seller's quarter-end creates no customer deadline.
 
-Separate elapsed time from the hours of work the customer can spare.
-A buyer awaiting the next review board may need a complete submission by
-Tuesday. Ask what surprised them on the last comparable
-purchase. Use their actual process and remove steps that don't apply.
+Separate elapsed calendar time from the spare hours the buyer's team can
+actually contribute. Surface review-board submission cutoffs and dollar
+approval tiers early (for example, VP signs <$25K; CFO and Procurement gate
+>$100K), because knowing where a threshold sits often reveals whether a
+phased entry unlocks a faster path. Ask what surprised them on the last
+comparable purchase and use their actual process.
 
-## Build the smallest usable plan
+## Run the enterprise paper process in parallel
 
-For each necessary decision or task, give the dependency, person able to
-do it, evidence of completion and timing. Distinguish a suggested owner
-from someone who accepted the work. Include the supplier's obligations.
-Use the buyer's calendar, capacity and review windows. Parallelize only
-independent work. A tentative date stays tentative.
+Late-stage enterprise deals routinely slip because Security, Legal and
+Procurement start *after* verbal agreement. Identify and launch mandatory
+reviews as soon as technical direction is credible:
 
-For example, a team needs a working service at the start of week 7.
-Training needs weeks 5–6 after two weeks of setup. Setup requires both
-security clearance and funding. Security needs two weeks, Finance one.
+- **InfoSec & privacy:** share your security trust pack, SOC2/ISO reports,
+  architecture diagram and AI/data-handling terms during technical validation.
+- **Legal (MSA & DPA):** ask early whether you are working on vendor paper or
+  customer paper, and surface high-friction clauses (liability caps,
+  indemnity, IP, termination, auto-renewal) before final pricing closes.
+- **Procurement & vendor onboarding:** confirm vendor-registration lead time,
+  insurance certificates, budget owner sign-off and PO generation steps.
 
-- If both can start in week 1, the earliest setup is week 3. There is
-  no slack. Check who can staff it.
-- If Finance waits for clearance, setup slips to week 4. The requested
-  sequence misses the deadline by a week. Ask whether an existing approved
-  service can cover launch, a smaller rollout changes a real dependency,
-  or the event can move. Don't compress the work on paper.
+## Build the smallest usable mutual plan
 
-Agree when to revisit, reduce scope or stop if a prerequisite fails. Don't
-let unaccepted tasks persist as overdue buyer promises. Offer useful work
-the seller can actually provide, such as a draft for a budget request.
+For each required decision or milestone, list the dependency, owner, evidence
+of completion and timing. Distinguish a suggested owner from someone who
+accepted the work. Include seller obligations. Parallelize only independent
+tracks and keep tentative dates labeled tentative.
+
+For example, a buyer needs automated compliance logging live before a week-9
+audit. Onboarding and training take weeks 7–8 after two weeks of setup (weeks
+5–6). Setup requires Security/DPA clearance (3 weeks), Legal MSA redlines
+(3 weeks) and Finance funding (1 week):
+
+- Launching Security and Legal in parallel in week 1 lets both clear by end
+  of week 3 alongside Finance, hitting week-5 setup with one week of slack.
+- Waiting for verbal approval in week 5 before starting Security and Legal
+  pushes setup to weeks 8–9 and onboarding to weeks 10–11, missing the week-9
+  audit by three weeks. Don't compress review times on paper—either start
+  paper reviews early, scope an already-approved phase-1 track or check
+  whether the audit deadline can move.
+
+Prevent deals from dying of organizational entropy by confirming the next
+concrete milestone, owner and review date before ending each call. Agree when
+to revisit, reduce scope or stop if a prerequisite fails, and never let
+unaccepted tasks sit on the plan as overdue buyer promises.
 
 ## Carry the decision into use
 
-Keep required sign-offs and dates in the plan. After signing, can the buyer
-achieve the goal? Include the change to daily work, implementation capacity,
-exception handling, adoption support and who can call a halt. Hand off
-promises and unresolved conditions to the responsible people. Confirm what
-was accepted rather than promoting a proposal to a commitment.
-
-Specify who will check the outcome against the baseline, when the effect
-could be visible and what to do if it falls short. Keep sensitive commercial
-notes separate. A signed purchase can still leave the operating problem open.
+Keep required sign-offs and dates visible. After signature, verify the buyer
+can actually achieve the promised outcome: daily workflow change, customer
+implementation capacity, exception handling, adoption support and who can
+call a halt. Hand off every commitment and open condition to delivery—without
+promoting proposals to promises or mixing sensitive commercial notes into the
+customer recap. Specify who measures results against the baseline, when
+impact should appear and how shortfalls get repaired.

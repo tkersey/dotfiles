@@ -1,79 +1,84 @@
 # Write for the next reader
 
 Who will read this after the first recipient, what can they decide and what
-evidence do they need? Use the buyer's format if available. If the buyer
-wants to write privately, offer the calculation or comparison they need.
-Give only the artifact requested. Don't append private coaching to text
-intended for forwarding.
+evidence do they need? Match the buyer's format and natural corporate voice.
+If the buyer wants to write privately, supply the calculation or comparison
+they need. Give only the artifact requested—never append private coaching to
+text meant for forwarding.
 
 ## Choose what to write
 
-- **A working draft** invites correction. Start with the few consequential
-  sentences you can support. Ask the person closest to the gap to change
-  the claim. A visible unknown is safer than a plausible invented number.
-- **An executive brief** earns attention for a choice. Lead with a decision,
-  why it matters now and the strongest reason to hesitate. Connect an
-  operator's example to its frequency and the executive's actual measure.
-  Say what would have to give way. Keep details available for questions.
-- **A decision memo** lets a group choose. Identify the owner, contributors
-  and decider where known. Compare the current path, internal remedies and
-  outside options on equivalent terms. Describe the operating change before
-  naming a supplier. Include cost, implementation burden, alternatives,
-  dissent, the evidence that would reverse the recommendation and the
-  smallest next commitment. Leave approval open until it happens.
-- **A forwardable note** carries one decision or question. Write a subject
-  the final reader will recognize. Give enough context to act without the
-  prior thread. Ask for a specific judgment. If there is no ask, say so.
-  Separate any private cover note from the material meant to travel.
+- **Post-call mutual recap.** Confirm the verified problem, agreed impact or
+  open unknowns, and the concrete next steps with owners and dates. Keep it
+  short enough to scan in thirty seconds and easy for the buyer to correct.
+- **Working draft.** Invite correction on a few consequential claims from the
+  person closest to the gap. A visible unknown is safer than an invented
+  number.
+- **Executive brief.** Earn attention and reduce indecision. Lead with the
+  recommended decision, why it matters now, the verified operator evidence
+  tied to the executive's metric, and the **top risk paired with how it is
+  bounded or tested** (phased scope, exit right, peer proof)—never leave a
+  raw caveat hanging without showing how downside is contained. State what
+  would have to give way and keep detail ready for questions.
+- **Decision memo.** Let a committee choose cleanly. Name the owner,
+  contributors and decider where known. Compare status quo, internal remedies
+  and outside options on equivalent terms, describing the operating change
+  before naming a supplier. Include TCO, rollout burden, dissent, the
+  evidence that would reverse the recommendation and the smallest next
+  commitment. Leave approval open until it happens.
+- **Forwardable note.** Carry one decision or question with a subject the
+  final reader recognizes, enough standalone context to act without the prior
+  thread and one specific ask (or explicitly state there is no ask). Separate
+  any private cover note from text meant to travel.
+- **Commercial proposal.** Mirror the buyer's decision memo rather than
+  sending brochureware: buyer outcome, operating change, clear scope options
+  (including a lower-risk entry option when warranted), risk containment,
+  implementation plan, responsibilities and transparent pricing.
 
 ## Protect meaning as the audience changes
 
-Compare the short version with the evidence. Could a reasonable reader
-authorize more, believe someone endorsed a claim or assume less risk because
-of the edit? Restore the missing condition. “Finance confirmed the rate”
-cannot become “Finance approved the savings.” Mark supplier estimates as
-such even in a draft for an internal audience.
+Compare every shortened draft against the underlying evidence: **could a
+reasonable reader authorize more, believe someone endorsed a claim or assume
+less risk because of the edit?** If so, restore the missing condition.
+“Finance confirmed the rate” cannot become “Finance approved the savings.”
+Attribute supplier estimates explicitly even in internal drafts.
 
-When the facts are contested, get the affected operator's account before
-showing them a common draft. For a sensitive issue, ask privately what may
-travel. Keep personal motives out. Use a person's language when it clarifies
-a real priority without implying endorsement or disclosing a private remark.
+When facts are contested, get the affected operator's account before showing
+them a shared draft. For sensitive points, ask privately what may travel.
+Keep personal motives out. Use a person's own phrasing when it clarifies a
+real priority without implying endorsement or exposing a private remark.
 
-When the advocate wants help building support, start with one claim they
-can edit for the next reader. Seek that reader's corrections through the
-advocate or another authorized channel. Revise the recommendation
-where the answer warrants it, including the strongest
-remaining alternative. Check which claim got weaker and whether anyone
-is still using the old version. Stop when the reader can make the choice.
+When helping a champion build support, start with one claim they can edit for
+the next reader, gather that reader's corrections through an authorized route
+and revise the recommendation—including the strongest alternative—where
+evidence warrants. Check whether anyone is still relying on a superseded
+version. Stop once the reader can make the choice.
 
 ## One issue, two audiences
 
-Suppose an operations lead wants to protect a launch. The supplier thinks
-automated checks would help, but the last release waited for evidence of
-approval. The lead has authorized a review of two prior releases only.
+Suppose a Director of Platform Engineering wants to check whether missing
+audit logs or a manual review queue delayed their last SOC2 evidence pull.
+She has authorized a check of two prior audit pulls only.
 
-**For the lead to edit and forward**
+**For the Director to edit and forward (natural internal voice)**
 
-> Subject — What explains the wait for proof of approval?
+> Subject: Quick check on Q2/Q3 SOC2 evidence wait
 >
-> The last release waited for proof of approval. The supplier thinks
-> automated checks could help. From the last two release records alone,
-> can Release Operations tell whether missing evidence, a review queue
-> or something else explains that wait? Please consider what our current
-> tools supplied and any reviewer replies. It's fine if the records
-> don't settle the question.
+> Hey Maya — before we scope any tooling changes, can Security Ops check the
+> Q2 and Q3 evidence logs and tell us whether the 10-day wait came from
+> missing audit trails, review queue backlog, or something else? Our vendor
+> thinks automated capture would cut that wait, and I want to verify what our
+> current tools already produced before we consider a pilot. Totally fine if
+> those two logs aren't conclusive.
 
 **Privately for the seller**
 
-> A review is authorized. No trial or purchase has been approved. If the
-> existing tools produce the record and the delay was reviewer availability,
-> withdraw the launch-speed claim that rests on supplying the record. Any
-> other launch claim needs evidence linking the change to an earlier
-> launch through the buyer's actual process. A separately supported
-> timing benefit stays at the scope of its evidence. The wait itself
-> shows no saving. The records alone cannot establish a runtime saving.
+> Authorized scope: review of two prior pulls only (no pilot or purchase
+> approved). If existing tools already captured the logs and the delay was
+> purely reviewer queue capacity, drop the audit-capture claim and test
+> whether a separate timing or workflow gain is independently supported.
 
-For a meeting, preserve the same distinction. Open with the decision,
-let the executive correct the premise, and answer a direct question before
-adding background. If they already agree, skip the pitch. Confirm the
-remaining dependency, who can resolve it and what follow-up they want.
+In live executive meetings, preserve the same discipline: open with the
+decision, invite correction of the premise, answer direct questions before
+adding background, skip the pitch if they already agree and confirm the
+remaining dependency, owner and next date.
