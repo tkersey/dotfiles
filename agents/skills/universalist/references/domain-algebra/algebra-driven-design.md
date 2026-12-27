@@ -13,6 +13,11 @@ happens next, leave that continuation open. Look for the first point
 where a later promise depends on an earlier choice. Try drawing the
 boundary there, then try discharging the promise on one side.
 
+Propose the smallest useful constructors, combinators, and eliminators
+rather than mirroring the incumbent container. An identity, distributive
+law, or factoring often reveals missing operations or collapses special
+cases; an awkward interaction exposes a conflated operation or false law.
+
 Attribute every equation to accepted requirements, a justified derivation, or a
 candidate regularity (observed behavior is never requirement authority). Never
 weaken an accepted obligation merely to obtain a cleaner algebra.
@@ -21,8 +26,10 @@ weaken an accepted obligation merely to obtain a cleaner algebra.
 
 Suppose pure total operations take finitely many arguments and compose
 freely wherever types match. Each input can vary independently. Exact
-observations must be available on every result of the appropriate type.
-Start with just these observations. Given a question `q` on the output
+observations must be available on every value (input or result) of the
+appropriate type; if bare inputs cannot be observed before applying an
+operation, keep raw inputs and results as separate sorts. Start with
+just these observations. Given a question `q` on the output
 of an operation, fix all but one argument in every permitted way. Each
 expression
 
@@ -44,9 +51,10 @@ exact compositional summary working alone must determine its answer.
 This gives the coarsest such distinction. Extra questions introduced
 to simplify the calculation need their own necessity argument.
 
-For finite tables, group inputs by the original answers. Split a group
-if substituting members in one argument can change the result's current
-group. Keep the exposing caller as a witness. Repeat to stability. With
+For finite tables, group inputs by the original answers. When
+substituting members in one argument sends results to different current
+groups, split the group by the result's current group. Keep the exposing
+caller as a witness. Repeat to stability. With
 unbounded inputs prove closure symbolically or leave it open. Even an
 exact characterization may have no compact or effective representation.
 

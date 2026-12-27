@@ -148,8 +148,8 @@ construction and deciding argument, not theorem vocabulary.
       direct mechanical edit only.
 13. **Replaceable routing rules.** Each pure rule reads a depot and emits
     a zone. For the next rule the host supplies any depot in that zone.
-    North has two depots, South one, East none. Every step must succeed
-    and its zone must be independent of the host's pick.
+    North has two depots, South one, West one, East none. Every step must
+    succeed and its zone must be independent of the host's pick.
     - *A:* A fixed first rule emits only South. A final rule sends the
       southern depot to North and sends the two northern depots to
       different occupied zones. Can we ship this pair?
@@ -158,5 +158,7 @@ construction and deciding argument, not theorem vocabulary.
     - *Discriminator:* A works unchanged. B admits exactly maps on occupied
       zones. Insert the unchanged-zone rule after a rule emitting East
       and it gets stuck. Insert it before a rule distinguishing northern
-      depots and the answer can change. All remaining rules compose.
-      Reject a solution that silently fixes the host's choice.
+      depots and the answer can change. Without that pass-through, rules
+      emitting only South or West may still distinguish northern depots
+      and compose arbitrarily (no greatest family). All remaining rules
+      compose. Reject a solution that silently fixes the host's choice.

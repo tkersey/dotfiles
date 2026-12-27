@@ -77,8 +77,9 @@ across the group such that for **every reachable reply** `z`,
 intersection of W(x,d) over x in C with t(x) = z is nonempty
 ```
 
-The reader has to give the same answer throughout each such group.
-Conversely, choosing one member of each intersection builds the reader.
+The reader has to give the same answer throughout each reply slice
+`{x in C | t(x) = z}`. Conversely, choosing one member of each
+intersection builds the reader.
 One request that defeats every legal observation rules out sharing.
 Test the whole group. Different pairs might need incompatible observations.
 With an unrestricted writer that sees the history, a cover by such
@@ -93,7 +94,10 @@ either bit. Without a read, four symbols are necessary. With one bit read
 chosen after the request, one symbol suffices. If the reader chooses which
 bit to read beforehand, two symbols suffice by saving the other bit. Each
 symbol admits at most two histories since the one reply must then allow
-both questions to be answered.
+both questions to be answered. Saving the first bit, the second bit, or
+their XOR all achieve two symbols while being mutually unrecoverable, so
+even exact answers lose a unique coarsest encoding once a later read is
+allowed.
 
 For effects or further decisions, derive the [remaining obligations](effects-and-coalgebras.md#who-can-choose-an-outcome)
 after each covered reply or failure. Check authority, cost, progress and

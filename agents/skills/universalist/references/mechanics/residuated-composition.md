@@ -173,6 +173,21 @@ optimality: under Boolean conjunction with target `false`, maximal pairs
 `(true, false)` and `(false, true)` are incomparable and their join violates
 the target.
 
+### Can the freedoms coexist?
+
+Suppose two parts are independently replaceable and compatibility depends
+only on the installed pair, including any adaptation the installer may
+make after seeing both. For a proposed nonempty left menu, take every
+right option compatible with all of it. If none survives, the menu fails.
+Otherwise take every left option compatible with all surviving right
+options. Neither menu can now grow alone, so the pair is maximal. Every
+maximal pair arises this way by starting with its left menu (extending an
+existing non-maximal pair can favor different sides left-first vs.
+right-first). A failing cross pair between two sound designs rules out a
+greatest pair; expose the tradeoff instead of hiding it. If one
+adaptation must work before both choices are known, keep that commitment
+shared across installations.
+
 For a multi-argument functor `M(a₁, …, aₙ)`, investigate right adjoints in each
 argument (`D(M(a₁, …, aₙ), b) ≅ Aᵢ(aᵢ, Rᵢ(…))`), or a
 [virtual double category](double-categories.md#virtual-cells) when multi-input

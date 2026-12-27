@@ -205,8 +205,10 @@ it on either side of an arbitrary stage `h : A_X → B_Y`.
 
 Hence `h` induces exactly one map `J_X → J_Y` sending `q_X(a)` to `h(a)`.
 Conversely every such map gives a stage by labeling the input and
-including the output. These maps compose and include identities, so this
-is the largest family satisfying both laws under these assumptions.
+including the output. Both pass-through unit laws follow already from
+non-stuck, choice-independent composition with `q_X` and `q_Y`. These
+maps compose and include identities, so this is the largest family
+satisfying both laws under these assumptions.
 
 If that excludes a required use, revisit the boundary. A producer may
 bind a witness, a consumer may work directly on the label, or an owner
@@ -215,18 +217,8 @@ when one acceptable answer suffices. Check what can be done in time with
 the available authority, including [effects](#contextual-cancellation)
 and failure. Never discard a promised choice to make the proof work.
 
-**Can the freedoms coexist?** Suppose two parts are independently
-replaceable and compatibility depends only on the installed pair.
-Include any adaptation the installer may make after seeing both.
-For a proposed nonempty left menu, take every right option compatible
-with all of it. If none survives, the menu fails. Otherwise take every
-left option compatible with all surviving right options. Neither menu
-can now grow alone, so the pair is maximal. Every maximal pair arises
-this way by starting with its left menu. A failing cross pair between
-two sound designs rules out a greatest pair. Expose the
-[tradeoff](mechanics/residuated-composition.md#mutually-determined-components-and-multi-input-obligations).
-If one adaptation must work before both choices are known, keep that
-commitment shared across installations.
+For independently replaceable stage menus, see
+[whether freedoms can coexist](mechanics/residuated-composition.md#can-the-freedoms-coexist).
 
 **When is an inverse forced?** Suppose a single rule combines *all*
 `h : U → B` and `k : A → V` into `U → V`, naturally under arbitrary
