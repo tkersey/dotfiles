@@ -51,14 +51,53 @@ For a saved label `q(x)` and a newly required exact answer `r(x)`, group
 possible histories by label. Where `r` is constant, derive that answer
 from the label. Where it varies, recover the missing distinction from
 valid evidence in time or leave that use unresolved. Check each old
-judgment against its own premises. For future writes the reachable pairs
-`(q(x), r(x))` give the coarsest exact refinement preserving both answers.
-Any representation answering both determines the pair.
+judgment against its own premises. If future **saved data alone** must
+determine both answers, the reachable pairs `(q(x), r(x))` give the
+coarsest exact refinement. Every adequate encoding then determines
+the pair. A later authorized observation changes this problem.
 
 If only one of a hundred histories behind a label needs a different
 answer, one flag recorded up front would suffice. After erasure **all
 hundred** are ambiguous from the label alone. Picking a representative
 that re-encodes correctly cannot recover the actual history.
+
+## What could the reader ask instead?
+
+Leave the encoding open. Which histories could share a symbol? Try a
+group `C`. A request `d` arrives. The reader may make one observation
+`t` and owes one answer from `W(x,d)` for the actual history `x`.
+Assume finite tables, the same requests possible in every history,
+pure total observations and a deterministic reader. Include a constant
+observation if skipping the read is allowed.
+
+Work back from the answer. For each request, find an observation legal
+across the group such that for **every reachable reply** `z`,
+
+```text
+intersection of W(x,d) over x in C with t(x) = z is nonempty
+```
+
+The reader has to give the same answer throughout each such group.
+Conversely, choosing one member of each intersection builds the reader.
+One request that defeats every legal observation rules out sharing.
+Test the whole group. Different pairs might need incompatible observations.
+With an unrestricted writer that sees the history, a cover by such
+groups gives an encoding by assigning each history to a covering group.
+Every encoding supplies such a cover, so minimizing symbols means
+minimizing the cover. Require the old label to agree within a group if
+it must remain recoverable from the symbol alone.
+
+Move the choice of observation before the request. Now **one** observation
+must work across requests. For two independent bits, a caller may ask for
+either bit. Without a read, four symbols are necessary. With one bit read
+chosen after the request, one symbol suffices. If the reader chooses which
+bit to read beforehand, two symbols suffice by saving the other bit. Each
+symbol admits at most two histories since the one reply must then allow
+both questions to be answered.
+
+For effects or further decisions, derive the [remaining obligations](effects-and-coalgebras.md#who-can-choose-an-outcome)
+after each covered reply or failure. Check authority, cost, progress and
+the compatibility of shared commitments before reusing this argument.
 
 ## What does the probe argument prove?
 

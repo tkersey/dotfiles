@@ -30,10 +30,32 @@ C. AGENTS.md + full universalist/ (SKILL.md + on-demand references)
    rediscovering hidden rules, reconstructing lost state, or editing another
    owner—alongside token cost, unnecessary machinery, and preserved behavior.
 
-`B > A` isolates the entrypoint's generative kernel; `C > B` isolates the
-on-demand reference guides; `C == B` with unnecessary machinery rejected is a
-valid protective result. Bind every run to exact commit, loaded files, model,
-sample size, and token/tool counts.
+Compare B with A for the entry and C with B for reference availability.
+Preserving a sufficient incumbent matters. Bind runs to exact revisions,
+model, sample size, files actually read and token/tool counts. Mark missing
+measurements and distinguish reported reads from observed ones.
+
+### Did the revision help discover the problem?
+
+Compare against the previous full skill as well. Isolate the new questions
+by applying just those edits to the old entry, keeping its example and
+references fixed. Compare with the full revision and a copy without its
+new worked examples. Keep evaluator materials out of every solver's view.
+
+- Treat the published cases below and their reskins as regression tests.
+  Reserve whole families of interactions before editing. Start from a user
+  problem that leaves the crucial operation or relationship unnamed. Keep
+  the obligations explicit. In a separate run change just one permission
+  while keeping the vocabulary. Include a case where no change is warranted.
+- Decide in advance what a real caller can do to distinguish the solutions.
+  Check the operation, lawful choices, failure behavior and cost. Accept
+  different constructions. Credit discovery when the solution uncovers and
+  uses a relationship the task left open. Score deriving consequences of
+  a supplied relationship and improving its proof separately.
+- Repeat across independent tasks and fresh contexts. Count a million
+  inputs to one implementation as one design sample. Report ties, losses
+  and unnecessary work. If the earlier skill already solves every task,
+  leave the discovery gain open. Retire disclosed families from blind use.
 
 ## Paired discovery probes
 

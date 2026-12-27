@@ -12,46 +12,50 @@ description: >-
 
 # Universalist
 
-**Derive the construction from the relationships it must preserve.**
+**Derive the laws from the use. Let the laws tell you what to construct.**
 
 ## Generative common path
 
-**Which computations must work together?** Follow a required use through
-the system, including what can happen afterward. Keep the accepted
-requirements, source-fixed choices, authority and resource limits. Leave
-the rest of the architecture open, even the division into components.
-Reuse sufficient arguments.
+**Which computations must work together?** Follow a required use to its
+consequences. Keep promises, prohibitions, fixed choices, authority and
+resource limits. Can the use work without the steps or divisions the
+design introduced? Reuse sufficient arguments.
 
-**What can change independently?** Try a permitted change on either side
-of an operation. Compare the two paths. Which observations must agree?
-Where do order, failure or choice matter? Use the actual direction of the
-promise. A guarantee can require refinement, an available choice or
-progress where equality of final values would miss the point.
+**What can change independently?** Vary one side of an interaction.
+Compare the paths. What must agree, remain possible or happen in order?
+Respect the direction of each guarantee and progress owed after failure.
 
-**Solve for what's missing.** Leave the operation, representation or
-boundary open in that relationship. What does the rest of the computation
-force it to do? If the existing interface makes that impossible, derive
-the [operation a caller would need](references/mechanics/residuated-composition.md#what-operation-would-let-the-caller-stop-coordinating)
-and who could implement it. Can that remove the need for clients to coordinate?
+**Derive the next question.** Leave part of the use arbitrary. Supply
+a permitted input, caller or reply. What does the whole now require of
+that part? Make each demand you cannot yet express the next unknown.
+Repeat on it. If demands keep growing, look for a
+[rule generating them](references/domain-algebra/algebra-driven-design.md#generate-the-questions-a-part-must-answer).
 
-For example, two services lay out a row with fixed input and output
-positions. One converts field values before layout, the other afterward.
-They must agree for **every** pure total conversion applied uniformly to
-the fields, across arbitrary payload types. What can a pure total layout do?
+Can every part obey the proposed laws while the whole fails? Can the
+laws exclude a required use? Try to build either witness. Use it to
+revise the operations, their relationship or the division of work.
+Show how the operations meet each other's demands and deliver the promise.
 
-Feed it a row of source positions. Call the result `route`. Every row `x`
-is that input with position `i` converted to `x[i]`. Moving that conversion
-past layout determines every output field.
+**Who decides when?** Vary the owner or timing of an open decision.
+What must now cross the boundary? Can the decision disappear? Seek one
+strategy for the whole group of cases that actor cannot distinguish.
+Branch only on information available then. Can freedoms that work
+separately be offered together? Keep every promised choice with its owner.
+
+Count occurrences of `ABA` as a subsequence, gaps allowed. Join arbitrary
+chunks in order using only their summaries. Append one A. The increase
+in the answer gives the `AB` count. Prepending A reveals `BA`. Repeat on
+`AB` with a trailing B or leading A to recover the counts of A and B.
+Every exact summary must determine all five answers. Do they suffice?
 
 ```text
-layout(x)[j] = x[route[j]]
+count(w, xy) = sum over splits w = uv of count(u, x) * count(v, y)
 ```
 
-One source index per output suffices. Compose layouts by indexing one
-route with the other. No client callbacks or intermediate row are needed
-to compose them. The argument uses conversions that can merge values. With
-only [bijective renamings](references/mechanics/yoneda-coyoneda.md#when-can-a-layout-be-data),
-a layout may choose fields based on which values are equal.
+Each match splits once at the cut. The empty pattern counts once.
+All other terms use those five counts. Four counters suffice because
+each A/B pair has one order, so `#BA = #A * #B - #AB`. For a stream
+that only appends single events, just the prefixes A, AB and ABA suffice.
 
 **Generalize in the reasoning. Specialize in the realization. Prove the connection.**
 
@@ -63,21 +67,24 @@ Follow the question that changes the design or its proof. One can suffice.
   [continuation](references/effects-and-coalgebras.md#derive-state-from-continuations)
   require different answers? For one acceptable action, find a
   [choice valid across the whole group](references/mechanics/residuated-composition.md#finite-relational-witness-and-native-lowering).
-  Preserve every promised option. Distinguish
+  Could a [later question](references/semantic-compression.md#what-could-the-reader-ask-instead)
+  replace stored information? Distinguish
   [a smaller encoding](references/mechanics/residuated-composition.md#how-many-keys-must-survive)
   from one recoverable from every adequate implementation.
-- **Who can make the decision?** Work back from the
-  [required composite](references/mechanics/residuated-composition.md).
-  A possible outcome may be beyond the caller's control. Show how each
+- **Who can make the decision?** Can an
+  [operation remove caller coordination](references/mechanics/residuated-composition.md#what-operation-would-let-the-caller-stop-coordinating)?
+  Show how each
   [participant](references/effects-and-coalgebras.md#separate-decision-makers)
   can act with the facts, authority and resources available then, across
   covered replies. Keep their strategies compatible and
   [earlier commitments](references/claim-appropriate-proof.md#which-matches-must-survive)
   consistent across futures.
-- **What determines the whole computation?** Derive the
+- **What determines the whole computation?** Could [one input reveal
+  the operation](references/mechanics/yoneda-coyoneda.md#when-can-a-layout-be-data)?
+  Derive the
   [primitive operations and equations](references/domain-algebra/algebra-driven-design.md)
-  from use. Can you interpret any program by interpreting its parts? Check
-  that equivalent descriptions still agree, including
+  from use. Can you interpret a program through its parts? Check
+  equivalent descriptions still agree, including
   [mixed cases](references/domain-algebra/algebra-driven-design.md#when-rules-meet).
   Do consumers need inspectable data or only
   [what they can compute from it](references/syntax-semantics-pivot.md)?
@@ -94,13 +101,10 @@ Follow the question that changes the design or its proof. One can suffice.
 
 ## Establish the consequence
 
-Let code suggest [structure](references/latent-structure-recognition.md)
-and mathematics suggest possibilities. Consult the
-[derivation atlas](references/derivation-atlas.md) as soon as a question
-warrants focused theory—any construction is investigable, including
-implicit, distributed and unlisted ones. Match proof obligations to the
-actual claim: a lawful structure needs its operations, laws and
-interpretation, never an invented universal property.
+Let code suggest [structure](references/latent-structure-recognition.md).
+Consult the [derivation atlas](references/derivation-atlas.md) as soon as
+theory helps. Explore implicit, distributed or unlisted constructions.
+Prove the operations, laws and interpretation the claim needs.
 
 **Which premise could change the answer?** Vary it. Seek a
 [deciding observation or proof](references/claim-appropriate-proof.md#premise-guided-investigation)

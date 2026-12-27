@@ -171,6 +171,12 @@ subject, invocation, scope, and limitations.
 
 ### Which stages can callers combine?
 
+Which surrounding uses does the promise admit? If only a final result
+is visible, try extending a run until a difference matters. A caller
+may stop extending a run without being able to store or insert an empty
+stage. Justify any test input or pass-through you use. Requiring it as
+a public operation can change the problem.
+
 Write down what the producer delivers and what the consumer needs.
 Knowing how to summarize an input leaves open how to use that summary
 as an input again. Even two universal constructions can give a comparison
@@ -208,6 +214,19 @@ may [choose a common solution](mechanics/residuated-composition.md#finite-relati
 when one acceptable answer suffices. Check what can be done in time with
 the available authority, including [effects](#contextual-cancellation)
 and failure. Never discard a promised choice to make the proof work.
+
+**Can the freedoms coexist?** Suppose two parts are independently
+replaceable and compatibility depends only on the installed pair.
+Include any adaptation the installer may make after seeing both.
+For a proposed nonempty left menu, take every right option compatible
+with all of it. If none survives, the menu fails. Otherwise take every
+left option compatible with all surviving right options. Neither menu
+can now grow alone, so the pair is maximal. Every maximal pair arises
+this way by starting with its left menu. A failing cross pair between
+two sound designs rules out a greatest pair. Expose the
+[tradeoff](mechanics/residuated-composition.md#mutually-determined-components-and-multi-input-obligations).
+If one adaptation must work before both choices are known, keep that
+commitment shared across installations.
 
 **When is an inverse forced?** Suppose a single rule combines *all*
 `h : U → B` and `k : A → V` into `U → V`, naturally under arbitrary
