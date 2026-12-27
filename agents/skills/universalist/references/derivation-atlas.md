@@ -30,7 +30,7 @@ hypotheses, laws, interpretation, and native comparison before retaining it.
 | Edits, constant complements, or context framing | Lenses / optics / Tambara modules | `structure` (terminal editor: `universal`) | `V × R` state completion, optic, or framed profunctor | [Optics & Tambara](mechanics/tambara-modules.md) |
 | Two composable arrow families + typed squares | Double category / equipment / virtual double | `structure` (companions/restrictions: `universal`) | horizontal + vertical ops + pasting/substitution API | [Double categories](mechanics/double-categories.md) |
 | Explicit positions + composable refocusing | Directed containers / retrofunctors | `structure` | zipper / cursor / shape + position composition | [Directed containers](mechanics/directed-containers.md) |
-| Smaller probe set settling a larger question | Semantic compression / codensity | `structure` (completeness proved on domain) | minimal complete probe family + reconstruction | [Semantic compression](semantic-compression.md) |
+| Smaller probe set settling a larger question | Separation, reconstruction or compactness | `structure` (prove the requested scope) | distinguishing queries or a decoder on reachable inputs | [Semantic compression](semantic-compression.md) |
 | Accumulation, delays, feedback, or overrides | Causal / system dynamics | `structure` (empirical/causal) | admission budget, explicit pending state, or `do`-test | [System dynamics](system-dynamics.md) |
 
 ## Structure versus universal claims
@@ -47,7 +47,7 @@ Keep these axes separate so one problem does not borrow the wrong formalism:
 
 1. **Presentation (how an artifact is generated or observed):**
    - *Algebraic* (generators + equations → AST/IR, initial algebra);
-   - *Probe / codensity* (small dense probe family + coherence → [semantic compression](semantic-compression.md));
+   - *Probes* (which differences can we detect and which operations can we [recover](semantic-compression.md)?)
    - *Positional / situated* (shapes + composable positions → [directed containers](mechanics/directed-containers.md)).
 2. **Description composition (how indexed artifacts combine):**
    - *Same index* → pointwise/Hadamard product `F(c) × G(c)` (no decomposition sum);

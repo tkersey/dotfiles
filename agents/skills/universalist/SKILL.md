@@ -82,7 +82,8 @@ Follow the question that changes the design or its proof. One can suffice.
   Do consumers need inspectable data or only
   [what they can compute from it](references/syntax-semantics-pivot.md)?
   Can they [replace a stage](references/domain-algebra/algebra-driven-design.md#what-can-the-caller-replace)
-  after specialization?
+  after specialization? Which stages can they
+  [combine freely](references/claim-appropriate-proof.md#which-stages-can-callers-combine)?
 - **What must every adequate alternative provide?** Try to construct
   the map that relates an arbitrary implementation to the proposed one.
   For a [universal property](references/claim-appropriate-proof.md#universal-witness-contract),

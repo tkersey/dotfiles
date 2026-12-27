@@ -45,6 +45,47 @@ tenant-matched request/principal pairs (note: tenant agreement does **not**
 establish operation permission or fresh revocation!), wire/domain parity
 witnesses, and evidence matched to exact required claims.
 
+### Can we join the summaries?
+
+Two tools report sets of compatible versions `S,F` from one snapshot.
+A single version must work for both. Group versions into families by
+`q : V → K`. Compare joining first with summarizing first.
+
+`q[S ∩ F] ⊆ q[S] ∩ q[F]`. The reverse can fail. Two different patches
+in one family, each accepted by just one tool, give a false match.
+Keep the intersection of summaries as a candidate filter. Confirm a
+common version before promising compatibility.
+
+When can we skip confirmation? With fixed `F` and arbitrary `S`, equality
+holds exactly when `F` is a union of whole families.
+Then any witness in `S` for a matching family also lies in `F`. Otherwise
+take `S` to be a single excluded member of a partly included family.
+With restricted inputs test only reachable pairs for a common member
+in each shared family.
+
+For a collection of possible filters, refine the family key by each
+version's membership pattern across them. This is the coarsest refinement
+allowing this join for arbitrary `S`. All filters respect the new classes,
+and the singleton argument forces every adequate refinement to separate
+every split pair. Only the classes split by a new filter need refinement.
+
+If both tools admit every subset of `n` versions and send independent,
+deterministic, fixed-width messages once, each needs `n` bits even to
+decide whether a match exists. A singleton partner in the symmetric
+difference separates any two subsets. A bit mask meets the bound.
+
+**Who installs?** For the joint set `T = S ∩ F`, a resolver that can
+choose and bind a witness may offer families with *some* member in `T`.
+An installer free to pick any member needs a **nonempty** family with
+*every* member in `T`. If the caller may choose any compatible patch later,
+preserve those options or a timely way to exercise them. Check snapshot
+lifetime, authority and failure before relying on a later lookup.
+
+The two promises also test interchange. Let `L` expand a set to all
+families touched and `R` keep only whole families contained in it, both
+returning version sets. Both fix every union of families. Yet `LR = R`
+and `RL = L` disagree on a lone compatible patch in a two-patch family.
+
 ## Pushouts (`i : O → A`, `j : O → B`)
 
 ```text

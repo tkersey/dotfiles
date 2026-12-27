@@ -45,18 +45,38 @@ If comparing against an oracle, it too must satisfy the hypotheses.
 Effects, timing and other inputs need their own coverage. A proof of
 sufficiency grants no authority to omit required checks.
 
-## Dense probe presentations (codensity intuition)
+## What can be recovered after a change?
 
-When an algebraic generator-and-equation presentation of a large semantic object
-is awkward or infinitary, ask whether a small **dense** family of probes
-determines it up to the required observations:
+For a saved label `q(x)` and a newly required exact answer `r(x)`, group
+possible histories by label. Where `r` is constant, derive that answer
+from the label. Where it varies, recover the missing distinction from
+valid evidence in time or leave that use unresolved. Check each old
+judgment against its own premises. For future writes the reachable pairs
+`(q(x), r(x))` give the coarsest exact refinement preserving both answers.
+Any representation answering both determines the pair.
 
-```text
-Probe -> ObservationResult  +  coherence across probes  ->  reconstructed behavior
-```
+If only one of a hundred histories behind a label needs a different
+answer, one flag recorded up front would suffice. After erasure **all
+hundred** are ambiguous from the label alone. Picking a representative
+that re-encodes correctly cannot recover the actual history.
 
-Examples: finite conformance/trace probes over a large API, finite basis queries
-over a capability model, or compact observation tables characterizing a state
-machine. Establish density (every required distinction is separated by the probe
-family) and coherence (probe answers cannot contradict one another); missing a
-separating probe yields a direct falsifier.
+## What does the probe argument prove?
+
+- **Separation.** Can two admitted operations agree on every probe
+  and still differ? Ruling this out suffices to detect disagreement.
+- **Realization.** Does each required compatible action on probe answers
+  come from an admitted operation? For categorical density of a full
+  probe inclusion `J`, establish full faithfulness of `X ↦ Hom(J−, X)`.
+  In groups, maps from `ℤ` probe every element and separate homomorphisms.
+  Inversion commutes with all integer powers, hence with every such probe
+  reindexing, yet reverses multiplication in a nonabelian group. Adding
+  the free group on two generators lets us test the word `xy` on any pair.
+- **Stage.** Each finite restriction of `id : ℕ → ℕ` fits in some finite
+  initial segment. The whole map fits in none. For compactness in an
+  ordinary category show maps from the proposed compact object into
+  filtered colimits factor at a stage and equalities become visible at
+  a common later stage. For ∞-categories check that the comparison for
+  the entire mapping space is an equivalence, including higher paths.
+
+Prove separately that the required recovery or decision is implementable
+with the information, authority and resources available at use.
