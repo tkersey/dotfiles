@@ -1,107 +1,124 @@
 # Question Interface
 
-Load this reference only after a candidate question passes the `$grill-me` ownership, materiality, dependency, and observation checks.
+Load this reference only after a candidate question passes the `$grill-me`
+ownership, materiality, dependency, and observation checks.
 
 ## Preflight
 
-Ask only when every answer is `yes`:
+Ask only when every check holds:
 
-```text
-Is the answer unavailable from evidence?
-Does the user own the decision?
-Can different answers materially change the admissible downstream outcome?
-Are all prerequisites settled?
-Can conversation honestly settle it?
-Is it one conceptual decision?
-Has it not already been answered?
-Is no equivalent question already pending?
-Can the consequence of each live option be explained?
-```
+- The answer is unavailable from discoverable evidence.
+- The user owns the decision (and no cheap seam converts it to a safe
+  reversible default).
+- Different answers materially change the admissible downstream outcome.
+- Prerequisites are settled, or mutually constraining choices are grouped into
+  one coupled posture question.
+- Conversation can honestly settle it (not observation-owned).
+- It covers one conceptual decision axis, with mutually exclusive options and
+  any shared premise stated explicitly.
+- It has not already been answered and no equivalent question is `pending`.
+- Each option's downstream consequence can be stated clearly.
 
-If an equivalent question is pending, do not send another. Otherwise research,
-decide, default, defer to observation, or prune as appropriate.
+If an equivalent question is `pending`, do not send another. Otherwise
+research, decide, default, defer to observation, or prune.
 
-## Local context
+## Local context and no-echo rule
 
-The user must be able to tell why the question follows and what it controls. Use the smallest natural-language bridge that supplies that information.
-
-Default shape:
+The user must immediately see why a question is next and what it controls. Use
+the smallest natural-language bridge needed:
 
 ```text
 Why this is next: <settled prerequisite or relevant evidence>; this decides <downstream consequence>.
 ```
 
-Add a continuity sentence only when the relation to the previous answer is not already obvious. Do not emit a mandatory mini-report, lane matrix, hidden scores, or premature summary.
+Add continuity only when the relation to the prior answer is non-obvious. Do
+not emit progress summaries or premature briefs mid-interview.
+
+**No dual-channel double-asking:** When delivering a question through a native
+question UI tool (synchronous or asynchronous), do **not** repeat or rephrase
+the same question and options in chat prose. When yielding on a pending async
+UI call with no independent work left, keep any chat text strictly absent or
+limited to one short status bridge—never a second copy of the question.
 
 ## Choose the supported question channel
 
-Follow the host's current tool contract and mode restrictions. Tool availability
-alone does not authorize using it for approvals or blocking decisions.
+**The host's live tool schema and mode restrictions are authoritative.** Never
+copy parameter names from another harness or invent unsupported fields.
 
-Prefer the built-in question UI over a plain-text question. Use
-`request_user_input_async` when permitted, whether independent authorized work
-remains or the next action is to yield for the answer. Independent work is not a
-prerequisite for async delivery. Otherwise use `request_user_input` when the
-current mode permits it to carry the question and its schema can honestly
-represent the answer space. Use plain text only when neither available tool can
-carry the question under the host's current rules, or a confirmed tool failure
-prevents delivery. Do not turn a missing answer into approval.
+Prefer the host's native question UI over plain text whenever an available
+question tool is permitted and its schema can honestly represent the answer
+space—including standalone grilling with no independent work left. Use plain
+text only when no native tool is permitted or capable, the live tool explicitly
+discourages UI for that shape, or a confirmed tool failure prevents delivery.
 
-Keep the skill's small question budget across deliveries, not just within one
-call. The live schema is authoritative; do not transfer fields between tools.
+Keep the 1–3 total outstanding question budget across deliveries, respecting
+any stricter host per-call or per-turn limit.
 
-### Synchronous questions
+### Harness channel map (defer to live schemas)
 
-For `request_user_input`, use the live question fields: `id`, `header`, `question`,
-and `options` containing `label`/`description` objects. Keep the conceptual id stable,
-the header short, and the question atomic. State each option's consequence in its
-description.
+- **Codex (`request_user_input_async` / `request_user_input`):**
+  - Prefer `request_user_input_async` when permitted, whether independent work
+    remains or the next action is to yield (independent work is not a
+    prerequisite for async delivery). Make each `title` self-contained with
+    context and consequences; omit `options` for free-text-only questions
+    rather than fabricating choices. Immediate `{"accepted": true}` confirms
+    delivery only; replies arrive asynchronously (e.g., via
+    `<send_user_message_question_reply>` with item correlation).
+  - Otherwise use `request_user_input` when permitted and bounded choices
+    honestly fit (requires non-empty options with `label`/`description`;
+    put consequences in `description`; keep `id` stable `snake_case` and
+    `header` short).
+- **Claude Code (`AskUserQuestion`):**
+  - Synchronous UI (`question`, short `header`, `options` of
+    `label`/`description`, `multiSelect`). Use 2–4 honest options per question;
+    enable `multiSelect` only when non-exclusive choices genuinely apply.
+- **Antigravity (`ask_question`):**
+  - Synchronous UI (`question`, string `options`, `is_multi_select`). Follow
+    the live tool's contract: use plain text for trivial yes/no questions or
+    free-text-only questions rather than forcing synthetic options. Put
+    consequences concisely in the option text or question stem.
+- **Plain-text fallback (Pi, OpenCode, free-text-only without async support,
+  trivial yes/no discouraged by UI, or confirmed tool failure):**
+  - Ask concisely with local context and option consequences. Do not expose
+    tool availability, internal IDs, or a protocol banner. Keep the conceptual
+    ID internally if the decision must be clarified later.
 
-This Codex tool requires nonempty options; use two or three honest, mutually
-exclusive choices. The interface supplies an Other/free-text escape alongside
-those choices, so do not add a duplicate Other or placeholder option. That escape
-does not make a free-text-only request with omitted or empty options valid.
+### Shared UI hygiene
 
-### Asynchronous questions
-
-For `request_user_input_async`, the `questions` entries use a `title` and optional
-string `options`, not synchronous `id`, `header`, `question`, or option objects.
-Keep conceptual ids internally. Make each title self-contained, including the
-context needed to decide; put consequences in the title or concise option strings.
-Omit `options` for a free-text-only question rather than fabricating choices. When
-async is not permitted for that question, consider the synchronous UI under its
-mode and schema restrictions before using the plain-text fallback.
-
-The immediate `{"accepted":true}` response acknowledges delivery, not the user's
-decision. Replies arrive later as new user messages. Keep the question pending in
-the existing judgment graph until reconciled under the skill's answer lifecycle.
-A preselected first option is not a submitted answer.
-
-In either channel, put a recommended option first and suffix it with
-` (Recommended)` only when evidence or locked priorities independently justify it.
-
-## Fallback
-
-Ask the necessary question naturally, with enough context to explain what its
-answer controls. Do not expose tool availability, internal IDs, or a protocol
-banner. Keep the conceptual ID internally if the decision must be re-asked.
+- **No duplicate escape hatch:** Do not add an `"Other"` or free-text
+  placeholder option when the host UI already supplies free-text/`Other`.
+- **Internal stable IDs:** Maintain a stable `snake_case` conceptual ID
+  internally even when the live tool schema has no `id` field.
+- **Recommendation markers:** Put a recommended option first and mark it using
+  the **live tool's exact marker convention** (for example, Antigravity's
+  `ask_question` expects a **prefix** `"(Recommended) "`, whereas Codex tools
+  commonly use a **suffix** `" (Recommended)"`) **only** when evidence or
+  already-locked priorities independently justify it. On genuinely normative or
+  preference choices, omit the recommendation marker completely—even if the
+  host tool's prompt defaults to marking option 1 recommended.
 
 ## Answer handling
 
-- Interpret actual user responses: selected labels and `user_note:` text when
-  supplied by the synchronous tool, or later user messages for async questions.
-  The async tool result itself is not an answer.
-- Use question context or host-provided correlation to match delayed replies.
-  When a reply cannot be matched unambiguously, clarify only the material
-  ambiguity; do not guess or settle unrelated pending decisions.
-- Strip ` (Recommended)` before interpreting the selected label.
-- Mine notes for scope changes, dependencies, constraints, risks, and new decisions.
-- A missing answer remains unresolved only when the question is still material.
-- `I don't know` is a valid answer. Reclassify the decision as model-owned, observation-owned, safely defaultable, or explicitly nonblocking.
-- When the user says “use your judgment,” make and own the model decision; do not record it as independently user-authored.
-- When an answer introduces several decisions, split them in the graph before asking; keep visible questions atomic.
+- Treat only actual user responses as input: synchronous tool selections and
+  notes (`user_note:` or custom free text), or later async reply messages/tags.
+  Delivery acknowledgments, preselected first options, and silence settle
+  nothing and never grant approval.
+- Match delayed or partial replies using host correlation metadata or sent
+  question context, never arrival order. Clarify only material ambiguity; do
+  not guess or settle unrelated pending nodes.
+- Strip any recommendation marker (prefix or suffix) before interpreting the
+  selected option.
+- Mine free-text notes for scope changes, hidden premises, dependencies,
+  constraints, risks, and newly introduced decisions; split multi-decision
+  replies in the graph before asking follow-ups.
+- A missing answer stays `unresolved` only while still material.
+- On `"I don't know"` or `"use your judgment"`, own and record the choice as a
+  model-owned default with rationale, reclassify as `observation-needed`, or
+  mark explicitly nonblocking—never record delegation as user-authored intent.
 
-## Question quality
+## Question quality contrasts
+
+### Prerequisite before descendants
 
 Prefer:
 
@@ -116,4 +133,21 @@ Should we preserve compatibility, migrate consumers, update docs, add telemetry,
 and decide the rollout window?
 ```
 
-The first locks a prerequisite. Its consequences may create descendants for later rounds; they do not belong in the same question.
+### Single axis with explicit shared premise
+
+Prefer:
+
+```text
+For the first messaging integration, should the agent build the channel adapter
+itself or run on a pre-built seed adapter?
+```
+
+over:
+
+```text
+Which channel should the generated assistant use first? [Telegram | Slack | iMessage]
+```
+
+when all three channel options silently presuppose a pre-built adapter. Lock
+the ownership boundary first (or collapse coupled axes into coherent joint
+postures), and never bundle unrelated proposals into one single-select question.

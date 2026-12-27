@@ -14,6 +14,7 @@ FAST_SUITES=(
   cas
   cybernating
   elenctic
+  grill-me
   land
   learnings
   ledger
@@ -644,6 +645,9 @@ dispatch_suite() {
       probe_playwright_browser CHROME_PATH chrome || return $?
       uv run --no-project --with pytest --with pillow --with playwright pytest -q \
         -o "cache_dir=$CACHE_ROOT/pytest-extract-taste" "$SKILLS/extract-taste/tests"
+      ;;
+    grill-me)
+      node "$SKILLS/grill-me/tests/test-contract-integrity.mjs"
       ;;
     land) run_pytest land "$SKILLS/land/tests" ;;
     learnings)

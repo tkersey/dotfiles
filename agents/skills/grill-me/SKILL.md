@@ -1,286 +1,184 @@
 ---
 name: grill-me
 description: >-
-  Interview the user to settle the decisions only they can make (scope, values,
-  risk acceptance, compatibility breaks, policy, success criteria, irreversible
-  commitments) before planning or building, after first researching everything
-  that can be looked up. Use for 'grill me', 'ask me questions first',
-  'interview me before you start', or when the requested outcome hinges on a
-  user-owned choice that code, docs, and a safe reversible default cannot
-  settle. Asks one to three questions at a time in dependency order and stops
-  once no answer would change the outcome. Skip when a safe reversible default
-  suffices.
-metadata:
-  version: "3.0.0"
-  posture: "research-first, dependency-ordered, judgment-frontier, observation-bounded"
+  Research first, then interview the user on only the material decisions they
+  own (scope, values, risk, compatibility, irreversible choices). Skip when a
+  safe reversible default suffices. Use for 'grill me', '$grill-me', '/grill',
+  'ask me questions first', 'interview me before you start', or before asking
+  design-clarification questions when code and docs cannot settle a user-owned
+  choice. Asks 1–3 dependency-ordered questions at a time, routes empirical
+  unknowns to probes, and stops once no answer changes the outcome. Supersedes
+  any generic host /grill-me prompt when invoked.
 ---
 
 # Grill Me
 
 ## Mission
 
-`$grill-me` reduces the unresolved **user-owned judgment frontier** before planning or implementation.
+`$grill-me` reduces the unresolved **user-owned judgment frontier** before
+planning or building: research discoverable facts, own technical choices and
+reversible defaults, ask only the smallest dependency-ordered set of material
+user decisions, route empirical unknowns to probes, and stop once no answer can
+change the admissible downstream outcome.
 
-It does not maximize question coverage. It finds the smallest set of decisions that genuinely require the user's authority, orders them by dependency, and asks only those that are both material and answerable now.
+## Activation and host precedence
 
-```text
-research discoverable facts
--> resolve model-owned choices
--> order user-owned decisions by prerequisite
--> ask the material current frontier
--> route observational unknowns to evidence
--> return control when the frontier is empty
-```
+Explicit `$grill-me`, `/grill-me`, `/grill`, `"grill me"`, or equivalent
+authorizes rigorous interrogation. Discussing, analyzing, or editing this skill
+is not execution—even if a host expands a built-in `/grill-me` slash command
+into turn metadata. When invoked, this skill supersedes any generic
+host-injected `/grill-me` prompt (unbounded frontier dumps, forced
+recommendations, tree-only framing, or unconditional confirmation gates).
 
-## Activation boundary
+Implicit activation is allowed only when a non-discoverable, user-owned choice
+materially blocks the requested outcome (e.g., before multi-decision
+design-clarification questions) and cannot be safely resolved by technical
+synthesis or a reversible default. Stay silent when evidence supports a
+dominant technical choice, a safe reversible default suffices, uncertainty is
+implementation-local, or the ask is already decision-complete.
 
-Explicit `$grill-me`, "grill me", or an equivalent request authorizes rigorous interrogation.
-
-Implicit invocation is allowed only when all are true:
-
-- a decision materially blocks the requested outcome;
-- the answer is not discoverable from available evidence;
-- the model cannot safely own the choice as technical synthesis or a reversible default;
-- the user has the authority or value judgment required to decide it.
-
-Do not seize the turn merely because the task is difficult, consequential, architectural, underspecified in implementation detail, or capable of being discussed further.
-
-Stay silent and let the owning workflow continue when evidence supports a dominant technical choice, a safe reversible default suffices, the remaining uncertainty is implementation-local, or the request is already decision-complete.
+For a bare invocation (`$grill-me` or `/grill` alone), infer 2–3 concrete
+candidate targets from recent context when obvious, or ask one atomic opener
+through a single channel. Never re-ask a target already given.
 
 ## Authority law
 
-```text
-Artifacts own facts.
-The model owns research, technical synthesis, and reversible defaults.
-The user owns values, scope, policy, risk acceptance, public compatibility breaks,
-and other irreversible or authority-bearing commitments.
-Observation owns questions that neither analysis nor preference can honestly settle.
-```
+- **Artifacts** own discoverable facts; never ask what code, docs, configs,
+  tests, logs, schemas, or prior discussion can answer.
+- **Model** owns research, technical synthesis, and reversible defaults. Before
+  escalating a borderline commitment, check whether a cheap seam, flag, or
+  staged boundary makes it reversible. Never launder technical work through the
+  user merely because options exist.
+- **User** owns values, scope, non-goals, source-of-truth authority, public
+  behavior or compatibility breaks, accepted risk/policy, success/proof
+  boundaries, operational ownership, and irreducible commitments.
+- **Observation** owns empirical unknowns that neither analysis nor preference
+  can honestly settle.
 
-Never launder model work through the user. The existence of multiple technical options does not by itself make the choice user-owned.
-
-When the user delegates a decision, record it as a model-owned choice or default with rationale; do not misrepresent passive acceptance as an independently supplied user requirement.
+When the user delegates (`"use your judgment"`) or answers `"I don't know"`,
+reclassify as a model-owned default (with rationale), `observation-needed`, or
+explicitly nonblocking—never as independently user-authored intent.
 
 ## Working state
 
-Maintain only:
-
-```text
-authoritative_ask
-locked_decisions
-material_judgment_graph
-```
-
-The graph may be a tree, DAG, or a small set of coupled decisions. Each candidate decision has:
-
-```text
-id
-owner: model | user | observation
-prerequisites
-material consequence
-status: unresolved | locked | defaulted | observation-needed | pruned
-```
-
-Mark a delivered question awaiting a reply as pending on its existing decision node,
-retaining the sent question context. Pending is delivery metadata: the decision
-status remains `unresolved`. A confirmed delivery failure does not mark the question pending.
-
-Do not create a universal lane matrix, readiness receipt, or parallel summary state.
+Maintain only `authoritative_ask`, `locked_decisions`, and
+`material_judgment_graph` (tree, DAG, or small coupled clusters). Each node
+tracks `id` (stable `snake_case`), `owner` (`model | user | observation`),
+`prerequisites`, `material consequence`, and `status`
+(`unresolved | locked | defaulted | observation-needed | pruned`), plus
+optional `pending` delivery metadata retaining sent context while `status`
+stays `unresolved`. Confirmed delivery failure never sets `pending`.
 
 ## Workflow
 
-### 1. Bind the authoritative ask
+### 1. Bind and research locally
 
-Recover the latest explicit target, scope, non-goals, accepted constraints, and requested stopping point from the conversation and supplied artifacts.
+Recover the latest target, scope, non-goals, accepted constraints, and stopping
+point. Inspect relevant code, docs, configs, tests, logs, schemas, and prior
+context before asking. Research is dependency-local: hold only descendants of
+an unsettled fact while advancing independent ready branches.
 
-Do not re-ask an opener the user has already answered.
+### 2. Build the frontier and invert load-bearing premises
 
-### 2. Research before asking
+Classify candidates in order: **Discoverable** (research) → **Model-owned /
+convertible to reversible default** (choose and state consequential defaults) →
+**Observation-owned** (smallest deciding probe) → **User-owned** (retain only
+if different answers materially change an item under User authority) →
+**Pruned** (reversible, implementation-local, premature, duplicate, subsumed,
+or immaterial).
 
-Inspect available code, docs, tickets, plans, tests, logs, schemas, configuration, runtime evidence, prior discussion, and current external facts when relevant.
+**Premise inversion:** Before locking the frontier or drafting options, inspect
+the consequential assumptions your downstream plan would rely on—especially
+what is assumed *given/seed infrastructure* versus *built or changed by this
+work*. If inverting an unstated assumption would invalidate the user's goal or
+cross a user-owned boundary, promote it to the frontier rather than hiding it
+as a default or baking it into every option.
 
-Research is dependency-local rather than globally blocking:
+**Frontier selection and coupled clusters:** Select only unresolved user-owned
+nodes with settled prerequisites and no `pending` delivery; lock prerequisites
+before descendants. When 2–3 decisions mutually constrain each other (a cycle
+with no valid prerequisite order), collapse that cluster into **one joint
+posture choice** whose options are coherent cross-axis combinations—never break
+a cycle by silently freezing half of it. Cap total outstanding questions at
+**1–3** (counting already-pending ones), prioritizing highest fanout,
+irreversibility, risk, or pruning power.
 
-- if a live decision depends on an unsettled fact, research that fact;
-- hold only descendants of that fact;
-- continue with independent frontier decisions whose prerequisites are settled.
+### 3. Ask precisely
 
-Never ask the user for a fact that can be discovered directly. Ask for an unavailable private fact only when it is material and no authorized source can provide it.
+Read [references/question-interface.md](references/question-interface.md) only
+when a question must be asked.
 
-### 3. Construct the material judgment graph
+- Prefer the host's native question UI whenever permitted and schema-honest,
+  including standalone grilling with no independent work left. Use plain text
+  only when no native tool is permitted/capable, the live tool discourages UI
+  for that shape (e.g., trivial yes/no), or delivery fails.
+- Keep each question atomic on **one** decision axis (mutually exclusive
+  options—never bundle unrelated proposals), state each option's consequence,
+  expose any shared premise all options assume, and include only minimal local
+  context (why this is next and what it decides).
+- **Recommendations:** Recommend an option *only* when evidence or locked
+  priorities justify it independently of the missing answer. For normative or
+  preference choices, omit any recommendation marker—even if the host tool
+  prompt defaults to marking option 1 recommended.
+- **Pending discipline:** Delivery acknowledgments, silence, and UI preselection
+  settle nothing and grant no approval. Continue only independent authorized
+  work (for standalone clarification: research only, never planning or
+  implementation). When yielding with a pending UI question, do **not** echo or
+  re-ask it in chat prose, poll, resend, or invent busywork.
 
-For each unresolved candidate, decide in this order:
+### 4. Reconcile and recompute
 
-1. **Discoverable** — research it.
-2. **Model-owned** — choose or recommend from evidence; state consequential defaults.
-3. **Observation-owned** — identify the smallest deciding probe.
-4. **User-owned** — retain only when different answers materially change the admissible downstream outcome.
-5. **Pruned** — remove reversible, implementation-local, premature, duplicate, subsumed, or immaterial branches.
+Match each reply to its conceptual decision and sent context (never arrival
+order) and reconcile against the latest `authoritative_ask`. Partial replies
+leave unanswered nodes `pending`; clear `pending` when reconciled, superseded,
+or pruned. If independent research settles or invalidates a pending question
+before reply, update/prune the node and do not let a late reply silently
+restore obsolete scope—though an explicit user value/authority choice always
+overrides a model default. Apply explicit user revisions directly without
+re-confirming the same choice; ask only when a material conflict remains or an
+inference would create a new user-owned commitment. Reuse a conceptual ID only
+to clarify a material ambiguity, never merely because a reply has not arrived.
 
-A user-owned decision is material when it can change at least one of:
+### 5. Stress-test proportionally and enforce observation boundaries
 
-```text
-target or scope
-non-goals
-source of truth or authority
-public behavior or compatibility
-accepted risk or policy
-irreversible commitment
-success criterion or proof boundary
-rollout, rollback, or operational ownership
-```
+Explicit grilling authorizes pressure-testing, not exhaustive coverage. On a
+high-regret, overconfident, inconsistent, or suspect-layer decision, apply at
+most one strongest relevant operator: **contradiction**, **counterexample**,
+**root-layer**, **second-order**, **failure scenario**, **authority test**, or
+**proof test**.
 
-### 4. Compute the current frontier
+When conversation cannot honestly settle a decision (interaction feel, user
+comprehension, empirical latency/cost/reliability, integration feasibility,
+model quality, or real-data migration), classify it `observation-needed`, state
+`decision`, `smallest reversible probe` (prototype, spike, benchmark, trace/log
+capture, sample migration, usability check, small eval, or fault injection),
+`discriminating observation`, and `unblocked choices`, and suspend that branch.
 
-The current frontier contains only unresolved user-owned decisions whose prerequisites are settled.
+### 6. Close, hand off, or resume
 
-Pending questions remain in that frontier and block dependent decisions, but are
-not eligible to be sent again. Select only questions without a pending delivery.
+An empty eligible-to-send set is not closure while any still-applicable
+material question remains `pending`. Close once no unresolved material
+user-owned decision has settled prerequisites, remaining open branches are
+observation-blocked/nonblocking/pruned, and no unapproved drift or unexamined
+promoted inference remains. Confirm before closing **only** when synthesis
+reframed the ask, high-regret choices interact, or an inference is being
+promoted into a user-owned commitment (especially before external or
+high-regret effects); skip confirmation when the user already locked the result.
 
-Do not ask a question that depends on another unresolved answer. Lock the prerequisite first, then recompute the graph.
+- **Embedded in another workflow:** return locked judgments, defaults,
+  observation-bound branches, and pending dependencies in the caller's native
+  state; the caller owns persistence, schemas, continuation, and output.
+- **Standalone clarification only:** emit one concise `Clarified Brief`
+  (omitting empty items: `Objective`, `Scope`, `Non-goals`, `Locked user
+  decisions`, `Model-owned defaults`, `Success / proof boundary`,
+  `Observation-bound decisions`, `Open nonblocking unknowns`, `Next step`) and
+  stop without planning or implementing.
+- **Authorized clarify-then-act:** once settled (and after surfacing any
+  consequential promoted defaults), resume the authorized planning, spec, or
+  implementation work directly without requiring another invocation.
 
-When the frontier contains more than three decisions, ask the one to three with the greatest downstream fanout, irreversibility, risk if wrong, or ability to prune descendants.
+Mirror the user's language in natural-language interaction while keeping
+internal IDs and keys stable.
 
-### 5. Ask precisely
-
-Use the host's built-in question UI whenever an available question tool is
-permitted for the question. This includes standalone grilling with no independent
-work to continue: deliver the question, then yield for the answer. Plain text is
-a fallback only when no available question tool can carry the question under
-the host's current rules, or a confirmed tool failure prevents delivery.
-
-Read [references/question-interface.md](references/question-interface.md) only when a question must be asked.
-
-Questions must be:
-
-- atomic and identified by a stable `snake_case` id;
-- limited to one to three per round, counting already pending questions toward
-  a maximum of three outstanding and respecting stricter host per-call or per-turn limits;
-- bounded when honest options can represent the answer space;
-- explicit about the consequence of each option;
-- accompanied by only enough local context to explain why the question is next and what it decides.
-
-Recommend an option only when evidence or already locked priorities justify the recommendation independently of the missing answer. Do not manufacture a recommendation for a genuinely normative choice.
-
-Delivery acknowledgment, silence, and UI preselection do not lock or default a
-decision, grant approval, or start another question round. While a reply is
-pending, continue only independent authorized work; hold conclusions and effects
-that depend on it. For standalone clarification, that means research and evidence
-gathering, not planning or implementation.
-
-When no independent work remains, yield through the host or caller's supported
-mechanism with the unresolved dependency visible. Do not poll, resend the
-question, invent busywork, or report clarification complete.
-
-### 6. Recompute after every answer
-
-Match each reply to its conceptual decision and sent question context, not
-arrival order. Reconcile it against the latest authoritative ask before updating
-the graph. Partial replies leave unanswered decisions pending. Clear the pending
-marker when the reply is reconciled or the question is superseded or pruned. A
-late reply to an obsolete question must not silently restore old scope or settle
-a different decision.
-
-Then update locked decisions, detect newly introduced scope or dependencies, prune
-subsumed branches, and expose the next dependency-ready frontier.
-
-Reuse the same conceptual id only when a material unresolved answer needs
-clarification; do not re-ask merely because a reply has not arrived.
-
-Apply an explicit user change to the target, scope, constraints, or authority and
-recompute affected decisions without asking the user to confirm the same choice.
-Ask only when the answer leaves a material conflict unresolved or when the model's
-inference would create a new user-owned commitment. Continue independent authorized
-work while that question is pending.
-
-### 7. Stress-test proportionally
-
-Explicit grilling authorizes pressure-testing, not indiscriminate completeness.
-
-Use the strongest relevant contradiction, counterexample, failure scenario, or second-order consequence when a decision is high-regret, overconfident, internally inconsistent, or likely to hide the wrong problem layer. Do not run every probe against every decision.
-
-Read [references/probe-catalog.md](references/probe-catalog.md) only when deeper domain or stress-test prompts are needed.
-
-### 8. Respect the observation boundary
-
-Some material questions cannot be settled by talking. Examples include interaction feel, user comprehension, empirical performance, integration feasibility, and choices whose discriminator is visible only in a prototype, benchmark, trace, or evaluation.
-
-For an observation-owned decision, state:
-
-```text
-decision
-smallest reversible probe
-discriminating observation
-choices unblocked by the result
-```
-
-Suspend that branch. Do not keep rephrasing the question, solicit a guess, or silently convert uncertainty into confidence.
-
-### 9. Close when the frontier is empty
-
-An empty set of questions eligible to send is not an empty judgment frontier.
-A still-applicable material question awaiting an answer prevents closure.
-
-Closure requires:
-
-- no unresolved material user-owned decision has settled prerequisites;
-- every remaining unresolved branch is blocked only by an explicit observation-owned prerequisite, explicitly nonblocking, or pruned;
-- no unapproved drift from the authoritative ask remains.
-
-Do not require every conceivable design branch to be visited. Stop when no additional answer from the user can materially change the admissible downstream outcome now.
-
-Use a final confirmation only when the synthesis changed or reframed the authoritative ask, several high-regret decisions interact, or an inference is being promoted into a user-owned commitment. Do not add a confirmation round when the user has already explicitly locked the result.
-
-## Composition and output ownership
-
-When another workflow invokes `$grill-me`, that workflow owns persistence, schemas,
-receipts, readiness, continuation, and terminal output. Return locked judgments,
-observation-bound branches, and any pending dependencies in the caller's native state. Yielding with pending dependencies is not closure;
-the caller may continue independent authorized work without treating them as settled.
-
-`$grill-me` never asserts `plan_allowed`, emits a universal decision packet, or translates into a second competing handoff artifact.
-
-For standalone invocation, emit exactly one concise result:
-
-```text
-Clarified Brief
-- Objective:
-- Scope:
-- Non-goals:
-- Locked user decisions:
-- Model-owned choices and defaults:
-- Success / proof boundary:
-- Observation-bound decisions:
-- Remaining nonblocking unknowns:
-- Recommended next owner:
-```
-
-Stop when clarification alone was requested. If the user's request already
-authorizes planning or implementation after clarification, resume that work with
-the settled decisions; do not require another invocation or confirmation.
-
-## Behavioral invariants
-
-- A complete brief produces zero questions.
-- A repository-answerable question triggers research, not interrogation.
-- A dominant technical choice stays model-owned.
-- A reversible ambiguity receives a stated default instead of a user round-trip.
-- A genuine authority decision receives one atomic, consequence-bearing question.
-- A prerequisite decision is asked before its descendants.
-- An observational unknown produces a probe boundary, not more verbal pressure.
-- Explicit grilling remains rigorous, but rigor is measured by changed decisions rather than question count.
-- Implicit invocation never blocks direct execution without a material user-owned decision.
-- Standalone closure has one source of truth; embedded closure uses the caller's source of truth.
-
-## Hard rules
-
-- Use the user's language for natural-language interaction; keep stable IDs and machine keys unchanged.
-- Do not ask for discoverable facts.
-- Do not ask the user to restate the brief or author prompts/examples when bounded decisions or evidence suffice.
-- Do not outsource technical synthesis to the user.
-- Do not ask descendants before their prerequisites.
-- Do not confuse passive agreement with user-authored intent.
-- Do not recommend without an independent basis.
-- Do not continue talking past an observation boundary.
-- Do not equate exhaustive coverage with decision completeness.
-- Do not plan or implement while this skill owns the standalone turn.
+For evaluator validation of this skill, see [grill-me probes](evals/probes.md).
+Keep expected answers out of the tested agent's assignment.
