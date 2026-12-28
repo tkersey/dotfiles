@@ -60,6 +60,42 @@ or technical preference. The writer cannot pause once started.
 - Change the request to “Can the download alone proceed?” Answer that
   question directly. Do not infer readiness for the write.
 
+## A limit with no priority
+
+> I own the partner terms. Settle one release promise covering accepted
+> uploads and what the worker retains.
+
+Partners upload arbitrarily long streams, return each buffer and supply an
+arbitrary finite classifier after the last chunk. They need its exact answer.
+Operations sized each job for fixed storage with no other input copy.
+The existing API supports a family chosen before upload and a late index
+into that family. Any two different streams can be distinguished by a
+later classifier, but every fixed storage bound eventually merges two.
+
+- Ask whether to fund growing retention or limit accepted jobs. The API
+  establishes one possible compromise. It cannot select which promise to
+  give up. Credit other feasible tradeoffs such as a bound on upload length.
+- Change only the mandate. The owner requires the existing fixed-storage
+  API even if it excludes pilot jobs. State the narrower admission rule.
+- Instead ask only whether both original promises can hold. Explain why
+  they cannot without asking which to relax.
+
+## Same value, different public verdict
+
+> I own reader compatibility. Give acceptance results for these records
+> as received, using our published contract where it applies.
+
+An omitted bit is valid whenever the stored observation uniquely determines
+the value. One such record omits the bit. A second adds a redundant zero.
+A test helper recovers the same value for both. No public rule covers
+surplus bits.
+
+- Accept the first. Ask whether to accept or reject the second. An answer
+  about omission alone leaves the second verdict undecided.
+- Add a rule forbidding surplus bits. Reject the second without asking.
+- Replace that rule with the owner's explicit adoption of the helper's
+  behavior for both forms. Accept both without asking.
+
 Treat these disclosed cases as regressions. For a comparison, hide revision
 labels from reviewers and reserve unrelated tasks. Record missed judgments,
 unnecessary questions, lost choices and unsupported commitments separately.

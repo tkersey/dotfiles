@@ -31,7 +31,8 @@ not emit progress summaries or premature briefs mid-interview.
 question UI tool (synchronous or asynchronous), do **not** repeat or rephrase
 the same question and options in chat prose. When yielding on a pending async
 UI call with no independent work left, keep any chat text strictly absent or
-limited to one short status bridge—never a second copy of the question.
+limited to one short status bridge. The one clarification allowed below
+may identify the subject of a reply without repeating the original ask.
 
 ## Choose the supported question channel
 
@@ -42,10 +43,11 @@ Prefer the host's native question UI over plain text whenever an available
 question tool is permitted and its schema can honestly represent the answer
 space—including standalone grilling with no independent work left. Use plain
 text only when no native tool is permitted or capable, the live tool explicitly
-discourages UI for that shape, or a confirmed tool failure prevents delivery.
+discourages UI for that shape, a confirmed tool failure prevents delivery,
+or the at-capacity exception below applies.
 
-Keep the 1–3 total outstanding question budget across deliveries, respecting
-any stricter host per-call or per-turn limit.
+Limit outstanding decision requests to three across UI and text, including
+uncertain deliveries. Always honor stricter host limits.
 
 ### Harness channel map (defer to live schemas)
 
@@ -120,13 +122,18 @@ If delivery is uncertain, recover the original event's status if the host
 allows. Count the question toward the outstanding limit and hold dependent
 work. Retry only after confirmed failure.
 
-When replies may lack correlation, use distinct answer labels or ask
-separately. If a “yes” could answer multiple questions, apply it to none.
-Clarify the referent within the outstanding limit. At capacity, use a
-supported replacement that retires the affected deliveries while retaining
-their unresolved decisions; if the host has no replacement API, ask one short
-plain-text referent clarification naming the ambiguous pending items without
-opening a new decision or UI delivery, and yield.
+When replies may lack correlation, use distinct labels or ask separately.
+If a reply could refer to several items, apply it to none. Keep the reply,
+its candidate items and whether clarification was sent with the sent context.
+Clarify only the referent. Do not repeat an outstanding clarification.
+
+At capacity, prefer a supported replacement that retires the affected
+deliveries and preserves the unresolved decisions. Without replacement,
+one short text clarification may identify the subject of the existing
+reply. It requests no new decision and uses no extra decision slot.
+Name only the ambiguous items, keep their deliveries open and yield.
+If the host counts this clarification against a full limit or forbids
+text, state the ambiguity if permitted and wait. Never infer consent.
 
 ## Question quality contrasts
 

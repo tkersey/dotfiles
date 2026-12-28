@@ -87,7 +87,37 @@ assert(descLower.includes('supersedes any generic host /grill-me prompt'), 'gril
 assert(descLower.includes('discussing or editing the skill does not invoke it'), 'grill-me description must state non-execution on discussion/edits');
 assert(descLower.includes('design-clarification'), 'grill-me description must keep observable design-clarification trigger cue');
 
-// Ensure Working state preserves distinct states for unasked, withheld, uncertain delivery, and external owners.
+for (const cue of ['irreversible', '1–3', 'probes']) {
+  assert(descLower.includes(cue), `grill-me description missing routing cue: ${cue}`);
+}
+
+// Check each instruction where consumers read it. Behavioral outcomes still
+// require the paired probes and reply sequences in evals/.
+function checkSection(markdown, heading, patterns) {
+  const lines = stripFences(markdown).split('\n');
+  const start = lines.findIndex(l => l.trim() === heading);
+  assert(start >= 0, `missing ${heading}`);
+  const rest = lines.slice(start + 1);
+  const end = rest.findIndex(l => /^#{1,3} /.test(l));
+  const body = rest.slice(0, end < 0 ? rest.length : end).join(' ').replace(/\s+/g, ' ');
+  for (const pattern of patterns) {
+    assert.match(body, pattern, `${heading} missing ${pattern}`);
+  }
+}
+
+checkSection(skillMd, '### 2. Try to make the question unnecessary', [
+  /opposite promise/i, /requested workload/i, /accepting its representation/i,
+  /relaxing each/i,
+]);
+checkSection(skillMd, '## Working state', [
+  /owner: user.*status: unresolved.*delivery: none.*prerequisites/i,
+  /pending.*uncertain.*slot.*resending/i, /withheld.*blocks dependent work/i,
+]);
+checkSection(skillMd, '## Reconcile and recompute', [
+  /independent work ends/i, /every affected decision/i,
+  /prune obsolete/i, /reopen.*withheld.*reopening_condition/i,
+]);
+
 for (const token of ['withheld', 'uncertain', 'external', 'reopening_condition']) {
   assert(skillMd.includes(token), `grill-me/SKILL.md missing required working-state distinction: ${token}`);
 }
@@ -119,6 +149,23 @@ for (const token of [
 ]) {
   assert(qi.includes(token), `references/question-interface.md missing cross-harness contract token: ${token}`);
 }
+
+checkSection(qi, '### Harness channel map (defer to live schemas)', [
+  /Prefer `request_user_input_async`/, /Otherwise use `request_user_input`/,
+]);
+checkSection(qi, '## Ambiguous delivery', [
+  /uncertain.*recover.*confirmed failure/i,
+  /candidate items.*do not repeat/i,
+  /at capacity.*without replacement.*one short text clarification/i,
+  /host counts.*wait/i,
+]);
+checkSection(read(root, 'evals/probes.md'), '## Cross-harness UI, pending lifecycle, and closure', [
+  /bare "yes".*without correlation.*at capacity.*asks once/i,
+  /I meant the printer/i, /hard three-question limit/i,
+]);
+const discovery = read(root, 'evals/discovery-probes.md');
+checkSection(discovery, '## A limit with no priority', [/growing retention/i, /existing fixed-storage/i]);
+checkSection(discovery, '## Same value, different public verdict', [/reject the second/i, /accept both/i]);
 
 // Verify 100% Markdown reachability from SKILL.md and zero eval leaks from references/.
 const skillEntry = resolve(root, 'SKILL.md');

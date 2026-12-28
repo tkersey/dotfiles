@@ -37,25 +37,33 @@ when grounded in context. Never ask for a target already given.
 
 ### 1. Find what the brief may hide
 
-Recover the latest purpose, scope, non-goals, fixed choices, success
-criteria and stopping point. A feasibility verdict, a policy and permission
-to act are different requests. Research relevant conversation, code, tests,
-docs, configurations, logs and current sources. Check which evidence
-governs each claim. Hold only work that depends on an unsettled fact.
+Recover the latest goal, scope, exclusions, commitments and stopping point.
+Distinguish feasibility, policy and permission to act. Research relevant
+conversation, code, tests, docs, configs, logs and current sources.
+Hold only work that depends on an unsettled fact.
 
 Before drafting options, reverse a consequential assumption. What must
 already exist, and what must this work build or change? Try to construct
 a case where the proposed solution succeeds yet the purpose fails.
 Can the same visible history fit two outcomes we must distinguish?
 Trace the difference back to the first guess, commitment or lost choice.
-Check any newly exposed dependency that could change the result.
-
-Use the strongest relevant challenge in proportion to the stakes. Look
-for a contradiction, counterexample, wrong problem layer, downstream
-effect, failure, missing authority or insufficient proof. Stay within the
-actual brief. Avoid inventing extra goals.
+Check newly exposed dependencies in proportion to the stakes. Stay in scope.
 
 ### 2. Try to make the question unnecessary
+
+**Before committing, try the opposite promise.** For each requested
+verdict, hold the facts fixed. Which binding instruction or public rule
+would the opposite violate? Check that it covers this exact use. Cite
+the deciding evidence. Keep the owner's choice open if both promises fit.
+
+- Compare the requested workload to the documented one **before**
+  adopting its limits. If applying the API requires changing the inputs,
+  timing or participants, that change itself needs authority.
+- Separate computing a value from accepting its representation. Can two
+  readers compute the same value yet one reject the submitted form?
+  A permissive test helper or lookup table alone cannot settle public
+  acceptance. Preserve what the brief already permits. If an input is
+  optional and unnecessary, requiring it would change the promise.
 
 Substitute the live alternatives. What becomes impossible, forced or still
 open? Find **one authorized way forward across all cases we cannot yet
@@ -71,11 +79,13 @@ different behavior over its promised lifetime. Resetting a flag
 cannot recall exported data. Preserve who chooses what and when.
 State consequential defaults. A failed search alone proves no impossibility.
 
-For mutually constraining decisions, derive the feasible combinations.
-Use a common solution if it preserves every obligation. If no prerequisite
-can go first, treat the remaining combinations as one decision. If none
-work, show the conflict. This may complete a feasibility inquiry. Ask to
-relax a constraint only if needed and within the user's authority.
+Derive feasible combinations for coupled decisions. If no prerequisite
+can go first, present one joint choice, preserving each owner's authority.
+If none work, show the conflict. This can finish a feasibility inquiry.
+When a promise is due, derive the alternatives by relaxing each conflicting
+requirement in turn. Which can change and who decides? Impossibility alone
+never ranks them. Ask before sacrificing a requirement unless a binding
+priority or explicit delegation settles it.
 
 ### 3. Identify what only this user can settle now
 
@@ -98,43 +108,39 @@ due now. Respect a reserved decision even when a good default exists.
   policy, compatibility, accepted risk or success. Even the only feasible
   action can need approval. Name the dependency if another owner must act.
 
-Try contrasting replies. Ask for the narrowest distinction that changes
-what we can do. Derive the consequences yourself.
+Compare replies case by case. State the forced outcomes first. Discard
+options that reopen them. Ask only about the remaining difference.
 
-**Example.** A room must be reserved today. Tomorrow the organizer chooses
-five or twelve guests. Of two suitable free rooms seating five and twelve,
-choose the larger without asking. Now give it a nonrefundable $500 fee
-requiring approval. Ask about the fee. Refusal does not authorize a
-five-person limit.
+Reserve a room today. Tomorrow the organizer chooses five or twelve guests.
+Of two suitable free rooms seating five and twelve, take the larger.
+If it costs $500 requiring approval, ask about the fee. Refusal does
+not authorize a five-person limit.
 
 ## Working state
 
-Maintain only `authoritative_ask`, `locked_decisions`, and
-`material_judgment_graph` (tree, DAG, or coupled clusters). Each node tracks
-`id` (`snake_case`), `owner` (`model | user | external | observation`),
-`basis/scope`, `prerequisites`, `material consequence`, `reopening_condition`,
-`status` (`unresolved | withheld | locked | defaulted | observation-needed |
-pruned`), and `delivery` (`none | pending | uncertain`, keeping sent context;
-confirmed failure resets to `none`).
+Maintain only `authoritative_ask`, `locked_decisions` and `material_judgment_graph`.
+Each decision tracks stable `id` (`snake_case`), `owner` (`model | user |
+external | observation`), basis, scope, prerequisites, material consequence,
+`reopening_condition`, `status` (`unresolved | withheld | locked | defaulted |
+observation-needed | pruned`) and `delivery` (`none | pending | uncertain`).
+Keep sent context. Confirmed failure resets delivery to `none`.
 
-Eligible to ask: `owner: user`, `status: unresolved`, `delivery: none`, settled
-prerequisites. `pending` and `uncertain` both count toward the three-outstanding
-cap and block re-sending. `withheld` (`delivery: none`) never re-asks until
-`reopening_condition` fires and still blocks dependent work and closure.
+Eligible to ask only when `owner: user`, `status: unresolved`, `delivery: none`
+and prerequisites are settled. Both `pending` and `uncertain` occupy a slot
+and forbid resending. A `withheld` decision blocks dependent work without
+occupying a slot.
 
 ## Ask the current frontier
 
-Select eligible nodes, locking prerequisites before descendants and recomputing.
-Ask independent questions together only if each still matters under the others'
-answers. Send 1–3 per round, at most three outstanding across deliveries
-(honoring stricter host limits), prioritizing urgency, risk, irreversibility
-and pruning power.
+Resolve prerequisites before descendants and recompute. Group independent
+questions only if each survives the others' answers. Prioritize urgency,
+risk, irreversibility and pruning power. Ask 1–3 per round, at most three
+outstanding decision requests across all channels. Honor stricter host limits.
 
-Read [the question interface](references/question-interface.md) only when due.
-Use the host's native UI whenever permitted and schema-honest, even with no
-independent work left; use plain text only when no native tool is
-permitted/capable, host guidance discourages UI for that shape (e.g., trivial
-yes/no), or delivery fails.
+Read [the question interface](references/question-interface.md) when due.
+Prefer native UI even when no independent work remains. Use text only for
+unsupported or discouraged shapes, unavailable UI, confirmed failure, or
+the guide's one permitted clarification of an ambiguous reply.
 
 - State the evidence making the choice due and each answer's consequence;
   expose shared premises and keep unrelated choices separate.
@@ -149,30 +155,31 @@ yes/no), or delivery fails.
 
 ## Reconcile and recompute
 
-Match replies by sent context and scope, never arrival order. Reset `delivery`
-to `none` on reconciliation, supersession or pruning; unanswered nodes stay
-`pending` while material. Clarify only material ambiguity using the same ID. A
-stale reply cannot restore obsolete scope.
+Match replies by sent context and scope, never arrival order. Clarify only
+material ambiguity using the same ID. Clear delivery on reconciliation,
+supersession or pruning. Leave unrelated delivery states unchanged. A stale
+reply cannot restore obsolete scope.
 
-“I don't know” clears `delivery` (`none`) without granting authority: seek
-evidence or an authorized way forward, and if the commitment stays `withheld`,
-hold dependent work, state its `reopening_condition` and yield. Own explicitly
-delegated choices within scope with rationale; preserve separate approvals.
+“I don't know” clears delivery without granting authority. Seek evidence or
+an authorized way forward. If still essential, mark the choice `withheld`,
+state what would reopen it and yield when independent work ends. Never
+repeat or default it while withheld. Own explicit delegations within scope
+with rationale. Preserve separate approvals.
 
-Apply explicit revisions without reconfirming; a user decision supersedes a
-model default within its scope. On new evidence, answers or scope changes,
-revisit affected inferences, defaults and pending questions, retiring any whose
-premise no longer holds.
+Apply explicit revisions without reconfirming. A scoped user decision
+supersedes a model default. Revisit every affected decision on new evidence,
+answers or scope changes, regardless of status or delivery. Prune obsolete
+requirements first. Reopen a still-needed `withheld` decision as `unresolved`
+only when its `reopening_condition` holds. Preserve what remains justified.
 
 ## Close, hand off, or resume
 
-An empty send queue can hide an unresolved prerequisite. Check the result
-against the latest ask, resolving hidden assumptions, cycles and drift; confirm
-reframings or interacting choices only when they imply a new user commitment or
-conflict. Outstanding deliveries, required approvals and `withheld` judgments
-block closure. Close when the requested result is settled or remaining branches
-are observation-bound or nonblocking; attribute only user-made commitments,
-record evidence separately and name who exercises any deferred choice and when.
+Check the latest ask for hidden assumptions, cycles and drift. Confirm a
+reframing only for a new user commitment or conflict. Outstanding deliveries,
+required approvals and still-needed `withheld` judgments block closure. Close
+when settled or only observation-bound or nonblocking issues remain.
+Attribute only commitments the user made or adopted to them. Record
+evidence separately. Name who exercises deferred choices and when.
 
 - **Embedded.** Return decisions, defaults, observations and blockers in
   the caller's native state. The caller owns persistence, continuation
@@ -185,6 +192,4 @@ record evidence separately and name who exercises any deferred choice and when.
   already authorized work directly, without requiring another invocation.
 
 Use the user's language. Keep IDs internal except in dedicated tool fields.
-
-For evaluator validation of this skill, see [grill-me probes](evals/probes.md).
-Keep expected answers out of the tested agent's assignment.
+[Evaluation probes](evals/probes.md) are for evaluators only.
