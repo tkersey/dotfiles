@@ -16,7 +16,7 @@ recommendation.
 | Verified ROI, buyer still hesitates | Is personal career risk, migration fear or internal scrutiny blocking action? | Contain downside explicitly (phased rollout, opt-out, peer reference) and make a clear recommendation rather than adding more options. |
 | Stuck in Security, Legal or Procurement | Missing trust docs, redline impasse or no internal executive pulling the queue? | Parallelize independent reviews, separate commercial from legal terms and confirm an internal escalation owner ([Buying journey](buying-journey.md)). |
 | Procurement asks for a discount | Choosing vendors, hitting a hard budget ceiling or doubting value? | Confirm scope and reason first; route live price/term trades to `$negotiate`. |
-| Late rival threat or incumbent price slash | Genuine capability gap, switching fear or defensive incumbent discount? | Test whether the discount actually fixes the operational gap ([Competition and positioning](competition.md)). |
+| Late rival threat or incumbent price slash | Genuine capability gap, switching fear or defensive incumbent discount? | Test whether the discount actually fixes the operational gap ([Competition](competition.md)). |
 | Champion leaves or reorg hits mid-deal | Did the mandate and budget survive under a new owner? | Re-qualify from scratch without assuming inherited consent or contact permission ([Champions](champions.md)). |
 | Past loss returns | Did the buyer's original reason for declining actually change? | Verify the blocker cleared before re-engaging; respect contact limits. |
 

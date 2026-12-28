@@ -2,9 +2,10 @@
 
 “If this worked exactly as hoped, what could still prevent you from going
 ahead?” Address a missing permission, priority or funding route before
-spending on a trial. A calculation, existing record, peer reference under
-comparable conditions or one operator walkthrough may be enough. Skip a
-test if no plausible result would change the choice.
+spending on a trial ([Account mapping](account-mapping.md)). A calculation,
+existing record, peer reference under comparable conditions or one operator
+walkthrough may be enough. Skip a test if no plausible result would change
+the choice.
 
 ## Demonstrate a difference
 
@@ -16,8 +17,8 @@ where permitted and ask what would still fail.
 In a mixed room start with the output and the executive decision. Then
 let practitioners examine the mechanism. Check what people actually saw.
 Hiding how a second criterion changes the result can make two products
-look identical. Name missing capabilities, workarounds and their limits.
-Never invent roadmap dates.
+look identical ([Competition](competition.md)). Name missing capabilities,
+workarounds and their limits. Never invent roadmap dates.
 
 ## Isolate the contribution that decides the purchase
 
@@ -44,12 +45,14 @@ feasibility while leaving operational impact open.
 
 Separate work already owed. Before committing substantial discretionary
 effort, compare the best credible improvement over proceeding without the
-test with its cost and the work it displaces. If even a win cannot justify
+test with its cost and the work it displaces
+([Value engineering](value-engineering.md)). If even a win cannot justify
 that spend, narrow, seek different terms or decline. Count a credited pilot
 fee once.
 
 Compare a bounded paid trial with a production agreement allowing an exit.
-Verify which reviews each requires. Work back from the last notice date.
+Verify which reviews each requires ([Buying journey](buying-journey.md)).
+Work back from the last notice date.
 Can the buyer observe a full cycle, verify the result, decide and act in
 time even if setup slips? Preserve a workable return to service. Identify
 nonrefundable fees, migration effort and obligations that survive either

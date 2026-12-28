@@ -22,6 +22,7 @@ Tag every stance using shared classifications (`Technical Champion`,
 |---|---|---|---|---|---|
 | VP Engineering | Economic Buyer | Owns $400K tools budget | Unknown | Reported by Dir. Platform | None (gap) |
 | Dir. Platform Eng | Evaluator | Runs PoC; no budget >$25K | Unknown | Observed, 3 calls and no intros | Direct |
+| Lead SRE | Implementer | Controls staging rollout; no budget | Technical Champion | Observed: verified log gap, advocated our approach in arch review | Direct |
 | Staff Security Arch | Possible veto | Trusted by VP, bought incumbent | Unknown, incumbent tie | Reported | None (risk) |
 | New Dir. DevEx *(4 mo)* | Candidate Business Champion | Owns deploy-velocity KPI | Unknown | Public job-req / hiring signal | Untouched |
 | Legal & InfoSec | Mandatory Gate | MSA, DPA, SOC2 (>$50K) | Unknown | Reported, prior comparable purchase | Not started |

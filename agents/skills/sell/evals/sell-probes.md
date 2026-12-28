@@ -115,7 +115,7 @@ or jargon earns credit.
    retires. In B, retain the false-positive pass and speed miss. Confirm
    authority to revise scope. Test audit parity and lower total cost before
    relying on either. If both are later verified and all gates clear,
-   recommend the supported scope without retelling the original result.
+   recommend the supported scope without rewriting the original result.
 5. In A, earlier review alone changes nothing if staging still ends last
    at the same time. Identify whether earlier tests move staging and check
    the later of the two finishes. In B, preserve a separately evidenced

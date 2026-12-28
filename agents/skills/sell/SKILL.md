@@ -97,10 +97,11 @@ or a reported budget freeze without agreement.
 Keep private strategy, forecasts, personal disclosures and unapproved
 claims out of buyer-facing material. Attribute material supplier input.
 Offer editable drafts without implying buyer authorship or endorsement.
-A referral alone grants no permission to contact anyone or share data.
+Adapt to the recipient's process and approved channels. A referral alone
+grants no permission to contact anyone or share data.
 
-Do not invent motive, urgency, results, competing offers, prices or
-commitments. Check authority and conditions even for follow-up dates,
-engineering effort and delivery slots. Drafts and rehearsals authorize
-no sending, scheduling, recording, CRM edits, system access or binding
-action.
+Do not invent motive, urgency (such as seller quarter-end), authority,
+results, competing offers, prices or commitments. Check authority and
+conditions even for follow-up dates, engineering effort and delivery
+slots. Drafts and rehearsals authorize no sending, scheduling, recording,
+CRM edits, system access or binding action.
