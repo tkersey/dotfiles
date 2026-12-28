@@ -1,0 +1,6 @@
+interface:
+  display_name: "Antifragile"
+  short_description: "Decide what to risk now and when to commit more"
+  default_prompt: "Use $antifragile to decide what to commit now, who bears the downside, and what evidence would justify going further."
+policy:
+  allow_implicit_invocation: true
