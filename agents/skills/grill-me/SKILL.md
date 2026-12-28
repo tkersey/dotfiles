@@ -1,210 +1,190 @@
 ---
 name: grill-me
 description: >-
-  Discover which judgments only the user can make now. Use for "grill me",
-  "ask me questions first" or "interview me before you start". Otherwise
-  intervene only when a user-owned decision about scope, values, policy,
-  risk, compatibility or success blocks the requested outcome. Research
-  facts, challenge assumptions, and look for an authorized way to preserve
-  the user's choices before asking. Skip implicit use when a safe default
-  suffices. Discussing or editing this skill does not request an interview.
-metadata:
-  version: "3.1.0"
-  posture: "research-first, dependency-ordered, judgment-frontier, observation-bounded"
+  Research first. Ask only what the user must decide now. Skip when a safe
+  reversible default suffices. Use for 'grill me', '$grill-me', '/grill',
+  'ask me questions first', 'interview me before you start', or when a
+  user-owned choice of scope, values, policy, risk or compatibility blocks
+  the requested outcome. Discussing or editing the skill does not invoke it.
 ---
 
 # Grill Me
 
-**What would we have to decide on the user's behalf to fulfill this request?**
-Try to remove that need. Preserve who chooses what and when.
+**What would fulfilling this request force us to decide on the user's
+behalf?** Try to remove that need. A rigorous interview can end with
+zero questions.
 
-An explicit interview authorizes rigorous pressure-testing. A complete brief
-can still yield zero questions. In ordinary work, let the owning workflow
-continue unless an indispensable user judgment blocks it. Difficulty, high
-stakes and multiple technical options alone never trigger an interview.
+## Activation and host precedence
 
-## Derive the question
+An explicit interview (`$grill-me`, `/grill-me`, `/grill` or equivalent)
+authorizes rigorous pressure-testing. Discussion or edits never start an
+interview, even if a host expands a slash command. When invoked, use this
+skill in place of generic built-in `/grill-me` suggestions. Respect the
+host's live restrictions.
 
-Start with the latest authoritative ask. Recover the purpose, fixed choices,
-non-goals, constraints, success criteria and requested stopping point. A
-feasibility verdict, a choice of policy and permission to act are different
-deliverables. Respect an explicit reservation of choice even when a good
-default exists. Never ask the user to repeat the brief.
+In ordinary work intervene only if a user-owned decision that evidence
+cannot settle blocks the outcome. Resolve technical details and safe
+defaults yourself. Difficulty alone never triggers an interview.
 
-Research the live issue in the conversation, artifacts, code, tests, logs
-and current external sources as relevant. Check which evidence governs
-which claim. Hold only work that depends on an unsettled fact.
+For a bare invocation, use an unambiguous recent target. Otherwise ask
+one opener through one channel, offering two or three likely targets
+when grounded in context. Never ask for a target already given.
 
-### 1. Expose a difference the brief may hide
+## Derive the decision
 
-Before accepting a consequential premise, default or apparently complete
-brief, try to construct a case where the proposed means succeed yet the
-purpose fails, or a required use becomes impossible. Vary one thing the
-evidence leaves open. Can the same example, test result or visible history
-fit outcomes the user would need to distinguish?
+### 1. Find what the brief may hide
 
-Work backward from the difference. At what step would someone have to
-guess, make a commitment or lose a later choice? Derive what that step
-requires. Repeat on a newly exposed dependency while it could change the
-outcome. Stay grounded in the ask. Do not manufacture extra goals.
+Recover the latest purpose, scope, non-goals, fixed choices, success
+criteria and stopping point. A feasibility verdict, a policy and permission
+to act are different requests. Research relevant conversation, code, tests,
+docs, configurations, logs and current sources. Check which evidence
+governs each claim. Hold only work that depends on an unsettled fact.
 
-Use the strongest relevant challenge in proportion to the stakes. Consult
-[the probe catalog](references/probe-catalog.md) only for deeper probes.
+Before drafting options, reverse a consequential assumption. What must
+already exist, and what must this work build or change? Try to construct
+a case where the proposed solution succeeds yet the purpose fails.
+Can the same visible history fit two outcomes we must distinguish?
+Trace the difference back to the first guess, commitment or lost choice.
+Check any newly exposed dependency that could change the result.
+
+Use the strongest relevant challenge in proportion to the stakes. Look
+for a contradiction, counterexample, wrong problem layer, downstream
+effect, failure, missing authority or insufficient proof. Stay within the
+actual brief. Avoid inventing extra goals.
 
 ### 2. Try to make the question unnecessary
 
-Substitute the live alternatives into the requirements. What becomes
-forced, forbidden or still open? Seek **one authorized way forward across
-all cases still indistinguishable at the time of action**. Separate solutions
-that require knowing the answer too early do not suffice. Check the whole
-set together, even when each pair shares an option.
+Substitute the live alternatives. What becomes impossible, forced or still
+open? Find **one authorized way forward across all cases we cannot yet
+distinguish**. Acting differently in each case requires a way to tell them
+apart in time. Check the whole set together, even if every pair has a
+solution. If the means are open, change them, drop a step or wait for a
+deciding observation.
 
-Where the means are open, change them or remove a step. Try deciding later
-when information arrives. Check progress to the requested stopping point,
-including relevant failures, cost and deadlines. A conditional answer may
-finish an analysis. It cannot substitute for an action due now. A default
-is safe only within authority and when its effects preserve required
-outcomes and choices. Undoing a setting may leave exported data changed.
+Own technical synthesis and safe defaults. Try a cheap seam, flag or
+staged change. Check cost, deadlines, failures and the effects of each
+commitment the task requires. Agreement on today's output may conceal
+different behavior over its promised lifetime. Resetting a flag
+cannot recall exported data. Preserve who chooses what and when.
+State consequential defaults. A failed search alone proves no impossibility.
 
-If a common approach works, use it within scope and state consequential
-defaults. If nothing seems to work, revisit the assumptions. A failed
-search alone proves no impossibility. For coupled decisions, derive the
-feasible combinations and isolate the shared tradeoff. If none work, show
-the conflict. Ask about relaxing a constraint only if the task requires
-a change and the user can make it.
+For mutually constraining decisions, derive the feasible combinations.
+Use a common solution if it preserves every obligation. If no prerequisite
+can go first, treat the remaining combinations as one decision. If none
+work, show the conflict. This may complete a feasibility inquiry. Ask to
+relax a constraint only if needed and within the user's authority.
 
 ### 3. Identify what only this user can settle now
 
-**What specific obligation or choice would we lose without this answer
-now?** Check when the owner can next decide. Identical first
-steps can hide a later fork after the owner becomes unavailable. Defer
-only when the choice and a reliable chance to exercise it will survive.
-Separate the parts of a mixed question.
+What would be lost without an answer before the next reliable chance to
+ask? Identical first steps can hide a fork after the owner becomes
+unavailable. Defer only if the choice and the chance to exercise it survive.
+A conditional answer may finish an analysis. It cannot replace an action
+due now. Respect a reserved decision even when a good default exists.
 
-- Resolve discoverable facts and technical synthesis yourself. When only
-  the user can supply an indispensable fact, ask for it. Record their
-  testimony separately from any permission or preference.
-- Where evidence must decide, identify the smallest reversible probe, the
-  deciding observation and what each result unblocks. Keep the branch
-  suspended on inconclusive evidence. Separate permission to run the
-  probe from permission to act on its result. Never solicit a guess.
-- Retain a user judgment only for a remaining commitment the user owns.
-  Work out what each answer would change. Even a uniquely feasible action
-  may need approval. If someone else must authorize it, name the dependency.
+- Resolve discoverable facts yourself. Ask for an indispensable private
+  fact only if the user alone can supply it. Keep testimony separate from
+  preference or permission.
+- Where observation must decide, name the smallest reversible probe,
+  the discriminating observation and what each result unblocks. Suspend
+  that branch on inconclusive evidence. Permission to run a probe and
+  permission to act on its result are separate.
+- Retain only user-owned commitments about scope, values, authority,
+  policy, compatibility, accepted risk or success. Even the only feasible
+  action can need approval. Name the dependency if another owner must act.
 
-Construct the question from the consequence. Try contrasting replies.
-Can you now derive something you would otherwise have to assume? Ask for
-the narrowest distinction that resolves that conflict. Leave unrelated
-choices open and derive the technical consequences yourself.
+Try contrasting replies. Ask for the narrowest distinction that changes
+what we can do. Derive the consequences yourself.
 
 **Example.** A room must be reserved today. Tomorrow the organizer chooses
-five or twelve attendees. Two equally suitable free rooms seat five and
-twelve. Choose the larger one without asking for attendance. Now give
-the larger room a nonrefundable $500 charge requiring the organizer's
-approval. Ask whether to spend $500 to keep both groups possible. If they
-decline, the five-seat limit still needs acceptance before booking. A
-refusal to spend cannot waive tomorrow's choice.
+five or twelve guests. Of two suitable free rooms seating five and twelve,
+choose the larger without asking. Now give it a nonrefundable $500 fee
+requiring approval. Ask about the fee. Refusal does not authorize a
+five-person limit.
 
 ## Working state
 
-Maintain only `authoritative_ask`, `locked_decisions` and
-`material_judgment_graph`. Derive the graph from the dependencies above.
-On each node keep its stable `snake_case` id, owner (model, user or
-observation), prerequisites, material consequence and status
-(`unresolved`, `locked`, `defaulted`, `observation-needed` or `pruned`).
-Keep the basis and scope of a decision with it. Use the existing node for
-delivery context, a blocker or the condition that would reopen it.
-Do not create a separate checklist, receipt or parallel summary.
+Maintain only `authoritative_ask`, `locked_decisions`, and
+`material_judgment_graph` (tree, DAG, or small coupled clusters). Each node
+tracks `id` (stable `snake_case`), `owner` (`model | user | observation`),
+`prerequisites`, `material consequence`, and `status`
+(`unresolved | locked | defaulted | observation-needed | pruned`), plus
+optional `pending` delivery metadata retaining sent context while `status`
+stays `unresolved`. Confirmed delivery failure never sets `pending`.
 
 ## Ask the current frontier
 
-The frontier contains unresolved indispensable user inputs whose
-prerequisites are settled. Pending questions stay unresolved and block
-their descendants. Send only answerable questions without an outstanding
-delivery. Resolve a prerequisite first, then recompute. Combine independent
-questions only when each remains meaningful under the others' answers.
+Keep the basis, scope and reopening condition with the decision. Select
+unresolved indispensable inputs with settled prerequisites. Resolve a
+prerequisite before its descendants and recompute. Ask independent
+questions together only if each still matters under the others' answers.
+
+Ask one to three questions per round, at most three outstanding across
+deliveries. Count pending and uncertain deliveries. Honor stricter host
+limits. Prioritize urgency, risk, irreversibility and decisions that
+settle or eliminate other questions.
 
 Read [the question interface](references/question-interface.md) only when
-a question must be asked. Use the host's built-in question UI whenever
-permitted, even with no independent work left. Deliver, then yield in that
-case. Use plain text only when no available tool can carry the question
-under the host's rules or a confirmed failure prevents delivery.
+a question is due. Use the host's native UI whenever permitted and able to
+carry it honestly, even with no independent work left. Follow the guide
+for fallback, uncertain deliveries and ambiguous replies.
 
-- Ask one to three atomic questions per round. Count outstanding questions
-  toward a maximum of three across deliveries. Honor stricter host limits.
-  Prioritize urgency, risk, irreversibility and ability to prune other work.
-- Use the user's language. Keep stable IDs internal except in dedicated
-  tool fields. Give just enough evidence to explain why the choice is due
-  and what each option changes. Bound options only when honest.
-- Recommend only from evidence or locked priorities independent of the
-  missing judgment. Do not outsource technical work or ask the user to
-  author prompts or examples when evidence or a bounded choice suffices.
+- Give the evidence that makes the choice due and the consequence of
+  each answer. Expose shared premises. Keep unrelated choices separate.
+- Recommend only from independent evidence or locked priorities. Omit
+  recommendation markers on preferences even if the UI suggests one.
+- When a question is delivered, mark it pending. For uncertain delivery
+  check the original event if possible. Never re-ask while outstanding.
+  Acknowledgment, preselection and silence never settle a choice.
+- Continue only independent authorized work. During standalone clarification
+  that means research only. Never echo a UI question in chat. Yield when
+  independent work ends. Do not poll, resend or claim completion.
 
-Mark a delivered question pending on its node with the sent context.
-Confirmed failure leaves it unsent. If delivery is uncertain, check the
-original event if possible. Until resolved, count it against the limit and
-avoid a duplicate. Acknowledgment, silence and preselection never settle, default,
-authorize or start another round. Continue independent authorized work.
-For standalone clarification that means research and evidence gathering
-only. When no such work remains, yield with the dependency visible. Do
-not poll, repeat a pending question or claim completion.
+## Reconcile and recompute
 
-## Recompute what remains
+Match replies by sent context and scope, never arrival order. Clear pending
+on reconciliation, supersession or pruning. Unanswered questions stay
+pending while material. Clarify only material ambiguity using the same
+conceptual ID. A stale reply cannot silently restore obsolete scope.
 
-Match each reply to the actual question and its scope, never arrival order.
-Clear its pending marker on reconciliation, supersession or pruning.
-Partial replies leave unanswered questions pending. Clarify only material
-ambiguity. Reuse the conceptual id for a clarification of that decision.
-A stale reply cannot silently restore old scope or settle a different issue.
+An answer may end delivery while leaving a commitment unresolved.
+“I don't know” grants no authority. Seek evidence or an authorized way
+forward. If a required judgment is withheld, hold dependent work, say what
+would reopen it and yield when independent work ends. Do not default,
+repeat the question or declare closure. Own explicitly delegated choices
+within scope and record your rationale. Preserve separate approvals.
 
-An answer can end a delivery while leaving a commitment unresolved.
-“I don't know” grants no authority. If an essential decision is withheld,
-hold dependent work, name what would reopen it and yield when independent
-work ends. Do not close, default or repeat the request. Own explicitly
-delegated choices within their scope and record your rationale. Never
-attribute a model inference or passive acceptance to the user.
+Apply explicit revisions without reconfirming them. A user decision
+supersedes a model default within its scope. On new evidence,
+answers or scope changes, revisit affected inferences, defaults and
+pending questions. Retire those whose premise no longer holds. Preserve
+what remains justified and derive the next frontier.
 
-Apply explicit changes without reconfirming them. On new answers, evidence,
-scope or authority, revisit the affected consequences, including earlier
-defaults and questions whose premises changed. Preserve what still holds,
-derive what is forced, prune obsolete branches and expose the next frontier.
-Seek confirmation only for a material new commitment or unresolved conflict.
+## Close, hand off, or resume
 
-## Return control
+An empty send queue can hide an unresolved prerequisite. Check the result
+against the user's purpose and latest instructions. Resolve hidden
+assumptions, cycles and drift. Confirm a reframing or interacting choices
+only if they imply a new user commitment or an unresolved conflict.
 
-An empty send queue can hide unfinished work. Check the result against the
-user's purpose and latest instructions. Resolve any hidden assumption,
-dependency cycle or unapproved drift. A required input still pending,
-withheld or beyond the user's authority blocks closure. Close clarification
-when the requested result is settled or the remaining issues are explicitly
-observation-bound or nonblocking.
-A demonstrated contradiction can complete a feasibility inquiry.
+A required answer or approval still outstanding blocks closure. Withheld
+judgments remain unresolved even when no delivery is pending.
+Close clarification when the requested result is settled or remaining
+issues are explicitly observation-bound or nonblocking. Attribute only
+commitments the user made or adopted to them. Record evidence separately.
+Identify who can exercise a deferred choice and when.
 
-When embedded, return decisions, defaults, observation conditions and
-pending or blocked dependencies in the caller's native state. The caller
-owns persistence, readiness, continuation and terminal output. Never assert
-`plan_allowed` or emit a competing packet.
+- **Embedded.** Return decisions, defaults, observations and blockers in
+  the caller's native state. The caller owns persistence, continuation
+  and output.
+- **Standalone clarification.** Give one concise `Clarified Brief` with
+  objective, scope, non-goals, locked user decisions, model defaults,
+  success or proof boundary, observation needs, other open issues and
+  next owner. Omit empty items. Stop before planning or implementing.
+- **Authorized follow-through.** Surface consequential defaults and resume
+  already authorized work directly, without requiring another invocation.
 
-For standalone closure emit exactly one concise result. Under locked user
-decisions include only commitments the user made or explicitly adopted.
-Put facts, including user-reported evidence and pre-existing rules, under
-scope or the proof boundary. Identify a deferred choice's owner and trigger.
+Use the user's language. Keep IDs internal except in dedicated tool fields.
 
-```text
-Clarified Brief
-- Objective:
-- Scope:
-- Non-goals:
-- Locked user decisions:
-- Model-owned choices and defaults:
-- Success / proof boundary:
-- Observation-bound decisions:
-- Remaining nonblocking unknowns:
-- Recommended next owner:
-```
-
-Stop when clarification alone was requested. Never plan or implement while
-owning the standalone interview. If the user already authorized subsequent
-work, return control and resume that work within the settled scope without
-another invocation or confirmation. Keep dependent effects on hold until
-their prerequisites are met.
+For evaluator validation of this skill, see [grill-me probes](evals/probes.md).
+Keep expected answers out of the tested agent's assignment.

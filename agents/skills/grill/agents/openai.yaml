@@ -1,0 +1,6 @@
+policy:
+  allow_implicit_invocation: false
+interface:
+  display_name: "Grill"
+  short_description: "Alias of Grill Me for hosts that reserve /grill-me"
+  default_prompt: "Use $grill only where /grill-me is reserved by a host slash command; it reads and follows Grill Me unchanged."
