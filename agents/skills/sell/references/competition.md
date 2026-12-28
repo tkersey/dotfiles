@@ -6,14 +6,12 @@ different economics, risks and internal politics.
 
 ## Separate the three competitive arenas
 
-- **Status quo (do nothing).** Your real opponent is organizational inertia
-  and fear of messing up—not a missing feature. Show the concrete cost of
-  waiting and contain transition risk (phased scope, opt-out, peer proof)
-  rather than piling on capabilities.
-- **Internal build.** Don't argue that engineering cannot build v1. Compare
-  total lifecycle cost on equal terms: ongoing maintenance, security and
-  compliance upkeep, edge cases, time-to-value and the core product roadmap
-  displaced while engineers maintain an internal tool.
+- **Current practice.** What does staying put protect? Compare real costs
+  of waiting with the risks of transition. If risk is the obstacle, test
+  phased scope, an executable exit or evidence from a comparable operator.
+- **Internal route.** Include a process change with existing tools. For a
+  build, compare maintenance, security, exceptions, time to value and
+  displaced work. Apply the same burden of proof to our product.
 - **Named rival or incumbent displacement.** Price the buyer's real switching
   cost (migration effort, double-pay overlap window, retraining, disruption
   risk) alongside capability gains. Map who originally bought or depends on
@@ -22,10 +20,8 @@ different economics, risks and internal politics.
 
 ## Shape evaluation criteria ethically
 
-Winning competitive deals happens before scoring locks—not by bashing rivals
-or speculating about unverified flaws, but by establishing **2–3 operational
-criteria** that genuinely matter to the buyer's workflow and expose real
-architectural differences:
+Where the buyer invites input, propose only criteria that could change
+their decision. Respect the published process and any contact restrictions.
 
 - Tie every differentiating criterion to an observed buyer requirement (for
   example: audit-trail completeness, multi-team governance, latency at peak

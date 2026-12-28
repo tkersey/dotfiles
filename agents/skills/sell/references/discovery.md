@@ -1,85 +1,93 @@
-# Find a problem worth solving
+# Find work worth doing together
 
-Start with the decision this conversation could change. Treat discovery as
-both **forensic** (verifying what actually broke and why) and **proactive**
-(bringing cross-account pattern recognition that helps the buyer see hidden
-costs or risks).
+Start with the decision this conversation could change. Give a requested
+price or direct answer first, stating what the known terms cover. Agree on
+the purpose and available time. A demo can start with the workflow the
+buyer wants to see succeed. Let each answer determine the next question.
 
-## Prepare the call and handle early pushback
+## Discover an opportunity neither side proposed
 
-Enter every call with a short hypothesis-driven agenda and an upfront
-agreement on the goal, available time and what a useful outcome looks like
-(including agreeing it isn't a fit). Let each answer determine the next
-question rather than marching through a checklist.
+When the obvious offer fails or nobody sees a project, set aside the
+product and the assumed roles. Preserve the actual constraints, existing
+duties, closed decisions and limits on contact. Use only permitted records
+and exchanges. A loss review can end with an internal finding.
 
-If the buyer asks for price or a direct answer early, give what is known
-first—never dodge—then tie it to the deciding unknown: *“Deployments of this
-shape typically run $40K–$75K depending on seat count and SSO/audit scope; to
-narrow which end fits, can I ask two questions about how your team reviews
-releases today?”* If they ask to jump straight into a demo, align on two
-workflows they want to see succeed so the demo tests something real
-([Demonstrations and proofs](demonstrations-and-proofs.md)).
+Establish what each side already considered or tried. Distinguish their
+proposals from your inference. Silence in the record can't establish that
+an idea is new to either party.
 
-## Reconstruct the cause—and verify the link to the outcome
+**Find a difference worth explaining.** Ask the operator to walk through
+a specific event and a comparable occasion that went differently, including
+an unexpected success. Follow the same item, person or decision across
+records. Where do the accounts stop agreeing? What was done twice, paid
+for despite an apparent success, discarded, or possible only by exception?
+Look for an outcome someone would value even if nobody complained.
+Check frequency, a competing explanation and who actually bears the effect.
 
-Ask for the last concrete incident: what triggered it, where work waited, who
-repaired it, what broke downstream and how an ordinary week compares with the
-exception. A painful outage establishes possibility; check frequency before
-sizing impact.
+**Work back from the better outcome.** At the first point it becomes
+unreachable, what would have to be available to whom, in what condition,
+by when? Find out what happens just before and after that point on **both**
+sides. Ask for the actual work, constraints and exceptions behind a label
+like “unused” or “impossible.” When a reply doesn't fit either explanation,
+follow the new distinction it reveals. Don't search only for evidence of
+the original diagnosis.
 
-**Test the full causal chain before claiming our offer moves the target
-outcome.** Replay the buyer's actual workflow with and without the change,
-checking for bottlenecks, review cutoffs, parallel tracks and fixed dates:
+**Build the missing ability.** Look for work one party already does that
+could make a different action possible for the other. Change the handoff,
+timing, rights or unit of work that causes the constraint. One result may
+become the other's input. Either party might pay. If neither can supply
+what's missing today, what small preparation by one would enable the
+other to do it? Trace each prerequisite back to something someone can
+actually do. Price that preparation. Treat unverified capacity, permission
+or willingness as a question.
 
-- If a 6-week release waited because automated tests missed a weekly review
-  cutoff, faster tests only advance launch when no other prerequisite misses
-  that cutoff—or when downstream staging runs in parallel with review and
-  finishes last. Extra slack before an unmovable launch date creates no
-  earlier launch.
-- Compare an ordinary case with a rejected or delayed one to separate
-  runtime bottlenecks, missing audit evidence and reviewer capacity.
+Replay one real instance under the proposed arrangement. Who does what
+differently, what does it replace, what still fails, and how would each side
+notice the difference? Remove our contribution while keeping the insight.
+Let the buyer improve their own process. Compare both parties' remaining
+options using [Value engineering](value-engineering.md). Another supplier
+might also be capable. Claim a preference for us only with evidence.
 
-Follow a credible chain of causes, then check a competing explanation and the
-cheapest observation that separates them. When roles disagree, gather each
-account independently before circulating a common draft and give each side a
-chance to correct your version. A shared effect can warrant investigation
-even while root causes stay disputed.
+## Let the next observation change the offer
 
-## Reframe with verifiable commercial insight
+A foundry declines a rush service. It can't freeze the cavity design
+before customer sign-off. The pattern shop usually waits for the final
+drawing before cutting metal. On the one job that shipped early, a
+rejected design had used the same mounting points. What had the shop
+finished before release, and which dimensions were still free to change?
 
-Sellers see dozens of comparable environments; most buyers see only their
-own. When the buyer frames a narrow symptom (such as asking for one commodity
-feature) while missing a larger operational, scaling or compliance exposure,
-share the external pattern as a **hypothesis to test**, clearly attributed to
-comparable peers—never as a claim about their environment until they confirm
-it. Good reframing connects an operator's daily friction to an executive
-priority the buyer already cares about.
+Check what work is permitted before release. Suppose the foundry can
+certify the mounting surface while retaining the right to change the
+cavity. The shop could make a reusable base and cut only the insert
+after release. The final machining runs at the same speed. Less of it
+has to wait.
 
-## Establish urgency, priority and payoff
+Predict what the records should show before checking. If early work
+is reusable, a base made from the first drawing should still fit the
+final insert. Overlay the drawings from recent revisions. If the mounting
+points move, rework could erase the saving. If the foundry can already
+do the preparation, compare that route. If finishing early cannot change shipment,
+withdraw the delivery claim. Pursue a separately evidenced gain only on
+its own merits. A plausible arrangement warrants the smallest decisive
+check. Keep it out of the forecast.
 
-Separate three levels of urgency so neither side confuses pain with a funded
-project:
+## Check what actually moves
 
-- **Compelling event:** an external, immovable consequence if nothing changes
-  by a real date (regulatory audit, contract renewal/notice cutoff, EOL
-  platform, board-committed launch).
-- **Chronic pain:** recurring friction that hurts weekly yet loses to Q3
-  priorities unless tied to a larger initiative or budget owner.
-- **No urgency / seller timeline:** seller quarter-end creates zero customer
-  urgency.
+Replay the whole process with and without the change. A test finishing two
+hours after Tuesday's cutoff may delay review by a week. If review finishes
+on day 8 and parallel staging on day 10, moving review to day 1 leaves
+launch on day 10. If test completion also controls staging, find how much
+earlier staging can finish. Recalculate the latest required finish and the
+next permitted launch. A fixed launch may leave only a readiness benefit.
 
-Test priority concretely:
-- What is the customer already doing about it, what work would lose time or
-  budget if this starts, and what happens if the decision slips one cycle?
-- What does the current arrangement protect? Ask what they would keep if they
-  redesigned the workflow tomorrow.
-- Translate executive slogans into observables: for *“fewer surprises,”* find
-  the last surprise, the decision that arrived too late and what earlier
-  signal would actually have changed.
-- Ask what the last comparable project had to prove to win funding; a blank
-  internal proposal template reveals the real comparison criteria.
+Get conflicting accounts independently before circulating a shared draft.
+Use a comparable customer's experience only when supported and shareable.
+Offer the pattern as a hypothesis the operator can correct. Distinguish
+recurring friction from an immovable event. What does waiting protect,
+what work would be displaced and what won funding last time? Seller
+quarter-end creates no buyer deadline.
 
-Give the buyer a short, revisable problem statement (who experiences what,
-how often, business impact and what remains uncertain) without product names
-long enough to test alternatives fairly. If the problem matters but our
-offering cannot change it, say so and recommend the better route.
+Give the user the strongest supported move, the fact that could reverse it
+and who could supply that fact in time. If the next answer would change
+nothing, stop. If the search found no viable exchange, say what failed
+without claiming every possible arrangement has been ruled out.

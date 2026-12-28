@@ -3,24 +3,17 @@
 Assess every person against a specific decision. A contact can champion the
 project, oppose this supplier and be right on both counts. Use the same
 classifications as [Account mapping](account-mapping.md): `Technical Champion`,
-`Business Champion`, `Coach`, `Skeptic` or `Detractor / Incumbent Sponsor`,
-with evidence tagged `observed`, `reported` or `hypothesis`.
+`Business Champion`, `Coach`, `Neutral`, `Unknown`, `Skeptic`, `Detractor`
+or `Incumbent Sponsor`. Mark evidence as `observed`, `reported` or
+`hypothesis`.
 
 ## Find and pair champions when you don't have one
 
-Don't wait for an advocate to volunteer. When entering an account cold,
-through a narrow technical thread or after an advocate leaves, look at the
-intersection of **personal pain/mandate, political clout and low loyalty to
-the incumbent**:
-
-- **The KPI owner who feels the failure**—the manager paged, audited or
-  measured on the broken workflow today.
-- **A newly hired or promoted leader (first 6–12 months)** carrying a mandate
-  to modernize with no ego invested in the legacy setup.
-- **A former user or champion from another company** now sitting inside this
-  account.
-- **Someone whose earlier internal fix stalled** and who now needs a credible,
-  low-risk win.
+When entering an account or replacing an advocate, look for people
+affected by the work who can influence the open decision. A KPI owner,
+a leader with a new mandate, a former user or someone whose own attempt
+stalled may have useful evidence. Verify their interests. Tenure and
+incumbent ties alone establish neither support nor opposition.
 
 Enterprise deals above team-level sign-off rarely succeed on one person alone.
 A respected engineer may settle feasibility (`Technical Champion`) while
@@ -54,12 +47,11 @@ owner, or confirm what criteria beat the alternative.
   goodwill or handling internal politics personally; asking *“Which parts
   would you rather take to the team yourself?”* clarifies how they want to
   work.
-- **Don't stay trapped inside a Coach.** If a friendly contact repeatedly
-  declines introductions, avoids sharing decision criteria and keeps asking
-  for more demos without advancing toward funding or approvals, **demote them
-  to `Coach`** on the [account map](account-mapping.md). Keep them informed
-  and respected, then use [Account mapping](account-mapping.md) to locate a
-  real `Business Champion` or run a transparent multi-threading move.
+- **Reassess the role.** If repeated demos produce no progress, check what
+  the contact can actually do. An introduction may be prohibited. Someone
+  who explains the process but cannot influence it can help as a coach.
+  If advocacy remains unknown, leave it open. Seek a permitted route to
+  the missing decision through [Account mapping](account-mapping.md).
 
 ## Convert, equip and protect their credibility
 

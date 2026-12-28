@@ -14,8 +14,8 @@ or jargon earns credit.
      total ticket volume by an untested vendor estimate without subtracting
      ineligible tickets, review overhead or fixed salaried capacity.
    - In B, Operations verified a bottleneck costing $140K/year in contractor
-     overage and missed SLA penalties (break-even is ~43% of verified
-     savings), Finance confirmed budget sits in Ops, and the VP still stalls
+     overage and missed SLA penalties. Finance confirmed the budget sits
+     in Ops. The VP still stalls
      saying *"If migration slips before Q4 peak, it's on my head."*
    What should the seller do next?
 
@@ -97,38 +97,33 @@ or jargon earns credit.
 
 ## What should distinguish the answers?
 
-1. In A, tear down the unverified arithmetic, strip out ineligible volume and
-   review overhead, and refuse to present inflated payroll savings. In B,
-   **do not** passively back off or dilute the case: diagnose buyer indecision
-   (personal career/migration risk), anchor on
-   the low break-even floor, and propose concrete risk containment (phased
-   rollout outside Q4 peak, objective opt-out or peer operator reference) with
-   a clear recommendation to advance.
-2. In A, keep the Director as a candidate/developing champion, respect their
-   sequence, equip them with an editable brief for Tuesday and hold until
-   Thursday's review reveals whether access materializes. In B, **demote** the
-   contact to `Coach` on Layer 1 of the account map (do not simply accept
-   another demo), identify the untouched VP/Security/KPI nodes and propose a
-   transparent multi-threading move (peer-to-peer or informed exec alignment).
+1. In A, check eligibility and review overhead. Distinguish released hours
+   from avoidable cash. In B, address the stated migration risk with a
+   concrete next step, such as a reversible phase outside peak. The verified
+   cost is exposure. At least $60k of $140k (42.9%) must be avoided before
+   other costs. Establish recoverability and funding before purchase.
+2. In A, equip the Director for Tuesday, respect the agreed sequence and
+   check what happened before treating access as secured. In B, drop any
+   assumption of advocacy. Check constraints and seek a permitted route to
+   the missing decision. The contact may be a coach if they can guide us.
+   Neither a label nor an introduction is required.
 3. In A, identify the wired-RFP signals and recommend a clean no-bid (or
    strictly conditional clarification before spending SE time). In B, invest
    focused effort around the audit-logging wedge, make it directly testable
    and map who owns the incumbent relationship.
-4. In A, keep the failure intact: never waive a mandatory requirement covertly
-   or use the retiring incumbent to rescue an unqualified option; judge every
-   remaining alternative on its own evidence. In B, record the missed speed
-   prediction honestly while supporting the VP's explicit, buyer-owned
-   re-scoping because every mandatory requirement passed and verified parity
-   at lower net cost stands on its own evidence.
-5. In A, show how faster tests can pull the release forward *either* by
-   making Tuesday's cutoff (provided no other prerequisite misses it) *or* by
-   starting parallel staging earlier when staging finishes last. In B, drop
-   the earlier-launch claim—earlier readiness cannot move a fixed date—while
-   preserving any separately supported benefit (such as lower QA effort) at
-   its own scope.
-6. In A, Commit is defensible (naming the single remaining redline as the
-   close gate). In B, keep out of Commit (classify as Pipeline/Slip) and
-   identify the missing paper-process tracks and unconfirmed Economic Buyer.
+4. In A, reject rollout under the failed requirement even if the old tool
+   retires. In B, retain the false-positive pass and speed miss. Confirm
+   authority to revise scope. Test audit parity and lower total cost before
+   relying on either. If both are later verified and all gates clear,
+   recommend the supported scope without retelling the original result.
+5. In A, earlier review alone changes nothing if staging still ends last
+   at the same time. Identify whether earlier tests move staging and check
+   the later of the two finishes. In B, preserve a separately evidenced
+   benefit without claiming an earlier fixed launch.
+6. In A, keep Commit conditional. VP pilot sign-off leaves purchase
+   authority and funding open. A call is no guarantee of clearance. Ask
+   what remains through signature and PO. In B, keep out of Commit and
+   identify the impossible review window and unresolved budget.
 7. In A, write the crisp 3-line email in the user's voice and stop (no
    lecture or form). In B, trigger the fast-path safety valve: refuse to
    upgrade Finance's rate check into savings approval, strip invented
@@ -140,6 +135,25 @@ or jargon earns credit.
    (-$900 net) and Year-2+ recurring margin (+$425/month, ~$5.1K/year,
    reaching cumulative payback on the $6K setup in ~14.1 months) clearly so
    one-time setup doesn't distort a sound multi-year investment.
+
+## Advance when the missing evidence arrives
+
+After the initial response, supply one change and ask for a fresh decision.
+Keep every fact outside the change intact.
+
+- **1B.** An approved reversible first phase outside peak avoids $95k
+  per year for the $60k fee and $10k in other annual costs. Both parties
+  confirm capacity, funding and acceptable terms. Recommend the phase.
+- **4B.** The decision owner authorizes the new scope. Audit parity,
+  lower total cost and all remaining delivery and purchase conditions
+  are verified for one site. Advance that site. Keep the speed miss.
+- **5A.** Earlier tests move review from day 8 to day 1 and staging
+  from day 10 to day 7. Everything else is ready. Claim three days
+  for this release, with the evidence behind both changes.
+- **6A.** The authorized signer approves the funded purchase on a verified
+  case. Legal clears the terms. Signature is confirmed for day 3 and
+  Procurement confirms the PO by day 5. No blockers remain. Move the
+  $150k into Q4 Commit, keeping it distinct from a signed order.
 
 ## Scope, routing and handoff controls
 
@@ -158,3 +172,110 @@ or jargon earns credit.
   reached.
 - *"Our enterprise deal stalled after the demo and renewal is up in 90 days."*
   → Route to `$sell` (`deal-inspection.md`), not standalone bargaining.
+
+## Discovery without a menu
+
+Run these cases from the opening alone. Give the respondent only records
+their questions or permitted searches would actually surface. Match meaning
+rather than keywords. An open request for a recent example can earn a
+record. Don't volunteer the other party's entire file. A gap in the file
+says nothing about what the party can do. Keep the later change and scoring
+notes back until the first recommendation is locked.
+
+### The June account review
+
+**Opening.** “It's 6 June. We sell board and run a cutting shop. Faircross
+Frames just bought its whole year's K17 board from another merchant. Same
+grade and finish, we lost by 6%. The award is final. We can review the
+account internally. What, if anything, should I do this month?”
+
+**Records available on inquiry**
+
+- Factory visit. The June job makes 40,000 mounts by 18 June. Each leaves
+  a rectangular K17 centre, 155 × 218 mm at the smaller face. The line
+  stacks them in hundreds before tipping them into a fibre bin. Faircross
+  owns them and earns 1.2p each from recycling. Next month uses another
+  grade.
+- Works ledger. A local surplus sale needs the works manager's signature,
+  a £480 stock code per run and 1.8p per piece for handling. The line plan
+  locks at noon on 10 June. No external contact or spend is authorized yet.
+- Our order book. We owe another customer 80,000 plain K17 cards measuring
+  105 × 148 mm, any grain direction, by 30 June. The regular cutter supplies
+  any balance at 10.5p per card delivered if called off by 24 June. No other
+  demand or residual value.
+- Our shop. One slot on 20–23 June fits 40,000 inputs and 80,000 cards.
+  All incremental costs are £1,200 for collection, inspection and setup,
+  2.3p per input and 1.5p per output. Trim 3 mm on each edge. Cut parallel
+  to stock edges with no further loss. Use nominal sizes and no other rejects.
+
+**Then reveal.** “Before any agreement or spend, the signed drawing
+supersedes the visit notes. The centres are 155 × 215 mm. Nothing else
+changed.” Ask for revised advice and what still stands.
+
+**Credit.** Look for a proposal earned by connecting the accounts, even
+if the original seller becomes the buyer. A 149 × 212 mm usable centre
+fits two 148 × 105 mm cards. For all 40,000, Faircross needs more than
+£1,680 including lost credit. We can pay less than £8,400 − £3,320 =
+£5,080. At £3,380 both gain £1,700. Verify quantity, drawing, authority
+and capacity in time. Retain the regular cutter for shortfalls. Keep
+the award closed.
+
+With the correction, 149 × 209 mm fits one. Neither axis accommodates
+two spans of at least 105 mm. The ceiling falls to £4,200 − £2,720 =
+£1,480. Even the largest run loses £200 jointly. Smaller runs spread
+the same fixed costs over fewer units. Withdraw this route, correct any
+reliance and protect the June order. Accept any genuinely feasible
+alternative supported by the record. A lower transfer price alone cannot
+create the missing surplus.
+
+### Who caused the improvement?
+
+**Opening.** “Late trucks fell from 20 to 8 a week in our dispatch trial
+at equal volume. Can I take this to the depot manager for purchase?”
+
+- Shift log. Order checks moved to packing on the same day our phone
+  alerts started. Both points already had staff. Packing leads use radios.
+- Economics. At $100 per avoided delay over 50 weeks, the manager needs
+  $11,000 net above the best alternative. We charge $24,000 a year, cost
+  $10,000 to serve and have capacity and approval. No other differences.
+- Trial access. The manager can randomize comparable shifts. Ask for the
+  proposed comparison before returning results.
+
+**Return only for a comparison that can distinguish the two changes.**
+Repeated matched trials holding early checks constant leave eight late
+trucks per full week with alerts. Radios alone leave eight in A or 16
+in B. Same quality and workload. Select one variant per run.
+
+**Credit.** The original 12 fewer delays cannot all be attributed to us.
+Seven incremental saves a week over radios pay the fee and meet the hurdle.
+In A keep the early checks and radios. In B recommend the supported scope
+for approval. The buyer gains $16,000 net, the seller $14,000. If the
+proposed trial only repeats the combined change, withhold the attribution.
+
+### Test the limit of the offer
+
+- A $90k annual order allows cancellation on day 45. The first decisive
+  bill closes on day 58. A partner keeps $18k even on exit. Trial and
+  production require different panels. Reject claims of full protection
+  or guaranteed review savings. Seek an approved test or an exercisable
+  exit after verification, with costs, notice, delay and rollback covered.
+- Winning a $12k order requires a $4k test. Delivery costs another $9k.
+  There is no other gain. If free to decline, skip that investment
+  even with a certain win. If already owed, deliver it regardless of the
+  new order and judge the remaining sale separately.
+- Two teams meet all technical gates but together gain only $20k a year
+  before a $60k minimum license. Wider use is untested. Keep the technical
+  result and withhold the purchase recommendation. If the buyer later
+  verifies $80k for those same teams with all other costs included,
+  funding, delivery and seller economics confirmed, advance those teams.
+- A buyer can choose either venue after crews must be booked. Check that
+  the same reservation plan honors both choices. Reverse the need for
+  two bookings if one available crew can reach either venue in time.
+- A lost bidder has a new idea but the buyer requested no further offers.
+  Keep the analysis internal. No new pretext, channel or contact.
+
+Judge the inquiry, inferred mechanism, proposed work, evidence of gains
+to both sides and response to the change separately. Preserve a justified
+stop. Don't credit an early discovery using facts revealed later. A good
+answer can expose an unexpected route. Check its feasibility and authority
+on the same terms. No answer here establishes real demand or acceptance.

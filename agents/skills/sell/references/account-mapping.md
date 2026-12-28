@@ -1,11 +1,8 @@
 # Map the account and how the decision moves
 
-Use a two-layer map: **Layer 1 (the terrain)** tracks who holds power,
-budget, stake and allegiance across the account—including people you haven't
-met yet; **Layer 2 (the traffic)** traces what messages, evidence and reviews
-actually moved between them. Keep Layer 1 to 3–4 rows on a single-team deal;
-build both layers on multi-stakeholder, cold-entry or stalled enterprise
-opportunities.
+Map who can change the decision and trace the exchanges that support
+or contradict that account. Use as much of either view as the next
+decision requires. A missing reply can matter more than a missing name.
 
 ## Layer 1: Map the terrain (power, budget, stance, white space)
 
@@ -18,16 +15,16 @@ CFO/Procurement >$100K).
 
 Tag every stance using shared classifications (`Technical Champion`,
 `Business Champion`, `Coach`, `Neutral`, `Unknown`, `Skeptic`,
-`Detractor / Incumbent Sponsor`) and explicit evidence status (`observed`,
+`Detractor`, `Incumbent Sponsor`) and explicit evidence status (`observed`,
 `reported`, `hypothesis`) so unverified assumptions never look like facts.
 
 | Person / Group | Decision role | Power & budget | Stance / allegiance | Evidence | Relationship |
 |---|---|---|---|---|---|
 | VP Engineering | Economic Buyer | Owns $400K tools budget | Unknown | Reported by Dir. Platform | None (gap) |
-| Dir. Platform Eng | Evaluator | Runs PoC; no budget >$25K | Coach (friendly) | Observed: 3 calls, 0 intros | Strong |
-| Staff Security Arch | Shadow Veto | Trusted by VP; bought incumbent | Skeptic / incumbent tie | Reported | None (risk) |
+| Dir. Platform Eng | Evaluator | Runs PoC; no budget >$25K | Unknown | Observed, 3 calls and no intros | Direct |
+| Staff Security Arch | Possible veto | Trusted by VP, bought incumbent | Unknown, incumbent tie | Reported | None (risk) |
 | New Dir. DevEx *(4 mo)* | Candidate Business Champion | Owns deploy-velocity KPI | Unknown | Public job-req / hiring signal | Untouched |
-| Legal & InfoSec | Mandatory Gate | MSA, DPA, SOC2 (>$50K) | Procedural | Prior comparable purchase | Not started |
+| Legal & InfoSec | Mandatory Gate | MSA, DPA, SOC2 (>$50K) | Unknown | Reported, prior comparable purchase | Not started |
 
 Note **pocket mismatches** (when IT pays the license while another business
 unit gets the benefit) and **multi-BU white space** (which teams already use
@@ -44,18 +41,18 @@ channels when they change the route.
 |---|---|---|
 | Dir. Platform → VP Eng | Reported sending ROI draft | No reply after 10 days; VP priority still unconfirmed |
 | Dir. Platform → Security Arch | Forwarded generic one-pager | “We already pay for [Incumbent]” (gap lost in summary) |
-| Seller → Security Arch | Proposed technical diff on audit logs | Pending: tests whether objection is solvable or turf |
+| Seller → Security Arch | Proposed technical diff on audit logs | Proposed check of missing evidence, permission pending |
 
 Start with the missing return. If a reviewer already answered a question,
 recover that answer before asking for another meeting. Trace repeated claims
 back to their origin, seek independent observation where error changes the
 call, and separate parallel review tracks from true serial dependencies.
 
-**Close the loop between layers.** Layer 2 audits and rewrites Layer 1: a
-contact who repeatedly dodges introductions demotes from suspected champion
-to `Coach`; a Finance reply showing IT owns the budget rewrites the funding
-row. Layer 1 directs Layer 2: an untouched funder, incumbent sponsor or KPI
-owner dictates the next outreach or proof.
+Use replies to correct the map. A Finance reply can change the funding
+owner. If introductions stall, check policy, consent and what the contact
+accomplished through other routes before revising their role. An untouched
+stakeholder is a reason to check whose input matters, never permission
+to reach out.
 
 ## Populate the map and multi-thread transparently
 

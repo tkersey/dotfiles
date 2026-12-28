@@ -22,11 +22,11 @@ comparable purchase and use their actual process.
 ## Run the enterprise paper process in parallel
 
 Late-stage enterprise deals routinely slip because Security, Legal and
-Procurement start *after* verbal agreement. Identify and launch mandatory
-reviews as soon as technical direction is credible:
+Procurement start *after* verbal agreement. Identify required reviews early.
+Check their prerequisites and who may start each one.
 
-- **InfoSec & privacy:** share your security trust pack, SOC2/ISO reports,
-  architecture diagram and AI/data-handling terms during technical validation.
+- **InfoSec & privacy:** confirm what the reviewer needs and which
+  trust materials and data-handling terms may go through the approved channel.
 - **Legal (MSA & DPA):** ask early whether you are working on vendor paper or
   customer paper, and surface high-friction clauses (liability caps,
   indemnity, IP, termination, auto-renewal) before final pricing closes.
@@ -53,10 +53,23 @@ audit. Onboarding and training take weeks 7–8 after two weeks of setup (weeks
   paper reviews early, scope an already-approved phase-1 track or check
   whether the audit deadline can move.
 
-Prevent deals from dying of organizational entropy by confirming the next
-concrete milestone, owner and review date before ending each call. Agree when
-to revisit, reduce scope or stop if a prerequisite fails, and never let
-unaccepted tasks sit on the plan as overdue buyer promises.
+If both sides want to continue, agree when to revisit, narrow or stop.
+Keep suggested tasks distinct from accepted commitments.
+
+## Protect a choice the buyer makes later
+
+Before promising a later choice, find one move now that lets you deliver
+every option still promised. Branch only on information available in time.
+Check what remains owed on cancellation or failure.
+
+A buyer wants to choose between two launch sites on Friday. Each local
+crew covers one site and needs a nonrefundable $24k booking on Monday.
+At $49k, reserving both leaves $1k against a $6k minimum. Check whether
+a mobile crew could cover either site after the decision at a lower
+total cost. Otherwise, with a $55k buyer ceiling, explore $54k–$55k
+for both reservations if the buyer's alternative justifies it. Confirm
+authority, capacity and terms before committing. Requiring a site on
+Monday changes the offer. If we already sold that freedom, honor it.
 
 ## Carry the decision into use
 

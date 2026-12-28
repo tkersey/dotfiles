@@ -1,19 +1,36 @@
 # Build a case the buyer can recalculate
 
-Which comparison would actually change the decision? Compare our offer against
-the customer's best feasible alternative—status quo, internal build or rival
-vendor—using the same population, workload and time horizon on both sides.
-Separate the total cost of the problem from the portion this change can
-credibly prevent.
+## Check whether both sides can gain
 
-## Choose the right value model and align the budget pocket
+Use the same workload, period and required outcome. Price the best
+feasible alternative each side could actually take **once the idea is
+known**. Include work already purchased. Give the internal option the same
+useful change in practice wherever possible. A rival can also deliver
+value. Separate a workable exchange from a reason to prefer this supplier.
 
-Enterprise CFOs rarely fund software on direct payroll cuts alone. Pick the
-value bucket that matches how this buyer actually allocates budget, and verify
-**which cost center pays vs. which cost center captures the gain** (pocket
-mismatch kills mathematically sound ROI when IT funds a license whose benefit
-accrues solely to Support or Sales; align on the funding owner's metric or
-split funding via [Account mapping](account-mapping.md)):
+For a simple fee, start with the buyer's incremental benefit over that
+alternative before our fee. Deduct their remaining costs and required
+improvement to get a ceiling. Our floor covers incremental delivery,
+the next best use of scarce capacity and required contribution. Count
+each cost once. Enforce each party's actual limits, including timing and
+nonfinancial conditions. Show a feasible term and what each keeps, or
+solve for the missing threshold. Keep private limits out of shared drafts.
+
+If the buyer can gain $90k over doing it alone, spends $15k to switch
+and requires $20k net, the ceiling is $55k. If we spend $38k, give up
+$6k contribution elsewhere and need a further $5k, the floor is $49k.
+At an illustrative $51k the buyer keeps $24k and we gain $7k. If a better
+internal method cuts the advantage to $70k, the ceiling falls to $35k.
+A discount alone cannot close the gap. Revisit which work is necessary,
+who can do it more cheaply or what risk can actually be removed. Recheck
+both sides after any change. If no supported route remains, stop.
+
+## Locate the budget and choose the right value model
+
+Verify who pays and who gets the gain. If IT pays while Support saves,
+identify a shared decision owner or an authorized way to split funding
+([Account mapping](account-mapping.md)). Check how that owner values the
+result.
 
 - **Hard cost & vendor consolidation:** retiring an existing contract, cloud
   spend or billable overtime. Include any double-pay overlap window during
@@ -25,8 +42,8 @@ split funding via [Account mapping](account-mapping.md)):
   faster launch, higher conversion or retained accounts. Account for
   conversion lag, displaced sales and delivery cost.
 - **Risk, downtime & compliance exposure:** separate non-negotiable audit or
-  regulatory gates from probabilistic loss. CFOs care about tail risk and
-  audit survivability, not fragile expected-value guesses.
+  regulatory gates from probabilistic loss. Test the consequences of a severe
+  incident as well as the average case.
 
 ## Follow the units all the way to the budget
 
@@ -45,11 +62,10 @@ split funding via [Account mapping](account-mapping.md)):
    observation`, `supplier estimate`, `target`, `computed`). Show the
    arithmetic. Never invent a favorable assumption to finish a spreadsheet.
 
-## Win conviction with break-even thresholds, not aggressive guesses
+## Find the break-even threshold
 
-Instead of defending a rosy point estimate that invites skepticism, **solve
-for the break-even threshold** and ask whether the buyer believes they can
-clear that floor comfortably.
+Solve for the smallest change that pays. Look for evidence that it is
+achievable against the relevant alternative.
 
 Suppose a supplier claims 3 minutes saved across 10,000 monthly tickets (500
 theoretical hours). Operations confirms 6,000 are eligible and Quality adds
@@ -70,8 +86,8 @@ at $45/hour:
   savings require hitting the full 80-hour ceiling in the remaining 10 months
   to break even in Year 1.
 
-The next deciding fact is verified removable hours across the year (and
-whether a second value bucket—such as avoiding one planned hire—applies). If
+Recheck eligible hours when scope narrows. Verify removable hours across
+the year and any separate gain such as avoiding a planned hire. If
 even the defensible upper bound across relevant buckets fails, narrow scope
 or stop pursuing this justification.
 

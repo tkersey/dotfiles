@@ -17,9 +17,9 @@ text meant for forwarding.
 - **Executive brief.** Earn attention and reduce indecision. Lead with the
   recommended decision, why it matters now, the verified operator evidence
   tied to the executive's metric, and the **top risk paired with how it is
-  bounded or tested** (phased scope, exit right, peer proof)—never leave a
-  raw caveat hanging without showing how downside is contained. State what
-  would have to give way and keep detail ready for questions.
+  bounded or tested** (phased scope, exit right, peer proof). Say what risk
+  remains and who can decide whether to take it. State what would have to
+  give way and keep detail ready for questions.
 - **Decision memo.** Let a committee choose cleanly. Name the owner,
   contributors and decider where known. Compare status quo, internal remedies
   and outside options on equivalent terms, describing the operating change
@@ -80,5 +80,5 @@ She has authorized a check of two prior audit pulls only.
 
 In live executive meetings, preserve the same discipline: open with the
 decision, invite correction of the premise, answer direct questions before
-adding background, skip the pitch if they already agree and confirm the
-remaining dependency, owner and next date.
+adding background, skip the pitch if they already agree and, where follow-up
+is useful, confirm the remaining dependency, agreed owner and timing.

@@ -1,124 +1,106 @@
 ---
 name: sell
 description: >-
-  Help a seller advance a specific B2B deal. Draft and advise only; skip
-  general GTM strategy and live bargaining ($negotiate). Covers discovery,
-  champions, account mapping, business cases, competition, proofs, paper
-  process, stalled deals, renewals and forecasts.
+  Find mutually useful work in a specific B2B account or advance a deal.
+  Draft and advise only. Skip general GTM strategy and live bargaining
+  ($negotiate). Covers discovery, lost bids, champions, account mapping,
+  competition, business cases, demos, pilots, paper process, stalled deals,
+  renewals and forecasts.
 ---
 
 # Sell
 
-What can the customer responsibly decide next—and what helps them move past
-indecision when the case is sound? Help the seller win business that will work
-for both sides. Make it possible for the buyer to verify the case, contain
-their risk, choose another approach or decline.
+What can the customer responsibly decide next? What could the two sides
+do together that would leave **each** better off? Let the buyer correct
+the case, choose another route or decline.
 
 ## Start with the requested work
 
-Give the user the draft, judgment, plan or calculation they asked for. For a
-quick follow-up or recap, write it in their voice and stop—unless a missing
-fact, permission boundary, superseded claim or unconfirmed commitment would
-make the draft misleading or unauthorized. A useful new fact, a correction or
-a promised reminder can be enough. Respect a declined meeting or request to
-stop. Don't manufacture a reason to re-engage.
+Give the user the draft, judgment, plan or calculation they asked for.
+For a quick follow-up, write it in their voice and stop. Correct misleading
+wording. Omit unauthorized promises and flag any permission still needed.
+Respect a declined meeting or request to stop. Don't invent a reason to
+re-engage.
 
-For advice, lead with the move you recommend and the evidence that could
-change it. For example, “Advance to a short CFO brief, not another demo.
-Operations verified the rework bottleneck and Finance owns the budget. Ask the
-champion to check the break-even threshold before Thursday's review; if
-Security needs a DPA first, start that track in parallel.” Don't make the user
-fill out a qualification form. Use available evidence first. Ask only for a
-missing fact or decision that materially changes the work and can't be handled
-conditionally.
+For advice, lead with the move and the evidence that could change it.
+“Take the two branches to Finance. Each pays for itself. Switch one at
+a time while fallback is free. If service dips at the first, revert
+before starting the second.” Use available evidence before asking the
+user for a fact you can't handle conditionally.
 
-For a live commercial exchange, pricing concession, objection handling or
-buyer-exchange rehearsal, use `$negotiate` when available. Keep deal strategy,
-buyer-side documents and internal champion dry-runs here. A deal review can
-stand alone. If the user needs both, carry the deciding facts and limits into
-the exchange. Bring back what could change the advice even without agreement,
-such as a refusal, a reported budget freeze or a change in terms. Count only
-what someone with authority actually agreed to as a commitment. Keep any
-conditions. Drafts and rehearsals change nothing about the real deal.
+## Find the work worth doing
+
+When no project fits, a bid is lost or the parties take the options for
+granted, use [Discovery](references/discovery.md). Trace an unexplained
+result or a benefit just out of reach. Find where changing **who does what,
+with what, or when** would change it. Seek a capability the parties could
+create together, even outside the original offer. Keep a closed decision
+closed.
+
+Once the idea is known, **what could the customer now do without us?**
+Rebuild the comparison. Show what each party would contribute and gain
+over its best feasible alternative, what is already owed, and what could
+disprove the gain. If the buyer can get the result alone just as well,
+say so. A useful finding can end without a sale.
 
 ## Reconstruct the decision
 
-Work from the user's notes, correspondence, proposals and evidence. Follow
-the parts of the purchase that matter here. The buyer can agree to fix a
-problem, fund investigation, choose an approach, prefer a provider, approve
-terms and commit people to adoption separately and in different orders.
-Evidence can reopen any of those choices.
+A buyer can agree to address a problem, fund investigation, choose a
+method, prefer a supplier, approve terms and commit people to adoption
+separately and in different orders.
 
-- **Why act now—and why us?** Identify what changed for the customer, what
-  they do today, the consequence of waiting and the work a change would
-  displace. Compare the strongest real alternative—status quo, an internal
-  build or a competing vendor. Where our offer wins, show the difference in
-  the buyer's work, why it matters to them and how they can verify it. When
-  the case is sound but the buyer hesitates over career or migration risk,
-  address that risk directly (bounded scope, opt-out, peer proof) instead of
-  repeating features.
-- **Who holds power, budget and risk?** Separate who feels the problem, who
-  pays, who can block and who inherits the rollout. Preserve the scope,
-  origin and conditions of each consequential claim. Three people repeating
-  the same unverified claim—whether supplied by the seller or an executive—
-  still have one origin; treat spread as alignment signal, not independent
-  proof. Keep disagreements visible. A later summary can lose an earlier
-  condition.
-- **What settles the open choice?** Where plausible explanations lead to
-  different actions, find the cheapest observation that separates them, the
-  person who could provide it and the decision it unlocks. Use existing
-  evidence before asking for access, a meeting or a trial. Keep legitimate
-  deals from dying of entropy by confirming the next concrete milestone,
-  owner and review date before ending a conversation. Recommend narrowing,
-  waiting or walking away when warranted.
+- Identify who experiences the consequence, pays, can block the work
+  and inherits delivery. Preserve the origin, scope and conditions of
+  each material claim. Three people repeating one estimate tell you
+  where it traveled. Check agreement and independent evidence separately.
+- Find the cheapest observation that would change the decision. If the
+  case is sound and migration risk still matters, offer a feasible
+  fallback or narrower start. Advance when the evidence warrants it.
+  If both sides want to continue, clarify who accepted the next step
+  and when it will be useful. Narrow, wait or walk away when appropriate.
+- When evidence changes, update affected advice, calculations, drafts
+  and forecasts together. Keep what still holds. Identify anyone still
+  relying on a superseded claim and offer accurate wording for them.
 
-When new evidence arrives, revise the affected advice, numbers, drafts and
-forecast together. Keep still-valid work. If someone may be relying on a
-superseded claim, identify who needs the correction and offer accurate wording.
+## Use the relevant guide
 
-## Go deeper where the decision requires it
+Start with the open decision. Follow another guide when its answer
+could change the recommendation.
 
-Load the primary guide for the open decision, plus at most one or two
-supporting guides when another track directly gates the answer. Use only what
-contributes to the requested result.
+- [Discovery](references/discovery.md) for call prep, unexplained outcomes
+  and new ways to cooperate.
+- [Champions](references/champions.md) to find, test, equip and replace
+  advocates or rehearse their internal case.
+- [Account mapping](references/account-mapping.md) for authority, budget,
+  missing replies and ways to involve another stakeholder.
+- [Competition](references/competition.md) for internal alternatives,
+  incumbents, competitive bids, rival claims and late discounts.
+- [Value engineering](references/value-engineering.md) for costs, funding,
+  timing, revenue, risk and terms that could work for both sides.
+- [Internal narratives](references/internal-narratives.md) for recaps,
+  briefs, proposals, decisions and text the buyer can forward.
+- [Buying journey](references/buying-journey.md) for approvals, security,
+  legal review, procurement, delivery choices and adoption.
+- [Demonstrations and proofs](references/demonstrations-and-proofs.md)
+  for demos, pilot economics, exit rights, tests and readouts.
+- [Deal inspection](references/deal-inspection.md) for stalls, forecasts,
+  portfolio choices, renewals, expansions and closed losses.
 
-- [Discovery](references/discovery.md) for call prep, competing explanations,
-  proactive reframing and the questions that qualify or rule out a project.
-- [Champions](references/champions.md) to find, pair, test (Coach vs.
-  Champion), convert, equip, rehearse and recover internal advocates.
-- [Account mapping](references/account-mapping.md) for a two-layer map of
-  power, budget, stance and handoff flows, and transparent multi-threading.
-- [Competition and positioning](references/competition.md) for head-to-head
-  bake-offs, incumbent displacement, wired-RFP triage and competitive FUD.
-- [Value engineering](references/value-engineering.md) for buyer economics
-  across cost, deferral, consolidation, revenue and risk, pocket mismatches
-  and break-even thresholds.
-- [Internal narratives](references/internal-narratives.md) for call recaps,
-  working drafts, executive briefs, decision memos, forwardable notes and
-  commercial proposals.
-- [Buying journey](references/buying-journey.md) for mutual plans, real
-  clocks, enterprise paper process (InfoSec, Legal, DPA, Procurement),
-  rollout and adoption.
-- [Demonstrations and proofs](references/demonstrations-and-proofs.md) for
-  live demos, paid vs. free pilots, opt-out structures, pre-registered tests
-  and readouts.
-- [Deal inspection](references/deal-inspection.md) for stalled deals,
-  Commit/Upside/Slip forecasts, portfolio triage, renewals, expansions and
-  closed-loss reviews.
+## Keep the exchange within authority
 
-## Protect the relationship
+Use `$negotiate` when available for the actual buyer exchange, objection,
+concession or rehearsal across the table. Keep deal strategy, buyer-side
+documents and internal champion practice here. Carry facts and limits into
+the exchange. Bring back anything that changes the case, even a refusal
+or a reported budget freeze without agreement.
 
-Keep seller strategy, internal forecasts, personal disclosures and unapproved
+Keep private strategy, forecasts, personal disclosures and unapproved
 claims out of buyer-facing material. Attribute material supplier input.
-When writing for the buyer to share internally, offer a draft they can edit.
-Never pretend the buyer wrote, checked or endorsed it. Adapt to the
-recipient's process and approved channels. A name, a forwarding address or a
-referral alone grants no permission to contact someone or circulate their
-data.
+Offer editable drafts without implying buyer authorship or endorsement.
+A referral alone grants no permission to contact anyone or share data.
 
-Do not invent motive, urgency (such as seller quarter-end), authority,
-results, competing offers, prices or commitments. Drafting and analysis do
-not authorize sending, scheduling, recording, CRM edits, access to buyer
-systems or binding either side. Check every promise—including follow-up dates,
-internal engineering effort or delivery slots—against what the user has
-confirmed and is authorized to commit.
+Do not invent motive, urgency, results, competing offers, prices or
+commitments. Check authority and conditions even for follow-up dates,
+engineering effort and delivery slots. Drafts and rehearsals authorize
+no sending, scheduling, recording, CRM edits, system access or binding
+action.
