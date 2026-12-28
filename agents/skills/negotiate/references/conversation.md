@@ -73,15 +73,45 @@ A no may settle the whole matter or just one term. Respect what was refused.
 If they're still inviting discussion, ask which part cannot work. Stop when
 they decline further contact. Never recast a clear refusal as a puzzle.
 
-## When a proposal looks impossible
+## When you need criteria, a path or proof
 
-Use a specific what or how question to uncover a path. “Which delivery
-would move if we put this one first?” Ask the person who controls the
-trade. Supply the options yourself when your side owns the problem.
+Use a specific “what” or “how” question when a concrete answer could change
+your move, not just at impasse:
+
+- **Learn criteria before pricing or trading.** “What would have to be true
+  for Finance to back this?”
+- **Share a constraint instead of a flat no.** Anchor the real constraint
+  first, then invite the trade: “With two engineers on the release, how would
+  you sequence Friday's rollout against the migration?” Or: “Which delivery
+  would move if we put this one first?” Ask the person who controls the
+  trade. Supply the options yourself when your side owns the problem.
+- **Test an apparent yes before closing.** Surface hidden approvals and
+  execution gaps: “How does this get through Security and Billing before
+  Friday?” or “What happens on your team if our handoff slips by a week?”
+
+Anchor one concrete fact or constraint, then ask one open “what” or “how”
+question. Recast “why” questions (“Why can't you do $120k?” becomes “What
+puts $120k out of reach?”) so the other person examines the constraint
+instead of defending themselves. Don't disguise an accusation as a “how”
+question (“How could you justify that?”), and don't tack a closed “and can
+we...” onto the end. A pressured listener will answer the easy yes/no tail
+and dodge the real trade.
+
+By email or chat, state the concrete constraint right before the question.
+A bare “How would we do that?” reads as sarcasm or buck-passing in text.
+“At $90,000 we'd need to drop either onboarding or the custom integration.
+How would you prioritize those?” invites a real answer. Across a hierarchy
+or face-saving culture, ask about the process (“What tends to break first
+in handoffs like this?”) rather than putting the speaker on the spot.
 
 Imagine they solve the obstacle in a way you dislike. Would you proceed?
 If the real answer is still no, say what else stands in the way. Be clear
 about the difference between unwillingness and lack of authority.
+
+If the question draws a platitude (“we'll figure it out”) or a brush-off
+(“just make it work”), don't repeat softer versions of the same question.
+Restate the concrete constraint once, then put bounded options or a clear
+limit on the table.
 
 ## When you're on the receiving end
 
