@@ -108,12 +108,18 @@ interpretation. A new candidate or revised interpretation starts a separate
 comparison. Do not pool repairs into a descending novelty curve. Preserve prior
 evidence without forcing engineering families to remain fixed for a statistic.
 
-Keep the singleton standard gate, the wide wave and each serial confirmation
-in separate ordered batches. Record only stages actually reached. Calculate
-each batch's contribution beyond earlier batches and a request's exclusive
-contribution against its batch siblings. Changing sibling completion order
-must not change those results. Preserve the original scope, focal file and
-changeset-standard ordinal. A file standard never becomes a confirmation.
+Before the first epoch only, record any screen on this subject as a separate
+singleton batch. A closeout has at most two returned screens across all heads.
+Include observation recovery in the original screen's evidence and cost.
+A repaired head starts a separate comparison. For each epoch, group the
+fresh changeset standard (ordinal 1), five auxiliaries and all focused reviews
+in one initial batch. Keep each later serial confirmation in its own batch.
+
+Record only the work actually reached. Calculate each batch's contribution
+beyond earlier batches and a request's exclusive contribution against its
+batch siblings. Changing sibling completion order must not change those
+results. Preserve the original scope, focal file and changeset-standard ordinal.
+Screens and file standards never advance convergence.
 
 For each independently established witness, establish which original assignments
 it applies to; file focus does not imply responsibility for every unrelated witness.
@@ -164,6 +170,13 @@ test inputs for the exact field names. Each attempt and audit must supply its
 own `subject_id`, `subject_sha256` and `goal_sha256` from the originating evidence.
 The episode assessment binds the same Goal and its own final candidate bytes.
 Recover missing bindings from source evidence before importing older records.
+
+Give the screen changeset scope, the standard lens, `screen_disposition`
+of `pass` or `hold`, and null `standard_ordinal` and `credit`. Its reports,
+discoveries, applicable misses and costs remain visible. A mistaken award
+gets a `screen_credit` issue and cannot enter either credited or eligible
+misses. A screen can never supply the epoch's own standard. Verify the cap
+across subjects from the closeout history.
 
 Retain original and supplemental reports under `report_ref`. Set `verdict` to
 `findings` if either reports findings, `clean` for a clean result throughout,
@@ -220,7 +233,7 @@ and reported separately, never added to its constituent review costs.
 ### Compare file selection
 
 Use a separate full-inventory shadow comparison to study selection offline.
-Before dispatch, freeze the ranking and bind the proposal to the gate, wide
+Before dispatch, freeze the ranking and bind the proposal to the initial
 wave, subject and Goal. Keep its evidence out of reviewer inputs. Compare all
 six changeset lenses and three lenses per ranked file against the retained
 subset. A run which actually omitted reviews has no observations of their
@@ -255,7 +268,6 @@ referenced evidence. For example, a plan for a single eligible focus is
   "goal_sha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
   "epoch": 2,
   "batch_id": "batch-1",
-  "wave_batch_id": "batch-2",
   "evidence_ref": "synthetic:before-dispatch",
   "files": [
     {"focus": "format.mjs", "prior_adequate": true, "behavior_stable": true,
@@ -269,20 +281,24 @@ every attempt, replacement and supplement. Include all admitted witnesses
 and the total effort of those calls, using `null` for an unknown total.
 For instance, a 20 s timeout and 30 s replacement cost 50 s together.
 
-In the `gate_then_wave` shadow, `batch_id` names the singleton gate and
-`wave_batch_id` names the following full wave (inferred if omitted). Historical
-`combined` shadows can still use one initial `batch_id` for both, with no
-separate gate or wave timing. Compare the full inventory with retained
-reviews on that same revision. `lost_witnesses` lists admitted findings
-reported only by omitted reviews, even if several reported the same one
-or a later confirmation rediscovered it. Keep partial discoveries.
-`unresolved_attempts` limits the comparison. Preserve incomplete inventories in the study as inconclusive.
+For the current `combined` shadow, `batch_id` identifies the initial wave,
+excluding any earlier screen. Its costs cover the initial inventory alone.
+The historical `gate_then_wave` comparison still recognizes a singleton
+credited gate at `batch_id` followed by the wide wave at `wave_batch_id`
+(inferred if omitted). Keep any historical awards under their original
+policy. They grant no credit in a current epoch.
+
+Compare the full inventory with retained reviews on that same revision.
+`lost_witnesses` lists admitted findings reported only by omitted reviews,
+even if several reported the same one or a later confirmation rediscovered
+it. Keep partial discoveries. `unresolved_attempts` limits the comparison.
+Preserve incomplete inventories in the study as inconclusive.
 The helper checks the supplied inventory and bindings. Verify the timing,
 provenance and underlying judgments independently.
 
 Record observed wall time, if available, as `elapsed_ms` on each batch. The
-result separates it from retained and omitted reviewer effort. The historical
-`initial_elapsed_ms` is null when gate and wave are separate. Overlap and
+result separates it from retained and omitted reviewer effort.
+`initial_elapsed_ms` is null for historical split batches. Overlap and
 contention prevent inferring elapsed savings from omitted calls. Reject or
 revise a rule that loses a material finding. Require fresh, independently
 assessed cases and comparable end-to-end costs before recommending adoption.

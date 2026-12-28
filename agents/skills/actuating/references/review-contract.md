@@ -1,10 +1,10 @@
 # Static Review Contract
 
 [review-contract.json](review-contract.json) is checked-in policy, not mutable
-state. [review-closeout.md](../review-closeout.md) owns the Adaptive Funnel
-(Stage 1 fast gate → Stage 2 targeted wide wave → Stage 3 convergence) and
-Consilium closeout. This contract owns executor binding, hash formulas, file
-ranking/stability filtering, credit admission, and recovery.
+state. [review-closeout.md](../review-closeout.md) owns standard screening,
+initial review waves, convergence and the separate Consilium policy. This
+contract owns executor binding, hash formulas, file selection, credit
+admission and recovery.
 
 ## Binding and owner authority
 
@@ -26,19 +26,23 @@ Never silently switch executors, mix credit across modes/policies, or represent
 one executor's output as another's native review. Resume under the recorded
 mode on whichever harness resumes the campaign.
 
-Before the Stage 1 dispatch, [rank and filter the files](#focused-file-reviews)
-and freeze the standard campaign's inputs. Bind the caller's clean target
-(default three, explicit higher requests apply) and scheduling choice. Retain
-the exact UTF-8 JSON bytes of the `review_context` object below, including
-the selected files after filtering, in rank order. Retain the ranking and
-omission evidence alongside it. Set `review_context_digest` to SHA-256 of
-those bytes and `review_contract_digest` to SHA-256 of the unchanged
-[manifest bytes](review-contract.json). Recompute from the original inputs
-on resume. Never fill in the inventory after the gate. A changed binding
-requires draining outstanding work and opening a fresh campaign.
+Bind the caller's clean target (default three, explicit higher requests
+apply) and scheduling choice. Freeze the exact UTF-8 JSON bytes of the
+`review_context` below before each screen or epoch. A screen has no file
+assignments. Before opening each epoch, [rank and filter the files](#focused-file-reviews)
+and bind the selected files in rank order. Retain the ranking and omission
+evidence alongside it. Give the screen and the epoch standard distinct
+request IDs and independent executions even on identical inputs.
+
+Set `review_context_digest` to SHA-256 of those bytes and `review_contract_digest`
+to SHA-256 of the unchanged [manifest bytes](review-contract.json). Recompute
+from the original inputs on resume. Never revise a dispatched inventory in
+place. Drain outstanding work before rebinding a changed subject. Preserve
+the closeout's screen history across bindings.
 
 ```yaml
 review_context:
+  phase: screen | epoch
   execution_mode: codex | claude | subagents
   standard_level: null | low | medium | high | xhigh | max
   required_consecutive_clean_attempts: 3 | explicit higher integer
@@ -109,12 +113,12 @@ inquiry while preserving independent findings.
   [proof acceptance](../construction.md#proof-acceptance), applicable
   [simulation-first proof](../construction.md#simulation-first-correctness),
   and [confirmed-defect re-injection](../counterexamples.md#re-inject-confirmed-defects)—may
-  enter Stage 1. Discovering missing required pre-review proof later invalidates
-  prior credit.
+  enter screening or review. Discovering missing required pre-review proof
+  later invalidates dependent evidence and credit.
 
 ## Focused file reviews
 
-Before Stage 1, inspect the rename-aware base-to-head inventory via
+Before each epoch, inspect the rename-aware base-to-head inventory via
 `git diff --find-renames --numstat -z` and `--name-status -z` plus actual
 changed hunks. If the changeset touches at most one logical file, select no
 file supplement.
@@ -127,12 +131,10 @@ ignore tests, comments, formatting, and mechanical hunks. Rank eligible files
 by filtered additions-plus-deletions descending (tie-break by head path, or
 base path on deletion) and take up to three.
 
-Count only heads that reach Stage 2 when applying the stability filter.
-A failed gate does not consume the first full wave.
+Screens never affect epoch numbering.
 
-- **Epoch 1:** Select every ranked file. After the gate passes, dispatch
-  `standard`, `footgun-finder` and `invariant-ace` for each selected file in
-  addition to the five changeset auxiliaries.
+- **Epoch 1:** Select every ranked file. Dispatch the three file lenses with
+  the changeset standard and all five auxiliaries.
 - **Epoch 2+ (change-scoped stability filter):** Re-rank from the full bound
   base, then omit a ranked file **only** when pre-dispatch evidence establishes
   all four conditions since its last adequate review:
@@ -161,14 +163,19 @@ reviews never advance the changeset standard streak.
 
 ## Review-credit admission
 
-Derive the next dispatch from what the frozen campaign still owes. At
-dispatch retain the request and the owner evidence that enabled it. A proved
-head enables the gate. Its credited clean enables the exact set of changeset
-and file assignments. Each adequate result discharges only its own obligation,
-once. When that set is empty and all attempts are terminal and folded, enable
-one fresh standard at a time, each after the preceding credit, up to the
-bound target. Recovery can finish the original obligation. A duplicate,
-supplement or early dispatch cannot create a new one.
+Apply the same standards for evidence and adequacy to the
+[pre-epoch screen](../review-closeout.md#pre-epoch-screen), using only
+`screen_disposition` for its result. Its two-attempt limit governs entry
+to the first epoch. It supplies no credit, including on recovery.
+
+At each epoch dispatch retain the request and the owner evidence that
+enabled it. Opening the epoch enables the entire frozen initial inventory,
+including its own standard. Each eligible result discharges only its own
+obligation, once. When the set is empty, all attempts are terminal and
+folded, and the head remains valid, enable one fresh standard at a time,
+each after the preceding credit, up to the bound target. Recovery can finish
+the original obligation. A duplicate, supplement or early dispatch cannot
+create a new one.
 
 Keep three judgments distinct.
 
@@ -179,13 +186,14 @@ Keep three judgments distinct.
   evidence with no unresolved entailed finding. An empty report can fail
   this test and a refuted report can pass it.
 - Spend that credit toward **convergence** only for the exact obligation
-  enabled at dispatch and still valid at adjudication. Only the gate and
-  distinct serial changeset confirmations advance the streak. A late return
+  enabled at dispatch and still valid at adjudication. Only the initial
+  changeset standard and distinct serial changeset confirmations advance
+  the streak. A late return
   cannot cure an early start. Preserve the evidence, repeat the missing
   inquiry when enabled and reopen dependent work that relied on it.
 
-Record `credit_disposition: credit | hold` and a concise `credit_basis` in the
-Working Set (absent disposition means `hold`; never infer adequacy from
+For epoch requests record `credit_disposition: credit | hold` and a concise
+`credit_basis` in the Working Set (absent disposition means `hold`; never infer adequacy from
 `clean`, `"patch is correct"`, exit code 0, or confidence scores). Resolve
 reported limitations explicitly:
 
@@ -196,8 +204,10 @@ reported limitations explicitly:
 | `not-required` | Assigned scope supports the conclusion without this check; no requirement weakened. |
 | `unresolved` | Materiality or sufficiency unestablished -> **hold credit**. |
 
-A changeset standard observing only `--stat` or commit messages holds until the
-complete patch is read and reassessed. A hold pauses dependent advancement.
+A changeset standard observing only `--stat` or commit messages has an
+observation gap. Require full patch inspection and reassessment for credit.
+A held epoch obligation pauses dependent advancement. Only a second screen's
+observation-only hold may pass into Epoch 1 under the rule above.
 Under standard review a material finding means any established violation of
 a current binding requirement, regardless of severity or reporter. It
 invalidates the candidate and all credit immediately, even if the
@@ -206,7 +216,7 @@ suggested improvement alone does neither.
 
 ## Review recovery
 
-For an infrastructure-blocked invalidated Stage 2 wave, consider
+For an infrastructure-blocked invalidated initial wave, consider
 [invalidated-batch supersession](../review-closeout.md#invalidated-batch-supersession)
 first.
 

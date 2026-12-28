@@ -66,6 +66,12 @@ const rules = [
     'all available complete and partial evidence', 'discard partial output'],
   ['supersession is not completion', 'actuating/review-closeout.md',
     'Close as **superseded, not complete**', 'close the batch as complete'],
+  ['screen is bounded before epoch entry', 'actuating/review-closeout.md',
+    'only before the first review epoch**, at most **two attempts per closeout', 'before every epoch without a cap'],
+  ['screen cannot advance convergence', 'actuating/review-closeout.md',
+    'earns **zero review credit**', 'earns the first clean credit'],
+  ['wave standard is independent', 'actuating/review-closeout.md',
+    'Its result never gates dispatch of its siblings', 'Wait for its result to launch siblings'],
   ['successor receives full review', 'actuating/review-closeout.md',
     'full fresh Adaptive Funnel epoch on the proved successor', 'remaining old-head inventory only'],
   ['no retroactive authorization', 'actuating/review-closeout.md',
@@ -111,7 +117,7 @@ function check(source) {
     assert(review.includes(retained), retained);
   const closeout = source['actuating/review-closeout.md'];
   assert(closeout.includes('required_consecutive_clean_attempts: 3'));
-  assert(closeout.includes('Stage 1 — Fast Gate'));
+  assert(closeout.includes('## Pre-epoch screen'));
   assert(closeout.includes('two more serial independent changeset standard reviews'));
   assert(source['actuating/references/focused-file-review.md'].includes('Continue after the first finding'));
 }

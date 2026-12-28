@@ -1,5 +1,5 @@
 {
-  "schema": "actuating-adaptive-funnel-scenarios/v2",
+  "schema": "actuating-review-cycle-scenarios/v3",
   "defaults": {
     "route": "review-closeout",
     "head": "h1",
@@ -14,6 +14,7 @@
   "defect": {"verdict": "findings", "findings": [{"authority": "entailed", "applicability": "current"}]},
   "hold": {"credit_disposition": "hold"},
   "blocked": {"verdict": "verdictless", "execution_failure": "capacity", "credit_disposition": "hold"},
+  "screen": {"id": "screen-1", "slot": "screen", "head": "h1", "scope": "changeset", "focus": null, "lens": "standard", "role": "standard", "verdict": "clean", "findings": [], "complete_patch_observed": true, "screen_disposition": "pass"},
   "standards": [
     {"id": "std-1", "slot": "standard:1", "scope": "changeset", "focus": null, "lens": "standard", "role": "standard", "complete_patch_observed": true},
     {"id": "std-2", "slot": "standard:2", "scope": "changeset", "focus": null, "lens": "standard", "role": "standard", "complete_patch_observed": true},

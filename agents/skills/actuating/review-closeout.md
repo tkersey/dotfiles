@@ -62,69 +62,71 @@ never restart a stopped campaign or switch to standard review to clear a stop.
 ## Standard review: Adaptive Funnel
 
 Read [review-contract.md](references/review-contract.md) before dispatch.
-Only a completely realized, locally proved candidate (including applicable
-[simulation-first proof](construction.md#simulation-first-correctness) and
-[confirmed-defect re-injection](counterexamples.md#re-inject-confirmed-defects))
-is `reviewable`. A review epoch opens on Stage 1 against an exact `reviewable`
-head. Freeze it from the **first dispatch**, including the interval before
-any result arrives, until all live work is terminal, evidence is folded and
-the epoch closes. No successor mutation while open. Use
-[review-credit admission](references/review-contract.md#review-credit-admission)
-to derive what may start next. Preserve parallelism within the wide wave.
+Both screening and review require an exact `reviewable` head with
+[local proof](construction.md#proof-acceptance), applicable
+[simulation](construction.md#simulation-first-correctness) and
+[confirmed-defect re-injection](counterexamples.md#re-inject-confirmed-defects).
 
-### Stage 1 — Fast Gate (Standard #1, every reviewable head)
+## Pre-epoch screen
 
-Dispatch **one changeset standard review** from the selected executor (`codex`
-native default, `claude` bundled `/review <standard_level>`, or `subagents`
-pinned rubric with Actuating precedence). Adjudicate its full output under
-[Review-credit admission](references/review-contract.md#review-credit-admission)
-and fold findings through `$review-fold`:
+Screen **only before the first review epoch**, at most **two attempts per
+closeout**. Run one changeset standard on the proved head using the selected
+executor. Inspect the complete base-to-head patch and apply the same
+[inquiry and finding rules](references/review-contract.md#review-credit-admission).
+Record `screen_disposition: pass | hold` and its basis separately. A pass
+requires an adequate inquiry and no current binding violation. Record a
+hold for either an observation gap or an invalidation. A screen
+opens no epoch and earns **zero review credit**. It never replaces an
+assignment or advances the clean streak.
 
-- **Invalidating defect:** An admitted current entailed material finding
-  invalidates the candidate and all credit immediately. Launch no wide
-  reviews. Drain and fold outstanding work, close the epoch and return through the
-  [construction decision](construction.md#construction-decision) (re-injecting
-  runtime defects as required).
-- **Observation-only hold:** A missing patch read (e.g., diffstat/log-only) or
-  incomplete inquiry holds credit and requires observation recovery before
-  advancing; partial supported findings still enter `$review-fold`.
-- **Credited clean pass:** A credited gate with zero admitted current entailed
-  findings and zero unresolved holds counts once toward the bound target
-  and unlocks Stage 2.
+| Screen outcome | First attempt | Second attempt |
+|---|---|---|
+| Pass | Open Epoch 1 on this head | Open Epoch 1 on this head |
+| Observation-only hold | Recover the same inquiry before advancing. Report a blocker if recovery is impossible. | Open Epoch 1 on this head, carrying the gap and any partial findings into review. |
+| Admitted current binding violation | Repair through [construction](construction.md#construction-decision), restore proof and screen the successor | Repair and restore proof, then open Epoch 1 directly on the successor |
 
-### Stage 2 — Targeted Wide Wave (only after Stage 1 passes)
+Count a returned screen once. [Observation recovery](references/review-contract.md#review-recovery)
+belongs to that attempt. A timeout or lost handle cannot authorize a duplicate.
+Keep the subject fixed while a screen is live. Fold supported findings through
+`$review-fold` even on a hold. An invalidating finding takes precedence over
+a gap. Reassess any remaining gap alongside the epoch evidence. Require
+the epoch's own complete inquiry and resolve any dependent findings before
+convergence. The cap waives no proof or review obligation.
 
-Dispatch all **five orthogonal changeset auxiliaries** (`soundness-skeptic`,
-`footgun-finder`, `invariant-ace`, `complexity-mitigator`, `fresh-eyes`) plus
-eligible non-test focused files under
-[Focused file reviews](references/review-contract.md#focused-file-reviews)
-(up to 3 ranked files when the changeset touches >1 logical file; each selected
-file receives the **three file-local lenses** `standard`, `footgun-finder`, and
-`invariant-ace`, since soundness, complexity, and fresh-eyes are primarily
-changeset-wide — max **5 + 9 = 14** wide-wave requests). Default scheduling is
-parallel (`serial-reviews` runs one at a time).
+If the screened subject changes before Epoch 1, use the remaining attempt
+if available. Never run a third screen. Once any epoch has opened, **every
+proved successor enters its next epoch directly**, even after supersession,
+resumption or a reset of review credit.
 
-- **Epoch 1 (first head reaching Stage 2):** Run all 5 changeset auxiliaries
-  plus every ranked eligible focused file (up to 3 files × 3 file-local lenses).
-- **Epoch 2+ (successor heads reaching Stage 2):** Always run the 5 changeset
-  auxiliaries. For each ranked focused file, omit it **only** when pre-dispatch
-  evidence establishes all four stability conditions since its last adequate
-  review: `prior_adequate && behavior_stable && dependencies_stable && material_risk === false`
-  (any unknown, changed callee/caller/contract, or material risk keeps the file).
-- **Non-cancelling barrier on Stage 2:** Every reviewer continues past the
-  first finding. If a Stage 2 review yields an admitted current entailed
-  material finding, the candidate and all review credit invalidate immediately;
-  finish remaining in-flight and queued Stage 2 requests for cumulative
-  evidence (unless lawfully superseded below), fold everything through
-  `$review-fold`, close the epoch, and return through construction.
+## Initial review wave
 
-### Stage 3 — Convergence Confirmations (default 3 consecutive clean standards)
+Freeze the subject and inventory before dispatch in each epoch. Each
+epoch opens with one batch, in parallel by default (`serial-reviews` runs
+the same inventory one at a time). All assignments are eligible together.
 
-After Stage 1 and every required Stage 2 review are terminal, adjudicated, and
-credited with no admitted current entailed finding, run **two more serial
-independent changeset standard reviews** on the unchanged head by default
-(`required_consecutive_clean_attempts: 3`, including Stage 1). For an explicit
-higher count, continue one fresh confirmation at a time to that target.
+- One **fresh changeset standard** from the selected executor. Its result
+  never gates dispatch of its siblings.
+- Five changeset auxiliaries (`soundness-skeptic`, `footgun-finder`,
+  `invariant-ace`, `complexity-mitigator`, `fresh-eyes`).
+- Three file-local lenses (`standard`, `footgun-finder`, `invariant-ace`) per
+  [selected file](references/review-contract.md#focused-file-reviews), up
+  to three files. Only successor epochs may omit proven stable files.
+
+The epoch stays frozen from first dispatch, including before any result,
+until all live work is terminal, evidence is folded and the epoch closes.
+Every reviewer continues past the first finding. A current binding violation
+invalidates the candidate and all credit immediately. Finish in-flight and
+queued initial reviews, including when the standard found the defect, unless
+[lawfully superseded](#invalidated-batch-supersession). Fold all evidence,
+close the epoch and return through construction before reviewing a successor.
+
+## Convergence confirmations
+
+After the entire initial wave is terminal, adjudicated and credited, run
+**two more serial independent changeset standard reviews** on the unchanged
+head by default (`required_consecutive_clean_attempts: 3`). The wave's own
+standard supplies clean #1. For an explicit higher count, continue one fresh
+confirmation at a time to that target.
 
 - **Clean criterion:** Each [eligible](references/review-contract.md#review-credit-admission)
   standard with zero admitted current entailed findings and zero unresolved
@@ -144,8 +146,8 @@ higher count, continue one fresh confirmation at a time to that target.
 
 ## Invalidated-batch supersession
 
-When an accepted current material entailed finding has invalidated a Stage 2
-wide wave and infrastructure blocks remaining inquiry, Actuating may supersede
+When an accepted current material entailed finding has invalidated an initial
+wave and infrastructure blocks remaining inquiry, Actuating may supersede
 that batch rather than stall repair on the rejected head. Weigh remaining
 inquiry value against recovery cost; a finding alone, a slow healthy reviewer,
 or an inadequate verdict does not qualify. An explicit user requirement to
@@ -171,7 +173,9 @@ all edits until the epoch closes; self-review earns no executor credit.
 
 ## Continuity and closure
 
-On resume derive what remains from the [Working Set](construction.md#construction-working-set).
+On resume recover the number, subjects and outcomes of prior screens and
+whether any epoch has opened. Unknown history never grants another attempt.
+Derive what remains from the [Working Set](construction.md#construction-working-set).
 Recover the frozen inputs, target, live attempts, distinct request bindings,
 observations, folds, dispositions and prerequisites at dispatch. If a summary
 conflicts or evidence is missing, reconcile with the owners before new

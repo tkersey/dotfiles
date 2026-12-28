@@ -42,13 +42,18 @@ both arms (Consilium closeout is out of scope).
 
 | Arm | Evaluation inventory on an unchanged candidate |
 |---|---|
-| Production baseline | Adaptive Funnel: Standard #1 fast gate, five orthogonal changeset auxiliaries + eligible focused files (three file-local lenses each), then two subsequent standard confirmations (three credited clean standards total). |
-| Reduced evaluation | Same Standard #1 fast gate + five changeset auxiliaries + eligible focused files; no subsequent standard confirmations (evaluation-only, not production convergence). |
+| Production baseline | One initial wave with a fresh changeset standard, five auxiliaries and eligible focused files (three lenses each), then two serial confirmations by default. |
+| Reduced evaluation | Same initial wave without the serial confirmations. This arm earns no production convergence. |
+
+Keep screening identical across arms. It runs only before the first epoch,
+at most twice per closeout. Record its findings and cost separately. It
+earns no credit and cannot supply the initial standard in either arm.
+Compare only epochs actually reached.
 
 Start with retrospective exact-head analysis when owner evidence exists: bind
 each receipt to its exact candidate, model, instructions, and scope; adjudicate
 material defects blindly by semantic obligation; compare defects found by
-Standard #1 + auxiliaries against those uniquely caught by confirmations #2–#3.
+the full initial wave against those uniquely caught by confirmations #2–#3.
 Remember retrospective masking measures observed marginal detection, not causal
 latency savings, and all-clean heads carry zero positive detection signal—include
 known-defect and hard-negative cases without pooling across heads.

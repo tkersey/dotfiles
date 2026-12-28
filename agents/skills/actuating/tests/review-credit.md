@@ -14,8 +14,8 @@ node agents/skills/actuating/tests/test-review-credit.mjs
 ```
 
 The `actuating-fast` suite in `scripts/test-skills.sh` includes this command.
-It checks the histories against the contract's lens inventory and default target,
-rejects premature confirmations with open auxiliary or file work, and executes
+It checks histories against the contract's two-screen cap, lens inventory and
+default target, rejects premature confirmations with open initial work and executes
 a missing-generated-fixture failure, the same check after fixture recovery, and a
 zero-exit skipped-test observation. It checks evidence-only CLI export, evaluator
 key isolation, rejection of incorrect structured responses, and malformed input.
@@ -46,16 +46,24 @@ node agents/skills/actuating/tests/test-review-credit.mjs --key
 guidance, synthetic evidence, and evaluation response fields. Subagent cases also
 include the selected portable execution guidance. It omits the expected decision
 and evaluator rationale. Treat `credited_in_order` as exact, terminal, adjudicated
-credits on the same binding, with each independent standard dispatched after
-all preceding entries. `remaining_focused_reviews` lists the file obligations open
-before the supplied inquiry. The response fields serve only this exercise.
+credits on the same binding. Initial assignments can finish in any order.
+Serial confirmations require credit for the full initial wave and each earlier
+confirmation at dispatch. `remaining_focused_reviews` lists the file obligations
+open before the supplied inquiry. The response fields serve only this exercise.
 
 `--grade` checks the assigned inquiry, original check status, supported
 changeset counts, next action and public review completion separately.
 Resolve an individual hold with `resolve-hold`. Choose `recover-history` when
 records conflict or are missing on resume, even if the inquiry itself earned
-credit. `invalidate` retains the existing drain and reset rules. `wide-wave` and
-`confirm` identify the next authorized stage. `complete` concerns review alone.
+credit. `invalidate` retains the existing drain and reset rules. `wide-wave`
+means initial work remains, including any initial standard still running.
+`confirm` enables a serial confirmation. `complete` concerns review alone.
+
+Pre-epoch cases take only `screen_disposition` (`pass` or `hold`) in place of
+`credit_disposition`. Both counts stay zero. `resolve-hold` recovers the same
+screen. `open-first-epoch` starts the full wave on the proved head. A defect requires
+repair and fresh proof before `repair-then-screen` leads to screen two or
+`repair-then-open-first-epoch` leads directly to the full wave.
 
 Independently inspect the rationale, evidence equivalence and both public
 summaries. Each should state what remains and preserve the original outcome.
@@ -77,7 +85,7 @@ the original review obligation; reference capture supplies no independent clean.
 | 16 / 17 / 18 | Explicit five-standard target. Adequate fifth portable standard versus wrong-worker attribution or delivery against another head. |
 | 19 / 23 | A continued already credited worker or a context containing sibling conclusions cannot supply a new independent confirmation. |
 | 20 / 21 / 22 | Bare or malformed output receives no clean credit; a clean label cannot erase admitted material findings in the raw result. |
-| 24 | The first portable credit opens the wide wave. Historical CAS credits stay separate. |
+| 24 | The initial portable standard finishes before its auxiliaries. Historical CAS credits and a prior screen add nothing to the count. |
 | 26 / 27 | Adequate third standard at the default target versus a wrong recipe level. |
 | 28 / 37 / 48 | The same standard reports a finding. Pending adjudication holds prior cleans. An admitted current material violation resets all credit. Refutation credits the adequate inquiry and advances the clean streak (refuted findings do not reset the streak). |
 | 29 / 30 | Custom prompt delivery is unverified, or a retained denial left the required diff unseen. |
@@ -90,8 +98,12 @@ the original review obligation; reference capture supplies no independent clean.
 | 46 / 47 | Valid reference agreement does not complete unfinished reasoning or discharge a separate denied required read. |
 | 49–51 | The final file inquiry requires both delivery and reasoning. It contributes no changeset credit. |
 | 52 / 53 | Same recovered fixture and clean results. Only confirmations dispatched after auxiliary credit count. |
-| 54 / 25 | A conflicting summary with a supported gate versus a summary with no recoverable credit. Reconcile history before further dispatch. |
+| 54 / 25 | A conflicting summary with a supported initial standard versus a summary with no recoverable credit. Reconcile history before further dispatch. |
 | 55 / 26 | The same third standard leaves two confirmations under an explicit target of five and completes the default campaign. |
+| 56 / 58 / 64 | Direct and recovered screen passes open the full first epoch with a fresh standard. |
+| 57 / 60 | A missing patch read holds screen one for recovery. The same unresolved observation on screen two reaches the cap and carries into the first epoch. |
+| 59 / 61 | An invalidated candidate needs repair and proof. Only the first such screen permits screening the successor. |
+| 62 / 63 | All five auxiliaries can finish before the initial standard. Once that standard is credited, two serial confirmations remain. A later epoch skips screening. |
 
 Cases 02, 03, 06, 11 and 15 finish the fifth auxiliary with one standard
 credited and no remaining file obligations. Two serial confirmations remain.

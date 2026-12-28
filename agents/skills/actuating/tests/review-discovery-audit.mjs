@@ -134,10 +134,13 @@ function compareFileSelection(plan, subject, batches, costs) {
   const selection = selectFiles(plan, policy);
   bindReviewedSubject(plan, subject, 'file_selection');
   const evidence_ref = text(plan.evidence_ref, 'file_selection.evidence_ref');
-  const initial = batches[0];
+  const screened = batches[0]?.attempts[0].screen_disposition != null;
+  if (screened && plan.epoch !== 1) fail('Screen applies only before the first epoch');
+  const epoch = screened ? batches.slice(1) : batches;
+  const initial = epoch[0];
   if (text(plan.batch_id, 'file_selection.batch_id') !== initial?.id) fail('Expected the initial batch');
-  const split = initial.attempts.length === 1;
-  const wave = split ? batches[1] : initial;
+  const split = !screened && initial.attempts.length === 1;
+  const wave = split ? epoch[1] : initial;
   if (split && (initial.attempts[0].standard_ordinal !== 1 || !wave))
     fail('Expected a singleton standard gate followed by the wide wave');
   if (plan.wave_batch_id !== undefined && (!split || text(plan.wave_batch_id, 'file_selection.wave_batch_id') !== wave.id))
@@ -158,7 +161,7 @@ function compareFileSelection(plan, subject, batches, costs) {
     (selection.omitted_files.includes(attempt.focus) ? omitted : retained).push(attempt);
   }
   if ([...pending.values()].some(lenses => lenses.size)) fail('Incomplete initial inventory');
-  if (batches.slice(split ? 2 : 1).some(batch => batch.attempts.some(item => item.standard_ordinal === null)))
+  if (epoch.slice(split ? 2 : 1).some(batch => batch.attempts.some(item => item.standard_ordinal === null)))
     fail('Only changeset confirmations may follow the initial inventory');
 
   // Two omitted reviews can share a witness that no retained review found.
@@ -243,17 +246,23 @@ export function auditReviewDiscovery(input) {
       if (scope === 'changeset' && focus !== null) fail(`${path}.focus must be null for changeset scope`);
       const lens = text(entry.lens, `${path}.lens`);
       const standard_ordinal = entry.standard_ordinal;
-      if (scope === 'changeset' && lens === 'standard') {
+      const screen_disposition = entry.screen_disposition == null ? null
+        : choice(entry.screen_disposition, ['pass', 'hold'], `${path}.screen_disposition`);
+      if (screen_disposition) {
+        if (batchIndex !== 0 || entries.length !== 1 || scope !== 'changeset' || lens !== 'standard' || standard_ordinal !== null)
+          fail('Expected one leading screen on this subject with changeset standard scope and no ordinal');
+      } else if (scope === 'changeset' && lens === 'standard') {
         if (!Number.isSafeInteger(standard_ordinal) || standard_ordinal < 1) fail(`${path}.standard_ordinal must be positive`);
         unique(ordinals, standard_ordinal, 'changeset standard ordinal');
       } else if (standard_ordinal !== null) fail(`${path}.standard_ordinal must be null outside changeset standard`);
       const execution = choice(entry.execution, ['complete', 'incomplete'], `${path}.execution`);
       const verdict = choice(entry.verdict, ['clean', 'findings', 'unavailable'], `${path}.verdict`);
-      const credit = choice(entry.credit, ['credit', 'hold'], `${path}.credit`);
+      const credit = screen_disposition && entry.credit == null ? null : choice(entry.credit, ['credit', 'hold'], `${path}.credit`);
       const inquiry = choice(entry.inquiry, ['adequate', 'incomplete', 'unknown'], `${path}.inquiry`);
       const report_ref = text(entry.report_ref, `${path}.report_ref`);
       const findings = witnesses(entry.findings, `${path}.findings`);
-      const credit_issues = credit === 'hold' ? [] : [
+      const credit_issues = credit !== 'credit' ? [] : [
+        ...(screen_disposition ? ['screen_credit'] : []),
         ...(execution !== 'complete' ? ['execution_incomplete'] : []),
         ...(verdict === 'unavailable' ? ['verdict_unavailable'] : []),
         ...(inquiry !== 'adequate' ? [`inquiry_${inquiry}`] : []),
@@ -264,8 +273,8 @@ export function auditReviewDiscovery(input) {
       const reported_witnesses = ordered(findings.map(item => item.id));
       const outcome = findings.length ? 'findings' : execution === 'incomplete' || inquiry === 'incomplete' ? 'incomplete'
         : inquiry === 'unknown' || verdict === 'unavailable' ? 'unknown' : credit === 'hold' ? 'held' : verdict;
-      const result = {id: attemptId, scope, focus, lens, standard_ordinal, execution, verdict, credit, credit_issues, inquiry, report_ref, outcome,
-        credited_clean: outcome === 'clean', reported_witnesses, at_award: awardEvidence(entry.at_award, `${path}.at_award`),
+      const result = {id: attemptId, scope, focus, lens, standard_ordinal, screen_disposition, execution, verdict, credit, credit_issues, inquiry, report_ref, outcome,
+        credited_clean: !screen_disposition && outcome === 'clean', reported_witnesses, at_award: awardEvidence(entry.at_award, `${path}.at_award`),
         new_to_prior_batches: reported_witnesses.filter(item => !seen.has(item)),
         repeated_from_prior_batches: reported_witnesses.filter(item => seen.has(item))};
       result.streak_eligible_at_award = streakEligible(result);

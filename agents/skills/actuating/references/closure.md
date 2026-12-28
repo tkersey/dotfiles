@@ -33,10 +33,13 @@ completeness and historical claims match the actual evidence horizon
 no later falsifier of Goal, exclusion claim, proof, publication, or review
 ```
 
-Apply only the selected policy. Standard review requires the credited gate,
-every required wide assignment and enough distinct eligible serial confirmations
-to reach the bound clean target (default three including the gate) under one
-executor and policy. [Reconstruct eligibility](review-contract.md#review-credit-admission)
+Apply only the selected policy. Standard review requires evidence of lawful
+[screening](../review-closeout.md#pre-epoch-screen) before the first epoch,
+a fully credited initial wave on the final head and enough distinct eligible
+serial confirmations to reach the bound clean target under one
+executor and policy. By default the wave's changeset standard and two
+confirmations supply three cleans. Screens supply zero.
+[Reconstruct eligibility](review-contract.md#review-credit-admission)
 from original dispatch and adjudication evidence. Consilium requires verified
 `CONVERGED` with reported active quorum.
 

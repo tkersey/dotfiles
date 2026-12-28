@@ -1,6 +1,6 @@
 {
-  "schema": "actuating-review-contract/v28",
-  "contract_id": "actuating-review-contract-v50",
+  "schema": "actuating-review-contract/v29",
+  "contract_id": "actuating-review-contract-v51",
   "closeout_review": {
     "default_policy": "standard",
     "policies": ["standard", "consilium"],
@@ -98,22 +98,30 @@
       "instructions_ref": "agents/skills/actuating/references/lenses/fresh-eyes-review.md"
     }
   ],
+  "pre_epoch_screen": {
+    "policy": "standard",
+    "before_first_epoch_only": true,
+    "maximum_attempts": 2,
+    "scope": "changeset",
+    "lens": "standard",
+    "dispositions": ["pass", "hold"],
+    "recovery_consumes_attempt": false,
+    "earns_review_credit": false,
+    "at_limit": {
+      "pass_or_observation_hold": "open-first-epoch",
+      "invalidated": "repair-then-open-first-epoch"
+    }
+  },
   "adaptive_funnel": {
-    "stage_1_fast_gate": {
-      "scope": "changeset",
+    "initial_wave": {
       "freeze_context_and_focused_files_before_dispatch": true,
-      "lens": "standard",
-      "credits_as_first_standard_clean_on_pass": true,
-      "invalidates_without_wide_wave_on_entailed_finding": true
-    },
-    "stage_2_wide_wave": {
-      "runs_only_after_stage_1_credited_clean": true,
+      "fresh_changeset_standard_alongside_auxiliaries_and_files": true,
       "default_scheduling": "parallel",
       "scheduling_modes": ["parallel", "serial"],
       "non_cancelling_barrier_unless_superseded": true
     },
-    "stage_3_convergence": {
-      "serial_confirmations_after_stage_2": true,
+    "convergence": {
+      "serial_confirmations_after_credited_wave": true,
       "prerequisites_required_at_dispatch": true,
       "entailed_finding_invalidates_head": true
     }

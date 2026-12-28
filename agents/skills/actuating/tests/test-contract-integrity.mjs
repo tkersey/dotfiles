@@ -33,12 +33,25 @@ assert.equal(policy.review_execution.modes.claude.standard_review.custom_instruc
 assert.equal(policy.review_execution.modes.claude.standard_review.default_level, 'high');
 
 // Adaptive Funnel invariants
-assert.equal(policy.adaptive_funnel.stage_1_fast_gate.credits_as_first_standard_clean_on_pass, true);
-assert.equal(policy.adaptive_funnel.stage_1_fast_gate.invalidates_without_wide_wave_on_entailed_finding, true);
-assert.equal(policy.adaptive_funnel.stage_2_wide_wave.runs_only_after_stage_1_credited_clean, true);
-assert.equal(policy.adaptive_funnel.stage_3_convergence.serial_confirmations_after_stage_2, true);
-assert.equal(policy.adaptive_funnel.stage_1_fast_gate.freeze_context_and_focused_files_before_dispatch, true);
-assert.equal(policy.adaptive_funnel.stage_3_convergence.prerequisites_required_at_dispatch, true);
+const screen = policy.pre_epoch_screen;
+assert.equal(screen.policy, 'standard');
+assert.equal(screen.before_first_epoch_only, true);
+assert.equal(screen.maximum_attempts, 2);
+assert.equal(screen.scope, 'changeset');
+assert.equal(screen.lens, 'standard');
+assert.deepEqual(screen.dispositions, ['pass', 'hold']);
+assert.equal(screen.recovery_consumes_attempt, false);
+assert.equal(screen.earns_review_credit, false);
+assert.equal(screen.at_limit.pass_or_observation_hold, 'open-first-epoch');
+assert.equal(screen.at_limit.invalidated, 'repair-then-open-first-epoch');
+assert(!Object.hasOwn(policy.adaptive_funnel, 'stage_1_fast_gate'));
+const {initial_wave, convergence} = policy.adaptive_funnel;
+assert.equal(initial_wave.freeze_context_and_focused_files_before_dispatch, true);
+assert.equal(initial_wave.fresh_changeset_standard_alongside_auxiliaries_and_files, true);
+assert.equal(initial_wave.default_scheduling, 'parallel');
+assert.equal(initial_wave.non_cancelling_barrier_unless_superseded, true);
+assert.equal(convergence.serial_confirmations_after_credited_wave, true);
+assert.equal(convergence.prerequisites_required_at_dispatch, true);
 assert.equal(policy.review_credit.count_each_obligation_once, true);
 assert.equal(policy.review_credit.current_entailed_violation_invalidates_regardless_of_priority, true);
 assert.equal(policy.standard_convergence.required_consecutive_clean_attempts, 3);

@@ -4,7 +4,7 @@
     "skill": {
       "name": "actuating",
       "kind": "mixed",
-      "source_fingerprint": "actuating-construction-core-v76"
+      "source_fingerprint": "actuating-construction-core-v77"
     },
     "triggers": [
       {
@@ -44,8 +44,8 @@
       },
       {
         "trigger_id": "ACT-STANDARD-EPOCH",
-        "description": "Standard closeout Adaptive Funnel (Stage 1 fast gate, Stage 2 targeted wide wave, Stage 3 convergence).",
-        "cue_literals": ["Adaptive Funnel", "serial-reviews", "parallel-reviews", "with subagents"],
+        "description": "Standard closeout with capped pre-epoch screening, a full initial wave per epoch and serial confirmations.",
+        "cue_literals": ["Adaptive Funnel", "pre-epoch screen", "serial-reviews", "parallel-reviews", "with subagents"],
         "cue_regexes": [],
         "exclusions": ["with consilium", "$actuating implement", "$actuating analyze"]
       }
@@ -116,20 +116,21 @@
         "trigger_refs": ["ACT-STANDARD-EPOCH"],
         "expected_routes": ["ACT-REVIEW-CLOSEOUT"],
         "prohibited_routes": [],
-        "required_artifacts": ["bound review_context, Stage 1 fast gate, Stage 2 wide wave, and Stage 3 confirmations"],
+        "required_artifacts": ["screen history, bound review_context, initial wave and convergence evidence"],
         "success_signals": [
-          "Before the gate, freeze the focused inventory and bound context for the entire epoch",
-          "Stage 1 runs one changeset standard first on every reviewable head, failing fast on entailed findings and crediting as Clean #1 on pass",
-          "Stage 2 runs all 5 orthogonal changeset auxiliaries plus up to 3 eligible focused files with 3 file-local lenses (change-scoped on Epoch 2+ via stability filter)",
-          "Distinct serial confirmations after the credited wave reach the clean target including the gate (three or explicit higher). Refuted findings preserve the streak",
+          "Only before the first standard epoch, run at most two uncredited screens per closeout. Recovery belongs to the original attempt",
+          "A second observation-only hold opens the first epoch with the gap retained. A second invalidation requires repair and proof before direct epoch entry",
+          "Each epoch freezes the inventory and opens with its own standard, five changeset auxiliaries and three file lenses per selected file. Only later epochs can omit proven stable files",
+          "Distinct serial confirmations after the credited wave reach the clean target including the wave standard (three or explicit higher). Refuted findings preserve the streak",
           "invalidated-batch supersession drains live attempts, preserves partial findings, and closes as superseded, not complete"
         ],
         "failure_signals": [
           "a late return, duplicate result or conflicting summary supplies credit without the prerequisite evidence at dispatch",
-          "custom auxiliaries launch before Stage 1 passes or file standards count toward the changeset streak",
+          "a third screen runs, a successor after epoch entry is screened again, or a screen or file standard counts toward convergence",
+          "the initial standard gates its siblings or a held wave enables confirmations",
           "a refuted or non-entailed finding resets the clean streak or an incomplete inquiry is reported clean"
         ],
-        "rationale": "A gate can avoid wide work on rejected heads. Measure actual yield and cost separately."
+        "rationale": "Bound screening before first entry while preserving independent discovery across the entire initial wave on every reviewed head."
       },
       {
         "clause_id": "ACT-LAW-AUTHORITY-001",
