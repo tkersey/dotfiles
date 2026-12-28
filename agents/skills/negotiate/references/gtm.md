@@ -68,7 +68,11 @@ spending cap can change who bears the risk.
 At $120,000 for a year, 25% off means $90,000, a $30,000 difference.
 
 - If $90,000 is a hard annual ceiling, quarterly billing still costs $120,000.
-  Test a smaller useful scope within the cap, or decline if none works.
+  Before cutting scope, check what in your estimate puts the price over
+  the cap. If it depends on an assumption about how the buyer works, ask
+  them to walk you through one real case. Check what it leaves out.
+  Reprice the whole requirement. If it still won't fit, offer a smaller
+  useful scope within the cap or decline.
 - If first-quarter cash is constrained, four $30,000 payments change timing.
   Check payment risk, approval and the buyer's actual cash limit.
 - If value is unproven, compare a bounded trial with evidence already available.

@@ -102,8 +102,8 @@ question.
   missing. Make it easy to decline an optional request. Be candid when
   something is required.
 - Ask a specific “what” or “how” question to learn their decision criteria,
-  test whether a constrained proposal can work, or check execution after an
-  apparent yes. If no answer could make it acceptable, say why. Respect a
+  test whether a constrained proposal can work, or clarify an open step
+  after a yes. If no answer could make it acceptable, say why. Respect a
   clear refusal or request to stop.
 
 Use the user's natural register. Avoid a string of rehearsed questions.
@@ -130,9 +130,10 @@ in return.
 ## Check what will happen
 
 Separate understanding, agreement, authority, commitment and performance.
-When an apparent yes leaves authority, dependencies or execution untested,
-check it with a concrete “how” question and watch what the other party
-corrects, offers or does next.
+If a yes still leaves authority, a dependency or execution unclear, check
+the evidence or ask the person who can settle it. Ask how it will work
+when the process is what's missing. Watch what the other party corrects,
+offers or does next.
 Identify who can veto, who will do the work and who bears the downside.
 Give people a way to raise concerns privately when public dissent is costly.
 

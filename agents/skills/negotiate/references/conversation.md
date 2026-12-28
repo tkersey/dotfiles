@@ -97,11 +97,15 @@ accusation as a “how” question (“How could you justify that?”), and don'
 tack a closed “and can we...” onto the end. A pressured listener will answer
 the easy yes/no tail and dodge the real trade.
 
-By email or chat, state the concrete constraint right before the question.
+By email or chat, state the relevant fact or assumption before the question.
 A bare “How would we do that?” reads as sarcasm or buck-passing in text.
-“At $90,000 we can't include both onboarding and the custom integration.
-How would you want to adjust scope to fit that budget?” invites a real
-answer. Across a hierarchy or face-saving culture, ask about the process
+“We priced a separate setup for each store. How will orders from all twelve
+reach the system on opening day?” If they describe counter sales, check
+what other orders, if any, the integration must handle before you quote.
+If onboarding and integration really can't both fit the budget, explain
+the limit and offer only what you can deliver.
+
+Across a hierarchy or face-saving culture, ask about the process
 (“What tends to break first in handoffs like this?”) rather than putting
 the speaker on the spot.
 
@@ -111,8 +115,9 @@ about the difference between unwillingness and lack of authority.
 
 If the question draws a platitude (“we'll figure it out”) or a brush-off
 (“just make it work”), don't repeat softer versions of the same question.
-Restate the concrete constraint once, then ask who owns that step, offer
-bounded options or state a clear limit.
+Restate the constraint once. If the owner is unclear, find out who can act.
+If you know the owner, ask for the next observable step, offer bounded
+options or state a clear limit.
 
 ## When you're on the receiving end
 
