@@ -86,11 +86,13 @@ If the decision is settled, say so. You can still listen for its impact.
 ## Make it possible to disagree
 
 Choose one move that fits the uncertainty. Give the other person room to answer.
-Clarify an ambiguous phrase before problem-solving, and name visible tension
-before asking a practical “what” or “how” question.
+Clarify an ambiguous phrase before solving around it; when tension is blocking
+the exchange, acknowledge it before asking a practical “what” or “how”
+question.
 
 - Mirror a consequential phrase when its meaning is unclear. “Approved?”
-  might uncover whether funding, scope or only a meeting was approved.
+  might uncover whether funding, scope or only a meeting was approved
+  (by email, quote the phrase and ask what it covers).
 - Name a possible stake tentatively. “It sounds like your team would inherit
   the weekend work.” Accept a correction and change the proposal accordingly.
 - Before a difficult ask, surface the strongest fair objection. When the
@@ -128,8 +130,9 @@ in return.
 ## Check what will happen
 
 Separate understanding, agreement, authority, commitment and performance.
-After an apparent yes, test it with a concrete “how” question and watch what
-the other party corrects, offers or does next.
+When an apparent yes leaves authority, dependencies or execution untested,
+check it with a concrete “how” question and watch what the other party
+corrects, offers or does next.
 Identify who can veto, who will do the work and who bears the downside.
 Give people a way to raise concerns privately when public dissent is costly.
 

@@ -90,19 +90,20 @@ your move, not just at impasse:
   Friday?” or “What happens on your team if our handoff slips by a week?”
 
 Anchor one concrete fact or constraint, then ask one open “what” or “how”
-question. Recast “why” questions (“Why can't you do $120k?” becomes “What
-puts $120k out of reach?”) so the other person examines the constraint
-instead of defending themselves. Don't disguise an accusation as a “how”
-question (“How could you justify that?”), and don't tack a closed “and can
-we...” onto the end. A pressured listener will answer the easy yes/no tail
-and dodge the real trade.
+question. Recast “why” questions that invite defensiveness (“Why can't you
+do $120k?” becomes “What puts $120k out of reach?”) so the other person
+examines the constraint instead of justifying themselves. Don't disguise an
+accusation as a “how” question (“How could you justify that?”), and don't
+tack a closed “and can we...” onto the end. A pressured listener will answer
+the easy yes/no tail and dodge the real trade.
 
 By email or chat, state the concrete constraint right before the question.
 A bare “How would we do that?” reads as sarcasm or buck-passing in text.
-“At $90,000 we'd need to drop either onboarding or the custom integration.
-How would you prioritize those?” invites a real answer. Across a hierarchy
-or face-saving culture, ask about the process (“What tends to break first
-in handoffs like this?”) rather than putting the speaker on the spot.
+“At $90,000 we can't include both onboarding and the custom integration.
+How would you want to adjust scope to fit that budget?” invites a real
+answer. Across a hierarchy or face-saving culture, ask about the process
+(“What tends to break first in handoffs like this?”) rather than putting
+the speaker on the spot.
 
 Imagine they solve the obstacle in a way you dislike. Would you proceed?
 If the real answer is still no, say what else stands in the way. Be clear
@@ -110,8 +111,8 @@ about the difference between unwillingness and lack of authority.
 
 If the question draws a platitude (“we'll figure it out”) or a brush-off
 (“just make it work”), don't repeat softer versions of the same question.
-Restate the concrete constraint once, then put bounded options or a clear
-limit on the table.
+Restate the concrete constraint once, then ask who owns that step, offer
+bounded options or state a clear limit.
 
 ## When you're on the receiving end
 
