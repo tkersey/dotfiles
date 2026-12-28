@@ -125,7 +125,10 @@ work. Retry only after confirmed failure.
 When replies may lack correlation, use distinct labels or ask separately.
 If a reply could refer to several items, apply it to none. Keep the reply,
 its candidate items and whether clarification was sent with the sent context.
-Clarify only the referent. Do not repeat an outstanding clarification.
+Clarify only the referent. Do not repeat an outstanding clarification. Pruning
+or settling one candidate never assigns a retained unmatched reply to a
+remaining candidate; require explicit identification, and drop the reply if
+the user identifies an obsolete item.
 
 At capacity, prefer a supported replacement that retires the affected
 deliveries and preserves the unresolved decisions. Without replacement,

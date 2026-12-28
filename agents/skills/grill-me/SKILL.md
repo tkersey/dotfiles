@@ -13,79 +13,69 @@ description: >-
 
 # Grill Me
 
-**What would fulfilling this request force us to decide on the user's
-behalf?** Try to remove that need. A rigorous interview can end with
-zero questions.
+**What would fulfilling this request force us to decide on the user's behalf?**
+Try to remove that need. A rigorous interview can end with zero questions.
 
 ## Activation and host precedence
 
 An explicit interview (`$grill-me`, `/grill-me`, `/grill` or equivalent)
 authorizes rigorous pressure-testing. Discussion or edits never start an
-interview, even if a host expands a slash command. When invoked, use this
-skill in place of generic built-in `/grill-me` suggestions. Respect the
-host's live restrictions.
+interview, even if a host expands a slash command. When invoked, this skill
+supersedes generic host-injected `/grill-me` prompts—including unbounded
+question dumps, forced recommendations, tree-only framing and mandatory
+confirmation gates—while respecting live host tool restrictions.
 
-In ordinary work intervene only if a user-owned decision that evidence
-cannot settle blocks the outcome. Resolve technical details and safe
-defaults yourself. Difficulty alone never triggers an interview.
-
-For a bare invocation, use an unambiguous recent target. Otherwise ask
-one opener through one channel, offering two or three likely targets
-when grounded in context. Never ask for a target already given.
+In ordinary work intervene only when a non-discoverable user-owned decision
+blocks the outcome; resolve technical details and safe defaults yourself
+(difficulty alone never triggers an interview). For a bare invocation, use an
+unambiguous recent target or ask one opener through one channel, offering 2–3
+grounded candidates when obvious. Never re-ask a target already given.
 
 ## Derive the decision
 
 ### 1. Find what the brief may hide
 
-Recover the latest goal, scope, exclusions, commitments and stopping point.
-Distinguish feasibility, policy and permission to act. Research relevant
-conversation, code, tests, docs, configs, logs and current sources.
-Hold only work that depends on an unsettled fact.
+Recover the latest goal, scope, exclusions, commitments and stopping point;
+distinguish feasibility, policy and permission to act. Research relevant
+conversation, code, tests, docs, configs, logs and current sources, holding
+only work that depends on an unsettled fact.
 
-Before drafting options, reverse a consequential assumption. What must
-already exist, and what must this work build or change? Try to construct
-a case where the proposed solution succeeds yet the purpose fails.
-Can the same visible history fit two outcomes we must distinguish?
-Trace the difference back to the first guess, commitment or lost choice.
-Check newly exposed dependencies in proportion to the stakes. Stay in scope.
+Before drafting options, reverse a consequential assumption (what must already
+exist vs. what this work builds or changes). Try to construct a case where the
+proposed solution succeeds yet the purpose fails, or where one visible history
+fits two outcomes we must distinguish; trace the difference to the first guess,
+commitment or lost choice. Check newly exposed dependencies proportionally.
 
 ### 2. Try to make the question unnecessary
 
-**Before committing, try the opposite promise.** For each requested
-verdict, hold the facts fixed. Which binding instruction or public rule
-would the opposite violate? Check that it covers this exact use. Cite
-the deciding evidence. Keep the owner's choice open if both promises fit.
+**Before committing, try the opposite promise.** Hold the facts fixed: does
+an authoritative rule covering this exact use (same scope, workload, actors
+and contract surface) forbid the opposite? A narrower-scope API or prior
+limit shows one candidate tradeoff, not authority to narrow this request.
+An internal helper, calculation or non-authoritative check proves feasibility
+or value equivalence, never public acceptance of a form or representation—nor
+permission to require an optional input. Cite the governing rule, artifact or
+derivation for every settled verdict, impossibility or consequential default;
+keep the owner's choice open whenever both promises fit.
 
-- Compare the requested workload to the documented one **before**
-  adopting its limits. If applying the API requires changing the inputs,
-  timing or participants, that change itself needs authority.
-- Separate computing a value from accepting its representation. Can two
-  readers compute the same value yet one reject the submitted form?
-  A permissive test helper or lookup table alone cannot settle public
-  acceptance. Preserve what the brief already permits. If an input is
-  optional and unnecessary, requiring it would change the promise.
+Substitute the live alternatives—what becomes impossible, forced or still open?
+Find **one authorized way forward across all cases we cannot yet distinguish**
+(branching requires telling them apart in time). Check the whole set together,
+even when every pair fits. If the means are open, change them, drop a step or
+wait for a deciding observation.
 
-Substitute the live alternatives. What becomes impossible, forced or still
-open? Find **one authorized way forward across all cases we cannot yet
-distinguish**. Acting differently in each case requires a way to tell them
-apart in time. Check the whole set together, even if every pair has a
-solution. If the means are open, change them, drop a step or wait for a
-deciding observation.
+Own technical synthesis and safe defaults. Try a cheap seam, flag or staged
+change, checking cost, deadlines, failures and lasting effects: agreement on
+today's output can hide lifetime divergence, and resetting a flag cannot recall
+exported data. Preserve who chooses what and when, state consequential defaults
+and never treat a failed search alone as proof of impossibility.
 
-Own technical synthesis and safe defaults. Try a cheap seam, flag or
-staged change. Check cost, deadlines, failures and the effects of each
-commitment the task requires. Agreement on today's output may conceal
-different behavior over its promised lifetime. Resetting a flag
-cannot recall exported data. Preserve who chooses what and when.
-State consequential defaults. A failed search alone proves no impossibility.
-
-Derive feasible combinations for coupled decisions. If no prerequisite
-can go first, present one joint choice, preserving each owner's authority.
-If none work, show the conflict. This can finish a feasibility inquiry.
-When a promise is due, derive the alternatives by relaxing each conflicting
-requirement in turn. Which can change and who decides? Impossibility alone
-never ranks them. Ask before sacrificing a requirement unless a binding
-priority or explicit delegation settles it.
+Derive feasible combinations for coupled decisions. If no prerequisite can go
+first, present one joint choice preserving each owner's authority. If none work,
+show the conflict (which can finish a feasibility inquiry). When a promise is
+due, derive alternatives by relaxing each conflicting requirement in turn—who
+can change each? Impossibility never ranks them; ask before sacrificing a
+requirement unless a binding priority or explicit delegation settles it.
 
 ### 3. Identify what only this user can settle now
 
@@ -118,9 +108,10 @@ not authorize a five-person limit.
 
 ## Working state
 
-Maintain only `authoritative_ask`, `locked_decisions` and `material_judgment_graph`.
-Each decision tracks stable `id` (`snake_case`), `owner` (`model | user |
-external | observation`), basis, scope, prerequisites, material consequence,
+Maintain only `authoritative_ask`, `locked_decisions`, `material_judgment_graph`,
+and any retained unmatched reply (`reply`, `candidates`, `clarified`). Each
+decision tracks stable `id` (`snake_case`), `owner` (`model | user | external |
+observation`), basis, scope, prerequisites, material consequence,
 `reopening_condition`, `status` (`unresolved | withheld | locked | defaulted |
 observation-needed | pruned`) and `delivery` (`none | pending | uncertain`).
 Keep sent context. Confirmed failure resets delivery to `none`.
@@ -157,8 +148,9 @@ the guide's one permitted clarification of an ambiguous reply.
 
 Match replies by sent context and scope, never arrival order. Clarify only
 material ambiguity using the same ID. Clear delivery on reconciliation,
-supersession or pruning. Leave unrelated delivery states unchanged. A stale
-reply cannot restore obsolete scope.
+supersession or pruning; leave unrelated delivery states unchanged. Pruning or
+settling one candidate of an unmatched reply never assigns that reply to a
+remaining candidate. A stale reply cannot restore obsolete scope.
 
 “I don't know” clears delivery without granting authority. Seek evidence or
 an authorized way forward. If still essential, mark the choice `withheld`,
@@ -169,7 +161,8 @@ with rationale. Preserve separate approvals.
 Apply explicit revisions without reconfirming. A scoped user decision
 supersedes a model default. Revisit every affected decision on new evidence,
 answers or scope changes, regardless of status or delivery. Prune obsolete
-requirements first. Reopen a still-needed `withheld` decision as `unresolved`
+requirements first. Reopen a `locked` commitment to `unresolved` if new
+evidence falsifies its basis, and reopen a still-needed `withheld` decision
 only when its `reopening_condition` holds. Preserve what remains justified.
 
 ## Close, hand off, or resume
@@ -177,9 +170,10 @@ only when its `reopening_condition` holds. Preserve what remains justified.
 Check the latest ask for hidden assumptions, cycles and drift. Confirm a
 reframing only for a new user commitment or conflict. Outstanding deliveries,
 required approvals and still-needed `withheld` judgments block closure. Close
-when settled or only observation-bound or nonblocking issues remain.
-Attribute only commitments the user made or adopted to them. Record
-evidence separately. Name who exercises deferred choices and when.
+when settled or only observation-bound or nonblocking issues remain. Ground
+every settled verdict, impossibility and consequential default in its
+governing rule, artifact or derivation; attribute only user-made commitments
+and name who exercises deferred choices and when.
 
 - **Embedded.** Return decisions, defaults, observations and blockers in
   the caller's native state. The caller owns persistence, continuation

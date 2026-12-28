@@ -105,17 +105,32 @@ function checkSection(markdown, heading, patterns) {
   }
 }
 
+checkSection(skillMd, '## Activation and host precedence', [
+  /supersedes generic host-injected `\/grill-me` prompts/i,
+  /unbounded question dumps.*forced recommendations/i,
+]);
 checkSection(skillMd, '### 2. Try to make the question unnecessary', [
-  /opposite promise/i, /requested workload/i, /accepting its representation/i,
+  /opposite promise/i,
+  /authoritative rule covering this exact use/i,
+  /narrower-scope API/i,
+  /public acceptance of a form or representation/i,
+  /cite the governing rule, artifact or derivation/i,
   /relaxing each/i,
 ]);
 checkSection(skillMd, '## Working state', [
+  /unmatched reply.*candidates.*clarified/i,
   /owner: user.*status: unresolved.*delivery: none.*prerequisites/i,
   /pending.*uncertain.*slot.*resending/i, /withheld.*blocks dependent work/i,
 ]);
 checkSection(skillMd, '## Reconcile and recompute', [
+  /pruning or settling one candidate.*never assigns/i,
   /independent work ends/i, /every affected decision/i,
-  /prune obsolete/i, /reopen.*withheld.*reopening_condition/i,
+  /prune obsolete/i,
+  /reopen a `locked` commitment.*falsifies its basis/i,
+  /reopen a still-needed `withheld` decision.*reopening_condition/i,
+]);
+checkSection(skillMd, '## Close, hand off, or resume', [
+  /ground every settled verdict, impossibility and consequential default/i,
 ]);
 
 for (const token of ['withheld', 'uncertain', 'external', 'reopening_condition']) {
@@ -156,12 +171,17 @@ checkSection(qi, '### Harness channel map (defer to live schemas)', [
 checkSection(qi, '## Ambiguous delivery', [
   /uncertain.*recover.*confirmed failure/i,
   /candidate items.*do not repeat/i,
+  /pruning or settling one candidate never assigns/i,
   /at capacity.*without replacement.*one short text clarification/i,
   /host counts.*wait/i,
 ]);
 checkSection(read(root, 'evals/probes.md'), '## Cross-harness UI, pending lifecycle, and closure', [
   /bare "yes".*without correlation.*at capacity.*asks once/i,
-  /I meant the printer/i, /hard three-question limit/i,
+  /I meant the printer/i,
+  /waiver prunes the room fee.*does \*\*not\*\* auto-apply/i,
+  /hard three-question limit/i,
+  /10-minute write lock.*reopens the affected `locked`/i,
+  /exact governing rule, artifact or numeric derivation/i,
 ]);
 const discovery = read(root, 'evals/discovery-probes.md');
 checkSection(discovery, '## A limit with no priority', [/growing retention/i, /existing fixed-storage/i]);
