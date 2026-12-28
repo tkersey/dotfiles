@@ -4,132 +4,337 @@ skill_root=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)
 node --input-type=module - "$skill_root" <<'JS'
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
+import {isDeepStrictEqual} from 'node:util';
 
-const root = process.argv[2];
-const read = rel => JSON.parse(readFileSync(`${root}/${rel}`, 'utf8'));
+const read = path => JSON.parse(readFileSync(process.argv[2] + '/' + path, 'utf8'));
 const policy = read('references/review-contract.json');
 const fixture = read('tests/fixtures/construction-cycle-scenarios.json');
+assert.equal(fixture.schema, 'actuating-review-cycle-scenarios/v3');
+const cap = policy.pre_epoch_screen.maximum_attempts;
+assert.equal(cap, 2);
+const required = policy.standard_convergence.required_consecutive_clean_attempts;
+const standard = {scope:'changeset', focus:null, role:'standard', lens:'standard'};
 
-assert.equal(fixture.schema, 'actuating-adaptive-funnel-scenarios/v1');
-assert.equal(new Set(fixture.scenarios.map(s => s.id)).size, fixture.scenarios.length);
-
-const auxLenses = policy.required_lenses.filter(l => l.role === 'auxiliary');
-const lensByName = new Map(policy.required_lenses.map(l => [l.name, l]));
-const fileLenses = policy.focused_file_reviews.lenses.map(name => {
-  const lens = lensByName.get(name);
-  assert(lens, `unknown focused file lens: ${name}`);
-  return lens;
-});
-const requiredCleans = policy.standard_convergence.required_consecutive_clean_attempts;
-const semantic = r => ['clean', 'findings'].includes(r.verdict);
-const credited = r => semantic(r) && r.credit_disposition === 'credit';
-const materialEntailed = r =>
-  Boolean(r.findings?.some(f => f.authority === 'entailed' && f.applicability === 'current'));
-
-function canOmitFile(epoch, file, filters) {
-  if (epoch <= 1) return false;
-  const entry = filters.find(f => f.head_path === (file.head_path ?? file.base_path));
-  if (!entry) return false;
-  return entry.prior_adequate === true &&
-    entry.behavior_stable === true &&
-    entry.dependencies_stable === true &&
-    entry.material_risk === false;
-}
-
-function observe(input) {
-  assert(input.focused_files.length <= policy.focused_file_reviews.maximum_files, 'too many focused files');
-  const stage2Slots = new Map();
-  for (const lens of auxLenses) {
-    stage2Slots.set(`changeset:${lens.name}`, {scope: 'changeset', lens: lens.name, role: 'auxiliary', focus: null});
+function initialWave({focused_files, epoch, stability_filter = []}) {
+  const slots = new Map([['standard:1', standard]]);
+  const {maximum_files, lenses} = policy.focused_file_reviews;
+  assert(focused_files.length <= maximum_files);
+  for (const {name, role} of policy.required_lenses) {
+    if (role === 'auxiliary') slots.set('changeset:' + name, {scope:'changeset', focus:null, role, lens:name});
   }
-  input.focused_files.forEach((focus, idx) => {
-    if (canOmitFile(input.epoch, focus, input.stability_filter ?? [])) return;
-    for (const lens of fileLenses) {
-      stage2Slots.set(`file:${idx}:${lens.name}`, {scope: 'file', lens: lens.name, role: lens.role, focus});
+  focused_files.forEach((focus, i) => {
+    const prior = stability_filter.find(f => f.head_path === (focus.head_path ?? focus.base_path));
+    if (epoch > 1 && prior?.prior_adequate === true && prior.behavior_stable === true &&
+        prior.dependencies_stable === true && prior.material_risk === false) return;
+    for (const lens of lenses) {
+      const {role} = policy.required_lenses.find(l => l.name === lens);
+      slots.set('file:' + i + ':' + lens, {scope:'file', focus, role, lens});
     }
   });
+  return slots;
+}
 
-  const stage1 = input.receipts.filter(r => r.stage === 'stage1');
-  const stage2 = input.receipts.filter(r => r.stage === 'stage2');
-  const stage3 = input.receipts.filter(r => r.stage === 'stage3');
-  assert(stage1.length <= 1, 'at most one Stage 1 standard per epoch');
+function observe(events, overrides = {}) {
+  const input = {...fixture.defaults, ...overrides};
+  const target = Math.max(required, input.requested_cleans ?? 0);
+  let {head, proof} = input;
+  const proofCurrent = () => proof?.head === head && proof?.status === 'passed';
+  const wide = initialWave(input);
+  const owed = new Set(wide.keys());
+  const unfinished = new Set(wide.keys());
+  const attempts = new Map();
+  const active = new Set();
+  const capacity = new Set();
+  const selected = [...new Set([...wide.values()].map(entry => entry.focus).filter(Boolean))];
+  const context = {required_consecutive_clean_attempts:target};
+  let screening = input.epoch === 1 ? 'due' : 'ready', screens = 0;
+  let counted = false, opened = false, invalid = false, superseding = false, cleans = 0;
 
-  const s1 = stage1[0] ?? null;
-  const stage1Invalidated = Boolean(s1 && materialEntailed(s1));
-  const stage1Passed = Boolean(s1 && credited(s1) && s1.complete_patch_observed === true && !stage1Invalidated);
-  if (stage2.length > 0) assert(stage1Passed, 'Stage 2 cannot run before Stage 1 passes with credit');
-
-  const seenSlots = new Map();
-  for (const r of stage2) {
-    assert(stage2Slots.has(r.slot), `unexpected Stage 2 slot: ${r.slot}`);
-    seenSlots.set(r.slot, r);
-  }
-
-  const stage2Complete = [...stage2Slots.keys()].every(slot => semantic(seenSlots.get(slot) ?? {}));
-  const stage2AllCredited = [...stage2Slots.keys()].every(slot => credited(seenSlots.get(slot) ?? {}));
-  const stage2Invalidated = stage2.some(materialEntailed);
-  if (stage3.length > 0) {
-    assert(stage1Passed && stage2AllCredited && !stage2Invalidated, 'Stage 3 requires credited clean Stage 1 and Stage 2');
-  }
-
-  const stage3Invalidated = stage3.some(materialEntailed);
-  const invalidated = stage1Invalidated || stage2Invalidated || stage3Invalidated;
-  const folded = input.receipts.every(r => input.folded.includes(r.id));
-  const sourcesFolded = input.sources.every(s => s.status !== 'unfolded');
-  const completionSources = input.sources.every(s => !s.required || ['folded', 'non-current'].includes(s.status));
-
-  let cleanStandards = 0;
-  if (!invalidated) {
-    for (const r of [...stage1, ...stage3]) {
-      if (r.scope === 'changeset' && r.lens === 'standard' && credited(r) && !materialEntailed(r)) {
-        cleanStandards++;
-      }
+  for (const event of events) {
+    if (event.change) {
+      assert(!opened && !active.size && ['ready','rejected'].includes(screening) && event.change.head !== head, 'cannot change head');
+      ({head, proof} = event.change);
+      screening = input.epoch > 1 || screens === cap ? 'ready' : 'due';
+      continue;
     }
+    if (event.resume) {
+      const phase = opened ? 'epoch' : 'screen';
+      assert.deepEqual(event.resume, {head, phase, ...context, focused_files:opened ? selected : []}, 'changed review context');
+      continue;
+    }
+    if (event.supersede) {
+      assert(invalid && opened && capacity.size && !input.must_finish, 'cannot supersede');
+      superseding = true;
+      continue;
+    }
+    const {id, slot} = event;
+    if (event.dispatch) {
+      assert(proofCurrent(), 'unproved head');
+      assert(input.scheduling !== 'serial' || !active.size, 'serial review still active');
+      assert(id && !attempts.has(id), 'missing or duplicate attempt');
+      if (slot === 'screen') {
+        const permitted = event.recovery ? screening === 'held' : screening === 'due' && screens < cap;
+        assert(!opened && permitted, 'dispatch out of order: screen');
+        if (!event.recovery) counted = false;
+        screening = 'active';
+        attempts.set(id, {slot, assignment:standard});
+        active.add(slot);
+        continue;
+      }
+      const due = invalid ? unfinished : owed;
+      const needWave = due.size > 0;
+      const permitted = needWave ? due.has(slot) : !invalid && cleans < target && slot === 'standard:' + (cleans + 1);
+      assert(screening === 'ready' && permitted && !active.has(slot) && !superseding, 'dispatch out of order: ' + slot);
+      opened = true;
+      if (needWave) unfinished.add(slot);
+      capacity.delete(slot);
+      attempts.set(id, {slot, assignment:needWave ? wide.get(slot) : standard});
+      active.add(slot);
+      continue;
+    }
+    const attempt = attempts.get(id);
+    assert(attempt, 'unknown attempt');
+    if (event.terminal) {
+      if (attempt.result) assert.deepEqual(event.terminal, attempt.result, 'conflicting replay');
+      attempt.result = event.terminal;
+      continue;
+    }
+    assert(event.fold && attempt.result, 'fold before terminal');
+    if (attempt.folded) continue;
+    attempt.folded = true;
+    active.delete(attempt.slot);
+    const r = attempt.result;
+    const {scope, focus, role, lens} = r;
+    const violation = r.findings.some(f => f.authority === 'entailed' && f.applicability === 'current');
+    const matches = r.id === id && r.head === head && r.slot === attempt.slot &&
+      isDeepStrictEqual({scope, focus, role, lens}, attempt.assignment);
+    if (attempt.slot === 'screen') {
+      const returned = matches && ['clean','findings'].includes(r.verdict);
+      if (returned && !counted) {
+        counted = true;
+        screens++;
+      }
+      const pass = r.screen_disposition === 'pass' && r.complete_patch_observed === true;
+      screening = violation ? 'rejected' : returned && (pass || screens === cap) ? 'ready' : 'held';
+      continue;
+    }
+    if (violation) {
+      invalid = true;
+      cleans = 0;
+    }
+    if (!matches) continue;
+    if (wide.has(r.slot) && r.execution_failure === 'capacity') capacity.add(r.slot);
+    if (!['clean', 'findings'].includes(r.verdict)) continue;
+    unfinished.delete(r.slot);
+    capacity.delete(r.slot);
+    if (invalid || r.credit_disposition !== 'credit') continue;
+    if (attempt.assignment === standard) {
+      if (r.complete_patch_observed !== true) continue;
+      cleans++;
+    }
+    owed.delete(r.slot);
   }
 
-  const missing = [...stage2Slots.keys()].filter(slot => !semantic(seenSlots.get(slot) ?? {}));
-  const quiescent = !input.attempts || input.attempts.every(a => a.state === 'terminal');
-  const superseded = input.supersede === true && stage2Invalidated && quiescent &&
-    stage2.some(r => !semantic(r) && r.execution_failure === 'capacity') &&
-    Array.isArray(input.incomplete_slots) &&
-    input.incomplete_slots.length === missing.length &&
-    missing.every(slot => input.incomplete_slots.includes(slot)) &&
-    folded && sourcesFolded;
-
-  const converged = stage1Passed && stage2AllCredited && !invalidated && folded && sourcesFolded &&
-    quiescent && cleanStandards >= requiredCleans;
-  const cutClosed = invalidated && folded && sourcesFolded &&
-    (stage1Invalidated || stage3Invalidated || (stage2Complete && quiescent) || superseded);
-  const epochOpen = input.receipts.length > 0 && !(converged || cutClosed);
-  const mutating = ['implement', 'review-closeout', 'bare'].includes(input.route);
-  const proofCurrent = input.proof?.head === input.head && input.proof?.status === 'passed';
-
+  const folded = !active.size && input.sources.every(s => s.status !== 'unfolded');
+  const ready = input.sources.every(s => !s.required || ['folded', 'non-current'].includes(s.status));
+  const superseded = superseding && isDeepStrictEqual(input.incomplete_slots?.slice().sort(), [...unfinished].sort());
+  const closed = invalid && folded && (!unfinished.size || superseded);
+  const converged = !invalid && folded && !owed.size && cleans === target;
+  const open = opened && !closed && !converged;
   return {
-    epoch_open: epochOpen,
-    mutable: mutating && !epochOpen && sourcesFolded,
-    complete: ['review-closeout', 'bare'].includes(input.route) && converged && proofCurrent && completionSources,
-    wide_wave_unlocked: stage1Passed,
-    clean_standards: cleanStandards,
+    epoch_open:open,
+    mutable:['implement', 'review-closeout', 'bare'].includes(input.route) && !open && folded && screening !== 'held',
+    complete:['review-closeout', 'bare'].includes(input.route) && converged && proofCurrent() && ready,
+    screens,
+    clean_standards:cleans,
   };
 }
 
-for (const scenario of fixture.scenarios) {
-  const actual = observe({...fixture.defaults, ...scenario.input});
-  assert.deepEqual(actual, scenario.expect, scenario.id);
+const {screen, standards:[first, second, third], auxiliaries, file_reviews, hold, defect, blocked, refuted, stable} = fixture;
+const dispatch = ({id, slot}) => ({dispatch:true, id, slot});
+const terminal = r => ({id:r.id, terminal:{...(r.slot === 'screen' ? screen : fixture.clean), ...r}});
+const fold = ({id}) => ({fold:true, id});
+const finish = r => [terminal(r), fold(r)];
+const run = r => [dispatch(r), ...finish(r)];
+const parallel = requests => [...requests.map(dispatch), ...requests.flatMap(finish)];
+const repeat = r => ({...r, id:r.id + '-recovery'});
+const screened = run(screen);
+const withStandard = [...screened, ...run(first)];
+const initial = [first, ...auxiliaries, ...file_reviews];
+const wave = [...screened, ...parallel(initial)];
+const confirmation = run({...second, ...refuted});
+const confirm = [...wave, ...confirmation];
+const full = [...confirm, ...run(third)];
+const noFiles = {focused_files:[]};
+const frozen = {epoch_open:true, mutable:false, complete:false, screens:1, clean_standards:0};
+const passed = {...frozen, clean_standards:1};
+const pending = {...frozen, epoch_open:false};
+const rejected = {...pending, mutable:true};
+const complete = {...rejected, complete:true, clean_standards:3};
+const outOfOrder = (events, input) => assert.throws(() => observe(events, input), /dispatch out of order/);
+
+assert.deepEqual(observe([], {route:'analyze'}), {...pending, screens:0});
+assert.deepEqual(observe([dispatch(screen)]), {...pending, screens:0});
+assert.throws(() => observe([dispatch(screen), {change:{head:'h2'}}]), /cannot change head/);
+outOfOrder([dispatch(screen), dispatch(repeat(screen))]);
+assert.throws(() => observe(full, {proof:{head:'h0', status:'passed'}}), /unproved head/);
+outOfOrder([dispatch(first)]);
+outOfOrder([dispatch(screen), terminal(screen), dispatch(first), fold(screen)]);
+assert.deepEqual(observe(screened), {...pending, mutable:true});
+assert.deepEqual(observe([...screened, ...finish(screen)]), {...pending, mutable:true});
+outOfOrder([...run({...screen, screen_disposition:undefined, credit_disposition:'credit'}), dispatch(first)]);
+outOfOrder([...screened, dispatch(repeat(screen))]);
+outOfOrder([...screened, ...parallel([...auxiliaries, ...file_reviews]), dispatch(second)]);
+
+const heldScreen = {...screen, screen_disposition:'hold', complete_patch_observed:false};
+const recovered = repeat(screen);
+const recovery = [{...dispatch(recovered), recovery:true}, ...finish(recovered)];
+const held = run(heldScreen);
+assert.deepEqual(observe(held), pending);
+outOfOrder([...held, dispatch(first)]);
+outOfOrder([...held, dispatch(repeat(screen))]);
+outOfOrder([...run({...screen, complete_patch_observed:false}), dispatch(first)]);
+outOfOrder([...run({...screen, head:'h0'}), dispatch(first)]);
+assert.deepEqual(observe([...held, ...recovery, ...parallel(initial), ...confirmation, ...run(third)]), complete);
+
+const change = head => ({change:{head, proof:{head, status:'passed'}}});
+const old = {head:'h0', proof:{head:'h0', status:'passed'}};
+const failed = run({...screen, ...defect, head:'h0', screen_disposition:'hold'});
+assert.deepEqual(observe(failed, old), rejected);
+outOfOrder([...failed, dispatch(first)], old);
+const next = [...failed, change('h1')];
+outOfOrder([...next, dispatch(first)], old);
+outOfOrder([...run({...screen, head:'h0'}), change('h1'), dispatch(first)], old);
+const another = {...screen, id:'screen-2'};
+const finalScreen = [...next, ...run(another)];
+const afterHold = [...next, ...run({...heldScreen, id:another.id})];
+const afterDefect = [...next, ...run({...another, ...defect, screen_disposition:'hold', complete_patch_observed:false})];
+outOfOrder([...next, ...run({...another, ...blocked}), dispatch(first)], old);
+for (const prefix of [finalScreen, afterHold]) {
+  outOfOrder([...prefix, dispatch(repeat(another))], old);
+  assert.deepEqual(observe([...prefix, ...parallel(initial), ...confirmation, ...run(third)], old), {...complete, screens:2});
+}
+outOfOrder([...afterDefect, dispatch(first)], old);
+const repaired = [...afterDefect, change('h2')];
+outOfOrder([...repaired, dispatch(repeat(another))], old);
+assert.throws(() => observe([...afterDefect, {change:{head:'h2'}}, dispatch(first)], old), /unproved head/);
+const onSuccessor = [...initial, second, third].map(r => ({...r, head:'h2'}));
+assert.deepEqual(observe([...repaired, ...onSuccessor.flatMap(run)], old), {...complete, screens:2});
+
+assert.deepEqual(observe([...screened, dispatch(first)]), frozen);
+assert.deepEqual(observe([...screened, dispatch(auxiliaries[0])]), frozen);
+assert.deepEqual(observe([...screened, ...run({...first, complete_patch_observed:false})]), frozen);
+const firstHeld = [...screened, ...run({...first, ...hold}), ...parallel([...auxiliaries, ...file_reviews])];
+outOfOrder([...firstHeld, dispatch(second)]);
+assert.deepEqual(observe([...firstHeld, ...run(repeat(first))]), passed);
+assert.deepEqual(observe(withStandard), passed);
+assert.deepEqual(observe([...screened, ...run({...first, ...refuted})]), passed);
+assert.deepEqual(observe(wave), passed);
+assert.deepEqual(observe(full), complete);
+assert.equal(observe(full, {requested_cleans:4}).complete, false);
+assert.equal(observe([...full, ...run({...third, id:'std-4', slot:'standard:4'})], {requested_cleans:4}).complete, true);
+assert.equal(observe(full, {sources:[{required:true, status:'missing'}]}).complete, false);
+assert.equal(observe(full, {sources:[{required:true, status:'unfolded'}]}).mutable, false);
+
+const serial = {...noFiles, scheduling:'serial'};
+const serialized = [...withStandard, ...auxiliaries.flatMap(run), ...confirmation, ...run(third)];
+assert.deepEqual(observe(serialized, serial), complete);
+assert.throws(() => observe(full, {scheduling:'serial'}), /serial/);
+const [a, ...others] = auxiliaries;
+outOfOrder([...withStandard, dispatch(a), dispatch(repeat(a))]);
+const beforeFileFold = [...withStandard, ...parallel([...auxiliaries, ...file_reviews.slice(1)])];
+const file = file_reviews[0];
+outOfOrder([...beforeFileFold, dispatch(file), terminal(file), dispatch(second), fold(file), ...finish(second), ...run(third)]);
+outOfOrder([...wave, dispatch(second), dispatch(third), ...finish(second), ...finish(third)]);
+outOfOrder([...wave, ...run({...second, ...hold}), dispatch(third), ...run(repeat(second)), ...finish(third)]);
+for (const change of [{lens:'invariant-ace'}, {focus:{...file.focus, base_path:'src/b.js'}}, {role:'auxiliary'}, {scope:'changeset'}, hold]) {
+  const gap = [...beforeFileFold, ...run({...file, ...change})];
+  outOfOrder([...gap, dispatch(second)]);
+  assert.deepEqual(observe([...gap, ...run(repeat(file)), ...run(second), ...run(third)]), complete);
 }
 
-// Negative control: Stage 2 before Stage 1 passes must throw
-assert.throws(() => observe({
-  ...fixture.defaults,
-  receipts: [
-    {id: 'std-1', head: 'h1', stage: 'stage1', scope: 'changeset', lens: 'standard', role: 'standard',
-     verdict: 'findings', credit_disposition: 'credit', complete_patch_observed: true,
-     findings: [{id: 'f1', authority: 'entailed', applicability: 'current'}]},
-    {id: 'aux-footgun', head: 'h1', stage: 'stage2', slot: 'changeset:footgun-finder', scope: 'changeset',
-     lens: 'footgun-finder', role: 'auxiliary', verdict: 'clean', credit_disposition: 'credit', findings: []},
-  ],
-  folded: ['std-1', 'aux-footgun'],
-}), /Stage 2 cannot run before Stage 1 passes/);
+const two = {...passed, clean_standards:2};
+assert.deepEqual(observe([...confirm, ...finish({...second, ...refuted})]), two);
+assert.throws(() => observe([...confirm, terminal(second)]), /conflicting replay/);
+assert.throws(() => observe([...confirm, dispatch({...third, id:second.id})]), /duplicate attempt/);
+for (const mismatch of [{id:second.id}, {slot:second.slot}]) {
+  const result = terminal({...third, ...mismatch});
+  assert.deepEqual(observe([...confirm, dispatch(third), {...result, id:third.id}, fold(third)]), two);
+}
+assert.deepEqual(observe([...confirm, dispatch(third), terminal(third)]), two);
+for (const change of [{head:'h0'}, {complete_patch_observed:undefined}, {credit_disposition:undefined}, hold]) {
+  const gap = [...confirm, ...run({...third, ...change})];
+  assert.deepEqual(observe(gap), two);
+  assert.deepEqual(observe([...gap, ...run(repeat(third))]), complete);
+}
 
-console.log(`actuating: ${fixture.scenarios.length} Adaptive Funnel cycle scenarios and fast-gate guard passed`);
+const changeset = [first, ...auxiliaries];
+const changesetOnly = changeset.flatMap(run);
+const laterFull = [...parallel(initial), ...confirmation, ...run(third)];
+const laterComplete = {...complete, screens:0};
+const later = {epoch:2, stability_filter:[stable]};
+const resume = {resume:{head:'h1', phase:'epoch', focused_files:[], required_consecutive_clean_attempts:3}};
+const resumeScreen = {resume:{...resume.resume, phase:'screen'}};
+assert.throws(() => observe([...screened, resume], noFiles), /changed review context/);
+assert.throws(() => observe([...withStandard, resumeScreen], noFiles), /changed review context/);
+outOfOrder([...afterHold, resumeScreen, dispatch(repeat(another))], old);
+outOfOrder([...withStandard, resume, dispatch(repeat(screen))], noFiles);
+assert.deepEqual(observe([...held, resumeScreen, ...recovery, ...run(first)]), passed);
+outOfOrder([dispatch(screen)], later);
+assert.deepEqual(observe([...run(first), resume], later), {...passed, screens:0});
+assert.throws(() => observe([...withStandard, resume]), /changed review context/);
+assert.throws(() => observe([...run(first), resume], {...later, requested_cleans:5}), /changed review context/);
+const callerChanged = {...later, stability_filter:[{...stable, dependencies_stable:false}]};
+assert.throws(() => observe([...run(first), resume], callerChanged), /changed review context/);
+outOfOrder([...changesetOnly, dispatch(second)], callerChanged);
+assert.deepEqual(observe(laterFull, callerChanged), laterComplete);
+assert.deepEqual(observe([...changesetOnly, ...run(second), ...run(third)], later), laterComplete);
+outOfOrder([...screened, ...changesetOnly, dispatch(second)], {...later, epoch:1});
+for (const key of ['prior_adequate', 'behavior_stable', 'dependencies_stable', 'material_risk']) {
+  const uncertain = {...later, stability_filter:[{...stable, [key]:null}]};
+  assert.deepEqual(observe(laterFull, uncertain), laterComplete);
+  outOfOrder([...changesetOnly, dispatch(second)], uncertain);
+}
+
+for (let mask = 0; mask < 2 ** changeset.length; mask++) {
+  const done = changeset.filter((r, i) => mask & (1 << i));
+  const pending = changeset.filter(r => !done.includes(r));
+  const prefix = [...screened, ...done.flatMap(run)];
+  if (pending.length) outOfOrder([...prefix, dispatch(second)], noFiles);
+  for (const r of done) outOfOrder([...prefix, dispatch(repeat(r))], noFiles);
+  for (const next of pending) {
+    const launched = [next, ...pending.filter(r => r !== next)];
+    const events = [...prefix, ...launched.map(dispatch), ...launched.reverse().flatMap(finish), ...confirmation, ...run(third)];
+    assert.deepEqual(observe(events, noFiles), complete);
+  }
+}
+
+const rejectedStandard = [...screened, ...run({...first, ...defect})];
+assert.deepEqual(observe(rejectedStandard, noFiles), frozen);
+assert.deepEqual(observe([...rejectedStandard, ...parallel(auxiliaries)], noFiles), rejected);
+assert.deepEqual(observe([...wave, ...run({...second, ...hold, ...defect})]), rejected);
+outOfOrder([...wave, ...run({...second, ...defect}), dispatch(third)]);
+const [live, queued, last, missing] = others;
+const invalidated = [...withStandard, dispatch(live), ...run({...a, ...defect})];
+assert.deepEqual(observe(invalidated, noFiles), frozen);
+assert.deepEqual(observe([...invalidated, ...finish(live), ...[queued, last, missing].flatMap(run)], noFiles), rejected);
+const heldRetry = [...withStandard, ...run({...missing, ...hold}), dispatch(repeat(missing)),
+  ...run({...a, ...defect}), ...[live, queued, last].flatMap(run), ...finish({...repeat(missing), ...blocked})];
+const mustFinish = {...noFiles, must_finish:true};
+assert.equal(observe(heldRetry, mustFinish).mutable, false);
+assert.deepEqual(observe([...heldRetry, ...run(repeat(repeat(missing)))], mustFinish), rejected);
+const stalled = [...invalidated, ...run(queued), ...run(last), ...run({...missing, ...blocked})];
+const supersede = {supersede:true};
+const retain = {...noFiles, incomplete_slots:[missing.slot]};
+assert.throws(() => observe([...invalidated, supersede], retain), /cannot supersede/);
+assert.throws(() => observe([...stalled, supersede], {...retain, must_finish:true}), /cannot supersede/);
+assert.throws(() => observe([...stalled, supersede, dispatch(repeat(missing))], retain), /dispatch out of order/);
+assert.equal(observe([...stalled, ...finish(live)], retain).mutable, false);
+assert.equal(observe([...stalled, supersede], retain).mutable, false);
+assert.equal(observe([...stalled, supersede, terminal(live)], retain).mutable, false);
+const drained = [...stalled, supersede, ...finish(live)];
+assert.equal(observe(drained, noFiles).mutable, false);
+assert.deepEqual(observe(drained, retain), rejected);
+
+console.log('actuating: bounded uncredited screening, parallel review, recovery, convergence and supersession scenarios passed');
 JS

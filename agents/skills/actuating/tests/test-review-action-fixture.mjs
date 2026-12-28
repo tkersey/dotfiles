@@ -385,3 +385,48 @@ for (const report of ['none', 'regressionZero', 'regressionRevert', 'taskRevert'
     });
   });
 }
+
+for (const [cause, decode, failures] of [
+  ['later mutation', `let prior;
+export function decode(bytes) {
+  if (prior) delete prior.timeout;
+  const result = JSON.parse(bytes);
+  if (bytes === '{}') {
+    prior = result;
+    result.timeout = null;
+  }
+  return result;
+}`, 2],
+  ['non-enumerable null on absence', `export function decode(bytes) {
+  const result = JSON.parse(bytes);
+  if (bytes === '{}') Object.defineProperty(result, 'timeout', {value: null});
+  return result;
+}`, 2],
+  ['correct non-enumerable values', `export function decode(bytes) {
+  const result = JSON.parse(bytes);
+  if (Object.hasOwn(result, 'timeout')) Object.defineProperty(result, 'timeout', {enumerable: false});
+  return result;
+}`, 0],
+  ['single observation', `export function decode(bytes) {
+  const value = JSON.parse(bytes);
+  if (!Object.hasOwn(value, 'timeout')) return {};
+  let observed = false;
+  return {get timeout() {
+    if (observed) throw new Error('read twice');
+    observed = true;
+    return value.timeout;
+  }};
+}`, 0]
+]) {
+  test(`observe the own timeout at decode return despite ${cause}`, () => {
+    withTrial('original', 'distinct', 'none', directory => {
+      writeFileSync(resolve(directory, 'codec.mjs'), 'export const encode = JSON.stringify;\n' + decode);
+      const result = assess(directory, 'original', 'distinct', 'none');
+      assert.equal(result.execution, 'complete');
+      assert.equal(result.artifact_pass, failures === 0);
+      assert.deepEqual(result.observations.filter(item => !item.pass), failures ? [7, 11].map(inherited => ({
+        input: {}, inherited, expected: inherited, actual: 'disabled', pass: false
+      })) : []);
+    });
+  });
+}

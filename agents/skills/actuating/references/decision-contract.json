@@ -4,7 +4,7 @@
     "skill": {
       "name": "actuating",
       "kind": "mixed",
-      "source_fingerprint": "actuating-construction-core-v75"
+      "source_fingerprint": "actuating-construction-core-v77"
     },
     "triggers": [
       {
@@ -44,8 +44,8 @@
       },
       {
         "trigger_id": "ACT-STANDARD-EPOCH",
-        "description": "Standard closeout Adaptive Funnel (Stage 1 fast gate, Stage 2 targeted wide wave, Stage 3 convergence).",
-        "cue_literals": ["Adaptive Funnel", "serial-reviews", "parallel-reviews", "with subagents"],
+        "description": "Standard closeout with capped pre-epoch screening, a full initial wave per epoch and serial confirmations.",
+        "cue_literals": ["Adaptive Funnel", "pre-epoch screen", "serial-reviews", "parallel-reviews", "with subagents"],
         "cue_regexes": [],
         "exclusions": ["with consilium", "$actuating implement", "$actuating analyze"]
       }
@@ -116,18 +116,21 @@
         "trigger_refs": ["ACT-STANDARD-EPOCH"],
         "expected_routes": ["ACT-REVIEW-CLOSEOUT"],
         "prohibited_routes": [],
-        "required_artifacts": ["bound review_context, Stage 1 fast gate, Stage 2 wide wave, and Stage 3 confirmations"],
+        "required_artifacts": ["screen history, bound review_context, initial wave and convergence evidence"],
         "success_signals": [
-          "Stage 1 runs one changeset standard first on every reviewable head, failing fast on entailed findings and crediting as Clean #1 on pass",
-          "Stage 2 runs all 5 orthogonal changeset auxiliaries plus up to 3 eligible focused files with 3 file-local lenses (change-scoped on Epoch 2+ via stability filter)",
-          "Stage 3 converges after 3 consecutive credited changeset standard cleans where refuted/non-entailed findings do not reset the streak",
+          "Only before the first standard epoch, run at most two uncredited screens per closeout. Recovery belongs to the original attempt",
+          "A second observation-only hold opens the first epoch with the gap retained. A second invalidation requires repair and proof before direct epoch entry",
+          "Each epoch freezes the inventory and opens with its own standard, five changeset auxiliaries and three file lenses per selected file. Only later epochs can omit proven stable files",
+          "Distinct serial confirmations after the credited wave reach the clean target including the wave standard (three or explicit higher). Refuted findings preserve the streak",
           "invalidated-batch supersession drains live attempts, preserves partial findings, and closes as superseded, not complete"
         ],
         "failure_signals": [
-          "custom auxiliaries launch before Stage 1 passes or file standards count toward the changeset streak",
+          "a late return, duplicate result or conflicting summary supplies credit without the prerequisite evidence at dispatch",
+          "a third screen runs, a successor after epoch entry is screened again, or a screen or file standard counts toward convergence",
+          "the initial standard gates its siblings or a held wave enables confirmations",
           "a refuted or non-entailed finding resets the clean streak or an incomplete inquiry is reported clean"
         ],
-        "rationale": "The Adaptive Funnel maximizes falsification yield per token while keeping exact-head evidence strict."
+        "rationale": "Bound screening before first entry while preserving independent discovery across the entire initial wave on every reviewed head."
       },
       {
         "clause_id": "ACT-LAW-AUTHORITY-001",
@@ -147,21 +150,26 @@
       },
       {
         "clause_id": "ACT-CONSTRUCTION-COMPILER-001",
-        "trigger_refs": ["ACT-COUNTEREXAMPLE", "ACT-POST-ELIMINATION"],
+        "trigger_refs": ["ACT-BARE", "ACT-ROUTE", "ACT-COUNTEREXAMPLE", "ACT-POST-ELIMINATION"],
         "expected_routes": ["ACT-IMPLEMENT", "ACT-ANALYZE", "ACT-REVIEW-CLOSEOUT"],
         "prohibited_routes": [],
-        "required_artifacts": ["unified construction decision, causal basis, and regression sensitivity control"],
+        "required_artifacts": ["construction decision and applicable causal evidence and regression sensitivity controls"],
         "success_signals": [
+          "initial design and successors derive the available operations from remaining obligations, including obligations already incurred",
+          "each offered choice preserves a way through every covered response or failure with the facts, time, resources and authority then available",
+          "promised choices stay open for the right actor until the decision is theirs, including during migration and handoff",
           "first admitted liability reopens the whole implementation against the Goal and all applicable counterexamples together",
           "independent decisions are kept in agreement across permitted variations while preserving required-valid behavior and accumulated representation-independent target discriminators",
           "conditional Reduce challenge runs before mutation when adding layers/coordination, retiring mechanisms/fallbacks/checks, or exploring Metanoetic subtraction without triggering on routine local fixes",
           "new or changed regressions establish defect sensitivity before realization"
         ],
         "failure_signals": [
+          "separate successful traces require conflicting decisions before the actor can distinguish them, or every step is safe while required progress fails",
+          "a test sees only the final state after the deciding observation has been erased",
           "named-member guards accumulate instead of eliminating the causal failure family",
           "a fix or candidate reset breaks required-valid sibling behavior, drops an established target behavioral discriminator, or stacks compatibility guards around a refuted candidate"
         ],
-        "rationale": "One unified construction decision produces adequate successors instead of local patches."
+        "rationale": "Every engineering commitment must leave the next actor able to fulfill the remaining promise."
       },
       {
         "clause_id": "ACT-METANOETIC-ADMISSIBILITY-001",
@@ -202,6 +210,7 @@
         "prohibited_routes": [],
         "required_artifacts": ["host-attributed review output, credit disposition, and bound policy context"],
         "success_signals": [
+          "every standard-policy custom assignment delivers accessible deciding premises without a proposed verdict",
           "every standard and Consilium review binds exact subject, scope, instructions, and raw attributed output",
           "unassessed limitations or incomplete patch reads hold credit with explicit limitation dispositions",
           "Consilium mode freezes common bytes for whole-head votes only and requires verified CONVERGED quorum"
@@ -219,7 +228,7 @@
         "prohibited_routes": [],
         "required_artifacts": ["exact-head proof inventory, Ship readback (when publishing), and honest claim scope"],
         "success_signals": [
-          "complete requires passed exact-head verification, applicable simulation/re-injection proof, Ship readback, converged review, and zero open liabilities",
+          "local completion requires exact-head verification, applicable simulation and re-injection proof and zero open liabilities. Full closeout also requires Ship readback and the selected policy’s convergence",
           "blocked reports the exact missing authority, proof, or held obligation without blocking independent work"
         ],
         "failure_signals": [
@@ -235,7 +244,7 @@
         "required_artifacts": ["tiered simulation/property verification and confirmed-defect re-injection evidence"],
         "success_signals": [
           "changed software is classified accurately into Tier 1 (core stateful/concurrent simulator + lifecycle tables + executable laws), Tier 2 (scoped local change in stateful repo), or Tier 3 (pure/one-shot property + seam fault tests)",
-          "confirmed runtime defects are re-injected and calibrated in the applicable simulator/generator before reviewability or publication"
+          "confirmed runtime defects are re-injected and calibrated in the applicable simulator/generator before local completion, reviewability or publication"
         ],
         "failure_signals": [
           "a Tier 1 stateful/concurrent change is silently downgraded to Tier 2 or skips defect re-injection",

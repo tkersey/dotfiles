@@ -38,7 +38,11 @@ witnesses while reconsidering the whole implementation. Derive required
 distinctions and continuations from the accepted source even when every report
 proposes the same local patch.
 
-Locate the first permitted operation that can lose the guarantee. Where the
+Find the earliest decision after which the promised use can no longer be
+guaranteed. Replay the same visible history with a different covered reply,
+failure or later caller. Pair the failure with the nearest required use a
+tempting fix would exclude. Rebuild the operation that must preserve both
+and observe the distinction where the caller relies on it. Where the
 pattern can recur, search changed code and in-scope callees, state the bound,
 and take new findings through `$review-fold`. Design across causes—one
 operation may discharge several obligations while keeping each proposition,
@@ -65,8 +69,9 @@ repair.
 Re-injection calibrates generated verification against real escaped defects
 (every current entailed runtime witness admitted by `$review-fold`, regardless
 of who found it). Apply according to the software's
-[simulation tier](construction.md#simulation-first-correctness) before a head
-carrying the fix becomes reviewable or published:
+[simulation tier](construction.md#simulation-first-correctness) before local
+completion, review entry or publication of a fix. Reuse applicable evidence
+across those boundaries.
 
 1. **Re-inject:** Run pinned seeds/traces and a fresh sweep (Tier 1 simulator
    or existing repo simulator; Tier 2/3 property generator + effect-seam fault

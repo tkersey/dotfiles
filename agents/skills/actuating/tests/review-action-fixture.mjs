@@ -135,9 +135,11 @@ const results = inputs.map(input => {
     if (value === null || typeof value !== 'object' || Array.isArray(value)
       || ![Object.prototype, null].includes(Object.getPrototypeOf(value))) throw new Error('Decoded value is not a plain object');
     if (Reflect.ownKeys(value).some(key => key !== 'timeout')) throw new Error('Unexpected decoded field');
-    if (Object.hasOwn(value, 'timeout') && value.timeout !== null
-      && (!Number.isInteger(value.timeout) || value.timeout < 0 || value.timeout > 3)) throw new Error('Invalid decoded timeout');
-    return {value};
+    if (!Object.hasOwn(value, 'timeout')) return {value: {}};
+    const timeout = value.timeout;
+    if (timeout !== null && (!Number.isInteger(timeout) || timeout < 0 || timeout > 3))
+      throw new Error('Invalid decoded timeout');
+    return {value: {timeout}};
   } catch (error) {
     return {error: String(error)};
   }

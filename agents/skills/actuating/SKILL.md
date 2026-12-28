@@ -15,9 +15,10 @@ description: >-
 
 ## Mission
 
-**Adequacy by construction.** Make every required use possible and every
-admitted use uphold the promise, derived from the accepted source. Build
-operations callers can rely on safely without knowing the history of failures.
+**Adequacy by construction.** Derive each operation from what the accepted
+source requires someone to accomplish. Every choice it offers must keep the
+promise achievable, including through failure. Offer every choice the caller
+is entitled to make.
 
 ## Public routes
 
@@ -29,7 +30,9 @@ operations callers can rely on safely without knowing the history of failures.
 | `$actuating review-closeout` | falsify, realize successors, Ship, converge | Explicitly authorized | `complete` |
 
 Add `with consilium` to select [cross-model review](review-closeout.md#consilium-review);
-otherwise closeout uses the standard Adaptive Funnel policy.
+otherwise closeout uses the standard Adaptive Funnel policy. Its
+[pre-epoch screen](review-closeout.md#pre-epoch-screen) runs only before
+the first epoch, at most twice, and earns no credit.
 
 - Plain review, inspect, audit, classify, or analyze requests select `analyze`
   (`corpus_write_authorized: false`; read-only, no mutation, publication, or closure credit).
@@ -50,11 +53,16 @@ judgment. No summary, digest, or supporting skill grants authority.
 
 ## Core loop: one construction decision
 
-Use one [construction decision](construction.md#construction-decision) from the
-initial Goal through every successor:
+**What must the next caller still be able to do? Which operation preserves
+that ability after every covered response or failure and rules out known
+violations?**
 
-**Given everything we now know, what would we build that makes these failures
-impossible while preserving every required use?**
+Use the same [construction decision](construction.md#construction-decision)
+before committing a design, edit, simplification, test, evidence reuse,
+handoff or completion claim. Apply the proposed choice to what remains owed.
+Derive what it forces and build that into the operation. Keep only choices
+that can be carried through using what each actor will know and control
+when they must act. A direct correction can settle this in one step.
 
 Starting with the first current entailed liability admitted by `$review-fold`,
 reconsider the whole implementation against the Goal and all applicable

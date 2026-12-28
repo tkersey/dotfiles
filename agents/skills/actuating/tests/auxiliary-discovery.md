@@ -108,12 +108,18 @@ interpretation. A new candidate or revised interpretation starts a separate
 comparison. Do not pool repairs into a descending novelty curve. Preserve prior
 evidence without forcing engineering families to remain fixed for a statistic.
 
-Represent the concurrent initial inventory as one batch. Later standards are
-ordered singleton batches. Calculate each batch's contribution beyond earlier
-batches; calculate a request's exclusive contribution against its batch siblings.
-Changing sibling completion order must not change those results. Preserve the
-original scope, focal file, and changeset-standard ordinal. A file standard never
-becomes another changeset confirmation.
+Before the first epoch only, record any screen on this subject as a separate
+singleton batch. A closeout has at most two returned screens across all heads.
+Include observation recovery in the original screen's evidence and cost.
+A repaired head starts a separate comparison. For each epoch, group the
+fresh changeset standard (ordinal 1), five auxiliaries and all focused reviews
+in one initial batch. Keep each later serial confirmation in its own batch.
+
+Record only the work actually reached. Calculate each batch's contribution
+beyond earlier batches and a request's exclusive contribution against its
+batch siblings. Changing sibling completion order must not change those
+results. Preserve the original scope, focal file and changeset-standard ordinal.
+Screens and file standards never advance convergence.
 
 For each independently established witness, establish which original assignments
 it applies to; file focus does not imply responsibility for every unrelated witness.
@@ -165,12 +171,53 @@ own `subject_id`, `subject_sha256` and `goal_sha256` from the originating eviden
 The episode assessment binds the same Goal and its own final candidate bytes.
 Recover missing bindings from source evidence before importing older records.
 
+Give the screen changeset scope, the standard lens, `screen_disposition`
+of `pass` or `hold`, and null `standard_ordinal` and `credit`. Its reports,
+discoveries, applicable misses and costs remain visible. A mistaken award
+gets a `screen_credit` issue and cannot enter either credited or eligible
+misses. A screen can never supply the epoch's own standard. Verify the cap
+across subjects from the closeout history.
+
 Retain original and supplemental reports under `report_ref`. Set `verdict` to
 `findings` if either reports findings, `clean` for a clean result throughout,
 or `unavailable` if no verdict is established. Record independently admitted
 witnesses in `findings`. Refuting every allegation can leave an adequate credited
 inquiry with zero witnesses and a findings verdict. Only an explicit clean verdict
 can contribute to `credited_clean`. Preserve partial discoveries in all cases.
+
+Keep three denominators distinct. For each applicable witness, `missed_by`
+includes every completed adequate inquiry that missed it, even a held one.
+`credited_clean_misses` restricts that population to credited raw-clean reports
+across scopes. `streak_eligible_misses` selects changeset standards eligible
+when credited. A standard whose sole allegation was refuted can miss a
+different defect and still have advanced the streak.
+
+For the third measure, recover execution, inquiry and credit as established
+at the decision. That refuted report retains `verdict: "findings"` and can supply
+
+```json
+{
+  "at_award": {
+    "dispatch_authorized": true,
+    "dispositions": ["rejected"],
+    "evidence_ref": "synthetic:original-decision"
+  }
+}
+```
+
+Bind `dispatch_authorized` to the actual request and its prerequisites when
+launched. Use `null` for missing authority evidence. Receipt order or later
+success cannot establish it. Include every original allegation in order.
+Keep Review Fold's `accepted` (current binding violation), `rejected` and
+`follow-up` dispositions. Record an open material question as `unresolved`.
+A clean report has an empty list.
+Missing award evidence leaves an otherwise possible `streak_eligible_at_award`
+unknown (`null`). Keep unknowns visible beside the eligible count. Preserve
+the original decision even if a later independent audit overturns it. An
+allegation wrongly rejected at award can supply a witness in `findings`
+while its original disposition stays `rejected`. Attach new witnesses and
+applicability to the same frozen subject. The summary
+describes individual decisions and does not certify a convergence sequence.
 
 References and matching hashes are caller-supplied bindings, not proof that the
 artifacts were observed or the judgments correct. Resolve that evidence before
@@ -185,12 +232,13 @@ and reported separately, never added to its constituent review costs.
 
 ### Compare file selection
 
-Use this optional comparison with a standard review. Before dispatch, rank and
-freeze the full selection as usual. In the existing evaluation context, bind
-the proposal to that initial batch, subject and Goal. Keep its evidence out of
-reviewer inputs. When auditing Epoch 2+ stability filtering offline, compare
-the full six-lens changeset plus three-lens file inventory against the retained
-subset without altering credit or convergence rules.
+Use a separate full-inventory shadow comparison to study selection offline.
+Before dispatch, freeze the ranking and bind the proposal to the initial
+wave, subject and Goal. Keep its evidence out of reviewer inputs. Compare all
+six changeset lenses and three lenses per ranked file against the retained
+subset. A run which actually omitted reviews has no observations of their
+discoveries or cost. Summarize it without `file_selection` and leave that
+counterfactual unknown. Never add shadow requests to live review.
 
 Use `proposeFileSelection(plan)` from `review-discovery-audit.mjs` before
 seeing results. Epoch 1 keeps every file. On a successor reassess every
@@ -210,8 +258,7 @@ unchanged caller when it can affect the result. A previously reviewed
 formatting helper with stable inputs and no material risk can be omitted.
 
 Pass the same plan as `input.file_selection` in the ordinary audit. Include
-the full ordered list from the frozen review context, using the same unique
-`focus` strings as the attempts. Preserve both paths of a rename in the
+the frozen ranking before omissions, using the same unique `focus` strings as the attempts. Preserve both paths of a rename in the
 referenced evidence. For example, a plan for a single eligible focus is
 
 ```json
@@ -234,20 +281,34 @@ every attempt, replacement and supplement. Include all admitted witnesses
 and the total effort of those calls, using `null` for an unknown total.
 For instance, a 20 s timeout and 30 s replacement cost 50 s together.
 
-Compare the full initial batch with the retained reviews on that same
-revision. `lost_witnesses` lists admitted findings reported only by omitted
-reviews, even if several reported the same one or a later confirmation
-rediscovered it. Keep partial discoveries. `unresolved_attempts` limits the
-comparison. Preserve incomplete inventories in the study as inconclusive.
+For the current `combined` shadow, `batch_id` identifies the initial wave,
+excluding any earlier screen. Its costs cover the initial inventory alone.
+The historical `gate_then_wave` comparison still recognizes a singleton
+credited gate at `batch_id` followed by the wide wave at `wave_batch_id`
+(inferred if omitted). Keep any historical awards under their original
+policy. They grant no credit in a current epoch.
+
+Compare the full inventory with retained reviews on that same revision.
+`lost_witnesses` lists admitted findings reported only by omitted reviews,
+even if several reported the same one or a later confirmation rediscovered
+it. Keep partial discoveries. `unresolved_attempts` limits the comparison.
+Preserve incomplete inventories in the study as inconclusive.
 The helper checks the supplied inventory and bindings. Verify the timing,
 provenance and underlying judgments independently.
 
-Record observed wall time, if available, as `batches[0].elapsed_ms`. The
-result separates it from retained and omitted reviewer effort. Overlap and
+Record observed wall time, if available, as `elapsed_ms` on each batch. The
+result separates it from retained and omitted reviewer effort.
+`initial_elapsed_ms` is null for historical split batches. Overlap and
 contention prevent inferring elapsed savings from omitted calls. Reject or
 revise a rule that loses a material finding. Require fresh, independently
 assessed cases and comparable end-to-end costs before recommending adoption.
 No comparison changes the policy automatically.
+
+For a separate budget-matched experiment, compare ranking before filtering
+with backfilling vacated slots and reserving one slot for a small change at
+an irreversible decision. Use fresh frozen rankings for each arm. Compare
+unique witnesses, false reports and elapsed cost. Keep the production cap
+and ranking unchanged during the study.
 
 ### Deciding controls and live evaluation
 

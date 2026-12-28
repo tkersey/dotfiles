@@ -27,12 +27,21 @@ Full `complete` requires every item below on the exact delivered head:
 every required check (including applicable Tier 1–3 simulation/property/re-injection proof) passed on the delivered head
 required Ship/provider readback matches the exact head
 no review epoch remains open; all terminal semantic outcomes are folded
-standard review: Stage 1 + required Stage 2 changeset auxiliaries and eligible focused files credited; 3 consecutive distinct credited changeset standard cleans (no admitted entailed findings) under one bound executor/policy
-Consilium review: bound panel CONVERGED on the exact head with reported active quorum
+selected policy satisfied on the exact final head
 no unresolved current accepted liability or unauthorized strengthening/narrowing/deferral
 completeness and historical claims match the actual evidence horizon
 no later falsifier of Goal, exclusion claim, proof, publication, or review
 ```
+
+Apply only the selected policy. Standard review requires evidence of lawful
+[screening](../review-closeout.md#pre-epoch-screen) before the first epoch,
+a fully credited initial wave on the final head and enough distinct eligible
+serial confirmations to reach the bound clean target under one
+executor and policy. By default the wave's changeset standard and two
+confirmations supply three cleans. Screens supply zero.
+[Reconstruct eligibility](review-contract.md#review-credit-admission)
+from original dispatch and adjudication evidence. Consilium requires verified
+`CONVERGED` with reported active quorum.
 
 A locally complete candidate awaiting required publication is `ready-to-ship`.
 Return `blocked` (incomplete status) for missing authority, unestablished

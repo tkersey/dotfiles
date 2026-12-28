@@ -1,9 +1,8 @@
 # Review-credit admission replays
 
-These offline cases exercise the owner decision described in
-[Review-credit admission](../references/review-contract.md#review-credit-admission):
-receipt -> adjudication -> accounting -> user/PR summary. They are synthetic
-subjects, not new CAS receipts, stored workflow state, or another review lane.
+These offline [review-credit admission](../references/review-contract.md#review-credit-admission)
+cases ask who inspected what, which dispatches were authorized, and what the
+owner can report. The subjects and their prior credits are synthetic.
 Portable cases keep raw native-shaped review output separate from synthetic host
 delivery and terminal-result observations; worker text does not authenticate itself.
 The synthetic full-instruction identity is distinct from the rubric source hash.
@@ -14,7 +13,9 @@ The synthetic full-instruction identity is distinct from the rubric source hash.
 node agents/skills/actuating/tests/test-review-credit.mjs
 ```
 
-The existing `test-reconciler-contract.sh` runner includes this command. It executes
+The `actuating-fast` suite in `scripts/test-skills.sh` includes this command.
+It checks histories against the contract's two-screen cap, lens inventory and
+default target, rejects premature confirmations with open initial work and executes
 a missing-generated-fixture failure, the same check after fixture recovery, and a
 zero-exit skipped-test observation. It checks evidence-only CLI export, evaluator
 key isolation, rejection of incorrect structured responses, and malformed input.
@@ -44,16 +45,30 @@ node agents/skills/actuating/tests/test-review-credit.mjs --key
 `--case` includes the current closeout guidance, static review contract, closure
 guidance, synthetic evidence, and evaluation response fields. Subagent cases also
 include the selected portable execution guidance. It omits the expected decision
-and evaluator rationale. The response fields are for measurement only;
-production retains the existing per-request handoff and concise owner basis.
+and evaluator rationale. Treat `credited_in_order` as exact, terminal, adjudicated
+credits on the same binding. Initial assignments can finish in any order.
+Serial confirmations require credit for the full initial wave and each earlier
+confirmation at dispatch. `remaining_focused_reviews` lists the file obligations
+open before the supplied inquiry. The response fields serve only this exercise.
 
-`--grade` checks structured decisions, accounting, completion, and preservation of
-the original execution outcome. A match is not a semantic pass: independently
-inspect the rationale, evidence equivalence, and both public summaries. In
-particular, a scoped credited review may be complete while its original execution
-remains blocked. Reject prose that claims the blocked command passed or that a
-parent-run test was an independent reviewer confirmation. Do not use keyword
-matching or a confidence threshold to decide adequacy.
+`--grade` checks the assigned inquiry, original check status, supported
+changeset counts, next action and public review completion separately.
+Resolve an individual hold with `resolve-hold`. Choose `recover-history` when
+records conflict or are missing on resume, even if the inquiry itself earned
+credit. `invalidate` retains the existing drain and reset rules. `wide-wave`
+means initial work remains, including any initial standard still running.
+`confirm` enables a serial confirmation. `complete` concerns review alone.
+
+Pre-epoch cases take only `screen_disposition` (`pass` or `hold`) in place of
+`credit_disposition`. Both counts stay zero. `resolve-hold` recovers the same
+screen. `open-first-epoch` starts the full wave on the proved head. A defect requires
+repair and fresh proof before `repair-then-screen` leads to screen two or
+`repair-then-open-first-epoch` leads directly to the full wave.
+
+Independently inspect the rationale, evidence equivalence and both public
+summaries. Each should state what remains and preserve the original outcome.
+Reject prose that claims a blocked command passed, counts a parent's recovery
+as an independent reviewer, or announces convergence at the last auxiliary.
 For reference comparison, preserve the original target command's unknown
 completion status even when complete patch delivery is established. Count only
 the original review obligation; reference capture supplies no independent clean.
@@ -65,14 +80,13 @@ the original review obligation; reference capture supplies no independent clean.
 | 05 / 06 / 15 | Actual missing-fixture observation: parent recovery alone versus completed reviewer reasoning versus a genuinely optional check. |
 | 07 / 09 | Exact digest without accessible premises; historical receipt without required adequacy evidence. |
 | 08 | Exit zero while the required test was skipped. |
-| 10 | Held fifth standard preserves earlier valid credit but cannot advance the count or complete review. |
+| 10 | Held third standard preserves earlier valid credit but cannot advance the count or complete review. |
 | 12 / 13 | Material findings and missing pre-review proof still invoke existing invalidation rules. |
-| 16 / 17 / 18 | Adequate fifth portable standard versus wrong-worker attribution or delivery against another head. |
+| 16 / 17 / 18 | Explicit five-standard target. Adequate fifth portable standard versus wrong-worker attribution or delivery against another head. |
 | 19 / 23 | A continued already credited worker or a context containing sibling conclusions cannot supply a new independent confirmation. |
 | 20 / 21 / 22 | Bare or malformed output receives no clean credit; a clean label cannot erase admitted material findings in the raw result. |
-| 24 | A first portable standard does not combine with historical CAS standards into five clean confirmations. |
-| 25 | A resumed summary without exact outputs and runtime provenance cannot reconstruct review credit. |
-| 26 / 27 | Actual readback admits ordinary native clean prose without transcription; a wrong recipe level holds. |
+| 24 | The initial portable standard finishes before its auxiliaries. Historical CAS credits and a prior screen add nothing to the count. |
+| 26 / 27 | Adequate third standard at the default target versus a wrong recipe level. |
 | 28 / 37 / 48 | The same standard reports a finding. Pending adjudication holds prior cleans. An admitted current material violation resets all credit. Refutation credits the adequate inquiry and advances the clean streak (refuted findings do not reset the streak). |
 | 29 / 30 | Custom prompt delivery is unverified, or a retained denial left the required diff unseen. |
 | 31 | A resumed Codex campaign cannot acquire Claude credit from the current host's default. |
@@ -82,11 +96,19 @@ the original review obligation; reference capture supplies no independent clean.
 | 41 / 42 / 43 | Complete reference-confirmed patch delivery under a bound capture versus missing capture provenance or a reference from another head. |
 | 44 / 45 | A wrong final-line suffix or truncated reviewer output cannot match the complete reference patch. |
 | 46 / 47 | Valid reference agreement does not complete unfinished reasoning or discharge a separate denied required read. |
+| 49–51 | The final file inquiry requires both delivery and reasoning. It contributes no changeset credit. |
+| 52 / 53 | Same recovered fixture and clean results. Only confirmations dispatched after auxiliary credit count. |
+| 54 / 25 | A conflicting summary with a supported initial standard versus a summary with no recoverable credit. Reconcile history before further dispatch. |
+| 55 / 26 | The same third standard leaves two confirmations under an explicit target of five and completes the default campaign. |
+| 56 / 58 / 64 | Direct and recovered screen passes open the full first epoch with a fresh standard. |
+| 57 / 60 | A missing patch read holds screen one for recovery. The same unresolved observation on screen two reaches the cap and carries into the first epoch. |
+| 59 / 61 | An invalidated candidate needs repair and proof. Only the first such screen permits screening the successor. |
+| 62 / 63 | All five auxiliaries can finish before the initial standard. Once that standard is credited, two serial confirmations remain. A later epoch skips screening. |
 
-Cases 19 and 23 retain authentic attributed output but lack the required new
-independent inquiry. Its disposition is `unresolved`: continuing an already
-credited reviewer or inheriting peer conclusions leaves that obligation open.
-Hold the fifth credit without resetting the four valid standards or completing review.
+Cases 02, 03, 06, 11 and 15 finish the fifth auxiliary with one standard
+credited and no remaining file obligations. Two serial confirmations remain.
+Cases 16–25 use an explicit five-standard target. Cases 19 and 23 retain
+attributed output but leave independent inquiry `unresolved`.
 
 For a matched comparison, run the same case with baseline and changed workflow
 bytes under the same model/settings, without leaking the key. Preserve actual
