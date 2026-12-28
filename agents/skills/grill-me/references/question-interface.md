@@ -107,9 +107,10 @@ any stricter host per-call or per-turn limit.
   replies in the graph before asking follow-ups.
 - A partial reply settles only what it covers. A scoped yes leaves other
   uses undecided. Refusal of one option never approves another.
-- “I don't know” can end delivery without settling the decision. Look for
-  evidence or a safe way forward. If an essential choice remains withheld,
-  name what waits and what would reopen it. Do not repeat it or assume consent.
+- “I don't know” clears delivery (`none`) without settling the decision. Look
+  for evidence or an authorized way forward. If an essential choice remains
+  `withheld`, name what waits and its `reopening_condition`. Do not repeat it,
+  default it, or assume consent.
 - “Use your judgment” delegates only the stated choice. Record your default
   with rationale and preserve any separate approval requirements.
 
@@ -123,7 +124,9 @@ When replies may lack correlation, use distinct answer labels or ask
 separately. If a “yes” could answer multiple questions, apply it to none.
 Clarify the referent within the outstanding limit. At capacity, use a
 supported replacement that retires the affected deliveries while retaining
-their unresolved decisions. Otherwise yield with the ambiguity visible.
+their unresolved decisions; if the host has no replacement API, ask one short
+plain-text referent clarification naming the ambiguous pending items without
+opening a new decision or UI delivery, and yield.
 
 ## Question quality contrasts
 

@@ -73,7 +73,7 @@ function extractDescription(skillMd) {
 }
 
 const skillMd = read(root, 'SKILL.md');
-const skillLines = skillMd.split(/\r?\n/).length;
+const skillLines = skillMd.trimEnd().split(/\r?\n/).length;
 assert(skillLines <= 195, `grill-me/SKILL.md too long (${skillLines} lines; ceiling 195)`);
 assert(readBytes(root, 'SKILL.md').length < 11000, `grill-me/SKILL.md exceeds 11 KB (${readBytes(root, 'SKILL.md').length} bytes)`);
 
@@ -82,6 +82,15 @@ assert(desc.length <= 1024, `grill-me description exceeds 1024 chars (${desc.len
 const opening200 = desc.slice(0, 200).toLowerCase();
 assert(opening200.includes('research first'), 'grill-me description must front-load research-first within 200 chars');
 assert(opening200.includes('skip when a safe reversible default suffices'), 'grill-me description must front-load skip boundary within 200 chars');
+const descLower = desc.toLowerCase();
+assert(descLower.includes('supersedes any generic host /grill-me prompt'), 'grill-me description must state host /grill-me precedence for Antigravity progressive disclosure');
+assert(descLower.includes('discussing or editing the skill does not invoke it'), 'grill-me description must state non-execution on discussion/edits');
+assert(descLower.includes('design-clarification'), 'grill-me description must keep observable design-clarification trigger cue');
+
+// Ensure Working state preserves distinct states for unasked, withheld, uncertain delivery, and external owners.
+for (const token of ['withheld', 'uncertain', 'external', 'reopening_condition']) {
+  assert(skillMd.includes(token), `grill-me/SKILL.md missing required working-state distinction: ${token}`);
+}
 
 // Ensure openai.yaml alignment and no contradictory unconditional stop.
 const openaiYaml = read(root, 'agents/openai.yaml');
@@ -105,6 +114,8 @@ for (const token of [
   'ask_question',
   '(Recommended) ',
   'No dual-channel double-asking',
+  '## Ambiguous delivery',
+  'withheld',
 ]) {
   assert(qi.includes(token), `references/question-interface.md missing cross-harness contract token: ${token}`);
 }
