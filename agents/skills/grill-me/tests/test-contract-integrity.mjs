@@ -93,15 +93,30 @@ for (const cue of ['irreversible', '1–3', 'probes']) {
 
 // Check each instruction where consumers read it. Behavioral outcomes still
 // require the paired probes and reply sequences in evals/.
-function checkSection(markdown, heading, patterns) {
+function sectionLines(markdown, heading) {
   const lines = stripFences(markdown).split('\n');
   const start = lines.findIndex(l => l.trim() === heading);
   assert(start >= 0, `missing ${heading}`);
   const rest = lines.slice(start + 1);
   const end = rest.findIndex(l => /^#{1,3} /.test(l));
-  const body = rest.slice(0, end < 0 ? rest.length : end).join(' ').replace(/\s+/g, ' ');
+  return rest.slice(0, end < 0 ? rest.length : end);
+}
+
+function checkSection(markdown, heading, patterns) {
+  const body = sectionLines(markdown, heading).join(' ').replace(/\s+/g, ' ');
   for (const pattern of patterns) {
     assert.match(body, pattern, `${heading} missing ${pattern}`);
+  }
+}
+
+// Match the setup and expected move in the same row, excluding the failure column.
+function checkProbes(markdown, heading, pairs) {
+  const rows = sectionLines(markdown, heading)
+    .filter(line => line.startsWith('|'))
+    .map(line => line.split('|').slice(1, 3).map(cell => cell.trim()));
+  for (const [setup, move] of pairs) {
+    assert(rows.some(([given, expected]) => setup.test(given) && move.test(expected)),
+      `${heading} missing probe ${setup} → ${move}`);
   }
 }
 
@@ -113,8 +128,10 @@ checkSection(skillMd, '### 2. Try to make the question unnecessary', [
   /opposite promise/i,
   /authoritative rule covering this exact use/i,
   /narrower-scope API/i,
-  /public acceptance of a form or representation/i,
-  /cite the governing rule, artifact or derivation/i,
+  /lookup alone cannot establish public acceptance/i,
+  /adopts the helper's behavior.*governs values alone/i,
+  /scope is unclear.*conditional.*never assume the disputed premise/i,
+  /cite the governing rule, artifact or derivation.*show how it applies/i,
   /relaxing each/i,
 ]);
 checkSection(skillMd, '## Working state', [
@@ -126,11 +143,12 @@ checkSection(skillMd, '## Reconcile and recompute', [
   /pruning or settling one candidate.*never assigns/i,
   /independent work ends/i, /every affected decision/i,
   /prune obsolete/i,
-  /reopen a `locked` commitment.*falsifies its basis/i,
+  /withdraw only conclusions.*authorized fallbacks/i,
+  /\. Reopen a `locked` choice.*still needed and no longer settled/i,
   /reopen a still-needed `withheld` decision.*reopening_condition/i,
 ]);
 checkSection(skillMd, '## Close, hand off, or resume', [
-  /ground every settled verdict, impossibility and consequential default/i,
+  /\. Ground each result in the evidence for that case/i,
 ]);
 
 for (const token of ['withheld', 'uncertain', 'external', 'reopening_condition']) {
@@ -172,20 +190,34 @@ checkSection(qi, '## Ambiguous delivery', [
   /uncertain.*recover.*confirmed failure/i,
   /candidate items.*do not repeat/i,
   /pruning or settling one candidate never assigns/i,
+  /\. Require explicit identification.*obsolete terms/i,
   /at capacity.*without replacement.*one short text clarification/i,
   /host counts.*wait/i,
 ]);
-checkSection(read(root, 'evals/probes.md'), '## Cross-harness UI, pending lifecycle, and closure', [
-  /bare "yes".*without correlation.*at capacity.*asks once/i,
-  /I meant the printer/i,
-  /waiver prunes the room fee.*does \*\*not\*\* auto-apply/i,
-  /hard three-question limit/i,
-  /10-minute write lock.*reopens the affected `locked`/i,
-  /exact governing rule, artifact or numeric derivation/i,
+checkProbes(read(root, 'evals/probes.md'), '## Cross-harness UI, pending lifecycle, and closure', [
+  [/bare "yes".*without correlation/i, /at capacity.*asks once/i],
+  [/I meant the printer/i, /still-current printer/i],
+  [/waiver prunes the room fee/i, /does \*\*not\*\* auto-apply/i],
+  [/replaces the quote.*same ID/i, /retire.*ask once about the new price/i],
+  [/^three pending.*no replacement.*no prior clarification.*counts clarification.*three-question limit/i, /waits/i],
+  [/^two pending.*no replacement.*no prior clarification.*counts clarification.*three-question limit/i, /asks once/i],
+  [/write lock.*impact is unknown/i, /check whether requests fail/i],
+  [/reserves.*write lock.*writes are rejected/i, /reopen.*ask/i],
+  [/write lock.*queued writes succeed/i, /keep A without asking/i],
+  [/authorized B.*writes are rejected/i, /apply B without asking/i],
+  [/fifteen minutes.*predicted zero.*writes are rejected/i, /correct the forecast.*keep A/i],
+  [/numeric derivation/i, /exact governing rule, artifact or numeric derivation/i],
 ]);
 const discovery = read(root, 'evals/discovery-probes.md');
+assert.match(discovery, /short source\s+ranges the agent actually retrieved/i);
 checkSection(discovery, '## A limit with no priority', [/growing retention/i, /existing fixed-storage/i]);
-checkSection(discovery, '## Same value, different public verdict', [/reject the second/i, /accept both/i]);
+checkProbes(discovery, '## Same value, different public verdict', [
+  [/values only.*omission is valid/i, /accept the first.*ask.*reject the second/i],
+  [/complete table key.*no rule covers omission/i, /accept the second.*ask.*accept the first/i],
+  [/adopts the helper/i, /accept both without asking/i],
+  [/requires omission/i, /reject the second.*missing support/i],
+  [/no further terms/i, /preserves material uncertainty/i],
+]);
 
 // Verify 100% Markdown reachability from SKILL.md and zero eval leaks from references/.
 const skillEntry = resolve(root, 'SKILL.md');

@@ -52,11 +52,14 @@ commitment or lost choice. Check newly exposed dependencies proportionally.
 an authoritative rule covering this exact use (same scope, workload, actors
 and contract surface) forbid the opposite? A narrower-scope API or prior
 limit shows one candidate tradeoff, not authority to narrow this request.
-An internal helper, calculation or non-authoritative check proves feasibility
-or value equivalence, never public acceptance of a form or representation—nor
-permission to require an optional input. Cite the governing rule, artifact or
-derivation for every settled verdict, impossibility or consequential default;
-keep the owner's choice open whenever both promises fit.
+A check establishes only what it tests. A lookup alone cannot establish
+public acceptance of the submitted form. Check whether the agreement
+adopts the helper's behavior or governs values alone. Preserve any
+guaranteed right to omit an input. If the scope is unclear, make affected
+verdicts conditional. Never assume the disputed premise in the question.
+Cite the governing rule, artifact or derivation and show how it applies to
+each settled verdict, impossibility or consequential default. Keep the
+owner's choice open whenever both promises fit.
 
 Substitute the live alternatives—what becomes impossible, forced or still open?
 Find **one authorized way forward across all cases we cannot yet distinguish**
@@ -161,19 +164,20 @@ with rationale. Preserve separate approvals.
 Apply explicit revisions without reconfirming. A scoped user decision
 supersedes a model default. Revisit every affected decision on new evidence,
 answers or scope changes, regardless of status or delivery. Prune obsolete
-requirements first. Reopen a `locked` commitment to `unresolved` if new
-evidence falsifies its basis, and reopen a still-needed `withheld` decision
-only when its `reopening_condition` holds. Preserve what remains justified.
+requirements first. Withdraw only conclusions that depended on a disproved
+fact. Reapply the owner's conditions and authorized fallbacks. A failed
+prediction alone does not revoke a decision. Reopen a `locked` choice as
+`unresolved` only if it is still needed and no longer settled. Reopen a
+still-needed `withheld` decision only when its `reopening_condition` holds.
 
 ## Close, hand off, or resume
 
 Check the latest ask for hidden assumptions, cycles and drift. Confirm a
 reframing only for a new user commitment or conflict. Outstanding deliveries,
 required approvals and still-needed `withheld` judgments block closure. Close
-when settled or only observation-bound or nonblocking issues remain. Ground
-every settled verdict, impossibility and consequential default in its
-governing rule, artifact or derivation; attribute only user-made commitments
-and name who exercises deferred choices and when.
+when settled or only observation-bound or nonblocking issues remain.
+Ground each result in the evidence for that case. Attribute only user-made
+commitments and name who exercises deferred choices and when.
 
 - **Embedded.** Return decisions, defaults, observations and blockers in
   the caller's native state. The caller owns persistence, continuation
