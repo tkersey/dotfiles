@@ -25,34 +25,89 @@ Reuse adequate bindings directly; no separate Goal packet or store is needed.
 
 ## Construction decision
 
-Use this single decision for initial work and every substantive successor:
+Start at a use the caller must be able to finish. Work backward to the
+**last point where we can still ensure it**. Derive the operation forward
+from the choices still open there. Use this for the initial Goal and every
+substantive successor, directly in the work.
 
-1. **Purpose:** *What must someone be able to accomplish?* Derive the simplest
-   account from the accepted source. If the obvious computation is too costly,
-   derive a faster equivalent from its meaning.
-2. **Reachable states & existing data:** Trace every state, fallback, or
-   compatibility branch to a supported producer, existing data, or external
-   input. Distinguish successful recovery from safe rejection. Ask whether
-   preventing an invalid state at its origin satisfies every required use
-   (including existing data). If only the user can settle a shared policy
-   choice, present it once with consequences and preserve existing obligations
-   meanwhile.
-3. **Operations & universal structure:** Use [`$universalist`](architecture.md)
-   to characterize the abstraction by its uses. Show why every required use is
-   realizable and every admitted composition honors the contract, including on
-   failure and later use. For exact results, two histories may share a state
-   only if no permitted continuation needs to distinguish them given what
-   remains recoverable.
-4. **Caller guarantee:** Challenge the candidate with [all applicable
-   counterexamples](counterexamples.md#compile-the-first-loss-of-guarantee).
-   Try a representative use and allowed extension: if every caller must take
-   the same precaution, make the mistake impossible in the operation itself.
-5. **Agreement across independent decisions:** When a failure exposes a
-   dependency between independently maintained decisions, vary one side as the
-   source permits while keeping local checks true. Remove the dependency or
-   derive one decision from the other; if separate choices must stay, enforce
-   their agreement while preserving independent checks and letting live
-   observers decide facts that depend on current state.
+Apply this to the engineering work itself. Before committing to an interface, data
+layout or rollout order, construct the next dependent use through it. Before
+discarding a check or handing off, show how the next actor can still obtain
+the evidence or perform the action it enabled. For example, if a caller
+will have to recover a partial write, derive what its return value must
+carry before choosing an error type. Keep uncertain choices revisable
+while investigating within authority. A passing example alone cannot
+justify an irreversible commitment.
+
+1. **Substitute the decision.** Apply its effects to the requirements. What
+   does it establish, spend, expose or make impossible? Carry forward the
+   obligations still owed, including new ones the decision creates. Preserve
+   who decides what, when, and which choices must coexist. Distinguish a right
+   to refuse from a duty to recover. Start with commitments already incurred.
+   Include supported producers, existing data, aliases and partial effects.
+   Preserve a way through each supported intermediate state, including mixed
+   versions and interrupted migrations.
+2. **Find a way through.** For each covered reply or failure, continue with
+   the facts, time, resources and authority then available. The actor needs
+   one move that works across futures it cannot yet distinguish. Branch when
+   the deciding fact becomes available. Follow each obligation to discharge
+   or a justified downstream guarantee, showing required progress even through
+   retries. A path to success from each state in isolation can require
+   foresight. A loop of safe steps can still miss the deadline.
+3. **Construct the choice.** Use [Universalist](architecture.md) to derive
+   the simplest native operation that enforces the result. Compute a forced
+   decision once at its owner. If several moves work, preserve all promised
+   alternatives and choose freely within implementation discretion. Make the
+   result itself supply what the next operation needs. Validate external facts
+   on entry, preserve established relations through composition and recheck
+   volatile facts at use. Remove precautions every caller would have to repeat.
+4. **Challenge both directions.** Try to defeat the purpose using only allowed
+   operations. Try a required use or extension the design would exclude.
+   Apply [all applicable counterexamples](counterexamples.md#compile-the-first-loss-of-guarantee).
+   Where independent decisions must agree, vary one while both local checks
+   pass. Remove the dependency, derive one from the other or enforce the
+   relationship where they meet. Keep independent observations independent.
+   Derive faster equivalents from the meaning if the direct operation costs
+   too much.
+
+If no move works, revisit the earliest commitment that took away the needed
+choice. Can we remove it, defer the effect, recover a distinction in time or
+change who owns the operation within the Goal? Challenge the inferred contract
+itself. A failed search leaves a question open. For a demonstrated conflict,
+show the incompatible demands and smallest change that would resolve it.
+If only the user can resolve a shared policy choice, present it once with
+consequences. Preserve existing obligations and keep independent work moving.
+
+For example, suppose a queue must keep every job claimable during a rolling
+rename of `pending` to `ready`. A backfill can miss a later write of
+`pending` by an old producer. Derive the order from the reader. Make the existing
+atomic claim accept either spelling before enabling new writes. Keep that
+ability on every supported rollback path, or defer switching writers. Retire
+the old spelling once no old jobs remain and no writer, replay or rollback
+can recreate them. With all clients stopped and no replay or downgrade, one
+atomic conversion may suffice.
+
+### One decision before the caller knows enough
+
+Three technicians A, B and C can each take one call. Call 1 needs A. Call 2
+can use B or C. Only after dispatch 2 does the customer choose a last call
+requiring B alone or C alone. Each itinerary has a complete schedule. At
+call 2 we must still have **both** B and C free afterward. Neither dispatch
+works. Accepting the three-call promise already loses the guarantee.
+
+Derive the interface backward. Group unfinished itineraries by the call
+visible next. Offer a technician now exactly when eligible and removing them
+leaves at least one workable dispatch for **each** such group. Finished
+itineraries need nothing further. Dispatch consumes the technician and returns
+the remaining possibilities on which to repeat the operation. Each step
+shortens the itineraries. The customer can choose any covered continuation.
+
+Allow a fourth technician D on call 2 and the operation forces D. Reveal the
+last requirement before dispatch 2 and the original three suffice. If dispatch
+can fail after consuming capacity, use the capacity actually left. An unknown
+outcome needs a move safe in both cases or timely reconciliation. The same
+reasoning can yield a single field, a different ordering, or deletion of a
+premature choice. No general planner or additional receipt is required.
 
 ### Constructive repertoire
 
@@ -151,8 +206,13 @@ delivered head; only the user may reduce accepted verification requirements.
 Track each required check's command, mode, inputs, candidate, and terminal
 result in the proof inventory.
 
-Before realizing a candidate, pick an exact-head verifier and discriminator,
-and verify three questions:
+Before realizing a candidate, pick an exact-head verifier and discriminator.
+Observe the result when the caller relies on it, before later mutation or
+serialization can erase the distinction. In simulation vary hidden facts
+behind the same visible history. Let the oracle see the full trace while
+the implementation sees only what the contract reveals at each step.
+Probe the last safe choice as well as the eventual result.
+
 1. **Sufficiency:** Challenge the implication from mechanism to required
    outcome across shortcuts, error paths, refusals, and permitted continuations.
 2. **Distinction:** Ensure summaries, caches, or views never merge cases that
@@ -190,7 +250,9 @@ One operation realizes a selected construction (initially or as a successor).
 Local experiments require mutation authority outside an open review epoch and
 earn no review or completion credit. Every realized candidate must establish:
 
-- required relationships realized and required-valid behavior preserved;
+- required relationships realized, required-valid behavior preserved and
+  every admitted transition leaves a way to fulfill what remains under the
+  accepted progress and failure assumptions;
 - current accepted witnesses addressed and supported causal families covered at
   the declared claim strength (finite exhaustive or justified open-domain
   generator + preservation; never turn containment into silent elimination);
@@ -206,9 +268,13 @@ earn no review or completion credit. Every realized candidate must establish:
 Carry the Goal, source binding, exact base/head, construction, witnesses and
 provenance, [attempt history](recurrence.md#progress-before-another-iteration),
 proof inventory, retirements, residuals, and dormant restrictions across
-delegation, resumption, and compaction. Before dropping detail, confirm the
-next agent can recover deciding facts within its access and budget. Keep
-disposable probes, reproduction scripts, and optional working-set checkpoints
+delegation, resumption, and compaction. Preserve effects already incurred,
+pending outcomes and who can act next. Before dropping detail, check that
+the recipient can still decide in time with their actual access and budget.
+Reuse proof only where its premises still hold. Recover or reopen just the
+dependent work when they change.
+
+Keep disposable probes, reproduction scripts and optional working-set checkpoints
 outside the target repository (never inside the Git tree) so test discovery,
 uncommitted-diff reviews, and compaction or quota handoffs stay unpolluted
 without losing credit.
@@ -218,9 +284,10 @@ object-level work.
 
 ## Completion
 
-`implement` ends at local completion: Goal realized on the exact head, complete
-required validation passed, no unresolved accepted liability or unauthorized
-strengthening, and honest claim strength and residuals. Bare `$actuating`
+`implement` ends when the exact head fulfills the Goal, required validation
+(including applicable [re-injection](counterexamples.md#re-inject-confirmed-defects))
+has passed, no accepted liability or unauthorized strengthening remains, and
+claims and residuals match the evidence. Bare `$actuating`
 continues directly through [Ship](../ship/SKILL.md) and
 [review-closeout](review-closeout.md) without pausing for approval merely
 because the first implementation exists. Read [closure.md](references/closure.md)

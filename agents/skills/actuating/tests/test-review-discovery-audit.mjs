@@ -163,6 +163,7 @@ test('refuted reports can earn inquiry credit without becoming clean or adding a
   assert.equal(attempt.credit, 'credit');
   assert.deepEqual(attempt.credit_issues, []);
   assert.equal(attempt.credited_clean, false);
+  assert.equal(attempt.streak_eligible_at_award, null);
   assert.deepEqual(result.batches[0].new_witnesses, []);
   assert.deepEqual(result.witnesses[0].missed_by, ['r1']);
   assert.deepEqual(result.residual.credited_clean_misses, []);
@@ -188,6 +189,59 @@ const inventory = (focus = null) =>
     : ['standard', 'footgun-finder', 'invariant-ace'])
     .map(lens => review(`${focus ?? 'whole'}-${lens}`, [], {focus, scope: focus === null ? 'changeset' : 'file',
       lens, standard_ordinal: focus === null && lens === 'standard' ? 1 : null}));
+
+const award = (dispositions = [], dispatch_authorized = true) =>
+  ({dispatch_authorized, dispositions, evidence_ref: 'synthetic:original-decision'});
+
+test('a later witness preserves all three eligible misses including the credited refuted report', () => {
+  const [gate, ...wide] = inventory();
+  gate.at_award = award();
+  const second = review('second', [], {lens: 'standard', standard_ordinal: 2, verdict: 'findings', at_award: award(['rejected'])});
+  const third = review('third', [], {lens: 'standard', standard_ordinal: 3, at_award: award()});
+  const input = sample([[gate], [...wide, ...inventory('a')], [second], [third]]);
+  const before = auditReviewDiscovery(input);
+  const eligible = ['second', 'third', gate.id];
+  const result = auditReviewDiscovery(addAuditWitness(input, 'B', eligible));
+  assert.deepEqual(result.batches, before.batches);
+  assert.deepEqual(result.witnesses[0].missed_by, eligible);
+  assert.deepEqual(result.residual.credited_clean_misses.map(item => item.id), ['third', gate.id]);
+  assert.deepEqual(result.residual.streak_eligible_misses, eligible.map(id => ({id, witnesses: ['B']})));
+  assert(result.batches[1].attempts.every(item => item.streak_eligible_at_award === false));
+  const refuted = result.batches[2].attempts[0];
+  assert.equal(refuted.verdict, 'findings');
+  assert.deepEqual(refuted.at_award, second.at_award);
+  second.at_award.dispatch_authorized = false;
+  const early = auditReviewDiscovery(input);
+  assert.equal(early.batches[2].attempts[0].streak_eligible_at_award, false);
+  assert.deepEqual(early.witnesses, result.witnesses);
+  assert.deepEqual(early.residual.streak_eligible_misses.map(item => item.id), ['third', gate.id]);
+});
+
+test('missing, conflicting and held decisions cannot manufacture eligible standard credit', () => {
+  const attempt = review('gate', [], {lens: 'standard', standard_ordinal: 1});
+  for (const [changes, expected] of [
+    [{}, null], [{at_award: award([], null)}, null], [{at_award: award(), inquiry: 'unknown'}, null],
+    [{at_award: award(), verdict: 'findings'}, null], [{at_award: award(), credit: 'hold'}, false],
+    [{at_award: award(), execution: 'incomplete'}, false], [{at_award: award(), inquiry: 'incomplete'}, false],
+    [{at_award: award(), verdict: 'unavailable'}, false],
+    [{at_award: award(['rejected', 'unresolved']), verdict: 'findings'}, false],
+    [{at_award: award(['accepted']), verdict: 'findings', findings: [witness('A')]}, false]
+  ]) {
+    const result = auditReviewDiscovery(addAuditWitness(sample([[{...attempt, ...changes}]]), 'B'));
+    assert.equal(result.batches[0].attempts[0].streak_eligible_at_award, expected);
+    assert.deepEqual(result.residual.streak_eligible_misses, []);
+  }
+  for (const invalid of [award(['bad']), award([], 'true'), {...award(), evidence_ref: ''}])
+    assert.throws(() => auditReviewDiscovery(sample([[{...attempt, at_award: invalid}]])), /at_award/);
+});
+
+test('overturning a rejection preserves what the review actually discovered and the original award', () => {
+  const gate = review('gate', ['A'], {lens: 'standard', standard_ordinal: 1, credit: 'credit', at_award: award(['rejected'])});
+  const result = auditReviewDiscovery(addAuditWitness(sample([[gate]]), 'B'));
+  assert.deepEqual(result.batches[0].attempts[0].credit_issues, ['reported_findings']);
+  assert.deepEqual(result.witnesses.find(item => item.id === 'A').detected_by, ['gate']);
+  assert.deepEqual(result.residual.streak_eligible_misses, [{id: 'gate', witnesses: ['B']}]);
+});
 
 test('only stable, adequately reviewed low-risk files can be omitted after the opening epoch', () => {
   const file = stable('format.mjs');
@@ -224,8 +278,40 @@ test('selection compares initial unions, preserving shared, partial and later di
   assert.deepEqual(file_selection.omitted_cost.tokens, {measured_subtotal: 50, unknown_count: 1});
   assert.deepEqual(file_selection.retained_cost.execution_ms, {measured_subtotal: 180, unknown_count: 0});
   assert.equal(file_selection.initial_elapsed_ms, 35);
+  assert.equal(file_selection.shadow, 'combined');
   initial.reverse();
   assert.deepEqual(auditReviewDiscovery(input).file_selection, file_selection);
+});
+
+test('the full shadow keeps the gate, wave and confirmations distinct without borrowing later discoveries', () => {
+  const [gate, ...wide] = inventory();
+  const focus = inventory('a');
+  const input = sample([[gate], [...wide, ...focus], [review('later', ['lost'], {lens: 'standard', standard_ordinal: 2})]]);
+  input.batches[0].elapsed_ms = 7;
+  input.batches[1].elapsed_ms = 31;
+  Object.assign(focus[0], {findings: [witness('lost')], verdict: 'findings', credit: 'hold', cost: null});
+  const baseline = auditReviewDiscovery(input);
+  input.file_selection = plan([stable('a')]);
+  const {file_selection, ...actual} = auditReviewDiscovery(input);
+  assert.deepEqual(actual, baseline);
+  assert.equal(file_selection.shadow, 'gate_then_wave');
+  assert.equal(file_selection.gate_batch_id, 'batch-1');
+  assert.equal(file_selection.wave_batch_id, 'batch-2');
+  assert.equal(file_selection.initial_elapsed_ms, null);
+  assert.deepEqual(actual.batches.map(batch => batch.elapsed_ms), [7, 31, null]);
+  assert.deepEqual(actual.batches.map(batch => batch.cost.tokens.measured_subtotal), [10, 70, 10]);
+  assert.deepEqual(actual.batches.map(batch => batch.new_witnesses), [[], ['lost'], []]);
+  assert.deepEqual(file_selection.lost_witnesses, ['lost']);
+  assert.deepEqual(file_selection.omitted_cost.tokens, {measured_subtotal: 20, unknown_count: 1});
+  assert.deepEqual(file_selection.retained_cost.tokens, {measured_subtotal: 60, unknown_count: 0});
+  input.file_selection.wave_batch_id = 'batch-3';
+  assert.throws(() => auditReviewDiscovery(input), /wide wave/);
+  input.file_selection.wave_batch_id = 'batch-2';
+  assert.deepEqual(auditReviewDiscovery(input).file_selection, file_selection);
+  input.batches[1].attempts = wide;
+  assert.throws(() => auditReviewDiscovery(input), /Incomplete initial inventory/);
+  delete input.file_selection;
+  assert.equal(auditReviewDiscovery(input).file_selection, undefined);
 });
 
 test('no focused files still requires the entire changeset inventory', () => {

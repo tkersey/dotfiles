@@ -1,6 +1,6 @@
 {
   "schema": "actuating-review-contract/v28",
-  "contract_id": "actuating-review-contract-v49",
+  "contract_id": "actuating-review-contract-v50",
   "closeout_review": {
     "default_policy": "standard",
     "policies": ["standard", "consilium"],
@@ -101,6 +101,7 @@
   "adaptive_funnel": {
     "stage_1_fast_gate": {
       "scope": "changeset",
+      "freeze_context_and_focused_files_before_dispatch": true,
       "lens": "standard",
       "credits_as_first_standard_clean_on_pass": true,
       "invalidates_without_wide_wave_on_entailed_finding": true
@@ -113,6 +114,7 @@
     },
     "stage_3_convergence": {
       "serial_confirmations_after_stage_2": true,
+      "prerequisites_required_at_dispatch": true,
       "entailed_finding_invalidates_head": true
     }
   },
@@ -135,6 +137,7 @@
   },
   "standard_convergence": {
     "required_consecutive_clean_attempts": 3,
+    "explicit_higher_target_applies": true,
     "refuted_findings_reset_streak": false,
     "file_standard_counts_toward_streak": false,
     "self_review_counts_toward_streak": false
@@ -146,6 +149,8 @@
   },
   "review_credit": {
     "dispositions": ["credit", "hold"],
+    "count_each_obligation_once": true,
+    "current_entailed_violation_invalidates_regardless_of_priority": true,
     "limitation_dispositions": ["recovered", "covered", "not-required", "unresolved"],
     "incomplete_inquiry_phrase": "No defect established; assigned inquiry incomplete"
   },

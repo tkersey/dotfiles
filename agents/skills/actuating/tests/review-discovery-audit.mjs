@@ -129,15 +129,19 @@ function selectFiles(plan, policy) {
   return {retained_files, omitted_files};
 }
 
-function compareFileSelection(plan, subject, batches, costs, elapsed_ms = null) {
+function compareFileSelection(plan, subject, batches, costs) {
   const policy = reviewPolicy();
   const selection = selectFiles(plan, policy);
   bindReviewedSubject(plan, subject, 'file_selection');
   const evidence_ref = text(plan.evidence_ref, 'file_selection.evidence_ref');
   const initial = batches[0];
   if (text(plan.batch_id, 'file_selection.batch_id') !== initial?.id) fail('Expected the initial batch');
-  if (elapsed_ms !== null && (!Number.isFinite(elapsed_ms) || elapsed_ms < 0))
-    fail('Initial elapsed_ms must be nonnegative or null');
+  const split = initial.attempts.length === 1;
+  const wave = split ? batches[1] : initial;
+  if (split && (initial.attempts[0].standard_ordinal !== 1 || !wave))
+    fail('Expected a singleton standard gate followed by the wide wave');
+  if (plan.wave_batch_id !== undefined && (!split || text(plan.wave_batch_id, 'file_selection.wave_batch_id') !== wave.id))
+    fail('Expected the wide wave batch');
 
   // Check the frozen inventory, including files with no reports.
   const scopes = [null, ...plan.files.map(file => file.focus)];
@@ -145,7 +149,7 @@ function compareFileSelection(plan, subject, batches, costs, elapsed_ms = null) 
   const fileLenses = policy.focused_file_reviews.lenses ?? changesetLenses;
   const pending = new Map(scopes.map(focus => [focus, new Set(focus === null ? changesetLenses : fileLenses)]));
   const retained = [], omitted = [], unresolved = [];
-  for (const attempt of initial.attempts) {
+  for (const attempt of split ? [...initial.attempts, ...wave.attempts] : initial.attempts) {
     if (!pending.get(attempt.focus)?.delete(attempt.lens) ||
         (attempt.standard_ordinal !== null && attempt.standard_ordinal !== 1))
       fail(`Unexpected initial assignment: ${attempt.id}`);
@@ -154,16 +158,38 @@ function compareFileSelection(plan, subject, batches, costs, elapsed_ms = null) 
     (selection.omitted_files.includes(attempt.focus) ? omitted : retained).push(attempt);
   }
   if ([...pending.values()].some(lenses => lenses.size)) fail('Incomplete initial inventory');
-  if (batches.slice(1).some(batch => batch.attempts.some(item => item.standard_ordinal === null)))
+  if (batches.slice(split ? 2 : 1).some(batch => batch.attempts.some(item => item.standard_ordinal === null)))
     fail('Only changeset confirmations may follow the initial inventory');
 
   // Two omitted reviews can share a witness that no retained review found.
   const found = new Set(retained.flatMap(item => item.reported_witnesses));
   return {...selection, epoch: plan.epoch, batch_id: initial.id, evidence_ref,
-    lost_witnesses: initial.new_witnesses.filter(id => !found.has(id)),
-    unresolved_attempts: unresolved, initial_elapsed_ms: elapsed_ms,
+    shadow: split ? 'gate_then_wave' : 'combined', gate_batch_id: split ? initial.id : null, wave_batch_id: split ? wave.id : null,
+    lost_witnesses: wave.new_witnesses.filter(id => !found.has(id)),
+    unresolved_attempts: unresolved, initial_elapsed_ms: split ? null : initial.elapsed_ms,
     retained_cost: sumCosts(retained.map(item => costs.get(item.id))),
     omitted_cost: sumCosts(omitted.map(item => costs.get(item.id)))};
+}
+
+function awardEvidence(value, path) {
+  if (value == null) return null;
+  object(value, path);
+  return {
+    evidence_ref: text(value.evidence_ref, `${path}.evidence_ref`),
+    dispatch_authorized: choice(value.dispatch_authorized, [true, false, null], `${path}.dispatch_authorized`),
+    dispositions: array(value.dispositions, `${path}.dispositions`).map(item =>
+      choice(item, ['accepted', 'rejected', 'follow-up', 'unresolved'], `${path}.dispositions`))
+  };
+}
+
+function streakEligible({standard_ordinal, execution, verdict, credit, inquiry, at_award, reported_witnesses}) {
+  if (standard_ordinal === null || credit === 'hold' || execution !== 'complete' || verdict === 'unavailable'
+      || inquiry === 'incomplete' || at_award?.dispatch_authorized === false
+      || at_award?.dispositions.some(item => item === 'accepted' || item === 'unresolved')) return false;
+  if (!at_award?.dispatch_authorized || inquiry === 'unknown'
+      || (verdict === 'findings' && !at_award.dispositions.length)
+      || (verdict === 'clean' && (at_award.dispositions.length || reported_witnesses.length))) return null;
+  return true;
 }
 
 export function auditReviewDiscovery(input) {
@@ -200,6 +226,9 @@ export function auditReviewDiscovery(input) {
     object(batch, `batches[${batchIndex}]`);
     const id = text(batch.id, `batches[${batchIndex}].id`);
     unique(batchIds, id, 'batch identity');
+    const elapsed_ms = batch.elapsed_ms ?? null;
+    if (elapsed_ms !== null && (!Number.isFinite(elapsed_ms) || elapsed_ms < 0))
+      fail(`Batch ${id} elapsed_ms must be nonnegative or null`);
     const entries = array(batch.attempts, `batch ${id}.attempts`);
     if (!entries.length) fail(`Batch ${id} has no attempts`);
     const found = new Set();
@@ -236,9 +265,10 @@ export function auditReviewDiscovery(input) {
       const outcome = findings.length ? 'findings' : execution === 'incomplete' || inquiry === 'incomplete' ? 'incomplete'
         : inquiry === 'unknown' || verdict === 'unavailable' ? 'unknown' : credit === 'hold' ? 'held' : verdict;
       const result = {id: attemptId, scope, focus, lens, standard_ordinal, execution, verdict, credit, credit_issues, inquiry, report_ref, outcome,
-        credited_clean: outcome === 'clean', reported_witnesses,
+        credited_clean: outcome === 'clean', reported_witnesses, at_award: awardEvidence(entry.at_award, `${path}.at_award`),
         new_to_prior_batches: reported_witnesses.filter(item => !seen.has(item)),
         repeated_from_prior_batches: reported_witnesses.filter(item => seen.has(item))};
+      result.streak_eligible_at_award = streakEligible(result);
       attempts.push(result);
       return result;
     }).sort((a, b) => a.id.localeCompare(b.id));
@@ -250,7 +280,8 @@ export function auditReviewDiscovery(input) {
     const new_witnesses = ordered([...found].filter(item => !seen.has(item)));
     const repeated_witnesses = ordered([...found].filter(item => seen.has(item)));
     found.forEach(item => seen.add(item));
-    return {id, attempts: reviewed, new_witnesses, repeated_witnesses, cumulative_witnesses: ordered(seen)};
+    return {id, attempts: reviewed, new_witnesses, repeated_witnesses, cumulative_witnesses: ordered(seen),
+      elapsed_ms, cost: sumCosts(reviewed.map(item => costs.get(item.id)))};
   });
   for (const ids of applicability.values()) for (const id of ids)
     if (!attemptIds.has(id)) fail(`Unknown applicable attempt identity: ${id}`);
@@ -265,18 +296,20 @@ export function auditReviewDiscovery(input) {
     return {id, evidence_refs: ordered(evidence.get(id)), audited_present: auditIds.has(id), applies_to: ordered(applicability.get(id) ?? []),
       detected_by: ordered(detected_by), missed_by: ordered(missed_by), unresolved_by: ordered(unresolved_by)};
   });
-  const credited_clean_misses = attempts.filter(item => item.credited_clean).map(item => ({
+  const misses = predicate => attempts.filter(predicate).map(item => ({
     id: item.id, witnesses: allWitnesses.filter(witness => witness.missed_by.includes(item.id)).map(witness => witness.id)
   })).filter(item => item.witnesses.length).sort((a, b) => a.id.localeCompare(b.id));
   const result = {evidence_kind, subject: identity, batches, witnesses: allWitnesses,
     residual: {
       status: allWitnesses.length ? 'witnesses_present' : auditScope === 'bounded' ? 'none_in_audited_scope' : 'unknown',
       audit_scope: auditScope, audit_ref: auditRef,
-      audited_unreported_witnesses: ordered([...auditIds].filter(id => !seen.has(id))), credited_clean_misses
+      audited_unreported_witnesses: ordered([...auditIds].filter(id => !seen.has(id))),
+      credited_clean_misses: misses(item => item.credited_clean),
+      streak_eligible_misses: misses(item => item.streak_eligible_at_award)
     },
     review_cost: sumCosts([...costs.values()]), episode: episode(input.episode ?? null, identity)};
   if (input.file_selection != null)
-    result.file_selection = compareFileSelection(input.file_selection, identity, batches, costs, input.batches[0]?.elapsed_ms);
+    result.file_selection = compareFileSelection(input.file_selection, identity, batches, costs);
   return result;
 }
 

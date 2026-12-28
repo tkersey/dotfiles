@@ -681,6 +681,7 @@ dispatch_suite() {
     zig) run_pytest zig "$SKILLS/zig/tests" ;;
     actuating-fast)
       node "$SKILLS/actuating/tests/test-contract-integrity.mjs" &&
+        node "$SKILLS/actuating/tests/test-dispatch-options.mjs" &&
         node "$SKILLS/actuating/tests/test-auxiliary-discovery.mjs" &&
         node --test "$SKILLS/actuating/tests/test-focused-source.mjs" &&
         node "$SKILLS/actuating/tests/test-review-credit.mjs" &&

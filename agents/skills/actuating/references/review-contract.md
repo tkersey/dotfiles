@@ -26,12 +26,23 @@ Never silently switch executors, mix credit across modes/policies, or represent
 one executor's output as another's native review. Resume under the recorded
 mode on whichever harness resumes the campaign.
 
-Canonical ephemeral `review_context`:
+Before the Stage 1 dispatch, [rank and filter the files](#focused-file-reviews)
+and freeze the standard campaign's inputs. Bind the caller's clean target
+(default three, explicit higher requests apply) and scheduling choice. Retain
+the exact UTF-8 JSON bytes of the `review_context` object below, including
+the selected files after filtering, in rank order. Retain the ranking and
+omission evidence alongside it. Set `review_context_digest` to SHA-256 of
+those bytes and `review_contract_digest` to SHA-256 of the unchanged
+[manifest bytes](review-contract.json). Recompute from the original inputs
+on resume. Never fill in the inventory after the gate. A changed binding
+requires draining outstanding work and opening a fresh campaign.
 
 ```yaml
 review_context:
   execution_mode: codex | claude | subagents
   standard_level: null | low | medium | high | xhigh | max
+  required_consecutive_clean_attempts: 3 | explicit higher integer
+  scheduling: parallel | serial
   repository:
   base_sha:
   head_sha:
@@ -73,6 +84,15 @@ request_fingerprint = sha256(
 )
 ```
 
+Every **custom** request, including Codex changeset auxiliaries, must give
+the reviewer the relevant accepted text or accessible exact ranges, scope,
+evidence and material limits, without suggesting a verdict. For a Codex
+changeset auxiliary, append the [JSON assignment](subagent-reviews.md#deliver-the-exact-assignment)
+to the exact lens bytes separated by two newlines. Keep native Codex and
+Claude changeset standards uncustomized. Verify access where a conclusion
+depends on a premise. A digest alone cannot deliver it. Hold unsupported
+inquiry while preserving independent findings.
+
 - **`codex` mode:** Bind invocation, exact instructions/absence, native thread
   and root-turn IDs, `ExitedReviewMode.review_output`, and before/after Git
   subject per [cas/reviews.md](../../cas/reviews.md). Process exit, JSONL logs,
@@ -94,7 +114,7 @@ request_fingerprint = sha256(
 
 ## Focused file reviews
 
-Before Stage 2 dispatch, inspect the rename-aware base-to-head inventory via
+Before Stage 1, inspect the rename-aware base-to-head inventory via
 `git diff --find-renames --numstat -z` and `--name-status -z` plus actual
 changed hunks. If the changeset touches at most one logical file, select no
 file supplement.
@@ -107,9 +127,12 @@ ignore tests, comments, formatting, and mechanical hunks. Rank eligible files
 by filtered additions-plus-deletions descending (tie-break by head path, or
 base path on deletion) and take up to three.
 
-- **Epoch 1:** Dispatch the 3 file-local lenses (`standard`, `footgun-finder`,
-  `invariant-ace`) for each selected file (the 5 auxiliaries cover the full
-  changeset).
+Count only heads that reach Stage 2 when applying the stability filter.
+A failed gate does not consume the first full wave.
+
+- **Epoch 1:** Select every ranked file. After the gate passes, dispatch
+  `standard`, `footgun-finder` and `invariant-ace` for each selected file in
+  addition to the five changeset auxiliaries.
 - **Epoch 2+ (change-scoped stability filter):** Re-rank from the full bound
   base, then omit a ranked file **only** when pre-dispatch evidence establishes
   all four conditions since its last adequate review:
@@ -138,13 +161,28 @@ reviews never advance the changeset standard streak.
 
 ## Review-credit admission
 
-Adjudicate every full review result (findings, verdict, and `overall_explanation`)
-against its assigned scope and current evidence before crediting:
+Derive the next dispatch from what the frozen campaign still owes. At
+dispatch retain the request and the owner evidence that enabled it. A proved
+head enables the gate. Its credited clean enables the exact set of changeset
+and file assignments. Each adequate result discharges only its own obligation,
+once. When that set is empty and all attempts are terminal and folded, enable
+one fresh standard at a time, each after the preceding credit, up to the
+bound target. Recovery can finish the original obligation. A duplicate,
+supplement or early dispatch cannot create a new one.
 
-```text
-authentic current result + no unresolved entailed findings + adequate inquiry
-  for the assigned obligation -> credit; otherwise -> hold
-```
+Keep three judgments distinct.
+
+- Preserve the original attributed report, including findings, verdict and
+  `overall_explanation`. Fold supported findings even from partial, stale
+  or ineligible work, reassessing their applicability to the current head.
+- Credit the **assigned inquiry** only for authentic, current, adequate
+  evidence with no unresolved entailed finding. An empty report can fail
+  this test and a refuted report can pass it.
+- Spend that credit toward **convergence** only for the exact obligation
+  enabled at dispatch and still valid at adjudication. Only the gate and
+  distinct serial changeset confirmations advance the streak. A late return
+  cannot cure an early start. Preserve the evidence, repeat the missing
+  inquiry when enabled and reopen dependent work that relied on it.
 
 Record `credit_disposition: credit | hold` and a concise `credit_basis` in the
 Working Set (absent disposition means `hold`; never infer adequacy from
@@ -159,13 +197,12 @@ reported limitations explicitly:
 | `unresolved` | Materiality or sufficiency unestablished -> **hold credit**. |
 
 A changeset standard observing only `--stat` or commit messages holds until the
-complete patch is read and reassessed. A held result pauses confirmations until
-recovered or invalidated. Once credited:
-- **Changeset standard with zero admitted current entailed findings** advances
-  the clean streak (even if non-entailed/refuted/preference findings were
-  raised and logged in `$review-fold`).
-- **Any review with an admitted current entailed material finding** invalidates
-  the candidate and all credit immediately.
+complete patch is read and reassessed. A hold pauses dependent advancement.
+Under standard review a material finding means any established violation of
+a current binding requirement, regardless of severity or reporter. It
+invalidates the candidate and all credit immediately, even if the
+report earns no credit. A missing fact holds the dependent inquiry. A
+suggested improvement alone does neither.
 
 ## Review recovery
 

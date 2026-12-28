@@ -29,8 +29,10 @@ Provide a concise brief directly in the request from the current
 - observed failures, counterexamples, representation-independent behavioral
   discriminators established so far, prior disconfirming facts (even when they
   favor the incumbent), measurements, provenance, and uncertainty;
-- the required relationship, required-valid behavior, deciding question, and
-  read-only boundary.
+- the use that must succeed, who chooses what and when, the deciding question
+  and the read-only boundary. Supply source-fixed relationships verbatim.
+  Let the worker derive the rest. If a parent inference is needed to explain
+  the evidence, label it provisional and ask what would disprove it.
 
 Withhold initially only the parent's persuasive defense, preferred solution,
 representation-coupled assertions from abandoned candidates, and rejection

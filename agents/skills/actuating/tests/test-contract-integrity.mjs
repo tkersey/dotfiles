@@ -37,7 +37,12 @@ assert.equal(policy.adaptive_funnel.stage_1_fast_gate.credits_as_first_standard_
 assert.equal(policy.adaptive_funnel.stage_1_fast_gate.invalidates_without_wide_wave_on_entailed_finding, true);
 assert.equal(policy.adaptive_funnel.stage_2_wide_wave.runs_only_after_stage_1_credited_clean, true);
 assert.equal(policy.adaptive_funnel.stage_3_convergence.serial_confirmations_after_stage_2, true);
+assert.equal(policy.adaptive_funnel.stage_1_fast_gate.freeze_context_and_focused_files_before_dispatch, true);
+assert.equal(policy.adaptive_funnel.stage_3_convergence.prerequisites_required_at_dispatch, true);
+assert.equal(policy.review_credit.count_each_obligation_once, true);
+assert.equal(policy.review_credit.current_entailed_violation_invalidates_regardless_of_priority, true);
 assert.equal(policy.standard_convergence.required_consecutive_clean_attempts, 3);
+assert.equal(policy.standard_convergence.explicit_higher_target_applies, true);
 assert.equal(policy.standard_convergence.refuted_findings_reset_streak, false);
 assert.equal(policy.standard_convergence.file_standard_counts_toward_streak, false);
 assert.equal(policy.standard_convergence.self_review_counts_toward_streak, false);
@@ -96,6 +101,9 @@ for (const clause of dc.clauses) {
   for (const r of [...clause.expected_routes, ...clause.prohibited_routes])
     assert(routeIds.has(r), `${clause.clause_id}: unknown route ${r}`);
 }
+const construction = dc.clauses.find(c => c.clause_id === 'ACT-CONSTRUCTION-COMPILER-001');
+for (const trigger of ['ACT-BARE', 'ACT-ROUTE', 'ACT-COUNTEREXAMPLE', 'ACT-POST-ELIMINATION'])
+  assert(construction.trigger_refs.includes(trigger), `construction missing on ${trigger}`);
 const simClause = dc.clauses.find(c => c.clause_id === 'ACT-SIMULATION-001');
 assert(!simClause.trigger_refs.includes('ACT-REVIEW'), 'ACT-SIMULATION-001 must not leak standard-only screen onto Consilium');
 

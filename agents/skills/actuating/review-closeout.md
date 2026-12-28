@@ -66,11 +66,11 @@ Only a completely realized, locally proved candidate (including applicable
 [simulation-first proof](construction.md#simulation-first-correctness) and
 [confirmed-defect re-injection](counterexamples.md#re-inject-confirmed-defects))
 is `reviewable`. A review epoch opens on Stage 1 against an exact `reviewable`
-head; while open, freeze the subject and forbid successor mutation.
-
-Standard review runs as a **three-stage Adaptive Funnel** so broken heads fail
-fast in one call while sound heads get orthogonal multi-angle falsification
-without re-auditing unchanged files across every epoch:
+head. Freeze it from the **first dispatch**, including the interval before
+any result arrives, until all live work is terminal, evidence is folded and
+the epoch closes. No successor mutation while open. Use
+[review-credit admission](references/review-contract.md#review-credit-admission)
+to derive what may start next. Preserve parallelism within the wide wave.
 
 ### Stage 1 — Fast Gate (Standard #1, every reviewable head)
 
@@ -81,15 +81,16 @@ pinned rubric with Actuating precedence). Adjudicate its full output under
 and fold findings through `$review-fold`:
 
 - **Invalidating defect:** An admitted current entailed material finding
-  invalidates the candidate and all credit immediately. Close the epoch without
-  launching any auxiliary or file reviews and return through the
+  invalidates the candidate and all credit immediately. Launch no wide
+  reviews. Drain and fold outstanding work, close the epoch and return through the
   [construction decision](construction.md#construction-decision) (re-injecting
   runtime defects as required).
 - **Observation-only hold:** A missing patch read (e.g., diffstat/log-only) or
   incomplete inquiry holds credit and requires observation recovery before
   advancing; partial supported findings still enter `$review-fold`.
-- **Credited clean pass:** Zero admitted current entailed findings and zero
-  unresolved holds **earns Standard Clean #1 of 3** and unlocks Stage 2.
+- **Credited clean pass:** A credited gate with zero admitted current entailed
+  findings and zero unresolved holds counts once toward the bound target
+  and unlocks Stage 2.
 
 ### Stage 2 — Targeted Wide Wave (only after Stage 1 passes)
 
@@ -117,19 +118,19 @@ parallel (`serial-reviews` runs one at a time).
   evidence (unless lawfully superseded below), fold everything through
   `$review-fold`, close the epoch, and return through construction.
 
-### Stage 3 — Convergence Confirmations (3 consecutive clean standards)
+### Stage 3 — Convergence Confirmations (default 3 consecutive clean standards)
 
 After Stage 1 and every required Stage 2 review are terminal, adjudicated, and
 credited with no admitted current entailed finding, run **two more serial
-independent changeset standard reviews** on the unchanged head (default
-`required_consecutive_clean_attempts: 3`, including Stage 1; caller may
-explicitly request a higher count or `with consilium`).
+independent changeset standard reviews** on the unchanged head by default
+(`required_consecutive_clean_attempts: 3`, including Stage 1). For an explicit
+higher count, continue one fresh confirmation at a time to that target.
 
-- **Clean criterion:** A credited changeset standard advances the streak when
-  it produces **zero admitted current entailed findings** and **zero unresolved
-  inquiry holds**. Refuted, preference, out-of-scope, or already-adjudicated
-  non-entailed findings stay logged in `$review-fold` for provenance and do
-  **not** reset the streak.
+- **Clean criterion:** Each [eligible](references/review-contract.md#review-credit-admission)
+  standard with zero admitted current entailed findings and zero unresolved
+  holds advances the streak once. Refuted, preference, out-of-scope or
+  already-adjudicated non-entailed reports remain in `$review-fold` without
+  resetting the streak.
 - **Invalidation:** Any admitted current entailed material finding stops
   further confirmations, invalidates the candidate and all credit, folds live
   owner evidence, and returns to construction (counting the closed epoch once
@@ -170,10 +171,13 @@ all edits until the epoch closes; self-review earns no executor credit.
 
 ## Continuity and closure
 
-Keep the [Working Set](construction.md#construction-working-set) current; on
-multi-turn or long closeouts, mirror active epoch state (`base_sha`, `head_sha`,
-`policy`, `execution_mode`, `clean_count`, `completed_requests`, `folded_findings`)
-in an optional scratch checkpoint outside the target repository so compaction
-or quota handoffs recover without restarting the epoch. Read
+On resume derive what remains from the [Working Set](construction.md#construction-working-set).
+Recover the frozen inputs, target, live attempts, distinct request bindings,
+observations, folds, dispositions and prerequisites at dispatch. If a summary
+conflicts or evidence is missing, reconcile with the owners before new
+dependent dispatch. Preserve justified work. Resume from the last supported
+point, draining uncertain live work before replacement. A count cannot
+establish identity or order. A scratch checkpoint outside the repository is
+optional. Read
 [closure.md](references/closure.md) for the terminal decision; complete
 object-level work before optional learning capture.
