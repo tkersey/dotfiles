@@ -101,10 +101,10 @@ question.
 - Summarize the other side's case in terms they could correct. Ask what is
   missing. Make it easy to decline an optional request. Be candid when
   something is required.
-- Ask a specific “what” or “how” question to learn their decision criteria,
-  test whether a constrained proposal can work, or clarify an open step
-  after a yes. If no answer could make it acceptable, say why. Respect a
-  clear refusal or request to stop.
+- Ask a specific “what” or “how” question to test an unverified assumption,
+  learn their decision criteria, work around a real constraint or clarify an
+  open step after a yes. If no answer could make it acceptable, say why.
+  Respect a clear refusal or request to stop.
 
 Use the user's natural register. Avoid a string of rehearsed questions.
 A pause, pronoun, tone or particular phrase cannot establish intent, authority
