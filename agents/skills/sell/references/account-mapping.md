@@ -1,46 +1,83 @@
-# Map how the decision moves
+# Map the account and how the decision moves
 
-Start with the next decision the account needs to make. Trace the actual
-messages, reviews and dependencies that could change it. A list of contacts
-alone cannot show where an answer gets lost.
+Map who can change the decision and trace the exchanges that support
+or contradict that account. Use as much of either view as the next
+decision requires. A missing reply can matter more than a missing name.
 
-## Draw only the useful connections
+## Layer 1: Map the terrain (power, budget, stance, white space)
 
-For each consequential handoff, identify the sender, recipient, question
-or claim, evidence needed and expected return. Mark what happened, what
-someone reported and what you propose. A person can appear several times.
-Include a standing review, form or internal channel when it changes the route.
+Separate the person who signs, the person funding the work, mandatory
+reviewers who can stop it, the people asked to implement it and **shadow
+influencers** (such as a Staff Architect or Chief of Staff) whose private
+doubt can kill a deal without signing a form. Verify who can grant an
+exception and check dollar approval tiers (for example, VP <$25K,
+CFO/Procurement >$100K).
 
-For example, a sponsor says “Finance is on board.” A closer look might show
-the following.
+Tag every stance using shared classifications (`Technical Champion`,
+`Business Champion`, `Coach`, `Neutral`, `Unknown`, `Skeptic`,
+`Detractor`, `Incumbent Sponsor`) and explicit evidence status (`observed`,
+`reported`, `hypothesis`) so unverified assumptions never look like facts.
+
+| Person / Group | Decision role | Power & budget | Stance / allegiance | Evidence | Relationship |
+|---|---|---|---|---|---|
+| VP Engineering | Economic Buyer | Owns $400K tools budget | Unknown | Reported by Dir. Platform | None (gap) |
+| Dir. Platform Eng | Evaluator | Runs PoC; no budget >$25K | Unknown | Observed, 3 calls and no intros | Direct |
+| Lead SRE | Implementer | Controls staging rollout; no budget | Technical Champion | Observed: verified log gap, advocated our approach in arch review | Direct |
+| Staff Security Arch | Possible veto | Trusted by VP, bought incumbent | Unknown, incumbent tie | Reported | None (risk) |
+| New Dir. DevEx *(4 mo)* | Candidate Business Champion | Owns deploy-velocity KPI | Unknown | Public job-req / hiring signal | Untouched |
+| Legal & InfoSec | Mandatory Gate | MSA, DPA, SOC2 (>$50K) | Unknown | Reported, prior comparable purchase | Not started |
+
+Note **pocket mismatches** (when IT pays the license while another business
+unit gets the benefit) and **multi-BU white space** (which teams already use
+you, which run a rival and where internal proof can travel).
+
+## Layer 2: Trace the traffic (handoffs, conditions, missing returns)
+
+For each consequential handoff, identify the sender, recipient, question or
+claim, evidence needed and expected return. Mark what happened, what someone
+reported and what you propose. Include standing reviews, forms or internal
+channels when they change the route.
 
 | From → to | What crossed the boundary | What comes back |
 |---|---|---|
-| Operations → Finance | Sponsor reports sending a staffing estimate | Finance confirmed the hourly rate only |
-| Finance → Scheduling | Proposed check of hours removable by shift | Scheduler could identify which paid shifts can actually go |
-| Scheduling → Operations | Proposed revised coverage plan | Service lead must check weekend coverage |
-| Operations → Finance | Revised case, if coverage holds | Budget decision remains open |
+| Dir. Platform → VP Eng | Reported sending ROI draft | No reply after 10 days; VP priority still unconfirmed |
+| Dir. Platform → Security Arch | Forwarded generic one-pager | “We already pay for [Incumbent]” (gap lost in summary) |
+| Seller → Security Arch | Proposed technical diff on audit logs | Proposed check of missing evidence, permission pending |
 
-Start with the return that's missing. A second pricing deck doesn't settle
-the shift question. If the scheduler has already answered it, recover that
-answer before seeking a meeting.
+Start with the missing return. If a reviewer already answered a question,
+recover that answer before asking for another meeting. Trace repeated claims
+back to their origin, seek independent observation where error changes the
+call, and separate parallel review tracks from true serial dependencies.
 
-## Check the map against the organization
+Use replies to correct the map. A Finance reply can change the funding
+owner. If introductions stall, check policy, consent and what the contact
+accomplished through other routes before revising their role. An untouched
+stakeholder is a reason to check whose input matters, never permission
+to reach out.
 
-- Separate the person who signs, the person funding the work, reviewers who
-  can stop it and the people asked to implement it. Verify who can make an
-  exception. Use a comparable purchase to find forgotten steps.
-- Compare leadership's account with the operator's experience. If a
-  spokesperson calls rollout distracting, establish who loses time, when
-  and to what other work. Avoid attributing a motive to an absent colleague.
-- If reviewers repeat the same claim, follow it back to its origin. Seek
-  an independent observation where error would change the outcome. Don't
-  average away a credible dissent or assume an absent group agrees.
-- Distinguish parallel work from dependencies that truly require a sequence.
-  More reviewers can shorten elapsed time if they can start independently.
+## Populate the map and multi-thread transparently
 
-If a new participant would change the choice, propose a specific reason
-for their input through a permitted route. Ask the existing contact how to
-involve them. Offer a short question the contact can carry instead. Never
-use an executive introduction to evade a required review. Stop expanding
-the map once it explains the open decision and next useful exchange.
+Combine outside-in signals (filings, earnings priorities, job postings showing
+stack and initiatives, org tenure and alumni overlaps) with non-defensive
+internal discovery: use a comparable prior purchase to uncover forgotten
+approvals, and ask whose budget funds this, who gets blindsided if left out
+and who owns the system being replaced. Compare leadership's account with the
+operator's experience without inventing motives for absent colleagues.
+
+When single-threading stalls or misses budget or veto authority, expand
+through legitimate, transparent routes—never by sneaking behind a contact or
+using an executive introduction to evade a required review:
+
+- **Ask the contact how to co-involve the missing stakeholder** around one
+  concrete question that helps both of them, or offer a short question they
+  can carry first.
+- **Pair peers transparently** when the contact lacks reach: technical
+  peer-to-peer with Security/Architecture, or a concise executive-to-executive
+  alignment note from your VP/founder to theirs with your contact informed.
+- **Bring Finance, Legal or Ops into a scoped working session** so their
+  actual requirements are heard directly instead of translated secondhand.
+
+When the map shows no verified advocate with reach to the open decision—or a
+contact keeps failing to open doors—use [Champions](champions.md) to source,
+pair or test a real champion. Stop expanding the map once it explains the
+open decision, key risks and next useful exchange.

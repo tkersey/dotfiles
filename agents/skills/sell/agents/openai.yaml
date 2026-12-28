@@ -1,6 +1,6 @@
 interface:
   display_name: "Sell"
-  short_description: "Plan enterprise deals and equip internal champions"
-  default_prompt: "Use $sell to assess this opportunity, identify the decision still open and draft the most useful next move."
+  short_description: "Find work worth doing together and advance B2B deals"
+  default_prompt: "Use $sell to find what each side could gain in this account and recommend the most useful next move."
 policy:
   allow_implicit_invocation: true
