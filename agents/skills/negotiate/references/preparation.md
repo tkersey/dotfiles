@@ -20,8 +20,11 @@ Prepare the acknowledgment and remedy you'd owe if they produced proof.
 
 **Prepare for an answer you didn't expect.** What are you taking for granted
 about what they want, who decides or what happens next? Pick a question that
-could overturn it. Identify the person closest to the missing fact. Someone
-who will do the work may know more about feasibility than either negotiator.
+could overturn it (see
+[conversation](conversation.md#when-you-need-criteria-a-path-or-proof) for
+shaping the question). Identify the person closest to the missing fact.
+Someone who will do the work may know more about feasibility than either
+negotiator.
 
 **Find room to move.** What does each side need from the other, by when,
 and what does waiting cost each? Look beyond cash to certainty, sequence,
@@ -56,8 +59,9 @@ and workload change now? If confidence in your readiness is the issue, what
 would demonstrate it, who would judge it and when? If the post is going away,
 reconsider whether extra duties serve your goal at all.
 
-**Close.** “Which of my current projects would move, and can we confirm
-the handoff with the person taking it before I start?”
+**Close.** “Which of my current projects would move before I start?”
+Once they name the work, ask how and when you'll confirm the handoff with
+the person taking it.
 
 ## Afterward
 

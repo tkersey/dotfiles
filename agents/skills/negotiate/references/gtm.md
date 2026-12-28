@@ -67,8 +67,14 @@ spending cap can change who bears the risk.
 
 At $120,000 for a year, 25% off means $90,000, a $30,000 difference.
 
-- If $90,000 is a hard annual ceiling, quarterly billing still costs $120,000.
-  Test a smaller useful scope within the cap, or decline if none works.
+- If the $90,000 ceiling is unclear, ask what it applies to. A signing limit
+  may leave the full purchase open. If only approval remains, help the buyer
+  take the full option to whoever can decide in time. Quarterly billing still
+  costs $120,000 a year. If a pricing assumption could change whether the
+  whole job fits, test it against a real case, check what the case leaves
+  out and use the result to quote or request a price for the whole job.
+  If the full job still won't fit, offer or request a useful smaller scope
+  within the limit, or decline.
 - If first-quarter cash is constrained, four $30,000 payments change timing.
   Check payment risk, approval and the buyer's actual cash limit.
 - If value is unproven, compare a bounded trial with evidence already available.
