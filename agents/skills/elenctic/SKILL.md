@@ -18,8 +18,8 @@ Review an exact-head GitHub PR, or compile PR feedback into code-change
 proposals. **The file is the causal anchor, not the evidence boundary.**
 Keep discovery thorough and merge obligations proportionate using Review Fold's
 [shared admission semantics](../review-fold/references/admission.md) and
-[merge-policy.md](references/merge-policy.md) (including trigger exposure for
-conditional claims and convergence discipline on follow-up passes).
+[merge-policy.md](references/merge-policy.md). Challenge changes to verification,
+judge likelihood for every non-test finding and revisit all claims on repeat reviews.
 
 ## Invocation and option parsing
 

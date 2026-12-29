@@ -52,10 +52,10 @@ separate: **established facts** (with `path:line` or immutable source),
 - Accepted invariants, enforcement owners (`path:line`), raw/domain boundaries & retained facts:
 
 ## Verification map
-- Relevant tests/checks, oracle authorities, permitted refactorings, required unavailable checks, unexercised paths:
+- Relevant checks and changes to what runs, independent oracles, defects to catch, permitted variations, unavailable required checks and gaps:
 
 ## Prior discussion
-- Prior discussions, fix commits, or prior Elenctic scope (plus submitted reviews as context):
+- Earlier reviews (including silent approvals), known scope/revisions, exchanges, attempted fixes and gaps:
 - Full-exchange index/references and observation point:
 - Relevant thread/comment links, covered obligations, strongest substantive responses, and gaps:
 

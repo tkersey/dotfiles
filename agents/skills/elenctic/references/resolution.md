@@ -11,8 +11,8 @@ and review evidence.
 After reconciliation, falsification, discussion-delta comparison, and eligible
 draft derivation, assign one permanent positive integer (`#1`, `#2`, …) to each
 retained finding's opaque ID (starting in blocker/risk/concern order on first
-assignment). Preserve each finding's trigger exposure and convergence status in
-grouped handoffs—a shared repair does not imply shared exposure.
+assignment). Preserve each finding's likelihood or test counterfactual and any
+repeat-review comparison even when several findings share a repair.
 
 - Preserve established ID→number mappings across regenerations regardless of
   sorting, grouping, line shifts, or edits; never derive numbers from array

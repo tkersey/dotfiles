@@ -9,9 +9,10 @@ reviews, or corpus capture through this route.
 
 ## 1. Select evidence before campaign preflight
 
-Apply [merge-policy.md](merge-policy.md) to every claim (including trigger
-exposure and follow-up convergence status) and preserve those reasons in
-proposals and handoffs.
+Apply [merge-policy.md](merge-policy.md) to every claim. Challenge
+[verification changes](worker-review.md#4-engineering-obligations) in scope.
+Preserve likelihood or test evidence and any comparison with earlier reviews
+through proposals and handoffs.
 
 - **Campaign-backed:** Reuse an explicitly supplied Elenctic campaign's full
   reconciled findings (or run an ordinary campaign first under construction's
@@ -41,7 +42,7 @@ lossy comment drafts alone).
 
 - `$review-fold` owns law authority (`entailed`, `strengthening`, `preference`,
   `new-requirement`, `underdetermined`) and disposition (`accepted`, `rejected`,
-  `follow-up`, `blocked`). Behavioral test adequacy remains mandatory in both
+  `follow-up`, `blocked`). Verification adequacy remains mandatory in both
   modes; additional constructional adequacy is a pre-merge commitment in
   `pedantic` and practical-liability-gated in `pragmatic`.
 - `$actuating analyze` owns causal explanation and smallest adequate
@@ -86,6 +87,12 @@ If freshness is unavailable, disclose the last verified revision and gap.
 Withhold current recommendations for affected work. Preserve historical
 evidence on epoch movement. Rebind on explicit restart/resume with a fresh
 identity and handling namespace, also required for a policy change.
+
+Never backfill a missing `base_ref` on an earlier v1 identity. Keep the
+archive separate. For feedback-only continuation rebind and re-adjudicate
+current feedback under a fresh analysis ID. For supplied campaigns apply
+[campaign recovery](campaign.md#resume-and-recover) without initiating a
+fresh review unless requested.
 
 Otherwise retain the identity, numbering and report path. Render the shared
 [HTML workspace](html-report.md) unless `text-only`/`no-file` applies.

@@ -355,6 +355,14 @@ class CampaignStateTests(unittest.TestCase):
                     with self.assertRaises(ValueError):
                         operation(bad)
 
+    def test_matching_assignment_and_report_must_target_the_bound_destination(self):
+        data = report_input()
+        data["expected_identity"]["base_ref"] = data["report"]["identity"]["base_ref"] = "release"
+        with self.assertRaises(ValueError):
+            campaign.check_report(data)
+        data["bound_epoch"]["base_ref"] = data["observed_epoch"]["base_ref"] = "release"
+        self.assertTrue(campaign.check_report(data)["completion_claim_consistent"])
+
     def test_coverage_and_verdict_remain_independent(self):
         for cov, verdict, complete in (
             ("complete", "BLOCKED", True), ("complete", "APPROVE", True),
@@ -411,6 +419,15 @@ class CampaignStateTests(unittest.TestCase):
                 changed["execution_mode"] = "fork" if execution == "subagents" else "subagents"
                 with self.assertRaises(ValueError):
                     campaign.coverage(changed)
+
+    def test_selected_coverage_counts_only_accepted_files_with_work_remaining(self):
+        rows = [admitted("a", execution="subagents"), assignment("b", "incomplete"), assignment("c")]
+        result = campaign.coverage(coverage_input(rows, execution="subagents"))
+        self.assertEqual(result["selected_files"], 3)
+        self.assertEqual(result["complete_files"], 1)
+        self.assertEqual(result["complete_verdict_counts"], {"BLOCKED": 1, "APPROVE": 0})
+        self.assertFalse(result["all_selected_files_have_accepted_reports"])
+        self.assertNotIn("verdict", result)
 
     def test_accepted_flag_cannot_hide_incomplete_or_superseded_report(self):
         for change in ("incomplete", "old-turn", "other-campaign"):

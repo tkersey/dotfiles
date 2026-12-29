@@ -45,14 +45,12 @@ are detectable. Missing/partial history is a named gap, never proof of novelty.
 
 ### Review history
 
-Record prior substantive review exchanges, prior Elenctic reports, and follow-up
-fix commits on this PR (plus any submitted reviews/approvals as context, without
-counting bot status notices, checkboxes, or retries as prior reviews). Prior
-discussions, author rebuttals, prior Elenctic passes, or fix commits activate
-[follow-up convergence discipline](merge-policy.md#4-follow-up-passes-and-convergence-discipline).
-Another reviewer's opaque clean approval supplies neither review credit nor a
-presumption against a real defect. When history is partial or an earlier pass is
-inaccessible, name the gap rather than inventing earlier reasoning or novelty.
+Record earlier reviews, including clean approvals, prior Elenctic reports,
+substantive review exchanges and known scope. Apply [repeat review
+scrutiny](merge-policy.md#4-repeat-reviews) even when the earlier record is
+partial. Status notices, checkboxes and worker retries alone are not reviews.
+Always check relevant rebuttals and attempted fixes, even if a fix alone
+doesn't establish that a review occurred.
 
 **Resolution eligibility:** Unresolved threads whose **original root comment's**
 GraphQL User node ID equals `viewer.id`. Never match by login alone, promote a
@@ -110,6 +108,9 @@ related candidate finding:
 | Distinct uncovered blocker | Draft normally (rank-free `"should"` wording); explain distinction if overlap could look duplicated. |
 | Missing relevant discussion | Name gap; withhold affected renewed draft without erasing independently supported blocker evidence. |
 
+An unavailable private baseline alone does not prevent a new draft when the
+public discussion inventory is complete and the blocker is uncovered.
+
 ## 3. Resolve eligible own-root threads safely
 
 Only when GitHub mutations are authorized (never in `construction` or
@@ -137,8 +138,8 @@ read-only modes). For each eligible thread in sequence:
 Carry verified current concerns, strongest responses, full-exchange references,
 and named gaps into the Campaign Brief and final reconciliation (including
 pre-Viewed anchors). Refresh full discussions before final reconciliation;
-re-adjudicate affected findings without mutating the frozen seed and update
-convergence status if late feedback or fixes arrive.
+re-adjudicate affected claims against late feedback without mutating the frozen
+seed.
 
 Thread investigation grants no file-review coverage or `Viewed` eligibility.
 Incomplete inventory/ownership that could hide open own threads withholds

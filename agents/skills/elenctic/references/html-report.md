@@ -25,14 +25,22 @@ start a server, or open a browser without separate authority. Verify the
 returned path exists before linking it; report render failures as a delivery
 limitation alongside the full textual report.
 
-**Historical files.** Standalone HTML remains readable offline. To regenerate
-an archived combined report or a v1 record predating explicit modes, use the
-matching original JSON and the archived Elenctic renderer **and template**
-from `tkersey/dotfiles` commit `2b75eac9077b033cb975db91fac75f4f3de0567f`.
-Run the same regeneration command above from that trusted snapshot, retaining
-the original output path and namespace. Back up the page and export progress
-first. Never infer missing modes, promote historical coverage to current
-credit, or use this exception to create a new campaign.
+**Archives.** Keep every tracker predating `base_ref` available offline.
+Back up the page and export progress, including notes, before regeneration.
+Run the command above with the original JSON, path and matching trusted
+renderer **and template**. For campaigns and feedback analyses from before
+PR #539 (including explicit modes), combined reports and pre-mode records,
+use `tkersey/dotfiles` at `2b75eac9077b033cb975db91fac75f4f3de0567f`.
+For interim builds use the producing revision, such as
+`ee14a220f09ede50a885ea236652ae81784265f0`. If the matching inputs or
+tools are unavailable, keep the archive as is.
+
+Archive regeneration starts no campaign and grants no current review credit.
+Never infer missing modes or a destination from today's PR. Use a separate
+path and handling key for current work. Import old progress only into its
+matching archive. A checkmark cannot prove a fix. For live recovery follow
+[campaign](campaign.md#resume-and-recover) or
+[construction](construction.md#4-recovery-and-delivery) rules.
 
 ## 2. Input schema (`elenctic-report/v1`)
 
@@ -73,7 +81,7 @@ credit, or use this exception to create a new campaign.
       "disposition": "merge-blocker",
       "title": "<finding title>",
       "location": "<causal anchor, affected path, view>",
-      "detail": "<evidence, authority, impact, counter-case, trigger exposure & convergence status per merge-policy.md, limits>",
+      "detail": "<evidence, authority, impact, counter-case, merge-policy reasoning, limits>",
       "required_outcome": "<minimum obligation or optional follow-up>",
       "draft": "<eligible rank-free comment/follow-up for merge-blocker only; omit otherwise>",
       "sources": [{ "label": "Existing review thread", "url": "<verified https URL>" }]
@@ -82,22 +90,39 @@ credit, or use this exception to create a new campaign.
 }
 ```
 
-- **Strict identity keys:** Both campaign (`elenctic-review-identity/v1`) and
-  feedback-only construction (`elenctic-construction-identity/v1`, `mode:
-  "analysis"`, fields: `schema`, `mode`, `repo`, `pr`, `analysis_id`,
-  `merge_policy`, `base`, `candidate`, `view`) reject extra/unknown keys and
-  worker-only bindings. `merge_policy` (`pragmatic` | `pedantic`) is always
-  required; `execution_mode` (`fork` | `subagents`) is required on campaigns
-  and forbidden on feedback-only analyses.
+For feedback-only construction set `workflow` to `"construction"` and include
+the `construction` result below. Replace the entire `identity` with an object
+like this one using the bound analysis values.
+
+<!-- example: feedback identity -->
+```json
+{
+  "schema": "elenctic-construction-identity/v1",
+  "mode": "analysis",
+  "repo": "example/service",
+  "pr": 42,
+  "analysis_id": "analysis-73f1",
+  "merge_policy": "pragmatic",
+  "base_ref": "release/3",
+  "base": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "candidate": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+  "view": "pr-head"
+}
+```
+
+- Use exactly the keys shown for each identity. Both require `merge_policy`
+  (`pragmatic` | `pedantic`). Campaigns require `execution_mode` (`fork` |
+  `subagents`). Feedback-only analyses forbid it.
 - **Approval** requires complete selected-scope coverage and at least one
   changed file with complete evidence. A scoped `APPROVE` can have partial
   whole-PR coverage. No `APPROVE` can have `not-established` coverage.
 - **Dispositions & fingerprints:** Exactly `merge-blocker`, `risk`, `concern`
   (`[]` when zero findings). Only `merge-blocker` may carry `draft`. Preserve
-  trigger exposure and follow-up convergence status (per
-  [merge-policy.md](merge-policy.md)) in `detail`, `report_text`, and copied
-  handoffs. Sources are sorted canonically before hashing `fingerprint`;
-  numbering, workflow, and grouping never reset checks, while changed evidence
+  [merge-policy.md](merge-policy.md) reasoning in `detail`, `report_text` and
+  copied handoffs. Include likelihood and its basis for every non-test claim
+  and the prior comparison (or unavailable baseline) for every finding on a
+  repeat review. Sources are sorted canonically before hashing `fingerprint`.
+  Numbering, workflow, and grouping never reset checks, while changed evidence
   reopens a check with its notes intact. `base_ref` is part of both campaign and
   analysis identities and `report_key`.
 - **Stable numbers:** `resolution` and `construction` require canonical
@@ -124,8 +149,8 @@ transcripts); only credential-free `http(s)` URLs are permitted.
 The generated HTML works completely offline (`Content-Security-Policy:
 default-src 'none'; connect-src 'none'`), offering disposition/status filters,
 search, per-finding checkboxes and notes, view switching (grouped vs. original
-findings), copyable drafts and evidence-bound handoffs (preserving `Merge
-policy`, `Execution`, and optionality), and print support.
+findings), copyable drafts and print support. Keep `Destination`, `Merge
+policy`, `Execution` where applicable, and optionality in copied handoffs.
 
 Autosave merges the latest readable progress in this `report_key` namespace,
 including findings absent from an older view. It skips unreadable stores,

@@ -4,6 +4,7 @@ from __future__ import annotations
 from copy import deepcopy
 from html.parser import HTMLParser
 import importlib.util
+from itertools import pairwise
 import json
 import os
 from pathlib import Path
@@ -553,32 +554,39 @@ class ScriptBehaviorTests(unittest.TestCase):
 
     def test_write_warning_only_clears_after_a_successful_save(self):
         raw = sample()
-        out = self.run_rendered(raw, actions="""
-          observed.clean = byId.get('storage').textContent;
-          setLocalFailure('write');
-          setSessionFailure('write');
-          setChecked('f-cancel', true);
-          observed.failed = storageWarning();
-          observed.failureText = byId.get('storage').textContent;
-          setSessionFailure(null);
-          setLocalFailure(null);
-          setChecked('f-docs', true);
-        """)
-        self.assertIn("The last change could not be saved.", out["observed"]["failureText"])
-        self.assertTrue(out["observed"]["failed"])
-        self.assertTrue(out["observed"]["failureText"].strip())
-        self.assertNotEqual(out["observed"]["failureText"], out["observed"]["clean"])
-        self.assertFalse(out["storageWarning"])
-        self.assertEqual(out["storageText"], out["observed"]["clean"])
-        reopened = self.run_rendered(raw, local=out["local"])
-        for finding_id in ("f-cancel", "f-docs"):
-            self.assertTrue(reopened["findingStates"][finding_id]["checked"])
-
-        # Unavailable storage on initial open should not claim a user change failed before any edit.
-        blocked_open = self.run_rendered(raw, local_failure="unavailable", session_failure="unavailable")
-        self.assertIn("Not saved: browser storage is unavailable.", blocked_open["storageText"])
-        self.assertNotIn("The last change could not be saved.", blocked_open["storageText"])
-        self.assertTrue(blocked_open["storageWarning"])
+        # Even when storage was already unavailable, a failed edit needs its own warning.
+        for initial, failure in ((None, "write"), ("unavailable", "unavailable")):
+            with self.subTest(initial=initial):
+                out = self.run_rendered(raw, local_failure=initial, session_failure=initial, actions=f"""
+                  observed.openWarning = storageWarning();
+                  observed.openText = byId.get('storage').textContent;
+                  setLocalFailure('{failure}');
+                  setSessionFailure('{failure}');
+                  setChecked('f-cancel', true);
+                  observed.failed = storageWarning();
+                  observed.failureText = byId.get('storage').textContent;
+                  setSessionFailure(null);
+                  setLocalFailure(null);
+                  setChecked('f-docs', true);
+                """)
+                seen = out["observed"]
+                self.assertEqual(seen["openWarning"], initial is not None)
+                opening, failed = seen["openText"].strip(), seen["failureText"].strip()
+                self.assertTrue(opening)
+                self.assertTrue(seen["failed"])
+                self.assertTrue(failed)
+                # Compare the same storage failure with and without an edit.
+                # The failed edit must add to the storage guidance, not erase it.
+                guidance = opening if initial else self.run_rendered(
+                    raw, local_failure=failure, session_failure=failure)["storageText"].strip()
+                self.assertTrue(guidance)
+                self.assertIn(guidance, failed)
+                self.assertNotEqual(failed, guidance)
+                self.assertFalse(out["storageWarning"])
+                reopened = self.run_rendered(raw, local=out["local"])
+                self.assertFalse(reopened["storageWarning"])
+                for finding_id in ("f-cancel", "f-docs"):
+                    self.assertTrue(reopened["findingStates"][finding_id]["checked"])
 
     def test_cross_tab_recheck_supersedes_stale_warning(self):
         raw = sample()
@@ -636,6 +644,27 @@ class ScriptBehaviorTests(unittest.TestCase):
                 for f in raw["findings"]:
                     self.assertTrue(reopened["findingStates"][f["id"]]["checked"])
 
+    def check_handoff_destination(self, raw):
+        base_ref = raw["identity"]["base_ref"]
+        out = self.run_rendered(raw, actions="""
+          const context = withClass(byId.get('resolution-R1'), 'group-context');
+          find(context, n => n.tagName === 'BUTTON').click();
+        """)
+        metadata = out["metadataTexts"]
+        self.assertIn(("Destination", base_ref), list(pairwise(metadata)))
+        handoff, = out["copied"]
+        self.assertEqual(re.findall(r"\bDestination:\s*(\S+)", handoff), [base_ref])
+        return metadata, handoff
+
+    def test_destination_in_metadata_and_copied_handoff(self):
+        from test_construction import sample as construction_sample
+        from test_resolution import sample as res_sample
+        for raw in (res_sample(), construction_sample(campaign=True), construction_sample()):
+            for base_ref in ("main", "release/3"):
+                with self.subTest(workflow=raw["workflow"], mode=raw["identity"]["mode"], base_ref=base_ref):
+                    raw["identity"]["base_ref"] = base_ref
+                    self.check_handoff_destination(raw)
+
     def test_resolution_handoff_includes_execution_mode_and_policy(self):
         from test_resolution import sample as res_sample
         for mode, label in (("subagents", "Subagents"), ("fork", "Forked sessions")):
@@ -645,16 +674,9 @@ class ScriptBehaviorTests(unittest.TestCase):
                     raw["identity"].update(execution_mode=mode, merge_policy=policy)
                     if mode == "subagents":
                         raw["identity"]["campaign_seed_thread_id"] = None
-                    out = self.run_rendered(raw, actions="""
-                      const context = withClass(byId.get('resolution-R1'), 'group-context');
-                      find(context, n => n.tagName === 'BUTTON').click();
-                    """)
-                    self.assertIn(label, out["metadataTexts"])
-                    self.assertIn(policy.capitalize(), out["metadataTexts"])
-                    self.assertIn("Destination", out["metadataTexts"])
-                    self.assertIn("main", out["metadataTexts"])
-                    handoff, = out["copied"]
-                    self.assertIn("Destination: main", handoff)
+                    metadata, handoff = self.check_handoff_destination(raw)
+                    self.assertIn(label, metadata)
+                    self.assertIn(policy.capitalize(), metadata)
                     self.assertIn("Execution: " + label, handoff)
                     self.assertIn("Merge policy: " + policy.capitalize(), handoff)
                     members = next(g["finding_ids"] for g in raw["resolution"]["groups"] if g["id"] == "R1")

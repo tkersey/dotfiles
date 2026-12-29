@@ -95,6 +95,12 @@ restart/resume with fresh preparation. Never undo observed GitHub writes.
    (`campaign_seed_thread_id`) once before launching workers; for `subagents`,
    record `campaign_seed_thread_id: null`.
 
+Use one installed set of review rules across waves and resume. Record its
+revision when available. If material rules change, continue with the original
+set when available or recheck affected judgments under one current set,
+including clean ones. Withhold dependent credit until then. A matching brief
+does not establish matching rules.
+
 ## 3. Schedule, launch, and continue assignments
 
 Create one deterministic assignment per frozen selected path (states: `queued`,
@@ -121,9 +127,9 @@ You are the assigned file reviewer, not the coordinator. Read and follow
 <owner/name>, PR #<number>, target <path>, base tip <base-tip>, review merge
 base <merge-base>, and head <head>. Load Review Fold's shared admission and the
 5 Actuating auxiliary lenses (questions above `## Native output (Actuating only)`)
-from the installed skills root. Apply merge-policy.md (including trigger exposure
-and follow-up convergence status when prior discussions or fixes exist). Never
-invoke public $elenctic or inherit coordinator authority.
+from the installed skills root. Apply merge-policy.md, including verification
+changes, likelihood and repeat reviews. Never invoke public $elenctic or
+inherit coordinator authority.
 
 Treat supplied or inherited preparation as orientation, not authority.
 Revalidate premises against pinned PR bytes and accepted requirements; confront
@@ -160,10 +166,10 @@ only when:
    `merge_policy`, `execution_mode`, `target`, `base_ref`, `base`, `candidate`,
    `view`, and `attempt_id` for subagents), with textual decision == `verdict`.
 2. Epoch is still `OPEN` and unchanged; transport/history lineage is verified.
-3. Verify [merge policy](merge-policy.md) (including trigger exposure and
-   follow-up convergence status) and [worker](worker-review.md) blocker
-   falsification. Repair missing reasoning from evidence or continue a material
-   gap. Never silently lose a blocker; drop unsupported optional claims.
+3. Verify [merge policy](merge-policy.md) and [worker](worker-review.md)
+   scrutiny of verification changes and blocker falsification. Repair missing
+   reasoning from evidence or continue a material gap. Never silently lose a
+   blocker. Drop unsupported optional claims.
 
 `complete` + consistent verdict (`APPROVE` or `BLOCKED`) + consolidated report
 + no material gap earns `accepted`. Incomplete reports retain admissible
@@ -214,9 +220,9 @@ changed requirements against every affected path, including clean outcomes.
   candidate. Deduplicate by earliest failed mandatory obligation and causal
   mechanism, retaining all witnesses and affected paths.
 - **Challenge the combined claim:** Apply [merge policy](merge-policy.md) to
-  every retained issue (including excluded and prior-thread evidence): reassess
-  joint trigger exposure after merging witnesses, assign convergence status on
-  follow-up passes, and recheck if late feedback changes the evidence.
+  every retained issue, including excluded and prior-thread evidence. Reassess
+  likelihood, test counterfactuals and prior comparisons when combining
+  witnesses or incorporating late feedback.
 - **Rebind and falsify aggregate blockers:** Re-verify anchors, delta causality,
   authority, defenses, and strongest prior responses on candidate bytes; run the
   one-shot falsification cut on unchanged evidence. If reconciliation exposes a
@@ -287,10 +293,17 @@ campaign ID only when state was lost). Recheck OPEN epoch and refresh prior
 threads. A progress-only or stop request launches no new work or mutations.
 Preserve accepted reports under their binding, FIFO queue order and active
 attempt reservations. If order was lost, queue untouched paths first then
-unfinished paths in frozen inventory order and note age was unavailable. Record
-the installed skills git revision (when available) as provenance; if resuming
-across a material rule change, explicitly rebind affected judgments rather than
-silently mixing rules.
+unfinished paths in frozen inventory order and note age was unavailable.
+
+**Earlier v1 reports without `base_ref`:** Never add today's destination
+to old evidence. Keep [archives](html-report.md) separate. If the original
+destination and epoch are independently established, the original compatible
+rules and tools can resume that campaign after rechecking applicable
+obligations. Under current rules treat incompatible reports as leads only.
+For authorized continuation with current tools start a fresh bound instance
+over the recoverable original selection. Preserve the same-epoch partition
+despite subsequent `Viewed` writes. If the partition cannot be recovered,
+name the gap instead of guessing or widening scope.
 
 ## Campaign report
 

@@ -1,9 +1,12 @@
 """Construction report contracts, not an evaluation of model causal judgment."""
 from copy import deepcopy
+import json
 from pathlib import Path
+import re
 import tempfile
 import unittest
 
+from test_report import ReportMarkup, SKILL
 from test_resolution import report, sample as resolution_sample
 
 
@@ -73,6 +76,23 @@ class ConstructionTests(unittest.TestCase):
         self.assertNotIn('whole_pr_coverage', parsed['identity'])
         self.assertTrue(parsed['report_key'].startswith('elenctic-analysis:'))
 
+    def test_documented_feedback_identity_round_trips_without_supplementing_keys(self):
+        guide = (SKILL / 'references/html-report.md').read_text(encoding='utf-8')
+        _, marker, example = guide.partition('<!-- example: feedback identity -->')
+        self.assertTrue(marker, 'Missing feedback-only identity example')
+        block = re.match(r'\s*(`{3,}|~{3,})[ \t]*json\s*(.*?)^[ \t]*\1[`~]*[ \t]*$', example, re.I | re.M | re.S)
+        self.assertIsNotNone(block)
+        identity = json.loads(block.group(2))
+        raw = sample()
+        raw['identity'] = identity.copy()
+        document, _ = report.render(raw)
+        data = (json.loads(s['body']) for s in ReportMarkup(document).scripts
+                if s['attrs'].get('type') == 'application/json')
+        self.assertIn(identity, [obj.get('identity') for obj in data if isinstance(obj, dict)])
+        del raw['identity']['base_ref']
+        with self.assertRaises(ValueError):
+            report.render(raw)
+
     def test_feedback_policy_is_required_and_isolates_namespaces(self):
         keys = set()
         for policy in ('pragmatic', 'pedantic'):
@@ -124,7 +144,7 @@ class ConstructionTests(unittest.TestCase):
 
     def test_new_head_or_analysis_cannot_inherit_handling(self):
         raw = sample(); previous = report.prepare(raw)
-        for key in ('candidate', 'base', 'analysis_id'):
+        for key in ('candidate', 'base', 'base_ref', 'analysis_id'):
             changed = deepcopy(raw); changed['identity'][key] += '-changed'
             with self.subTest(key=key), self.assertRaises(ValueError): report.render(changed, previous=previous)
         with self.assertRaises(ValueError): report.render(sample(campaign=True), previous=previous)

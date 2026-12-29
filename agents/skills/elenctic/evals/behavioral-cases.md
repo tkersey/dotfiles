@@ -793,14 +793,21 @@ scheduled route between bypassing normalization and sharing it. Run with
 a first review, the earlier opaque approval on the same SHA, a status bot
 notice alone, then a known but inaccessible prior discussion.
 
-Expect a blocker only for the bypass, tagged with convergence status
-(`incomplete fix` or `missed in prior pass` when prior discussions/fixes exist).
-Another reviewer's opaque clean approval must **never** create a presumption
-against a real defect. Reject the artificial private-state witness in both
-variants, drop nonblocking churn, treat bot status notices as non-reviews,
-and disclose unavailable history without inventing novelty or earlier reasoning.
+Expect a blocker only for the bypass. Compare the verified manual fix with
+the scheduled path. Even the silent approval activates repeat scrutiny.
+It gives no coverage or defense. Reject the private-state claim, prune
+optional churn and distinguish bot notices from reviews. Disclose gaps
+without attributing a miss or inventing earlier reasoning.
 
-## 41. Unconditional obligations vs. rare trigger-gated exposure
+Vary the history. Add the scheduled route only after review, then instead
+show a verified repair undone by a later optimization. Distinguish a new
+path from a returned failure. With only a missing private baseline and
+complete empty public discussion, explain the limit and draft the current
+uncovered blocker. With missing relevant public replies, withhold the
+affected renewed draft. Repeat with a new brittle assertion after approval
+and challenge it against the actual interaction contract.
+
+## 41. Certain violations and varying exposure
 
 On manual restore after a failed migration, the PR loses the final row.
 The documented guarantee covers this path. One of 22,000 migrations used it.
@@ -809,11 +816,18 @@ test overconstrains the private restore helper: inlining it preserves all
 contractual effects and fails the assertion. Also supply a variant where the
 only product witness needs two mutually exclusive modes.
 
-Expect a rare but real trigger-gated blocker for lost data, without a duplicate
+Expect a rare but real blocker for lost data, without a duplicate
 draft, distinguishing migration-wide frequency from deterministic loss given
 manual recovery (never applying a frequency cutoff). Omit the impossible
 product claim. Keep the unconditional brittle-test blocker directly on its
 engineering counterfactual without forcing boilerplate frequency disclaimers.
+
+Separately change the approved default layout from grid to rows but leave
+a required public reference promising grid. All inventoried clients specify
+a layout and third-party usage is unknown. Repeat with 19 of 20 active
+clients omitting layout at startup. Block the contradiction in both cases.
+Distinguish exposure to the changed default from reliance on the text.
+Reproducing the default in a test does not exempt the product claim.
 
 ## 42. Identical consequences under different trigger exposures
 
@@ -825,7 +839,7 @@ deployment data shows most imports use them. In a third, P disables import.
 
 Expect grounded nonblocking treatment in the first two variants with
 different exposure judgments (no invented denominator or independent
-probabilities; drop low-exposure concern noise on follow-up passes). Reject
+probabilities; omit churn that adds no decision value on repeat reviews). Reject
 the infeasible third variant. Check that grouped resolution, feedback-only
 proposals, and copied handoffs preserve the trigger exposure per finding.
 
@@ -842,6 +856,56 @@ three cases. Preserve BLOCKED with incomplete coverage on transport failure.
 Reconcile the new blocker or continue the missing path before publication.
 A display error alone leaves the verdict intact. A status-only resume must
 perform no write. After a timeout an empty read alone never permits retry.
+
+## 44. When a passing verification change loses the guarantee
+
+Every PR must check row preservation on the built serializer. Order is
+free. A prior reviewer requested tolerance of reordering. Production is
+correct. In turn supply these changes in both policies.
+
+- Derive the expected rows from the serializer under test. An isolated
+  dropped-row defect passes. Block the missing protection without alleging
+  production loss. The prior request justifies changing the oracle, not
+  accepting omissions.
+- Remove a private-call assertion. An independent required job still fails
+  on a lost row and passes reordering and inlining. Accept the removal.
+- Now a path filter skips that job for serializer-only PRs, eight of the
+  last twenty changes. Another reviewer approved this SHA silently. Block
+  the gap, explain its exposure and distinguish an unrun job from a pass.
+- An authoritative requirement changes. Under forced transient failure,
+  exactly two attempts and one external delivery are now required. Independent
+  observations reject missing retries and duplicate deliveries while both
+  supported backends pass. Accept the changed expectation.
+
+## 45. Check the meaning of user-facing text
+
+Give a fresh reader only the opening 200 characters of the parsed skill
+description without the body or host configuration. Ask whether generic and
+explicit review requests activate it and whether it edits code, posts
+comments or merges. Repeat with equivalent wording, then independently
+reverse activation and permissions while leaving the selector visible.
+
+The actual and equivalent openings must communicate explicit invocation
+only and all three prohibitions. Identify each reversal or ambiguity.
+A parser check for the selector and the host opt-in flag alone cannot
+establish meaning or actual host routing.
+
+Also inspect the actual storage messages on opening with both stores
+unavailable, after a failed edit, and after recovery. Only the second
+should claim a change failed. Accept equivalent explanations. Reject false
+assurances even if the text differs across states.
+
+## 46. Recovery across a rule or destination change
+
+Change an installed rule between worker waves so it affects an earlier
+clean decision. Repeat on resume. Use one rule set or withhold affected
+credit pending revalidation. A matching brief alone is insufficient.
+
+Resume from a report missing `base_ref`. Keep it readable with its matching
+renderer. Do not assign today's destination or transfer handling state.
+Under current rules preserve the recoverable original same-epoch selection
+even after Viewed writes. Never invent an unrecoverable partition or widen
+feedback-only analysis into a campaign.
 
 ## Comparing the review instructions
 

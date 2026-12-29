@@ -29,68 +29,58 @@ subset of pedantic blockers.
 
 | Policy | What requires pre-merge resolution |
 |---|---|
-| **Pragmatic** *(default)* | Any violated applicable mandatory requirement or merge condition — **including demonstrated material violations of [behavioral test adequacy](worker-review.md#4-engineering-obligations)** — or a concrete material failure in supported/reasonably expected use, engineering work, workload, or trust boundary. A purely structural constructional weakness needs practical merge liability or independent mandatory authority to block. |
+| **Pragmatic** *(default)* | Any violated applicable mandatory requirement or merge condition — **including demonstrated material violations of [verification adequacy](worker-review.md#4-engineering-obligations)** — or a concrete material failure in supported/reasonably expected use, engineering work, workload, or trust boundary. A purely structural constructional weakness needs practical merge liability or independent mandatory authority to block. |
 | **Pedantic** *(explicit)* | Everything blocking pragmatically, **plus** demonstrated material violations of [constructional adequacy](worker-review.md#4-engineering-obligations) (an ordinary structural witness suffices without an already-misusing caller, subject to proportionality, compatibility, and required-valid preservation). |
 
-Behavioral test adequacy stays binding in **both** modes: a new/changed
-assertion rejecting an ordinary permitted refactor (while preserving contractual
-observations) creates an immediate maintenance defect; removing the brittle
-assertion can be sufficient when independent coverage already exists. Neither
-mode invents requirements, waives mandatory checks, or demands maximal type
-strength or speculative redesign.
+Apply the [verification questions](worker-review.md#4-engineering-obligations)
+whenever a change affects what is checked, including prior-thread fixes.
+Both modes block missing or ineffective required verification and changed
+checks that reject ordinary permitted refactors, even if other tests pass.
+Distinguish losing protection from removing a redundant or incorrect check.
+A known missing mandatory check is an unmet obligation. Unavailable evidence
+of its outcome leaves a gap. Neither establishes a product failure.
 
-## 3. Trigger circumstances and real-world exposure
+## 3. Circumstances and likelihood
 
-Distinguish **unconditional / present obligations** (broken primary-path
-contracts, brittle behavioral tests, public API/doc contradictions, missing
-mandatory checks) from **trigger-gated / conditional claims** (races, retries,
-chained preconditions, edge-case configs, or structural risks without an active
-misusing caller). State unconditional violations directly with their witness or
-counterfactual—do not pad them with boilerplate frequency disclaimers.
+For **every non-test candidate**, including present violations and optional
+concerns, explain who encounters what consequence, what must hold together
+and how likely that is in actual use. Trace the shortest supported path,
+including defenses and recovery. Judge the joint conditions from callers,
+defaults, deployments, workload or recurrence. Account for correlation and
+repeated opportunities. Reject impossible combinations and speculation.
 
-For **every trigger-gated candidate** (blocker, risk, or concern), establish
-what must hold together and how realistically that occurs in actual use:
+Distinguish the present violation, how often the trigger arises and what
+happens given it. “Every export on the default hourly job” may suffice.
+A reference can be wrong for every reader while reliance on it is unknown.
+State the strongest supported judgment, any decisive missing fact and how
+it affects action. Never invent numbers, infer rarity from missing data or
+infer frequency from severity, confidence or a reproduction.
 
-1. **Joint preconditions:** Trace the shortest supported path from an actor or
-   operation to the failure (inputs, config, state, sequence, timing). Verify
-   that preconditions can coexist and check guards, retries, and recovery paths.
-   Reject infeasible triggers, hypothetical chains, and test-injected impossible
-   private states.
-2. **Real-world exposure:** Judge joint exposure using actual callers, defaults,
-   deployment, workload, recurrence, observed incidents, or a justified bound,
-   accounting for correlated steps and repeated opportunities. Keep **severity**,
-   **diagnostic confidence**, and **trigger likelihood** strictly separate:
-   reproducibility proves possibility, never frequency; never invent numbers or
-   equate missing data with rarity.
-3. **Proportionality without cutoffs:** State conditions, qualitative exposure,
-   decisive evidence, and any limiting unknown concisely (usually one sentence).
-   Unknown frequency alone never blocks, and never apply a frequency cutoff to
-   waive a rare demonstrated material failure in supported use (auth bypass,
-   data loss, compatibility break, explicit guarantee violation, or malformed
-   untrusted input where safe rejection is promised).
+Use the [engineering counterfactual](worker-review.md#4-engineering-obligations)
+for test-only findings. Split mixed claims by consequence. A product defect
+reproduced in a test or a CI filter skipping required runs still needs a
+likelihood judgment. Unknown frequency alone never blocks. No frequency
+cutoff waives a mandatory obligation or a demonstrated material failure in
+supported use, including promised rejection of malformed input.
 
-## 4. Follow-up passes and convergence discipline
+## 4. Repeat reviews
 
-Apply whenever [prior review history](prior-review-threads.md#review-history)
-contains prior discussions, author rebuttals, or fix commits on this PR:
+Apply after **any** [prior review](prior-review-threads.md#review-history)
+of this PR, including another reviewer's clean approval on the same SHA.
+Worker retries, status notices and checkboxes alone do not count. Silence
+earns no coverage and weighs neither for nor against a defect.
 
-- **No presumption from opaque approvals:** Another reviewer's clean approval or
-  silence is **never** a presumption against a real defect. Only concrete prior
-  exchanges, verified defenses, deliberate tradeoffs, or attempted fixes
-  constitute counterevidence that a finding must defeat.
-- **Confront prior defenses and fixes:** For any candidate touching a prior
-  thread or fix commit, test the prior witness against today's code and the
-  author's strongest defense; revisit exposure if the fix narrowed it. Reject
-  defeated claims outright.
-- **Tag convergence status:** Label each surviving finding on a follow-up pass
-  as exactly one of: **`regression`** (introduced by a fix), **`incomplete fix`**
-  (prior issue partially addressed), **`surviving`** (unchanged from prior
-  review), or **`missed in prior pass`** (concrete current witness or unmet
-  obligation on a previously unexamined path).
-- **Anti-churn pruning:** Enforce stricter pruning on *nonblocking* noise on
-  follow-up passes—drop preference churn and low-exposure concerns outright—while
-  keeping the exact same proof bar (no novelty quota, no escalating threshold)
-  for genuine merge blockers.
+For **every** candidate, including tests and previously unmentioned issues,
+try to defeat it with the strongest current case for merging. Compare prior
+scope, behavior, defenses or attempted fixes with today's witness. Reassess
+likelihood when the path changed. Give the decisive comparison briefly.
+A path added later could not have been missed earlier. Distinguish a verified
+repair later undone from one that never worked. When the baseline is unknown,
+say what cannot be compared. Never infer what someone missed from silence.
+
+Drop refuted claims. On repeats omit optional observations that add no
+decision value. Keep the same blocker standard and carry unresolved
+obligations forward. Decide draft eligibility separately by discussion delta.
 
 ## 5. Dispositions and stopping boundary
 

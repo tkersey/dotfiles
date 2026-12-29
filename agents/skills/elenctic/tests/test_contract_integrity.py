@@ -54,12 +54,9 @@ class ContractIntegrityTests(unittest.TestCase):
         self.assertEqual(fm["name"], "elenctic")
         desc = fm["description"].strip()
         self.assertLessEqual(len(desc), 1024)
-        # Non-Codex harnesses (Antigravity, Claude Code, Pi) ignore openai.yaml and
-        # route strictly from SKILL.md frontmatter; keep explicit/read-only routing cues visible.
-        head = desc[:200].lower()
-        self.assertIn("$elenctic", head)
-        self.assertIn("explicit-only", head)
-        self.assertIn("never edits", head)
+        # The selector must survive truncation. Assess the meaning of that
+        # opening without openai.yaml in evals/behavioral-cases.md.
+        self.assertIn("$elenctic", desc[:200])
         # Entrypoint body stays concise (well below Tune's 550-line ceiling).
         self.assertLessEqual(len(body.splitlines()), 160)
 
@@ -117,7 +114,7 @@ class ContractIntegrityTests(unittest.TestCase):
                 self.assertNotIn(forbidden, content.lower(),
                                  f"Stale reference {forbidden!r} in {path.relative_to(SKILL)}")
 
-    def test_decision_contract_valid_and_matches_tune_rules(self):
+    def test_decision_contract_matches_tune_rules(self):
         contract_path = SKILL / "references" / "decision-contract.json"
         doc = json.loads(contract_path.read_text(encoding="utf-8"))
         skdc = doc["skill_decision_contract"]
@@ -127,15 +124,19 @@ class ContractIntegrityTests(unittest.TestCase):
         for route in skdc["routes"]:
             self.assertEqual(route["aliases"], [], f"Route {route['route_id']} must not declare aliases")
 
+    def test_decision_contract_validates_with_ledger(self):
+        self.assertTrue(LEDGER_DEF.is_file(), str(LEDGER_DEF))
         ledger_bin = shutil.which("ledger")
-        if ledger_bin and LEDGER_DEF.is_file():
-            res = subprocess.run(
-                [ledger_bin, "validate", "--definition", str(LEDGER_DEF),
-                 "--input", f"contract={contract_path}", "--format", "json"],
-                capture_output=True, text=True, check=False,
-            )
-            self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
-            self.assertTrue(json.loads(res.stdout).get("valid"), res.stdout)
+        if not ledger_bin:
+            self.skipTest("Ledger CLI unavailable, SKDC-v1 validation unrun")
+        contract_path = SKILL / "references" / "decision-contract.json"
+        res = subprocess.run(
+            [ledger_bin, "validate", "--definition", str(LEDGER_DEF),
+             "--input", f"contract={contract_path}", "--format", "json"],
+            capture_output=True, text=True, check=False,
+        )
+        self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+        self.assertIs(json.loads(res.stdout).get("valid"), True, res.stdout)
 
 
 if __name__ == "__main__":

@@ -85,21 +85,26 @@ Flag missing relevant exchanges rather than assuming novelty.
 
 ## 4. Engineering obligations
 
-Investigate these standards for new or materially changed tests and domain
-boundaries in scope (never inventing subject laws or demanding legacy cleanup):
+- **Verification changes (both modes).** For added, changed, replaced or
+  removed checks, identify the promise and its independent authority. If the
+  expectation changed with the implementation, what authorized the change?
+  Trace the normal run from CI filters, skips and retries through fixtures,
+  mocks and the actual artifact to the assertion and reported result.
+  Challenge shared oracles, regenerated snapshots, widened tolerances and
+  failures that no longer fail the job.
 
-- **Behavioral test adequacy (merge requirement in both modes):** Tests should
-  constrain incorrect behavior, not permitted implementation freedom. Challenge
-  suspected tests with contract-aware counterfactuals: a plausible bug the
-  assertion misses, or an ordinary permitted refactor (such as inlining a
-  private helper) that it rejects while preserving all contractual effects,
-  interactions, errors, compatibility, and resource bounds. Trace expected
-  values to independent oracle authority (reusing a buggy production helper as
-  the oracle can make a test vacuous). A demonstrated change-detector assertion
-  is a merge blocker in both modes even when other behavioral tests are
-  adequate — removing the brittle assertion can be the minimum sufficient
-  outcome when independent coverage already exists. Preserve contractual
-  interactions, snapshots, or config assertions that have independent authority.
+  Compare before and after with the same two questions. Would a plausible
+  violation of this promise fail for the intended reason? Would an ordinary
+  permitted variation still pass? Use isolated probes where practical or
+  show the decisive path from source. Separate observed results from
+  predictions and unavailable runs. A green suite alone answers neither.
+
+  Before crediting replacement coverage, establish that it independently
+  checks the same obligation where required. Preserve contractual effects,
+  interactions, errors, compatibility and resource bounds. Removing a brittle
+  check can suffice when adequate coverage remains. Fewer tests or a missed
+  defect outside the check's purpose alone establish no violation. Include
+  the decisive evidence in existing findings or coverage notes.
 - **Constructional adequacy & evidence-preserving parsing (merge commitment in
   `pedantic`; practical-liability-gated in `pragmatic`):** Changed trusted
   domain boundaries should enforce stable invariants through proportionate
@@ -116,13 +121,11 @@ boundaries in scope (never inventing subject laws or demanding legacy cleanup):
 
 ## 5. Challenge every finding and falsify blockers once
 
-Apply [merge-policy.md](merge-policy.md) (including trigger exposure for
-conditional claims and follow-up convergence status when prior discussions or
-fixes exist) to classify retained findings as **Merge blocker**, **Risk**, or
-**Concern**. Before finalizing or drafting comments, run a **one-shot
-falsification cut** on every provisional blocker from raw pinned bytes (not your
-prior narrative): construct the strongest evidence-backed case that it should
-*not* block merge:
+Apply [merge-policy.md](merge-policy.md) to classify retained findings as
+**Merge blocker**, **Risk**, or **Concern**. Before finalizing or drafting
+comments, run a **one-shot falsification cut** on every provisional blocker
+from raw pinned bytes. Construct the strongest evidence-backed case that it
+should *not* block merge:
 
 - Did this delta actually introduce, newly expose, or worsen the issue?
 - Is the cited obligation accepted, applicable, and mandatory under the bound
@@ -162,8 +165,8 @@ Group retained findings as **Merge blockers**, **Risks**, then **Concerns**
 - **Where & why:** causal anchor (`path:line`, noting base side for deletions),
   affected locations, contract/claim, and earliest failed premise/mechanism.
 - **Evidence & impact:** concrete trace/witness/missing check, scope
-  (local/propagated), delta causality, assumptions/limits, joint trigger
-  exposure for conditional claims, and convergence status on follow-up passes.
+  (local/propagated), delta causality, limits, circumstances and likelihood
+  or test counterfactual, and the decisive comparison on repeat reviews.
 - **Prior discussion (when related):** link, strongest response, why current
   evidence survives it, and existing-issue vs. uncovered-change status.
 
