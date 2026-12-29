@@ -9,13 +9,18 @@ reviews, or corpus capture through this route.
 
 ## 1. Select evidence before campaign preflight
 
+Use [the same bound rules](campaign.md#bind-the-governing-rules) for
+adjudication. Apply [merge policy](merge-policy.md) to every claim, including
+the repeat-review challenge and grounded likelihood for non-test findings.
+Keep these reasons with the evidence through proposals and handoffs.
+
 - **Campaign-backed:** Reuse an explicitly supplied Elenctic campaign's full
   reconciled findings (or run an ordinary campaign first under construction's
   no-GitHub-mutation limit only when the caller explicitly asks for a fresh
   review such as `review for construction`). Preserve its campaign identity,
   verdict, coverage, and `merge_policy`.
 - **Feedback-only (`for construction` without an existing campaign):** Resolve
-  the unique `OPEN` PR, bind `repo`, `pr`, `base_tip`, `base` (merge base),
+  the unique `OPEN` PR, bind `repo`, `pr`, `base_ref`, `base_tip`, `base` (merge base),
   `candidate` (head), `merge_policy` (`pragmatic` default, or explicit
   `pedantic`), and a fresh opaque `analysis_id`. Discover complete paginated
   review threads, replies, review bodies, and PR comments per
@@ -49,7 +54,10 @@ lossy comment drafts alone).
   `rejected` items (`finding_ids: []`) — never launder rejected comments into
   fake findings or turn optional work into blockers. If analysis uncovers
   counterevidence changing a campaign finding, reconcile it before regenerating
-  proposals.
+  proposals. Reconcile substantive source items in the discussion index with
+  adjudication references, including split claims, superseded items and
+  rejections. A complete finding list cannot establish complete feedback.
+  Name any unaccounted source and withhold a complete synthesis until resolved.
 
 ## 3. Deliver code-bound proposal units
 
@@ -72,9 +80,15 @@ with `{"status":"unavailable","reason":"...","adjudications":[...]}`.
 
 ## 4. Recovery and delivery
 
-Render the shared offline HTML workspace ([html-report.md](html-report.md))
-unless `text-only`/`no-file` applies. On resume, keep `analysis_id`,
-`merge_policy`, numbering, and report path, refreshing head and discussions
-before delivery (head or policy changes require a fresh identity and handling
-namespace). A feedback-only analysis ends with its scoped construction judgment
-and open decisions — never a campaign `APPROVE`/`BLOCKED`/`INCOMPLETE` verdict.
+On initial analysis and resume, recheck the OPEN PR, destination, base tip,
+merge base, head and relevant full discussions before synthesis and delivery.
+Refresh affected judgments and proposals after material discussion edits.
+If freshness is unavailable, disclose the last verified revision and gap.
+Withhold current recommendations for affected work. Preserve historical
+evidence on epoch movement. Rebind on explicit restart/resume with a fresh
+identity and handling namespace, also required for a policy change.
+
+Otherwise retain the identity, numbering and report path. Render the shared
+[HTML workspace](html-report.md) unless `text-only`/`no-file` applies.
+Feedback-only analysis ends with its scoped judgment and open decisions,
+never a campaign verdict.

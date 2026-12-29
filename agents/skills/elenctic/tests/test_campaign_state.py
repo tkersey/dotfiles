@@ -70,8 +70,14 @@ def report_input(assignment_id="a", coverage="complete", verdict="BLOCKED", *,
     }
 
 
-def admitted(assignment_id="a", verdict="BLOCKED", *, execution="fork", policy="pragmatic", turn_id="turn-2"):
-    claim = report_input(assignment_id, verdict=verdict, execution=execution, policy=policy, turn_id=turn_id)
+def admitted(assignment_id="a", verdict="BLOCKED", *, execution="fork", policy="pragmatic",
+             turn_id="turn-2", worker_id=None, attempt_id=None):
+    if attempt_id is None:
+        attempt_id = f"attempt-{assignment_id}"
+    claim = report_input(assignment_id, verdict=verdict, execution=execution, policy=policy,
+                         turn_id=turn_id, attempt_id=attempt_id)
+    if worker_id is not None:
+        claim["active_attempt"]["worker_id"] = claim["report"]["worker_id"] = worker_id
     return {
         **assignment(assignment_id, "accepted", runnable=False),
         "expected_identity": claim["expected_identity"],
@@ -325,6 +331,30 @@ class CampaignStateTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             campaign.schedule(data)
 
+    def test_bound_destination_must_survive_even_when_commits_match(self):
+        for operation, data in (
+            (campaign.schedule, schedule_input([assignment("a")], ["a"])),
+            (campaign.check_report, report_input()),
+            (campaign.coverage, coverage_input([admitted()])),
+        ):
+            with self.subTest(operation=operation.__name__):
+                ordinary = operation(data)
+                observed = data["observed_epoch"]
+                observed["base_ref"] = "main"
+                self.assertEqual(operation(data), ordinary)
+                data["bound_epoch"]["base_ref"] = "main"
+                self.assertEqual(operation(data), ordinary)
+                observed["base_ref"] = "release"
+                with self.assertRaises(ValueError):
+                    operation(data)
+                del observed["base_ref"]
+                with self.assertRaises(ValueError):
+                    operation(data)
+                for invalid in (None, "", 4):
+                    data["bound_epoch"]["base_ref"] = observed["base_ref"] = invalid
+                    with self.assertRaises(ValueError):
+                        operation(data)
+
     def test_coverage_and_verdict_remain_independent(self):
         for cov, verdict, complete in (
             ("complete", "BLOCKED", True), ("complete", "APPROVE", True),
@@ -394,6 +424,29 @@ class CampaignStateTests(unittest.TestCase):
                 row["accepted_report"]["identity"]["campaign_id"] = "campaign-2"
             with self.subTest(change=change), self.assertRaises(ValueError):
                 campaign.coverage(coverage_input([row]))
+
+    def test_native_turn_cannot_complete_two_files_even_with_distinct_tokens(self):
+        for execution in ("fork", "subagents"):
+            with self.subTest(execution=execution):
+                first = admitted("a", execution=execution, worker_id="w", turn_id="1")
+                for worker, turn in (("v", "1"), ("w", "2")):
+                    other = admitted("b", execution=execution, worker_id=worker, turn_id=turn)
+                    self.assertEqual(campaign.coverage(coverage_input(
+                        [first, other], execution=execution))["complete_files"], 2)
+                reused = admitted("b", execution=execution, worker_id="w", turn_id="1")
+                with self.assertRaises(ValueError):
+                    campaign.coverage(coverage_input([first, reused], execution=execution))
+
+    def test_subagent_token_is_unique_across_workers_even_without_turn_ids(self):
+        for worker, turn in (("w", None), ("v", None), ("v", "1")):
+            with self.subTest(worker=worker, turn=turn):
+                first = admitted("a", execution="subagents", worker_id="w", turn_id=turn, attempt_id="t")
+                second = admitted("b", execution="subagents", worker_id=worker, turn_id=turn, attempt_id="t")
+                with self.assertRaises(ValueError):
+                    campaign.coverage(coverage_input([first, second], execution="subagents"))
+        distinct = [admitted(k, execution="subagents", worker_id="w", turn_id=None, attempt_id=k)
+                    for k in ("a", "b")]
+        self.assertEqual(campaign.coverage(coverage_input(distinct, execution="subagents"))["complete_files"], 2)
 
     def test_cli_stream_roundtrip_coverage_and_errors(self):
         run = subprocess.run([sys.executable, str(SCRIPT), "check-report"],

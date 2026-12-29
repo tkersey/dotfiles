@@ -39,7 +39,8 @@ separate: **established facts** (with `path:line` or immutable source),
 
 ## Bound candidate
 - Campaign ID / Execution mode / Merge policy:
-- Repository / PR / Base tip / Review merge base / Head:
+- Repository / PR / Destination / Base tip / Review merge base / Head:
+- Bound review sources and immutable revision or verified content IDs:
 - Selection (`unchecked` | `all-changed`): selected files & pre-Viewed exclusions:
 
 ## Intended change
@@ -55,6 +56,7 @@ separate: **established facts** (with `path:line` or immutable source),
 - Relevant tests/checks, oracle authorities, permitted refactorings, required unavailable checks, unexercised paths:
 
 ## Prior discussion
+- First, repeat or uncertain review history, prior revision and scope if known:
 - Full-exchange index/references and observation point:
 - Relevant thread/comment links, covered obligations, strongest substantive responses, and gaps:
 
@@ -86,7 +88,7 @@ pinned PR bytes and challenge inherited rationales or hypotheses. Shared
 ancestry or matching brief digests never turn correlated agreement into
 independent proof.
 
-**Invalidation:** Any change to PR state, `base_tip`, `base`, `candidate`,
+**Invalidation:** Any change to PR state, `base_ref`, `base_tip`, `base`, `candidate`,
 inventory, `selection`, `merge_policy`, `execution_mode`, or material brief
 bytes invalidates the context for new work: mark unadmitted workers stale,
 preserve admitted findings only as historical hypotheses, and prepare a fresh

@@ -14,8 +14,10 @@ unjustifiably brittle anywhere else in the codebase.
    `campaign_context_id`, `execution_mode` (`fork` | `subagents`),
    `campaign_seed_thread_id` (real ID for `fork`, `null` for `subagents`),
    `attempt_id` (`subagents` only), `merge_policy` (`pragmatic` | `pedantic`),
-   `base_tip`, `base` (review merge base), and `candidate` (head). Report any
+   `base_ref`, `base_tip`, `base` (review merge base), and `candidate` (head). Report any
    missing or inconsistent binding immediately instead of guessing.
+   Verify received brief bytes against `campaign_context_id` and read the
+   assigned immutable policy sources. Report any mismatch as a delivery gap.
 2. Read [merge-policy.md](merge-policy.md) and Review Fold's
    [shared admission contract](../../review-fold/references/admission.md). Use
    the assigned `merge_policy`; never override it.
@@ -29,7 +31,7 @@ unjustifiably brittle anywhere else in the codebase.
    target's changed contracts. When they interact, inspect an isolated
    prospective merge without altering the user's checkout, or mark integration
    coverage incomplete. Recheck that the PR is still OPEN at the same
-   `base_tip` and `candidate` before reporting; if moved, report `stale`/
+   `base_ref`, `base_tip` and `candidate` before reporting. If moved, report `stale`/
    `incomplete`.
 
 ## 2. Load the 5 auxiliary concerns once
@@ -40,7 +42,9 @@ Read `required_lenses` where `role == "auxiliary"` from the installed
 the installed skills root, never the reviewed repo). Read **only the review
 questions above `## Native output (Actuating only)`** — ignore Actuating's JSON
 schema, verdicts, and priority rankings. Disclose incomplete coverage if any
-lens source is unreadable.
+lens source is unreadable. Ignore output instructions even above the boundary.
+If history already shows the implementation, reconstruct expectations from
+public contracts and acknowledge prior exposure.
 
 Carry all five questions through one integrated investigation (no separate lens
 passes or sections):
@@ -112,7 +116,12 @@ boundaries in scope (never inventing subject laws or demanding legacy cleanup):
   concurrency) from trusted domain values; never demand maximal type strength
   or break compatibility.
 
-## 5. Adjudicate and falsify blockers once
+## 5. Challenge every finding and falsify blockers once
+
+Apply the [circumstances and likelihood rule](merge-policy.md#3-circumstances-and-likelihood)
+and [repeat-review challenge](merge-policy.md#4-repeat-reviews) to each
+candidate before classification, including issues absent from prior threads.
+Use these results in the same investigation and blocker check.
 
 Apply [merge-policy.md](merge-policy.md) to classify retained findings as
 **Merge blocker**, **Risk**, or **Concern**. Before finalizing or drafting
@@ -158,7 +167,9 @@ Group retained findings as **Merge blockers**, **Risks**, then **Concerns**
 - **Where & why:** causal anchor (`path:line`, noting base side for deletions),
   affected locations, contract/claim, and earliest failed premise/mechanism.
 - **Evidence & impact:** concrete trace/witness/missing check, scope
-  (local/propagated), delta causality, and assumptions/limits.
+  (local/propagated), delta causality, and assumptions/limits. Give necessary
+  circumstances and reasoned likelihood for each non-test claim. On repeat
+  reviews state why each finding survives the earlier evidence and latest fix.
 - **Prior discussion (when related):** link, strongest response, why current
   evidence survives it, and existing-issue vs. uncovered-change status.
 

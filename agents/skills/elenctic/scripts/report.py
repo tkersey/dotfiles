@@ -82,6 +82,41 @@ def number_map(value: Any) -> dict[str, int]:
     return numbers
 
 
+def sorted_sources(sources: list[dict[str, str]]) -> list[dict[str, str]]:
+    return sorted(sources, key=lambda s: (s["url"], s["label"]))
+
+
+def migrate_source_order(report: dict[str, Any], previous: dict[str, Any]) -> None:
+    """Prove equivalence to a v1 check made before source order was normalized."""
+    current = {f["id"]: f for f in report["findings"]}
+    prior = previous.get("findings", [])
+    if not isinstance(prior, list):
+        raise ValueError("previous findings must be an array")
+    seen = set()
+    for old in prior:
+        if not isinstance(old, dict) or not isinstance(old.get("id"), str) or old["id"] in seen:
+            raise ValueError("previous findings must have distinct string IDs")
+        seen.add(old["id"])
+        finding = current.get(old["id"])
+        if not finding or old.get("sources") == finding["sources"]:
+            continue
+        body = {k: v for k, v in old.items() if k not in ("number", "fingerprint", "source_order_fingerprint")}
+        sources = body.get("sources")
+        if not isinstance(sources, list) or not all(
+                isinstance(s, dict) and isinstance(s.get("url"), str) and isinstance(s.get("label"), str)
+                for s in sources):
+            continue
+        if digest({**body, "sources": sorted_sources(sources)}) != finding["fingerprint"]:
+            continue
+        # Preserve the old display order to rederive the alias even after
+        # several regenerations without an intervening browser visit.
+        legacy = digest(body)
+        if (old.get("fingerprint") == legacy or
+                (old.get("fingerprint") == finding["fingerprint"] and old.get("source_order_fingerprint") == legacy)):
+            finding["sources"] = sources
+            finding["source_order_fingerprint"] = legacy
+
+
 def bind_number_history(report: dict[str, Any], previous: dict[str, Any], recovered: Any) -> None:
     """Recover established references before checking genuinely new assignments."""
     history = number_map(previous.get("finding_numbers", {}))
@@ -385,7 +420,7 @@ def prepare(raw: Any, *, previous: dict[str, Any] | None = None) -> dict[str, An
         if len(parsed_sources) != len(sources):
             raise ValueError("each source must be an object")
         # Sort sources canonically so reordering links never spuriously reopens checkboxes.
-        finding["sources"] = sorted(parsed_sources, key=lambda s: (s["url"], s["label"]))
+        finding["sources"] = sorted_sources(parsed_sources)
         finding["fingerprint"] = digest(finding)
         result["findings"].append(finding)
 
@@ -394,6 +429,8 @@ def prepare(raw: Any, *, previous: dict[str, Any] | None = None) -> dict[str, An
         raise ValueError("BLOCKED requires a retained blocker; blockers require BLOCKED")
     if not analysis and identity["verdict"] == "APPROVE" and identity["selected_scope_coverage"] != "complete":
         raise ValueError("APPROVE requires complete selected-scope coverage")
+    if not analysis and identity["verdict"] == "APPROVE" and identity["whole_pr_coverage"] == "not-established":
+        raise ValueError("APPROVE requires complete evidence for at least one changed file")
     result["findings"].sort(key=lambda f: ["merge-blocker", "risk", "concern"].index(f["disposition"]))
 
     instance = "analysis_id" if analysis else "campaign_id"
@@ -404,6 +441,7 @@ def prepare(raw: Any, *, previous: dict[str, Any] | None = None) -> dict[str, An
     if previous is not None:
         if not isinstance(previous, dict) or previous.get("report_key") != result["report_key"]:
             raise ValueError("cannot reuse finding numbers from another campaign")
+        migrate_source_order(result, previous)
     prepare_resolution(raw, result, previous)
     return result
 

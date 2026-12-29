@@ -10,9 +10,10 @@ admission, coverage, and authority.
 
 Before deep preparation, confirm native subagent tools can launch read-only
 workers, deliver full assignments, attribute terminal results to the exact
-worker, and respect concurrency limits. Missing session-fork capability is
-irrelevant here. If native subagents are unavailable, report the obstruction
-without silently switching modes.
+worker, and respect concurrency limits. No fork capability is required. If
+native subagents are unavailable, record the affected coverage gap, preserve
+supported findings and defer the verdict to campaign reconciliation. Never
+silently switch modes.
 
 Publish the source-bound [Campaign Brief](campaign-brief.md) once, bind its
 exact UTF-8 digest as `campaign_context_id`, and set
@@ -30,10 +31,13 @@ Use one read-only subagent per selected file within the bounded FIFO sliding
 window (clamped to `1..20` and available native agent capacity). For each
 initial launch, continuation, or replacement:
 
-1. Allocate a fresh opaque coordinator-owned `attempt_id` before delivery.
+1. Allocate a fresh opaque coordinator-owned `attempt_id` unique across the campaign.
 2. Send the canonical assignment, exact frozen brief, and `attempt_id`,
    requiring the worker to echo `attempt_id` in its `elenctic-review-identity/v1`
    line (with `execution_mode: "subagents"` and `campaign_seed_thread_id: null`).
+   Before use, the worker checks the received brief's UTF-8 digest
+   against `campaign_context_id` and checks the bound review sources. A
+   mismatch or unreadable input leaves this delivery without coverage credit.
 3. Record the runtime's attributed `worker_id`, `attempt_id`, and native
    `turn_id` (use `turn_id: null` if the harness exposes no turn ID — never put
    `worker_id` or `attempt_id` into `turn_id`).

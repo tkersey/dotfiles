@@ -56,11 +56,10 @@
   const names = {all:"All findings", "merge-blocker":"Merge blockers", risk:"Risks", concern:"Concerns"};
   let category = "all";
   let mode = "memory";
-  let store = null;
-  const stores = [];
   let startupWarning = "";
+  let readWarning = "";
   let savedWarning = "";
-  let state = {schema:version, report_key:report.report_key, entries:{}};
+  const state = {schema:version, report_key:report.report_key, entries:Object.create(null)};
   const rows = new Map();
   const construction = report.workflow === "construction";
   const analysis = report.identity.mode === "analysis";
@@ -74,7 +73,6 @@
   const findingById = new Map(report.findings.map(f => [f.id,f]));
   let viewMode = groups.length ? "groups" : "findings";
   const findingRef = f => f.number === undefined ? f.id : `#${f.number}`;
-  const changed = new Set();
   const message = text => { $("message").textContent = text; };
   function element(tag, text, className) {
     const node = document.createElement(tag);
@@ -82,29 +80,29 @@
     if (className) node.className = className;
     return node;
   }
-  function validate(value) {
+  function merge(value, retainUnseen = false) {
     if (!value || value.schema !== version || value.report_key !== report.report_key ||
         !value.entries || typeof value.entries !== "object" || Array.isArray(value.entries)) {
       throw new Error("This progress file belongs to another campaign or has an unsupported format.");
     }
-    const clean = {schema:version, report_key:report.report_key, entries:{}};
-    for (const finding of report.findings) {
-      const item = Object.hasOwn(value.entries, finding.id) ? value.entries[finding.id] : undefined;
-      if (item === undefined) continue;
-      if (!item || typeof item.checked !== "boolean" || typeof item.note !== "string" ||
+    // An older view must preserve newer findings in shared storage. Imported
+    // files and portable copies are limited to this report's own finding IDs.
+    const clean = Object.create(null);
+    for (const [id, item] of Object.entries(value.entries)) {
+      const finding = findingById.get(id);
+      if (!finding && !retainUnseen) continue;
+      if (!/^[A-Za-z0-9][A-Za-z0-9_-]{0,95}$/.test(id) ||
+          !item || typeof item.checked !== "boolean" || typeof item.note !== "string" ||
           item.note.length > 8000 || typeof item.fingerprint !== "string" ||
           typeof item.updated !== "number" || !Number.isFinite(item.updated)) {
         throw new Error("Progress contains an invalid finding entry; no data was imported.");
       }
-      clean.entries[finding.id] = {checked:item.checked, note:item.note,
-        fingerprint:item.fingerprint, updated:item.updated};
+      const fingerprint = item.fingerprint === finding?.source_order_fingerprint
+        ? finding.fingerprint : item.fingerprint;
+      clean[id] = {checked:item.checked, note:item.note, fingerprint, updated:item.updated};
     }
-    return clean;
-  }
-  function merge(value) {
-    const clean = validate(value);
-    for (const [id, incoming] of Object.entries(clean.entries)) {
-      const prior = Object.hasOwn(state.entries, id) ? state.entries[id] : undefined;
+    for (const [id, incoming] of Object.entries(clean)) {
+      const prior = state.entries[id];
       if (!prior || incoming.updated > prior.updated) state.entries[id] = incoming;
     }
   }
@@ -114,65 +112,54 @@
       session:"Session storage only: refresh in this tab is supported; closing it may lose progress.",
       memory:"Not saved: browser storage is unavailable. Save a portable copy before refresh or closing."
     };
-    const warn = [startupWarning, savedWarning].filter(Boolean).join(" ");
+    const warn = [startupWarning, readWarning, savedWarning].filter(Boolean).join(" ");
     $("storage").textContent = [labels[mode], warn].filter(Boolean).join(" ");
     $("storage").classList.toggle("warning", mode !== "local" || Boolean(warn));
-  }
-  function chooseStorage() {
-    for (const [name, property] of [["local","localStorage"],["session","sessionStorage"]]) {
-      try {
-        const candidate = window[property];
-        const probe = storageKey + ":probe";
-        candidate.setItem(probe, "1");
-        if (candidate.getItem(probe) !== "1") throw new Error("Storage readback failed");
-        candidate.removeItem(probe);
-        const prior = candidate.getItem(storageKey);
-        if (prior !== null) {
-          try { merge(JSON.parse(prior)); }
-          catch (_) { startupWarning = "Unreadable saved progress was left untouched; using a separate fallback."; continue; }
-        }
-        stores.push({name, value:candidate});
-      } catch (_) { /* A blocked file origin is not a successful save. */ }
-    }
-    if (stores.length) { store = stores[0].value; mode = stores[0].name; }
   }
   const embedded = JSON.parse($("initial-state").textContent);
   if (embedded) {
     try { merge(embedded); }
     catch (_) { startupWarning = "Embedded progress is invalid; the original report is unchanged."; }
   }
-  chooseStorage();
   function entry(finding) {
-    const prior = Object.hasOwn(state.entries, finding.id) ? state.entries[finding.id] : undefined;
+    const prior = state.entries[finding.id];
     if (prior && prior.fingerprint !== finding.fingerprint) {
-      if (prior.checked) changed.add(finding.id);
       return {checked:false, note:prior.note, fingerprint:finding.fingerprint, updated:prior.updated};
     }
     return prior || {checked:false, note:"", fingerprint:finding.fingerprint, updated:0};
   }
-  function persist() {
+  function persist(edit) {
+    // Merge before each replacement, including startup and import. A failed
+    // read never authorizes overwriting that store, even if another saves.
+    const stores = [];
+    readWarning = "";
+    for (const [name, property] of [["local","localStorage"],["session","sessionStorage"]]) {
+      try {
+        const value = window[property];
+        const latest = value.getItem(storageKey);
+        if (latest !== null) merge(JSON.parse(latest), true);
+        stores.push({name, value});
+      } catch (_) { readWarning = "Could not read the latest saved progress. Unreadable storage was left untouched."; }
+    }
+    if (edit) edit();
     const content = JSON.stringify(state);
     for (const candidate of stores) {
       try {
         candidate.value.setItem(storageKey, content);
         if (candidate.value.getItem(storageKey) !== content) throw new Error("Save readback failed");
-        store = candidate.value; mode = candidate.name; savedWarning = ""; status(); return;
+        mode = candidate.name; savedWarning = ""; status(); return;
       } catch (_) { /* Try a session-only fallback before claiming the change was saved. */ }
     }
-    store = null; mode = "memory";
+    mode = "memory";
     savedWarning = "The last change could not be saved.";
     status();
   }
   function update(finding, changes) {
-    // Merge observed other-tab edits first; Web Storage is not a transaction.
-    for (const candidate of stores) {
-      try { const latest = candidate.value.getItem(storageKey); if (latest) merge(JSON.parse(latest)); }
-      catch (_) { savedWarning = "Could not read the latest saved progress."; }
-    }
-    const prior = entry(finding);
-    state.entries[finding.id] = {...prior, ...changes, updated:Math.max(Date.now(), prior.updated + 1)};
-    changed.delete(finding.id);
-    persist(); filter();
+    persist(() => {
+      const prior = entry(finding);
+      state.entries[finding.id] = {...prior, ...changes, updated:Math.max(Date.now(), prior.updated + 1)};
+    });
+    filter();
   }
   function filter() {
     const query = $("search").value.trim().toLocaleLowerCase();
@@ -191,7 +178,7 @@
       row.article.classList.toggle("handled", current.checked);
       row.check.checked = current.checked;
       row.handled.textContent = current.checked ? "Handled by you · not verified fixed" : "To handle";
-      row.changed.hidden = !changed.has(finding.id);
+      row.changed.hidden = !(state.entries[finding.id]?.checked && !current.checked);
       if (document.activeElement !== row.note) row.note.value = current.note;
       if (matches) visible++;
     }
@@ -410,10 +397,8 @@
   $("clear").addEventListener("click",() => { category="all"; $("search").value=""; $("status").value="all"; filter(); });
   function currentState() {
     // Preserve unacknowledged fingerprint mismatches so portable/exported copies keep the warning.
-    return {schema:version,report_key:report.report_key,entries:Object.fromEntries(report.findings.map(f => {
-      const prior = Object.hasOwn(state.entries, f.id) ? state.entries[f.id] : undefined;
-      return [f.id, prior && changed.has(f.id) ? prior : entry(f)];
-    }))};
+    return {schema:version, report_key:report.report_key, entries:Object.fromEntries(
+      report.findings.map(f => [f.id, state.entries[f.id] ?? entry(f)]))};
   }
   function download(content, type, filename) {
     const url = URL.createObjectURL(new Blob([content],{type}));
@@ -437,15 +422,14 @@
     const file = event.target.files[0]; if (!file) return;
     try {
       if (file.size > 10 * 1024 * 1024) throw new Error("Progress file exceeds 10 MB.");
-      const incoming = validate(JSON.parse(await file.text()));
-      merge(incoming); persist(); filter(); message("Progress merged for this campaign; newer handling entries were preserved.");
+      merge(JSON.parse(await file.text())); persist(); filter(); message("Progress merged for this campaign; newer handling entries were preserved.");
     } catch (error) { message(error.message || "Progress could not be imported; current state was preserved."); }
     event.target.value="";
   });
   $("print").addEventListener("click",() => window.print());
   window.addEventListener("storage",event => {
     if (event.key !== storageKey || !event.newValue) return;
-    try { merge(JSON.parse(event.newValue)); filter(); } catch (_) { message("Another tab supplied unreadable progress; current state retained."); }
+    try { merge(JSON.parse(event.newValue), true); filter(); } catch (_) { message("Another tab supplied unreadable progress; current state retained."); }
   });
   // A usable local provider may still contain older state than the session
   // fallback. Confirm the merged payload before promising local persistence.

@@ -2,10 +2,12 @@
 from __future__ import annotations
 
 from copy import deepcopy
+from html.parser import HTMLParser
 import importlib.util
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import sys
@@ -52,13 +54,50 @@ def sample(*, execution: str = "fork", policy: str = "pragmatic") -> dict:
     }
 
 
+class ReportMarkup(HTMLParser):
+    """Collect actual DOM targets and script content independently of attribute syntax."""
+
+    def __init__(self, document):
+        super().__init__()
+        self.targets = {}
+        self.scripts = []
+        self.text = []
+        self.in_script = False
+        self.feed(document)
+        self.close()
+
+    def handle_starttag(self, tag, attrs):
+        attrs = dict(attrs)
+        if "id" in attrs:
+            self.targets[attrs["id"]] = tag
+        if tag == "script":
+            self.in_script = True
+            self.scripts.append({"attrs": attrs, "body": ""})
+
+    def handle_data(self, data):
+        if self.in_script:
+            self.scripts[-1]["body"] += data
+        else:
+            self.text.append(data)
+
+    def handle_endtag(self, tag):
+        if tag == "script":
+            self.in_script = False
+
+
+def fingerprints(payload):
+    return {f["id"]: f["fingerprint"] for f in payload["findings"]}
+
+
 class ReportTests(unittest.TestCase):
     def test_offline_document_and_all_findings(self):
-        document, payload = report.render(sample())
+        raw = sample()
+        document, payload = report.render(raw)
+        markup = ReportMarkup(document)
         self.assertIn("connect-src 'none'", document)
-        self.assertNotIn("<script src=", document)
-        self.assertEqual(len(payload["findings"]), 3)
-        self.assertIn("Complete original report and provenance", document)
+        self.assertFalse(any("src" in s["attrs"] for s in markup.scripts))
+        self.assertCountEqual([f["id"] for f in payload["findings"]], [f["id"] for f in raw["findings"]])
+        self.assertIn(raw["report_text"], "".join(markup.text))
         self.assertNotIn("Ergasterion", document)
 
     def test_untrusted_text_cannot_end_data_script(self):
@@ -135,7 +174,8 @@ class ReportTests(unittest.TestCase):
             with self.subTest(verdict=verdict):
                 document, parsed = report.render(raw)
                 self.assertEqual(parsed["identity"], raw["identity"])
-                self.assertIn('"execution_mode":"subagents"', document)
+                data, = (s["body"] for s in ReportMarkup(document).scripts if s["attrs"].get("id") == "report-data")
+                self.assertEqual(json.loads(data)["identity"], raw["identity"])
 
     def test_subagents_cannot_claim_seed_and_modes_and_policies_must_be_explicit(self):
         for seed in ("seed-fixture", "", False):
@@ -167,11 +207,10 @@ class ReportTests(unittest.TestCase):
         raw["findings"].reverse()
         second = report.prepare(raw)
         self.assertEqual(first["report_key"], second["report_key"])
-        self.assertEqual({f["id"]: f["fingerprint"] for f in first["findings"]},
-                         {f["id"]: f["fingerprint"] for f in second["findings"]})
-        raw["findings"][-1]["detail"] += " New evidence."
+        self.assertEqual(fingerprints(first), fingerprints(second))
+        next(f for f in raw["findings"] if f["id"] == "f-cancel")["detail"] += " New evidence."
         changed = report.prepare(raw)
-        self.assertNotEqual(changed["findings"][0]["fingerprint"], first["findings"][0]["fingerprint"])
+        self.assertNotEqual(fingerprints(changed)["f-cancel"], fingerprints(first)["f-cancel"])
         raw["identity"]["candidate"] = "c" * 40
         self.assertNotEqual(report.prepare(raw)["report_key"], first["report_key"])
 
@@ -198,7 +237,7 @@ class ReportTests(unittest.TestCase):
         raw["identity"]["verdict"] = "APPROVE"
         new = report.prepare(raw, previous=old)
         self.assertEqual(old["report_key"], new["report_key"])
-        self.assertNotEqual(old["findings"][0]["fingerprint"], new["findings"][0]["fingerprint"])
+        self.assertNotEqual(fingerprints(old)["f-cancel"], fingerprints(new)["f-cancel"])
 
     def test_atomic_private_output_tempdir_and_validation_guards(self):
         # Default output=None creates a private tempdir and report.html.
@@ -253,7 +292,8 @@ class ReportTests(unittest.TestCase):
             self.assertEqual(run.returncode, 0, run.stderr)
             receipt = json.loads(run.stdout)
             self.assertEqual(Path(receipt["path"]).resolve(), out.resolve())
-            self.assertGreater(receipt["bytes"], 1000)
+            self.assertEqual(receipt["bytes"], out.stat().st_size)
+            self.assertIn(sample()["title"], out.read_text(encoding="utf-8"))
             # Invalid JSON/schema exits 2 cleanly without traceback.
             inp.write_text('{"schema":"wrong"}', encoding="utf-8")
             bad = subprocess.run([sys.executable, str(SCRIPT), "--input", str(inp)],
@@ -269,22 +309,13 @@ NODE = shutil.which("node") or shutil.which(os.environ.get("CODEX_PRIMARY_RUNTIM
 class ScriptBehaviorTests(unittest.TestCase):
     """Execute the full rendered <script> against a minimal DOM harness (no source slicing)."""
 
-    def run_rendered(self, raw: dict, *, local=None, session=None,
+    def run_rendered(self, raw: dict, *, previous=None, local=None, session=None,
                      local_failure=None, actions: str = "") -> dict:
-        document, payload = report.render(raw)
+        document, payload = report.render(raw, previous=previous)
+        markup = ReportMarkup(document)
         driver = r'''
           const fs = require('node:fs');
           const input = JSON.parse(fs.readFileSync(0, 'utf8'));
-          const html = input.html;
-          const scripts = [...html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/g)];
-          const dataScripts = new Map();
-          let appScript = null;
-          for (const [, attrs, body] of scripts) {
-            const idMatch = attrs.match(/id="([^"]+)"/);
-            if (idMatch) dataScripts.set(idMatch[1], body);
-            else appScript = body;
-          }
-          if (!appScript) throw new Error('Rendered HTML missing inline script');
 
           const byId = new Map();
           class Node {
@@ -341,26 +372,24 @@ class ScriptBehaviorTests(unittest.TestCase):
             get outerHTML() { return '<html/>'; }
           }
 
-          for (const [id, content] of dataScripts) {
-            const n = new Node('script', id); n.textContent = content;
-          }
-          for (const id of [
-            'decision-label','verdict','pr-link','progress','progress-bar','categories','metadata',
-            'portable','export','import','import-file','print','storage','title','summary','coverage-note',
-            'resolution-controls','show-groups','show-findings','resolution-status','construction-compatibility',
-            'construction-adjudications','adjudication-entries','search','status','clear','results',
-            'workspace','resolution-groups','findings','footer','message',
-          ]) {
-            const n = new Node('div', id);
+          for (const [id, tag] of Object.entries(input.targets)) {
+            const n = new Node(tag, id);
             if (id === 'status') n.value = 'all';
+          }
+          for (const {attrs, body} of input.scripts) {
+            if (attrs.id) byId.get(attrs.id).textContent = body;
           }
 
           const localItems = {...input.local};
           const sessionItems = {...input.session};
           let currentLocalFailure = input.local_failure;
+          let currentSessionFailure = null;
           function makeStore(items, getFailure) {
             return {
-              getItem: k => Object.hasOwn(items, k) ? items[k] : null,
+              getItem(k) {
+                if (getFailure() === 'read') throw new Error('Read failure');
+                return Object.hasOwn(items, k) ? items[k] : null;
+              },
               setItem(k, v) {
                 const f = getFailure();
                 if (f === 'unavailable') throw new Error('Unavailable');
@@ -390,7 +419,7 @@ class ScriptBehaviorTests(unittest.TestCase):
           };
           const window = {
             localStorage: makeStore(localItems, () => currentLocalFailure),
-            sessionStorage: makeStore(sessionItems, () => null),
+            sessionStorage: makeStore(sessionItems, () => currentSessionFailure),
             addEventListener(type, fn) {
               if (!windowListeners.has(type)) windowListeners.set(type, []);
               windowListeners.get(type).push(fn);
@@ -399,37 +428,56 @@ class ScriptBehaviorTests(unittest.TestCase):
           };
           globalThis.window = window;
           globalThis.document = document;
-          globalThis.navigator = { clipboard: { writeText: async () => {} } };
-
-          new Function(appScript)();
+          const copied = [], observed = {};
+          Object.defineProperty(globalThis, 'navigator', {
+            value: {clipboard: {writeText: async text => copied.push(text)}}, configurable: true
+          });
+          for (const {attrs, body} of input.scripts) {
+            if (!attrs.type || /^(text|application)\/javascript$/i.test(attrs.type)) new Function(body)();
+          }
+          function* elements(root) {
+            yield root;
+            for (const child of root.children || []) yield* elements(child);
+          }
+          const find = (root, match) => [...elements(root)].find(match);
+          const withClass = (root, name) => find(root, n => n.className?.split(/\s+/).includes(name));
+          const card = id => byId.get('finding-' + id);
+          const checkbox = id => find(card(id), n => n.type === 'checkbox');
+          function setChecked(id, value) {
+            const control = checkbox(id);
+            control.checked = value;
+            control.dispatch('change');
+          }
+          function storageWarning() { return byId.get('storage').classList.contains('warning'); }
           if (input.actions) {
-            new Function('byId', 'windowListeners', 'localItems', 'sessionItems', 'exportedBlobs', 'setLocalFailure', input.actions)(
-              byId, windowListeners, localItems, sessionItems, exportedBlobs, v => { currentLocalFailure = v; }
-            );
+            const controls = {byId, windowListeners, localItems, sessionItems, exportedBlobs, find, withClass,
+              setChecked, observed, storageWarning, setLocalFailure: v => { currentLocalFailure = v; },
+              setSessionFailure: v => { currentSessionFailure = v; }};
+            new Function(...Object.keys(controls), input.actions)(...Object.values(controls));
           }
 
           const findingStates = {};
           for (const f of input.report.findings) {
-            const art = byId.get('finding-' + f.id);
-            const check = art.children[0].children[0];
-            const changedEl = art.children[art.children.length - 1];
-            findingStates[f.id] = { checked: check.checked, changedHidden: changedEl.hidden };
+            const art = card(f.id);
+            const changedEl = withClass(art, 'changed');
+            const note = find(art, n => n.tagName === 'TEXTAREA');
+            findingStates[f.id] = {checked: checkbox(f.id).checked, changedHidden: changedEl.hidden, note: note.value};
           }
           console.log(JSON.stringify({
             storageText: byId.get('storage').textContent,
-            storageWarning: byId.get('storage').classList.contains('warning'),
+            storageWarning: storageWarning(), observed, copied,
             progress: byId.get('progress').textContent,
             local: localItems,
             session: sessionItems,
             findingStates,
             exportedTexts: exportedBlobs.map(b => b.text),
-            metadataTexts: byId.get('metadata').children.map(c => c.textContent),
+            metadataTexts: [...elements(byId.get('metadata'))].map(c => c.textContent),
           }));
         '''
         run = subprocess.run(
             [NODE, "-e", driver],
             input=json.dumps({
-                "html": document, "report": payload,
+                "targets": markup.targets, "scripts": markup.scripts, "report": payload,
                 "local": local or {}, "session": session or {},
                 "local_failure": local_failure, "actions": actions,
             }),
@@ -437,9 +485,10 @@ class ScriptBehaviorTests(unittest.TestCase):
         )
         return json.loads(run.stdout)
 
-    def progress_entry(self, raw, *, checked=True, updated=20, note="Saved note", fingerprint=None):
+    def progress_entry(self, raw, *, finding_id="f-cancel", checked=True, updated=20,
+                       note="Saved note", fingerprint=None):
         payload = report.prepare(raw)
-        finding = payload["findings"][0]
+        finding = next(f for f in payload["findings"] if f["id"] == finding_id)
         return {payload["report_key"] + ":handling": json.dumps({
             "schema": "elenctic-handling/v1", "report_key": payload["report_key"],
             "entries": {finding["id"]: {
@@ -459,7 +508,7 @@ class ScriptBehaviorTests(unittest.TestCase):
         self.assertFalse(recovered["storageWarning"])
         reopened = self.run_rendered(raw, local=recovered["local"], session={})
         self.assertTrue(reopened["findingStates"]["f-cancel"]["checked"])
-        self.assertEqual(reopened["progress"], "1 / 3")
+        self.assertEqual(re.findall(r"\d+", reopened["progress"]), ["1", "3"])
 
         # Readback failure on localStorage must fall back to sessionStorage.
         readback_fail = self.run_rendered(raw, local=older, session=newer, local_failure="readback")
@@ -482,35 +531,108 @@ class ScriptBehaviorTests(unittest.TestCase):
         out_note = self.run_rendered(raw, local=stale_note)
         self.assertTrue(out_note["findingStates"]["f-cancel"]["changedHidden"])
 
-    def test_transient_write_warning_clears_after_clean_save_and_cross_tab_storage_merges(self):
+    def test_write_warning_only_clears_after_a_successful_save(self):
         raw = sample()
-        payload = report.prepare(raw)
-        key = payload["report_key"] + ":handling"
-        incoming = self.progress_entry(raw, checked=True, updated=9999999999999, note="From tab 2")[key]
-        actions = f"""
-          const check = byId.get('finding-f-cancel').children[0].children[0];
+        out = self.run_rendered(raw, actions="""
+          observed.clean = byId.get('storage').textContent;
           setLocalFailure('write');
-          check.checked = true; check.dispatch('change');
+          setSessionFailure('write');
+          setChecked('f-cancel', true);
+          observed.failed = storageWarning();
+          observed.failureText = byId.get('storage').textContent;
+          setSessionFailure(null);
           setLocalFailure(null);
-          check.checked = false; check.dispatch('change');
-          for (const fn of windowListeners.get('storage') || []) {{
-            fn({{ key: {json.dumps(key)}, newValue: {json.dumps(incoming)} }});
-          }}
-        """
-        out = self.run_rendered(raw, actions=actions)
-        self.assertIn("Autosaved", out["storageText"])
-        self.assertNotIn("could not be saved", out["storageText"])
-        self.assertTrue(out["findingStates"]["f-cancel"]["checked"])
+          setChecked('f-docs', true);
+        """)
+        self.assertTrue(out["observed"]["failed"])
+        self.assertTrue(out["observed"]["failureText"].strip())
+        self.assertNotEqual(out["observed"]["failureText"], out["observed"]["clean"])
+        self.assertFalse(out["storageWarning"])
+        self.assertEqual(out["storageText"], out["observed"]["clean"])
+        reopened = self.run_rendered(raw, local=out["local"])
+        for finding_id in ("f-cancel", "f-docs"):
+            self.assertTrue(reopened["findingStates"][finding_id]["checked"])
+
+    def test_cross_tab_recheck_supersedes_stale_warning(self):
+        raw = sample()
+        stale = self.progress_entry(raw, fingerprint="old", updated=10)
+        incoming = self.progress_entry(raw, updated=20, note="From tab 2")
+        out = self.run_rendered(raw, local=stale, actions=f"""
+          const [[key, newValue]] = Object.entries({json.dumps(incoming)});
+          localItems[key] = newValue;
+          for (const fn of windowListeners.get('storage') || []) fn({{key, newValue}});
+        """)
+        current = out["findingStates"]["f-cancel"]
+        self.assertTrue(current["checked"])
+        self.assertEqual(current["note"], "From tab 2")
+        self.assertTrue(current["changedHidden"])
         self.assertIn("Execution", out["metadataTexts"])
         self.assertIn("Forked sessions", out["metadataTexts"])
 
+    def test_older_view_preserves_unseen_entries_but_excludes_them_from_export(self):
+        newer = sample()
+        older = deepcopy(newer)
+        older["findings"] = [f for f in older["findings"] if f["id"] != "f-docs"]
+        saved = self.progress_entry(newer, finding_id="f-docs", note="Newer view only")
+        for edit in ("", "setChecked('f-cancel', true);"):
+            with self.subTest(edit=bool(edit)):
+                out = self.run_rendered(older, local=saved, actions=edit + "byId.get('export').click();")
+                exported = json.loads(out["exportedTexts"][0])
+                self.assertNotIn("f-docs", exported["entries"])
+                reopened = self.run_rendered(newer, local=out["local"])
+                current = reopened["findingStates"]
+                self.assertEqual(current["f-cancel"]["checked"], bool(edit))
+                self.assertTrue(current["f-docs"]["checked"])
+                self.assertEqual(current["f-docs"]["note"], "Newer view only")
+
+    def test_unread_store_is_preserved_until_its_newer_edits_can_be_merged(self):
+        raw = sample()
+        incoming = self.progress_entry(raw, finding_id="f-docs", note="Unseen edit")
+        for store in ("local", "session"):
+            with self.subTest(store=store):
+                out = self.run_rendered(raw, actions=f"""
+                  const [[key, value]] = Object.entries({json.dumps(incoming)});
+                  const items = {store}Items, fail = set{store.capitalize()}Failure;
+                  items[key] = value;
+                  fail('read');
+                  setChecked('f-cancel', true);
+                  observed.warning = storageWarning();
+                  observed.duringFailure = items[key];
+                  fail(null);
+                  setChecked('f-recovery', true);
+                """)
+                self.assertTrue(out["observed"]["warning"])
+                self.assertEqual(out["observed"]["duringFailure"], next(iter(incoming.values())))
+                self.assertFalse(out["storageWarning"])
+                reopened = self.run_rendered(raw, local=out["local"])
+                self.assertEqual(reopened["findingStates"]["f-docs"]["note"], "Unseen edit")
+                for f in raw["findings"]:
+                    self.assertTrue(reopened["findingStates"][f["id"]]["checked"])
+
     def test_resolution_handoff_includes_execution_mode_and_policy(self):
         from test_resolution import sample as res_sample
-        raw = res_sample()
-        raw["identity"].update(execution_mode="subagents", campaign_seed_thread_id=None, merge_policy="pedantic")
-        out = self.run_rendered(raw)
-        self.assertIn("Subagents", out["metadataTexts"])
-        self.assertIn("Pedantic", out["metadataTexts"])
+        for mode, label in (("subagents", "Subagents"), ("fork", "Forked sessions")):
+            for policy in ("pragmatic", "pedantic"):
+                with self.subTest(mode=mode, policy=policy):
+                    raw = res_sample()
+                    raw["identity"].update(execution_mode=mode, merge_policy=policy)
+                    if mode == "subagents":
+                        raw["identity"]["campaign_seed_thread_id"] = None
+                    out = self.run_rendered(raw, actions="""
+                      const context = withClass(byId.get('resolution-R1'), 'group-context');
+                      find(context, n => n.tagName === 'BUTTON').click();
+                    """)
+                    self.assertIn(label, out["metadataTexts"])
+                    self.assertIn(policy.capitalize(), out["metadataTexts"])
+                    handoff, = out["copied"]
+                    self.assertIn("Execution: " + label, handoff)
+                    self.assertIn("Merge policy: " + policy.capitalize(), handoff)
+                    members = next(g["finding_ids"] for g in raw["resolution"]["groups"] if g["id"] == "R1")
+                    for finding in raw["findings"]:
+                        if finding["id"] in members:
+                            self.assertIn(finding["detail"], handoff)
+                        else:
+                            self.assertNotIn(finding["detail"], handoff)
 
 
 if __name__ == "__main__":

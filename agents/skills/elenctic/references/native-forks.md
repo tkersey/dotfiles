@@ -14,9 +14,9 @@ without transferring Elenctic entry points or GitHub authority.
 
 ## 1. Select a qualifying Codex fork route
 
-Inspect the installed `codex` CLI and app-server schema before deep preparation
-(never assume old version quirks; verify current behavior via `codex --version`,
-`codex exec fork --help`, or `codex app-server generate-json-schema`).
+Inspect the installed CLI and schema before deep preparation. Use
+`codex exec fork --help` and, where scratch writes are allowed,
+`codex app-server generate-json-schema --experimental --out <private-dir>`.
 
 - **`spawn_agent(fork_turns="all")`** forks the *current* evolving caller, not
   an immutable seed ID — it does not satisfy explicit-seed isolation.
@@ -36,17 +36,17 @@ coordinator's actual source thread ID from the runtime or `CODEX_THREAD_ID`
 
 | Step | Native app-server operation |
 |---|---|
-| Read source | `thread/read` (with `includeTurns: true`, or `excludeTurns: true` followed by `thread/turns/list` + `thread/items/list` for paginated threads). |
-| Create seed | `thread/fork` from the coordinator's `threadId` (omitting `lastTurnId`/`beforeTurnId` when preparation lives in the current in-progress turn); require a fresh ID with `forkedFromId == coordinator`. |
-| Create worker | `thread/fork` from the untouched seed's `threadId` with `sandbox: "read-only"` and explicit inherited `model`/reasoning config; require `forkedFromId == seed`. |
+| Read source | `thread/read` with `threadId`. For paginated history, read metadata then exhaust `thread/turns/list` and `thread/items/list` cursors. Otherwise use `includeTurns: true`. |
+| Create seed | `thread/fork` from the coordinator's `threadId`. Omit `lastTurnId`/`beforeTurnId` when preparation lives in the current turn. Where supported, `excludeTurns: true` on the fork omits response history. Page it separately. Require a fresh ID and verify the seed before fanout. |
+| Create worker | `thread/fork` from the untouched seed's `threadId` with `sandbox: "read-only"` and explicit inherited `model`/reasoning config. Verify the new worker before assignment. |
 | Assign worker | `turn/start` on the verified worker ID with the complete canonical assignment text; retain the returned `turn_id`. |
 | Collect | Observe matching `turn/completed`, then read that exact turn's terminal report. |
 
-**`codex exec fork <seed-id>`** (with explicit `--model`, `--effort`, `--json`,
-`-o <file>`) may be used for worker launches from an already-verified immutable
-seed (or no-prompt seed creation) **only** when readback verifies that the
-forked thread retains the full prepared history, parent edge, model/effort, and
-read-only permissions.
+Use `codex exec fork` only if the installed version demonstrably supports
+creation without starting a turn, then verify the child before `turn/start`.
+An optional prompt in help alone proves nothing about stdin or turn startup.
+Where supported, pass inherited settings via `--model` and `-c` (for example,
+`-c 'model_reasoning_effort="high"'` for a confirmed high-effort parent).
 
 ## 2. Verify retained history and provenance
 
@@ -57,14 +57,16 @@ read-only permissions.
    follow-ups to the seed.
 2. Before assigning each worker, verify `forkedFromId == seed` and identical
    retained seed history (ignoring runtime status/timing fields), plus realized
-   model, reasoning effort, `cwd`, and read-only permissions.
-3. Preserve raw replies in private scratch; never echo raw inherited messages,
+   model, reasoning effort, `cwd`, and read-only permissions. Each Elenctic
+   worker checks the inherited brief's UTF-8 digest against `campaign_context_id`
+   and verifies the campaign's bound review sources before use.
+3. Keep raw replies private and respect local write limits. Never echo inherited messages,
    private reasoning, or tool payloads. Handle app-server requests per
    [cas/app-server.md](../../cas/app-server.md) without granting worker
    permission requests or answering user prompts. On lost connections, recover
    exact worker/turn state before retrying.
 
-If the source thread is inaccessible, no qualifying persistent fork route
-exists, or preparation is missing from the seed, withhold worker launch and
-report `INCOMPLETE` naming the exact transport failure — never silently
+If source access, lineage, preparation or settings cannot be verified, withhold affected
+launches or coverage credit. Record the specific gap, retain supported
+findings and let campaign reconciliation decide the verdict. Never silently
 substitute `subagents` or summaries when `fork` was selected.

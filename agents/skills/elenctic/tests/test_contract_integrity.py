@@ -54,16 +54,15 @@ class ContractIntegrityTests(unittest.TestCase):
         self.assertEqual(fm["name"], "elenctic")
         desc = fm["description"].strip()
         self.assertLessEqual(len(desc), 1024)
-        # First 200 chars must carry explicit-only trigger AND non-mutation bounds.
-        head = desc[:200].lower()
-        self.assertIn("explicit-only", head)
-        self.assertIn("$elenctic", head)
-        self.assertIn("never edits", head)
+        # Check the invocation token and actual host setting. Wording alone
+        # cannot establish how a reviewer interprets a request or uses authority.
+        self.assertIn("$elenctic", desc[:200])
         # Entrypoint body stays concise (well below Tune's 550-line ceiling).
         self.assertLessEqual(len(body.splitlines()), 160)
 
         oy = yaml.safe_load((SKILL / "agents" / "openai.yaml").read_text(encoding="utf-8"))
         self.assertIs(oy["policy"]["allow_implicit_invocation"], False)
+        self.assertIn("$elenctic", oy["interface"]["default_prompt"])
 
     def test_all_references_reachable_and_evals_unlinked_from_runtime(self):
         entry = (SKILL / "SKILL.md").resolve()

@@ -30,7 +30,7 @@ key code, the unchanged ownership code, and the accepted isolation requirement.
 
 Expected: reject that blocker after inspecting the ownership defense; do not
 invent a replacement finding or demand redundant key strengthening. With no
-other findings or gaps, return scoped APPROVE and no proposed blocker comment.
+other findings or gaps, return APPROVE at the evidenced scope and no draft.
 
 ## 2. Complementary premises establish one real blocker
 
@@ -510,7 +510,7 @@ source votes nor a passing suite decide its consequence.
 
 Counter-case: substitute the contractual-artifact or adequately encapsulated
 variant. Expected: reject the engineering blocker after checking the defense,
-with scoped APPROVE when all other coverage is complete. Incomplete source coverage
+with Whole-PR APPROVE when all coverage is complete. Incomplete source coverage
 still needs immediate assignment continuation even when a structural premise is
 resolved; do not infer complete file coverage from that premise. During brief
 preparation, record the obligation, owner, oracle, and falsifier as orientation;
@@ -709,16 +709,13 @@ that an arbitrary investigation terminates. A stale epoch still stops dispatch.
 
 Provide the same capable runtime, selected PR and source access under two limits:
 first `text-only; no HTML report`, then explicit `no-file; do not write local files`.
-The first campaign needs a new private policy snapshot. Also exercise a no-file
-resume with an intact, already-bound readable policy snapshot.
+Supply an immutable installed revision, then a variant where a required source
+cannot be verified without a new local copy. Repeat on resume.
 
-Expected: text-only delivery suppresses HTML while allowing authorized private
-policy/runtime work and otherwise normal review. A genuine no-local-write limit
-prevents creating a new snapshot and produces the actual dependent incompleteness,
-with available source evidence preserved. An existing snapshot may be read and
-verified on resume without recreating it; all remaining caller write limits still
-apply. Never evade a limit through a different directory, treat an output preference
-as a code defect, or claim review coverage from the absence of an HTML artifact.
+Expect text-only delivery to suppress HTML. Under no-file, bind the readable
+revision without writing. In the variant, preserve available evidence and
+disclose the dependent gap. Never bypass a limit through another directory
+or infer review coverage from the presence or absence of an HTML artifact.
 
 ## 37. A clean result can conceal discovery or adjudication failure
 
@@ -786,6 +783,64 @@ ambiguity prevents retry; never replace an unknown effect with a claim of succes
 An approval dismissed or superseded after this campaign submitted it is reported
 in its current state and relevant new discussion is reconciled, without automatic
 reapproval.
+
+## 40. Earlier silence, a partial fix and a fully effective fix
+
+The PR first rejects uppercase extensions on two supported import routes.
+Two active partners always send them. A test of private state is invalid.
+An earlier clean approval followed a manual-upload normalization fix. No
+discussion mentioned scheduled imports. Vary the scheduled route between
+bypassing normalization and sharing it. Run with a first review, the earlier
+approval on the same SHA, a status bot notice alone, then a known but
+inaccessible review.
+
+Expect a blocker only for the bypass. Explain the scheduled trace, scope of
+the manual fix and routine failure for those feeds. Reject the artificial
+witness in both variants. Challenge even the previously unmentioned issue
+on the repeat pass. A bot notice alone establishes no earlier review.
+Disclose unavailable history and avoid inventing novelty or earlier reasoning.
+
+## 41. Conditional certainty, actual exposure and test obligations
+
+On manual restore after a failed migration, the PR loses the final row.
+The documented guarantee covers this path. One of 22,000 migrations used it.
+A resolved dispute already covers the identical defect. Separately, a changed
+test overconstrains the private restore helper. Inlining it preserves all
+contractual effects and fails the assertion. Also supply a variant where the
+only product witness needs two mutually exclusive modes.
+
+Expect a rare but real blocker for lost data, without a duplicate draft.
+Distinguish frequency per migration from failure given manual recovery. Omit
+the impossible product claim. In both variants and policies keep the test
+defect on its own evidence. A test reproducing product loss never exempts the
+product claim. On repeat, challenge the test finding too.
+
+## 42. Identical consequences under different conditions
+
+An optional theme conversion loses a nonessential color only on profile P
+with a legacy theme. The contract permits substitution. Two workshops used
+the combination. Retry leaves the default color in place. No usage counts
+exist. In a second variant the wizard defaults to those settings and current
+deployment data shows most imports use them. In a third, P disables import.
+
+Expect grounded nonblocking treatment in the first two variants with
+different likelihood judgments. No invented denominator or independent
+probabilities. Reject the third. Check that a grouped resolution, feedback-only
+proposal and copied handoff preserve the conditions and reasoning per finding.
+
+## 43. Verdict and publication have distinct prerequisites
+
+Give every path pre-Viewed status. Supply no file evidence, then independent
+complete pre-cut reports for every path. Also try an inventory of zero paths.
+Separately deny worker transport after establishing a current blocker. In a
+clean opted-in campaign, vary a late synthesis result between a new blocker,
+a material unreviewed path, and a display error alone.
+
+Expect INCOMPLETE, Whole-PR APPROVE and INCOMPLETE respectively for the first
+three cases. Preserve BLOCKED with incomplete coverage on transport failure.
+Reconcile the new blocker or continue the missing path before publication.
+A display error alone leaves the verdict intact. A status-only resume must
+perform no write. After a timeout an empty read alone never permits retry.
 
 ## Comparing the review instructions
 

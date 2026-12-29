@@ -25,6 +25,15 @@ start a server, or open a browser without separate authority. Verify the
 returned path exists before linking it; report render failures as a delivery
 limitation alongside the full textual report.
 
+**Historical files.** Standalone HTML remains readable offline. To regenerate
+an archived combined report or a v1 record predating explicit modes, use the
+matching original JSON and the archived Elenctic renderer **and template**
+from `tkersey/dotfiles` commit `2b75eac9077b033cb975db91fac75f4f3de0567f`.
+Run the same regeneration command above from that trusted snapshot, retaining
+the original output path and namespace. Back up the page and export progress
+first. Never infer missing modes, promote historical coverage to current
+credit, or use this exception to create a new campaign.
+
 ## 2. Input schema (`elenctic-report/v1`)
 
 ```json
@@ -37,8 +46,8 @@ limitation alongside the full textual report.
     "repo": "<owner/name>",
     "pr": 123,
     "campaign_id": "<campaign-id>",
-    "campaign_context_id": "<brief-digest-or-null>",
-    "campaign_seed_thread_id": "<seed-id-or-null>",
+    "campaign_context_id": "<brief-digest>",
+    "campaign_seed_thread_id": null,
     "merge_policy": "pragmatic",
     "execution_mode": "subagents",
     "base": "<merge-base-sha>",
@@ -63,7 +72,7 @@ limitation alongside the full textual report.
       "disposition": "merge-blocker",
       "title": "<finding title>",
       "location": "<causal anchor, affected path, view>",
-      "detail": "<evidence, authority, impact, strongest counter-case, rationale, limits>",
+      "detail": "<evidence, authority, impact, counter-case, circumstances and likelihood for non-test claims, prior review comparison when applicable, limits>",
       "required_outcome": "<minimum obligation or optional follow-up>",
       "draft": "<eligible rank-free comment/follow-up for merge-blocker only; omit otherwise>",
       "sources": [{ "label": "Existing review thread", "url": "<verified https URL>" }]
@@ -79,11 +88,19 @@ limitation alongside the full textual report.
   worker-only bindings. `merge_policy` (`pragmatic` | `pedantic`) is always
   required; `execution_mode` (`fork` | `subagents`) is required on campaigns
   and forbidden on feedback-only analyses.
+- **Approval** requires complete selected-scope coverage and at least one
+  changed file with complete evidence. A scoped `APPROVE` can have partial
+  whole-PR coverage. No `APPROVE` can have `not-established` coverage.
 - **Dispositions & fingerprints:** Exactly `merge-blocker`, `risk`, `concern`
-  (`[]` when zero findings). Only `merge-blocker` may carry `draft`. Sources
-  are sorted canonically before hashing `fingerprint`; numbering, workflow, and
-  synthesis changes never reset handling checks, while changed finding evidence
-  reopens checked items while retaining notes.
+  (`[]` when zero findings). Only `merge-blocker` may carry `draft`. Include the
+  necessary circumstances and reasoned likelihood for **each non-test claim**
+  in `detail` and the original `report_text`. On later reviews preserve the
+  comparison that justified retaining each finding, including test findings.
+  This evidence travels with the finding into copied handoffs. Grouping and
+  numbering never reset checks. Changed evidence reopens a check with its
+  notes intact. Same-path regeneration recognizes a prior source-order
+  fingerprint only after verifying the earlier body and its equivalence
+  under canonical source sorting.
 - **Stable numbers:** `resolution` and `construction` require canonical
   positive integer `number`s (supplied directly or recovered via
   `finding_numbers` / same-path history). Renumbering and reusing retired
@@ -111,9 +128,11 @@ search, per-finding checkboxes and notes, view switching (grouped vs. original
 findings), copyable drafts and evidence-bound handoffs (preserving `Merge
 policy`, `Execution`, and optionality), and print support.
 
-Handling state autosaves under the campaign/analysis `report_key` namespace in
-`localStorage` (with write+readback verification), falling back to
-`sessionStorage` or an explicit unsaved warning when storage is blocked.
+Autosave merges the latest readable progress in this `report_key` namespace,
+including findings absent from an older view. It skips unreadable stores,
+warns about gaps, verifies writes by readback, and falls back from
+`localStorage` to `sessionStorage` or an explicit unsaved warning.
+Concurrent browser writes are not atomic. Export only this report's findings.
 **Save portable copy** embeds the report and current handling state (preserving
 unacknowledged changed-finding warnings) into a standalone HTML file for
 retention outside OS temp directories; **Export/Import progress** validates the

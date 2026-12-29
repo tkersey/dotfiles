@@ -89,6 +89,10 @@ def check_selection(selected: Any, rows: list[dict[str, Any]]) -> None:
 def check_epoch(bound: dict[str, Any], observed: dict[str, Any]) -> None:
     require(isinstance(bound, dict) and isinstance(observed, dict), "epochs must be objects")
     require(observed["state"] == "OPEN", "PR is not OPEN")
+    # A destination branch can carry obligations even when its tip is unchanged.
+    if "base_ref" in bound:
+        nonempty(bound["base_ref"], "base_ref")
+        require(observed.get("base_ref") == bound["base_ref"], "missing or changed epoch field: base_ref")
     for field in EPOCH_FIELDS:
         if field == "pr":
             require(type(bound[field]) is int and bound[field] > 0, "pr must be a positive integer")
@@ -235,6 +239,7 @@ def coverage(payload: dict[str, Any]) -> dict[str, Any]:
 
     states = Counter(row["state"] for row in rows)
     verdicts = Counter()
+    turns, attempts = set(), set()
     for assignment_id, row in assignments.items():
         if row["state"] != "accepted":
             continue
@@ -254,6 +259,13 @@ def coverage(payload: dict[str, Any]) -> dict[str, Any]:
             "report": row["accepted_report"],
         })
         require(claim["completion_claim_consistent"], "accepted report is incomplete")
+        if claim["turn_id"] is not None:
+            turn = (claim["worker_id"], claim["turn_id"])
+            require(turn not in turns, "native worker turn credited to multiple assignments")
+            turns.add(turn)
+        if execution == "subagents":
+            require(claim["attempt_id"] not in attempts, "attempt_id credited to multiple assignments")
+            attempts.add(claim["attempt_id"])
         verdicts[claim["verdict_claim"]] += 1
     return {
         "selected_files": len(selected), "complete_files": states["accepted"],

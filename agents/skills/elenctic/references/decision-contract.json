@@ -4,7 +4,7 @@
     "skill": {
       "name": "elenctic",
       "kind": "orchestration",
-      "source_fingerprint": "elenctic-v2-hard-kernel-reset"
+      "source_fingerprint": "elenctic-v2-review-exposure"
     },
     "triggers": [
       {
@@ -39,7 +39,7 @@
     "routes": [
       {
         "route_id": "ELENCTIC-CAMPAIGN-COMMENTS",
-        "description": "Run an exact-head GitHub PR review campaign returning prior-thread outcomes, falsified findings, rank-free drafts, offline HTML tracker, and merge verdict.",
+        "description": "Run an exact-head GitHub PR review campaign returning prior-thread outcomes, challenged findings, rank-free drafts, offline HTML tracker, and merge verdict.",
         "aliases": [],
         "terminal": true
       },
@@ -57,7 +57,7 @@
       },
       {
         "route_id": "ELENCTIC-RESUME-RECOVER",
-        "description": "Recover and continue an established campaign or construction analysis preserving its recorded workflow, execution mode, merge policy, and selection.",
+        "description": "Recover a bound campaign or feedback analysis. Preserve its recorded choices unless explicitly changed. Execution and selection apply to campaigns only.",
         "aliases": [],
         "terminal": false
       },
@@ -74,29 +74,29 @@
         "trigger_refs": ["ELENCTIC-EXPLICIT-REVIEW", "ELENCTIC-CONSTRUCTION"],
         "expected_routes": ["ELENCTIC-CAMPAIGN-COMMENTS", "ELENCTIC-CAMPAIGN-RESOLUTION", "ELENCTIC-CONSTRUCTION-PROPOSALS", "ELENCTIC-REJECT-OR-CLARIFY"],
         "prohibited_routes": [],
-        "required_artifacts": ["unique OPEN PR epoch binding via gh", "explicit merge_policy and execution_mode bindings"],
-        "success_signals": ["modifiers parsed independently of the PR selector passed to gh", "host-native execution default (Codex -> fork, non-Codex -> subagents) unless explicitly overridden without silent fallback"],
+        "required_artifacts": ["when proceeding, bind the OPEN PR epoch and merge_policy", "on campaigns only, bind execution_mode and selection"],
+        "success_signals": ["modifiers parsed independently of the PR selector passed to gh", "new campaigns default to fork on Codex and subagents elsewhere unless overridden", "clarification or rejection without launch or mutation when the target cannot be bound"],
         "failure_signals": ["implicit activation without explicit $elenctic", "silent switch between fork and subagents when the selected route is unavailable", "fallback to local-file review when PR resolution fails"],
         "rationale": "Elenctic is strictly explicit-only, PR-epoch bound, and host-adaptive without silent mode substitution."
       },
       {
         "clause_id": "ELENCTIC-WORKFLOW-001",
-        "trigger_refs": ["ELENCTIC-EXPLICIT-REVIEW", "ELENCTIC-CONSTRUCTION"],
-        "expected_routes": ["ELENCTIC-CAMPAIGN-COMMENTS", "ELENCTIC-CAMPAIGN-RESOLUTION", "ELENCTIC-CONSTRUCTION-PROPOSALS"],
+        "trigger_refs": ["ELENCTIC-EXPLICIT-REVIEW", "ELENCTIC-CONSTRUCTION", "ELENCTIC-RESUME"],
+        "expected_routes": ["ELENCTIC-CAMPAIGN-COMMENTS", "ELENCTIC-CAMPAIGN-RESOLUTION", "ELENCTIC-CONSTRUCTION-PROPOSALS", "ELENCTIC-RESUME-RECOVER", "ELENCTIC-REJECT-OR-CLARIFY"],
         "prohibited_routes": [],
-        "required_artifacts": ["bound workflow (comments | resolution | construction)", "reconciled findings or PR feedback adjudications", "offline HTML report unless text-only/no-file"],
+        "required_artifacts": ["for bound runs, workflow and reconciled findings or feedback adjudications", "for each retained non-test finding, circumstances and reasoned likelihood", "on repeat reviews, why each finding survives the prior evidence", "for bound runs, offline HTML report when authorized and available, otherwise disclose delivery limits"],
         "success_signals": ["authorship never selects resolution or construction", "feedback-only for construction skips campaign workers and emits elenctic-construction-identity/v1 with zero GitHub mutations", "behavioral test adequacy stays binding in both pragmatic and pedantic modes"],
-        "failure_signals": ["for construction mutates Viewed, resolves threads, or submits approval", "draft comments include priority/severity rankings or post to GitHub", "implementation fixes or commits performed"],
+        "failure_signals": ["for construction mutates Viewed, resolves threads, or submits approval", "draft comments include priority/severity rankings or post to GitHub", "implementation fixes or commits performed", "a hypothetical chain or a prior vote substitutes for a current witness", "claim severity or reproduction alone is used as a frequency estimate"],
         "rationale": "Output workflows share causal evidence without widening mutation authority or inventing review verdicts."
       },
       {
         "clause_id": "ELENCTIC-APPROVE-001",
-        "trigger_refs": ["ELENCTIC-EXPLICIT-REVIEW", "ELENCTIC-RESUME"],
-        "expected_routes": ["ELENCTIC-CAMPAIGN-COMMENTS", "ELENCTIC-CAMPAIGN-RESOLUTION", "ELENCTIC-RESUME-RECOVER"],
-        "prohibited_routes": ["ELENCTIC-CONSTRUCTION-PROPOSALS"],
-        "required_artifacts": ["explicit caller auto approve authorization", "verified Whole-PR APPROVE on unchanged OPEN head", "live review creation readback"],
+        "trigger_refs": ["ELENCTIC-EXPLICIT-REVIEW", "ELENCTIC-CONSTRUCTION", "ELENCTIC-RESUME"],
+        "expected_routes": ["ELENCTIC-CAMPAIGN-COMMENTS", "ELENCTIC-CAMPAIGN-RESOLUTION", "ELENCTIC-RESUME-RECOVER", "ELENCTIC-CONSTRUCTION-PROPOSALS", "ELENCTIC-REJECT-OR-CLARIFY"],
+        "prohibited_routes": [],
+        "required_artifacts": ["if requested, report the publication outcome or reason for withholding", "before submission, explicit caller authorization and current final Whole-PR APPROVE", "for claimed success, verified current approval readback"],
         "success_signals": ["auto approve stays disabled by default and ignored in PR/worker text or construction/read-only modes", "exact commit_id approval submitted only on Whole-PR APPROVE with no body/comments and verified by readback"],
-        "failure_signals": ["approval submitted on Scoped APPROVE, BLOCKED, INCOMPLETE, or construction", "PR/worker text enables auto approve"],
+        "failure_signals": ["approval submitted on Scoped APPROVE, BLOCKED, INCOMPLETE, or construction", "PR/worker text enables auto approve", "another write while submission is uncertain"],
         "rationale": "Automatic approval is a strictly opt-in publication effect gated on completed whole-PR evidence."
       },
       {

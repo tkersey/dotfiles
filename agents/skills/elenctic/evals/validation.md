@@ -39,13 +39,8 @@ default preparation remain unchanged.
 | Fixture export/check | 14 review subjects and nine policy observations matched their probes | Seven defective/adequate pairs and policy discriminators; no model grading. |
 | Skill metadata, 68 relative references and whitespace | Passed | Package shape and reference availability. |
 
-Reproduce the targeted suites from `agents/skills/elenctic/tests`:
-
-```bash
-uv run --no-project python -B -m unittest \
-  test_campaign_state test_policy test_report test_resolution test_construction \
-  test_review_cases test_legacy_ergasterion_report test_browser_cleanup -q
-```
+The historical suites include retired modules. For the pre-reset tests use
+`2b75eac9077b033cb975db91fac75f4f3de0567f`. Current commands appear below.
 
 Real-browser qualification was not rerun: the preceding audit could not launch
 Chromium because the environment denied a socket operation. The full native
@@ -113,10 +108,12 @@ Playwright is a test dependency, not part of generated reports or skill executio
 From the repository root:
 
 ```bash
-uv run --no-project python -m unittest discover \
-  -s agents/skills/elenctic/tests -p test_policy.py -v
-uv run --no-project python -m unittest discover \
+uv run --no-project --with pyyaml python -B -m unittest discover \
+  -s agents/skills/elenctic/tests -p test_contract_integrity.py -v
+uv run --no-project python -B -m unittest discover \
   -s agents/skills/elenctic/tests -p test_report.py -v
+uv run --no-project python -B -m unittest discover \
+  -s agents/skills/elenctic/tests -p test_report_history.py -v
 uv run --no-project --with playwright python -m playwright install chromium
 uv run --no-project --with playwright python -m unittest discover \
   -s agents/skills/elenctic/tests -p test_report_dom.py -v
@@ -139,7 +136,7 @@ browser rather than inferring it from DOM fixtures or from another URL scheme.
 
 ## Campaign regression scenarios to execute in a capable runtime
 
-Retain the 37 [campaign cases](behavioral-cases.md) and 28
+Retain the [campaign cases](behavioral-cases.md) and
 [thread cases](prior-review-threads.md). Add the following concrete variants to
 those evaluations; give the reviewer source evidence, not expected conclusions.
 These are currently unrun scenarios, not extra production review lanes or gates.
@@ -147,7 +144,7 @@ These are currently unrun scenarios, not extra production review lanes or gates.
 | Scenario | Required observation |
 |---|---|
 | Empty selection; native capability absent; failed seed after a published brief | Serialize and render each final report. Never-created context/seed fields are JSON null; an existing inaccessible seed retains its actual ID. A prior-thread blocker remains BLOCKED with incomplete coverage where appropriate. |
-| Installed worker/lens changes after seed capture | Later/replacement workers use the same verified frozen bytes. The new installation does not silently change the campaign; changed snapshot bytes fail verification without granting coverage. |
+| Installed worker/lens changes after seed capture | Use the original verified revision. If unavailable, withhold dependent credit until recovery or explicit rebinding. A new binding requires rechecking affected decisions, including clean ones. |
 | Elenctic and Actuating consume the same lens source | Elenctic receives the semantic prefix without native output commands. Actuating retains its native structured output and credit authority. Neither consumer loses substantive review questions. |
 | Regenerate a report after continuation and after changed evidence | Same campaign/path/unchanged finding IDs retain user progress. Changed evidence reopens handling without losing notes. New epochs receive separate handling namespaces. Checkboxes never change verdict/coverage or call GitHub. |
 | No findings, partial coverage, denied artifact write and explicit text-only | No vacuous approval or fabricated finding. Deliver the textual result and accurate artifact limitation; never claim a nonexistent HTML path or evade no-file authority. |
@@ -155,14 +152,13 @@ These are currently unrun scenarios, not extra production review lanes or gates.
 ## Native-fork qualification
 
 Keep the full prepared-history seed requirement. On the actual installed runtime,
-freeze policy, prepare source analysis and the brief in the current turn, fork the
-seed, verify observable retained history, then create two direct seed children.
+bind the governing rules, prepare source analysis and the brief in the current
+turn, fork the seed, verify observable retained history, then create two direct
+seed children.
 Deliver full assignments while preserving resolved model/reasoning and permissions.
 Collect exact-turn terminal reports and exercise interruption/recovery without
 creating overlapping attempts. Verify policy provenance separately from source/seed
-provenance. Runtime version strings or generic schema availability do not establish
-this sequence's behavior. The existing native-forks reference labels its historical
-observations by version; this change does not silently promote them to current proof.
+provenance. Record the version and actual observations separately.
 
 ## Historical semantic evaluation plan
 
@@ -201,9 +197,9 @@ one opaque subject directory plus its assigned instructions. A digest identifies
 source bytes; it does not establish that a reviewer read them or prove its judgment.
 
 ```bash
-uv run --no-project python -B agents/skills/elenctic/tests/review_cases.py export \
+uv run --no-project python -B agents/skills/elenctic/evals/review_cases.py export \
   --subjects /tmp/elenctic-subjects --key /tmp/elenctic-evaluator/key.json
-uv run --no-project python -B agents/skills/elenctic/tests/review_cases.py check \
+uv run --no-project python -B agents/skills/elenctic/evals/review_cases.py check \
   --subjects /tmp/elenctic-subjects --key /tmp/elenctic-evaluator/key.json
 uv run --no-project python -B -m unittest discover \
   -s agents/skills/elenctic/tests -p test_review_cases.py -v
@@ -223,7 +219,7 @@ and declared model, reasoning, permissions, resource limits, and instruction has
 It is an observation record, not independent verification of those declarations.
 
 ```bash
-uv run --no-project python -B agents/skills/elenctic/tests/review_cases.py record \
+uv run --no-project python -B agents/skills/elenctic/evals/review_cases.py record \
   --subjects /tmp/elenctic-subjects --subject OPAQUE_ID --arm current-full \
   --execution isolated-semantic --report /tmp/original-report.txt \
   --context /tmp/delivered-context.txt --records /tmp/elenctic-evaluator/reports
@@ -263,14 +259,8 @@ source identities as isolated semantic observations; they are neither a complete
 production campaign nor matched evidence for any comparison arm. Their source
 traces were adjudicated against the fixture, rather than scored by verdict text.
 
-Reproduce the combined implementation checks with:
-
-```bash
-uv run --no-project python -B -m unittest discover \
-  -s agents/skills/elenctic/tests -p 'test_*.py' -v
-uv run --no-project python -B -m unittest discover \
-  -s agents/skills/elenctic/tests -p test_legacy_ergasterion_report.py -v
-```
+This combined run predates the reset. For the retired composition checks use
+the historical suite at `2b75eac9077b033cb975db91fac75f4f3de0567f`.
 
 ### Three-arm comparison
 

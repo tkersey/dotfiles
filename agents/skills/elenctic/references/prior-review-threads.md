@@ -20,7 +20,7 @@ gh api --hostname "$host" graphql --paginate \
   -f query='query($owner:String!,$name:String!,$number:Int!,$endCursor:String){
     viewer{id login}
     repository(owner:$owner,name:$name){pullRequest(number:$number){
-      id state baseRefOid headRefOid
+      id state baseRefName baseRefOid headRefOid
       reviewThreads(first:100,after:$endCursor){
         totalCount
         nodes{
@@ -42,6 +42,22 @@ and review bodies (`pulls/$pr_number/reviews?per_page=100`) bracketed by epoch
 checks. Retain a session-local discussion index across **all** threads
 (resolved, outdated, other reviewers', pre-Viewed anchors) so edits and replies
 are detectable. Missing/partial history is a named gap, never proof of novelty.
+
+### Review history
+
+Establish the review history **for this PR**, independently of open threads.
+Use actual submitted reviews (including approvals and dismissed reviews),
+substantive review exchanges and identified earlier reports or caller context.
+Record the earlier reviewed revision, scope, conclusion and relevant responses
+where known. A prior substantive review, even clean, by another reviewer or
+on the same SHA makes this a repeat review. A bot status notice, checkbox,
+retry or worker continuation alone does not.
+
+With no prior review evident after complete checks, use first-review practice.
+If history is partial or a known prior pass is inaccessible, name the limit
+and apply repeat scrutiny to available evidence without inventing an earlier
+judgment. Apply [repeat review](merge-policy.md#4-repeat-reviews) beyond
+matching threads. A prior opinion alone never supplies review credit.
 
 **Resolution eligibility:** Unresolved threads whose **original root comment's**
 GraphQL User node ID equals `viewer.id`. Never match by login alone, promote a
@@ -95,8 +111,8 @@ related candidate finding:
 | Verified rebuttal / defensible choice | Reject finding; do not repeat under a softer label. |
 | Supported issue already in an open discussion | Link **Existing review thread**; preserve merge consequence; no duplicate draft. |
 | Mandatory violation survives in a resolved/disputed thread (no uncovered basis) | Link **Existing disputed issue** once; preserve merge consequence; no renewed draft or reopen. |
-| Material uncovered change to the same issue | Link prior exchange, state **Why reconsideration is warranted**, draft **Proposed follow-up to existing discussion** answering the prior response. |
-| Distinct uncovered defect | Draft normally (rank-free `"should"` wording); explain distinction if overlap could look duplicated. |
+| Material uncovered change to the same issue | Link prior exchange, state **Why reconsideration is warranted**, draft **Proposed follow-up to existing discussion** answering the prior response only for an eligible blocker. |
+| Distinct uncovered blocker | Draft normally (rank-free `"should"` wording); explain distinction if overlap could look duplicated. |
 | Missing relevant discussion | Name gap; withhold affected renewed draft without erasing independently supported blocker evidence. |
 
 ## 3. Resolve eligible own-root threads safely
@@ -126,8 +142,8 @@ read-only modes). For each eligible thread in sequence:
 Carry verified current concerns, strongest responses, full-exchange references,
 and named gaps into the Campaign Brief and final reconciliation (including
 pre-Viewed anchors). Refresh full discussions before final reconciliation;
-re-adjudicate only changed threads/affected findings without mutating the
-frozen seed.
+re-adjudicate affected findings without mutating the frozen seed. A first
+substantive review arriving late activates repeat scrutiny for all findings.
 
 Thread investigation grants no file-review coverage or `Viewed` eligibility.
 Incomplete inventory/ownership that could hide open own threads withholds
