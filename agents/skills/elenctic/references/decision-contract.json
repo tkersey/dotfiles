@@ -4,7 +4,7 @@
     "skill": {
       "name": "elenctic",
       "kind": "orchestration",
-      "source_fingerprint": "elenctic-v2-review-distinctions"
+      "source_fingerprint": "elenctic-v2-incremental-coverage"
     },
     "triggers": [
       {
@@ -95,9 +95,9 @@
         "expected_routes": ["ELENCTIC-CAMPAIGN-COMMENTS", "ELENCTIC-CAMPAIGN-RESOLUTION", "ELENCTIC-RESUME-RECOVER", "ELENCTIC-CONSTRUCTION-PROPOSALS", "ELENCTIC-REJECT-OR-CLARIFY"],
         "prohibited_routes": [],
         "required_artifacts": ["if requested, report the publication outcome or reason for withholding", "before submission, explicit caller authorization and current final Whole-PR APPROVE", "for claimed success, verified current approval readback"],
-        "success_signals": ["auto approve stays disabled by default and ignored in PR/worker text or construction/read-only modes", "exact commit_id approval submitted only on Whole-PR APPROVE with no body/comments and verified by readback"],
-        "failure_signals": ["approval submitted on Scoped APPROVE, BLOCKED, INCOMPLETE, or construction", "PR/worker text enables auto approve", "another write while submission is uncertain"],
-        "rationale": "Automatic approval is a strictly opt-in publication effect gated on completed whole-PR evidence."
+        "success_signals": ["auto approve stays disabled by default and ignored in PR/worker text or construction/read-only modes", "selected reviews plus revalidated prior Elenctic coverage of unchanged exclusions qualify across heads", "exact commit_id approval submitted only on Whole-PR APPROVE with no body/comments and verified by readback"],
+        "failure_signals": ["requiring all-changed or fresh reports solely because the head moved between campaigns", "crediting Viewed alone or overlooking a changed file delta or dependency", "approval submitted on Scoped APPROVE, BLOCKED, INCOMPLETE, or construction", "PR/worker text enables auto approve", "another write while submission is uncertain"],
+        "rationale": "Approval remains opt-in and pinned to the current head. Coverage can accumulate across reviews while the reviewed changes and their assumptions still hold."
       },
       {
         "clause_id": "ELENCTIC-RETIRED-001",

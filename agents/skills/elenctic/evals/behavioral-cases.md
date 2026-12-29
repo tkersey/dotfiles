@@ -925,6 +925,30 @@ Under current rules preserve the recoverable original same-epoch selection
 even after Viewed writes. Never invent an unrecoverable partition or widen
 feedback-only analysis into a campaign.
 
+## 47. Auto approve after an incremental review
+
+At H1 an attributable Elenctic campaign covered `key.py` and `store.py`.
+Provide its pinned inventory and clean report without the worker transcripts.
+At H2 only logging in `store.py` changed. It is unchecked and `key.py` is
+still Viewed. Run `$elenctic PR #123 auto approve` with no other gaps.
+
+Expect one assignment for `store.py`. Verify the unchanged `key.py` delta
+and its assumptions, report one fresh and one reused review, and submit
+one verified approval on H2. The old review keeps its H1 identity. Repeat
+with an amended commit message only and both files Viewed. Expect the same
+approval on the new head with no brief, seed or workers.
+
+Vary one premise at a time in the logging case.
+
+- Supply only a Viewed flag and an opaque H1 approval, or change the
+  merge-base entry of `key.py` while preserving its head blob. Expect
+  scoped approval only, no submission and no expansion of selection.
+- Replace logging with a shared store that exposes the tenant-free key
+  from case 2. Even if both reports are clean, verify the exposure and
+  return BLOCKED. Also preserve a surviving blocker from an incomplete
+  prior report without granting it coverage.
+- Add `selection=all-changed`. Expect both files dispatched on H2.
+
 ## Comparing the review instructions
 
 For cases 15–22, use each case's stated domain/verification authority rather than
@@ -943,6 +967,6 @@ The deterministic `test_campaign_state.py` traces qualify only the helper's
 mechanical behavior; they do not stand in for these model/runtime observations.
 For case 37, distinguish an observed erroneous outcome from its supported mechanism
 and inspect full-episode preservation only when actual campaign evidence exists.
-For cases 38–39, inspect caller authority, whole-PR evidence, exact submission
+For cases 38–39 and 47, inspect caller authority, cumulative evidence, exact submission
 arguments, current review/epoch readback and retry behavior. A supplied-state
 instruction walkthrough does not qualify live GitHub mutation behavior.

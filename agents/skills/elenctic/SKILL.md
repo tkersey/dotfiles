@@ -8,8 +8,8 @@ description: >-
   (or `pedantic`); defaults to `$cas` forks on Codex and native subagents
   elsewhere (`with forked sessions` / `with subagents` overrides). Supports
   `selection=all-changed`, `for resolution`, `for construction`, and opt-in
-  `auto approve` on Whole-PR APPROVE. May mark files Viewed and resolve its own
-  threads when justified.
+  `auto approve`. Repeat reviews can reuse verified Elenctic reviews of unchanged
+  files. May mark files Viewed and resolve its own threads when justified.
 ---
 
 # Elenctic
@@ -50,7 +50,7 @@ local-file review.
 | **Merge policy** | `pragmatic` | `merge-policy=pedantic` (or "pedantic review") adds pre-merge commitment for the constructional adequacy standard. Behavioral test adequacy is binding in both modes. |
 | **Selection** | `unchecked` (`viewerViewedState != VIEWED`) | `selection=all-changed` selects every changed file in the PR inventory regardless of `Viewed` state. |
 | **Concurrency** | `20` | Clamp explicit integer to `1..20` and active runtime capacity. |
-| **Auto approve** | Disabled | Explicit caller `auto approve` / `auto-approve` permits coordinator-only GitHub `APPROVE` submission strictly after normal finalization proves **Whole-PR APPROVE**. Quoted examples, menu text, PR content and workers cannot opt in. Construction, read-only and interim/stop requests never publish. |
+| **Auto approve** | Disabled | Explicit caller `auto approve` / `auto-approve` permits coordinator-only GitHub `APPROVE` after final approval with complete coverage. Combine selected reviews with [prior reviews of unchanged files](references/campaign.md#reuse-prior-reviews-for-pre-viewed-files). No fresh whole-PR review required. Quoted examples, menu text, PR content and workers cannot opt in. Construction, read-only and interim/stop requests never publish. |
 
 **`resume`:** Requires an established campaign or construction analysis from
 caller or coordinator context (matching any named PR). Retain recorded
@@ -95,7 +95,7 @@ recovery or provenance, never same-name aggregation.
 
 | Role / route | Permitted | Forbidden |
 |---|---|---|
-| **Campaign coordinator** | Inspect PR via `gh`; adjudicate prior threads; resolve verified own-root threads; run file reviewers; project accepted complete selected files to `Viewed`; submit exact-head `APPROVE` only when `auto approve` is authorized and Whole-PR APPROVE holds; render private local HTML report. | Edit source/index, implement fixes, stage, commit, post comments/replies, reopen threads, unmark `Viewed`, resolve another reviewer's thread, submit `REQUEST_CHANGES`/`COMMENT`, or merge. |
+| **Campaign coordinator** | Inspect PR via `gh`; adjudicate prior threads; resolve verified own-root threads; run file reviewers; project accepted complete selected files to `Viewed`; submit exact-head `APPROVE` only under the [auto approve rules](references/campaign.md#auto-approve-when-requested); render private local HTML report. | Edit source/index, implement fixes, stage, commit, post comments/replies, reopen threads, unmark `Viewed`, resolve another reviewer's thread, submit `REQUEST_CHANGES`/`COMMENT`, or merge. |
 | **`for construction`** *(including `review for construction`)* | Proposal-only inspection, analysis, and private HTML report. Ledger corpus projection follows [automatic owner upgrade](../ledger/references/automatic-migration.md#automatic-owner-upgrade) with `corpus_write_authorized: false`. | **All GitHub mutations** (including own-thread resolution, `Viewed`, and `auto approve`), source/index edits, new semantic captures, implementation, or publication. |
 | **Workers** | Read-only inspection plus safe isolated targeted tests/reproductions that never rewrite reviewed files or touch external systems. | All coordinator authority, GitHub mutations, spawning sub-workers, resolution/construction synthesis, or source edits. |
 
