@@ -9,8 +9,9 @@ blockers/risks/concerns, draft inline comments, or grant review coverage here.
 
 ## 1. Deeply map the PR construction once
 
-Analyze the full PR and relevant unchanged dependents (including pre-Viewed
-files where causally relevant to selected files):
+Map the full PR and relevant unchanged dependents. On repeat reviews, reuse
+verified context for unchanged areas and focus deep reads on the selected
+changes and affected assumptions, including those in pre-Viewed files.
 
 - Repository instructions, PR description, accepted requirements, compatibility
   constraints, supported operating conditions, and non-goals.

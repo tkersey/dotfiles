@@ -67,7 +67,8 @@ or binary/generated files. Freeze the partition once:
 | `unchecked` *(default)* | `viewerViewedState != VIEWED` (includes `DISMISSED`/null/unknown) | `viewerViewedState == VIEWED` |
 | `all-changed` *(explicit)* | Every path in the complete changed-file inventory | Empty |
 
-Pre-Viewed status excludes a file from dispatch and gives no review credit.
+Under `unchecked`, pre-Viewed files are excluded from dispatch. The checkbox
+itself gives no review credit.
 Later checkbox flips do not alter the frozen cut. Changing selection needs an
 explicit new campaign instance.
 
@@ -83,7 +84,8 @@ restart/resume with fresh preparation. Never undo observed GitHub writes.
    empty selection and same-epoch resume) to inventory all paginated threads,
    replies, review bodies, and PR comments, adjudicate eligible own-root
    threads, and establish review history even when no open thread exists.
-2. With empty selection, create no brief, seed, or workers; skip to step 6.
+2. [Recover prior reviews for pre-Viewed files](#reuse-prior-reviews-for-pre-viewed-files).
+   With empty selection, skip to step 6 without a brief, seed or workers.
 3. With nonempty selection and launch authority, verify the selected execution
    route before deep preparation: [native-forks.md](native-forks.md)
    for `fork` or [subagents.md](subagents.md) for `subagents`. Never
@@ -177,15 +179,32 @@ only when:
 + no material gap earns `accepted`. Incomplete reports retain admissible
 findings and trigger continuation.
 
-**Pre-Viewed exclusions:** Never create assignments or workers for excluded
-files. Existing terminal single-file Elenctic reports (supplied directly or
-recovered cleanly via `$seq`) may be admitted if provenance and
-`repo`/`pr`/`target`/`base_ref`/`base`/`candidate`/`view` match on the current
-OPEN epoch, the report predates this cut, and it is re-adjudicated under the
-bound `merge_policy`. Verify `base_tip` from session/epoch provenance (or
-revalidate base-only interactions) before counting completion. Supported
-blockers count even from incomplete excluded reports; only complete,
-base-tip-current excluded reports count toward whole-PR coverage.
+### Reuse prior reviews for pre-Viewed files
+
+Use Elenctic reports from before this selection. If needed, locate the exact
+campaign or report via `$seq` for this repo and PR. Require an attributable
+complete terminal file report or a coordinator record establishing completed
+paths and findings. With prior `whole_pr_coverage: complete`, use that
+campaign's pinned inventory without recovering every worker individually.
+Counts, checkboxes and GitHub approvals alone cannot establish coverage.
+
+1. Verify provenance and match host, repo, PR, `base_ref`, path and `pr-head`
+   view. Preserve the original identity even when the current head differs.
+2. Compare the path's change in both pinned merge-base-to-head diffs.
+   Match both before entries and both after entries, including paths, modes,
+   object IDs and absence on either side. A matching head blob alone can
+   hide a changed base or rename.
+3. Recheck affected assumptions against the current head and base tip.
+   Trace changes in callers, dependencies and tests. Verify the original
+   base tip matches or revalidate base-only interactions.
+   Reassess findings and affected clean conclusions under current requirements,
+   discussion, rules and `merge_policy`. A new caller can invalidate a clean
+   result without changing the file.
+
+Count each covered exclusion once, separately from selected work. Withhold
+credit for changed files, uncertain provenance or unresolved material gaps.
+Reconcile supported blockers even from incomplete reports. Never assign
+excluded files or mark them Viewed.
 
 ## 5. Project accepted progress to `Viewed`
 
@@ -248,10 +267,11 @@ presentation failure alone does not change merit.
 **Coverage scopes:**
 - `selected_scope_coverage`: `complete` iff every selected path is `accepted`
   and scoped obligations/integration are reconciled; else `partial`.
-- `whole_pr_coverage`: `complete` iff the inventory is nonempty, selected scope
-  is complete, every excluded path has complete evidence for the current head
-  and base tip, and whole-PR obligations are reconciled. Otherwise `partial` if
-  at least one changed file has complete evidence, else `not-established`.
+- `whole_pr_coverage` is cumulative. It is `complete` iff the inventory is
+  nonempty, selected scope is complete, every exclusion is covered under
+  [step 4](#reuse-prior-reviews-for-pre-viewed-files) and whole-PR obligations
+  are reconciled. Otherwise `partial` if at least one changed file has
+  complete evidence, else `not-established`.
 - Legacy v1 `coverage`: `complete` iff `whole_pr_coverage == complete`, else
   `partial`.
 
@@ -261,17 +281,19 @@ Take the **first** matching row. Only reconciliation assigns a campaign verdict.
 |---|---|
 | **BLOCKED** | A current blocker survives, even with incomplete coverage or an excluded/resolved anchor. |
 | **INCOMPLETE** | Selected coverage, relevant integration, own-thread inventory/ownership or a material scoped obligation is unresolved. |
-| **Whole-PR APPROVE** | Nonempty changed inventory and `whole_pr_coverage == complete`, including independent evidence for every exclusion. |
+| **Whole-PR APPROVE** | `whole_pr_coverage == complete`, including any revalidated prior reviews. |
 | **Scoped APPROVE** | Nonempty selected set with complete selected coverage. |
 | **INCOMPLETE** | Otherwise, disclose the empty scope and missing whole-PR evidence. |
 
 ## Auto approve when requested
 
 Enabled only by explicit caller `auto approve` (never in `construction` or
-read-only modes or on interim/stop requests). Submit **only** after establishing
-**Whole-PR APPROVE** (`verdict: APPROVE` and `whole_pr_coverage: complete`).
-Nonblocking risks/concerns remain compatible with approval. Never silently
-expand selection or rerun complete work to qualify.
+read-only modes or on interim/stop requests). Submit only on final
+`APPROVE` with complete cumulative coverage (`whole_pr_coverage: complete`).
+An incremental review qualifies without `selection=all-changed` or fresh
+reports for covered exclusions. Nonblocking risks/concerns remain compatible
+with approval. If coverage falls short, name the gaps and withhold
+submission without expanding selection.
 
 1. Recheck caller authority, OPEN PR, host, bound viewer, `base_ref`,
    `base_tip`, `candidate` and late discussion. Reconcile material changes
@@ -295,8 +317,12 @@ expand selection or rerun complete work to qualify.
 Recover the identified campaign (via direct session state, or `$seq` by exact
 campaign ID only when state was lost). Recheck OPEN epoch and refresh prior
 threads. A progress-only or stop request launches no new work or mutations.
-Preserve accepted reports under their binding, FIFO queue order and active
-attempt reservations. If order was lost, queue untouched paths first then
+On an explicit resume after movement, bind a fresh campaign, freeze selection
+at the new epoch and [revalidate prior reviews](#reuse-prior-reviews-for-pre-viewed-files)
+for exclusions. Retain prior publication attempts for recovery.
+
+Within the same epoch preserve accepted reports under their binding, FIFO
+queue order and active attempt reservations. If order was lost, queue untouched paths first then
 unfinished paths in frozen inventory order and note age was unavailable.
 
 **Earlier v1 reports without `base_ref`:** Never add today's destination
@@ -314,8 +340,9 @@ name the gap instead of guessing or widening scope.
 Report compact prior-thread outcomes, reconciled numbered findings (`#1`, `#2`,
 …), coverage/counts (changed, selected, excluded, accepted/incomplete/failed/
 stale, `Viewed` outcomes, `execution_mode`, `merge_policy`, context/seed IDs,
-and any `auto approve` result). Include the requested synthesis and
-automatically render the offline HTML tracker ([html-report.md](html-report.md))
+and any `auto approve` result). Distinguish fresh reviews from reused
+coverage, citing the earlier campaign/head and any gaps. Include the requested
+synthesis and automatically render the offline HTML tracker ([html-report.md](html-report.md))
 unless `text-only`/`no-file` applies.
 
 Link the verified HTML path, then emit exactly one unquoted canonical JSON line
