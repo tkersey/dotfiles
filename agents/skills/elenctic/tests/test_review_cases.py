@@ -1,4 +1,4 @@
-"""Check fixture witnesses and blind-export boundaries, never model judgment."""
+"""Check offline eval fixture witnesses and blind-export boundaries, never model judgment."""
 
 import hashlib
 import json
@@ -9,7 +9,12 @@ import tempfile
 import unittest
 from pathlib import Path
 
+EVALS = Path(__file__).resolve().parents[1] / "evals"
+if str(EVALS) not in sys.path:
+    sys.path.insert(0, str(EVALS))
+
 import review_cases as cases
+import merge_policy_cases as policy_cases
 
 
 class ReviewCasesTests(unittest.TestCase):
@@ -93,9 +98,9 @@ class ReviewCasesTests(unittest.TestCase):
         self.assertIsNone(second["context"])
         self.assertNotIn("verdict", first)
         self.assertEqual(cases.digest(self.subjects), before)
-        for identity, arm in (("../key.json", "current-full"), (identity, "unknown")):
+        for bad_id, arm in (("../key.json", "current-full"), (identity, "unknown")):
             with self.assertRaises(ValueError):
-                cases.record(self.subjects, identity, arm, report, records)
+                cases.record(self.subjects, bad_id, arm, report, records)
 
     def test_record_rejects_missing_or_changed_subject(self):
         identity = next(iter(self.key["subjects"]))
@@ -127,6 +132,42 @@ class ReviewCasesTests(unittest.TestCase):
         receipt = json.loads(result.stdout)
         self.assertEqual((self.root / "cli-records" / receipt["report"]).read_bytes(), report.read_bytes())
         self.assertEqual(invoke("export", "--subjects", subjects, "--key", key).returncode, 2)
+
+
+class MergePolicyCasesTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.root = Path(self.tmp.name)
+        self.subjects = self.root / "mp-subjects"
+        self.key_path = self.root / "mp-eval" / "key.json"
+        self.key = policy_cases.export(self.subjects, self.key_path, seed=101)
+
+    def test_all_nine_merge_policy_probes_match_declared_observations(self):
+        before = cases.digest(self.subjects)
+        results = policy_cases.check(self.subjects, self.key_path)
+        self.assertEqual(len(results), 9)
+        self.assertEqual(cases.digest(self.subjects), before)
+        for identity, entry in self.key["subjects"].items():
+            self.assertRegex(identity, r"^[a-f0-9]{24}$")
+            root = self.subjects / identity
+            text = "\n".join(p.read_text() for p in root.rglob("*") if p.is_file())
+            self.assertNotIn(entry["basis"], text)
+            self.assertNotIn(entry["case"], text)
+
+    def test_tampered_merge_policy_subject_is_rejected_and_cli_roundtrips(self):
+        identity = next(iter(self.key["subjects"]))
+        target = next((self.subjects / identity / "candidate").glob("*.py"))
+        target.write_text(target.read_text() + "\n# tampered\n")
+        with self.assertRaisesRegex(ValueError, "missing or source bytes changed"):
+            policy_cases.check(self.subjects, self.key_path)
+        script = str(Path(policy_cases.__file__).resolve())
+        cli_subj, cli_key = self.root / "cli-mp", self.root / "cli-mp-key.json"
+        res = subprocess.run([sys.executable, "-B", script, "export",
+                              "--subjects", str(cli_subj), "--key", str(cli_key), "--seed", "7"],
+                             capture_output=True, text=True)
+        self.assertEqual(res.returncode, 0, res.stderr)
+        self.assertEqual(json.loads(res.stdout), {"subjects": 9, "model_evaluation": "unrun"})
 
 
 if __name__ == "__main__":

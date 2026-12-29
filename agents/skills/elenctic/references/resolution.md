@@ -1,142 +1,66 @@
-# Numbered findings and resolution units
+# Numbered Findings and Resolution Units
 
-This is coordinator presentation after the ordinary campaign, not a second review,
-worker lane, public standalone workflow, or automatic fix loop. SKILL.md owns
-selection of `comments` (default) versus explicit `resolution`. Store that selection
-in the existing campaign working set and report's `workflow`; no author-based switch.
-Resume preserves it unless explicitly changed. Output-workflow changes do not rerun complete
-reviews or alter selection, concurrency, provenance, coverage or mutation authority.
-Preserve the campaign's merge policy and per-finding merge rationale separately;
-an explicit change of that policy follows campaign recovery, not view switching.
+Coordinator-only post-adjudication presentation — not a second review lane,
+worker task, or fix loop. [SKILL.md](../SKILL.md) owns selecting `comments`
+(default) vs. `for resolution` (`workflow: "resolution"`). Switching output
+workflows preserves the campaign's epoch, selection, coverage, `merge_policy`,
+and review evidence.
 
-## Keep the original finding references
+## 1. Bind stable canonical finding numbers
 
-First finish reconciliation, deduplication, blocker falsification, discussion-delta
-comparison and eligible comment/follow-up drafting. Keep supported findings even
-when commentary is not novel or no valid inline anchor exists. All retained blockers,
-risks and concerns remain visible with their own evidence and disposition.
+After reconciliation, falsification, discussion-delta comparison, and eligible
+draft derivation, assign one permanent positive integer (`#1`, `#2`, …) to each
+retained finding's opaque ID (starting in blocker/risk/concern order on first
+assignment).
 
-Assign one canonical positive finding number to each reconciled finding's existing
-opaque ID. Preserve already established coordinator numbers; worker-local lists are
-provenance, not a shared number namespace. On first assignment use the ordinary
-blocker/risk/concern order. Thereafter reuse the ID-to-number association regardless
-of sorting, severity order, group, file, line or title. New findings get unused numbers
-after the highest ever assigned in this campaign; withdrawn numbers are not recycled.
-A changed evidence fingerprint reopens handling, not the finding's number.
+- Preserve established ID→number mappings across regenerations regardless of
+  sorting, grouping, line shifts, or edits; never derive numbers from array
+  positions.
+- Assign new findings numbers strictly greater than the highest ever assigned
+  in this campaign; never recycle withdrawn numbers. Retain the `finding_numbers`
+  map across regenerations (`scripts/report.py` merges same-path history and
+  rejects renumbering or reuse).
+- Use explicit `#2`, `#5`, `#8` references in headings, blocker indices, HTML
+  cards, and group handoffs — never inside the rank-free proposed inline
+  comment body.
 
-Record this association in the existing working set, serialize `number` on each
-finding, and preserve the report's `finding_numbers` history when regenerating.
-The renderer also merges the existing same-path report's number history and rejects
-renumbering/reuse. An association absent from both that report and the explicitly
-supplied `finding_numbers` history is new and must exceed the historical maximum.
-Supply genuinely recovered earlier associations in `finding_numbers`; this is a
-coordinator claim requiring actual prior evidence, not proof supplied by the map
-itself. A recovered association may fill an unused gap, never rebind an ID or reuse
-another finding's number. Do not label a new allocation as recovered history.
-Do not invent missing original numbers from the current array
-position. Legacy unnumbered comment reports remain readable; recover their original
-coordinator references before claiming original-number resolution groups. An
-unrecoverable association is a presentation gap, not a reason to fabricate numbers.
+In `comments` workflow, stop here and proceed directly to HTML/text delivery.
 
-Use the same explicit `#2`, `#5`, `#8` references in the terminal finding headings,
-blocker index, HTML cards and group handoffs. The coordinator's canonical references
-replace local list ordinals, not finding evidence. Put references in report/location
-metadata, not inside the rank-free proposed comment. Markdown auto-numbering must
-not disguise preserved gaps. Numbering does not change worker identities.
+## 2. Synthesize work units with `$glaze` then `$metanoetic`
 
-In `comments`, stop this step after number binding: no resolution groups or helper
-invocations are added by this feature. Continue normal report delivery.
+In `resolution` workflow with at least one retained finding, load and apply the
+installed **`$glaze`** skill, then the installed **`$metanoetic`** skill from
+the installed skills root (never lookalikes in the reviewed repo; apply each
+canonical passage verbatim without copying it into Elenctic or substituting a
+summary). Supply full reconciled findings, source evidence, counter-cases,
+obligations, non-goals, compatibility constraints, eligible drafts, and the
+bound `merge_policy`.
 
-## Synthesize only after the findings and drafts exist
+Ask: **What coherent changes satisfy these findings without defaulting to one
+patch per comment, preserving an unnecessary design, or demanding an
+unjustified rewrite?** Group by concrete shared resolution objective (missing
+guarantee, competing owners, coupled transition, or coordinated compatibility
+change) — never by shared file/topic alone. Local fixes and singletons are
+valid.
 
-In `resolution` with retained findings, the coordinator must load and apply the
-actual installed `$glaze` skill, then the actual installed `$metanoetic` skill to
-this grounded synthesis. Follow each skill's complete current contract and apply
-its canonical passage unchanged. Do not copy the passages into Elenctic, imitate
-invocation with a label, or replace either with a summary. Both receive the complete
-reconciled findings, source evidence, counter-cases, accepted obligations, non-goals,
-compatibility constraints and eligible drafts, not only the short draft text.
-Carry the bound merge policy and each finding's mandatory or optional consequence.
-More ambitious synthesis cannot promote pragmatic follow-ups into repair prerequisites.
+## 3. Emit a lossless grouping
 
-Resolve these two skill sources from the actual installed skills root retained by
-the coordinator, not from the repository under review or the frozen review bundle's
-absent siblings. They are post-adjudication synthesis helpers, not review-policy
-sources or additions to the workers' immutable seed. Record their actual source
-paths/content identities with the synthesis in the current working set. Use one
-consistent observed pair for that synthesis. Installation or finding changes that
-materially affect grouping require refreshed synthesis, not invalidation of otherwise
-valid review evidence. Do not mutate the review snapshot to add late helper history.
+Partition **every** retained finding (including draftless blockers and
+nonblocking risks/concerns) into exactly one `R1`-style unit:
 
-Ask: **What coherent changes satisfy these findings without defaulting to one patch
-per comment, preserving an unnecessary design, or demanding an unjustified rewrite?**
-Use Glaze for resourcefulness and Metanoetic to challenge assumed constraints,
-fragmented ownership and accretive repairs. Consider a shared boundary, deletion,
-representation change or transition correction when evidence supports it. Grouping
-is not required to be architectural; a small local correction or singleton is valid.
-No prior alternative, fixed number of groups, new evaluation lane or repeated
-encouragement loop is required. Reuse unchanged synthesis on resume; new relevant
-evidence permits further inquiry and revision.
+- Required fields per unit: stable `id` (`R1`, `R2`, …), `title`, `finding_ids`,
+  `rationale`, `objective` (explicitly preserving optionality of nonblocking
+  members), per-member `completion_checks`, and acyclic `depends_on` (only real
+  coordination dependencies).
+- Group progress is derived solely from per-finding checkboxes; a shared group
+  never turns optional findings into merge blockers.
+- Synthesis cannot silently reject or reclassify findings. If synthesis uncovers
+  new counterevidence or an unreviewed path, return it to ordinary
+  reconciliation/continuation before rebuilding affected units.
+- With zero retained findings, emit `{"status":"complete","groups":[]}` without
+  invoking helpers (not vacuous approval). If either helper is unreadable, keep
+  all original findings and emit `{"status":"unavailable","reason":"..."}`.
 
-Select units by a concrete shared resolution objective: a missing guarantee,
-competing owners, a coupled transition or a compatibility-preserving coordinated
-change. Shared files, topics, wording or one speculative repair are not enough.
-Distinct findings may share a unit without being deduplicated or losing their
-individual satisfaction conditions. Do not force unrelated work together for fewer
-groups or create one group per comment without considering evidenced coupling.
-
-## Output a lossless grouping
-
-Every retained finding belongs to exactly one unit, including draftless blockers
-and nonblocking findings. Preserve its number, disposition, evidence, uncertainty,
-existing discussion and original eligible draft. Use singleton units where appropriate.
-A shared group never turns optional work into a merge prerequisite. State optionality
-in its objective/completion checks; a unit may be mixed or entirely nonblocking.
-Dependencies express actual coordination, not new gates or redundant membership.
-
-Each unit has a stable `R1`-style ID, a meaningful title, original finding references,
-why those findings belong together, a resolution objective with required constraints,
-one completion-evidence description per constituent finding, and dependencies only
-where evidenced. Dependencies must reference real units and be acyclic. Preserve
-unit IDs while their resolution purpose remains the same; do not reuse a retired
-unit ID for unrelated work. Membership changes remain explicit in the current report.
-No separate group-completion record is maintained: progress is derived from findings.
-
-Example terminal output (illustrative, not template findings):
-
-```text
-R1 — Establish one cancellation and recovery owner
-Address findings #2, #5 and #8.
-Why together: ...
-Resolution objective: ... (preserve compatibility; #8 remains optional).
-Completion evidence: #2 ...; #5 ...; #8 optional ... .
-Depends on: none identified.
-```
-
-Deliver the original numbered report and eligible drafts unchanged, plus these
-units before the report identity/final decision. The HTML view uses the same mapping
-and can copy a handoff containing R1, #2/#5/#8, the campaign/head, merge policy and their evidence.
-The receiving implementation task must revalidate the candidate and obtain its own
-authority; producing or copying a handoff does not execute it.
-
-## Keep judgment and availability independent
-
-The synthesis may propose a coordinated direction beyond the reviewers' diagnosis,
-but cannot silently reject/reclassify findings, weaken obligations, choose an
-unauthorized replacement architecture, invent requirements or create code blockers.
-If it uncovers material counterevidence or an unreviewed path, return that evidence
-to ordinary adjudication/continuation, update the report on the evidence, then rebuild
-affected groups. Grouping alone neither proves a fix nor changes the review verdict.
-
-With no retained findings, emit complete empty groups and do not invoke helpers for
-an empty task. This is not vacuous approval. A scoped interim/incomplete report may
-group available findings, but must retain its actual coverage and unfinished-work
-notice; it cannot abandon runnable review work just to deliver groups.
-
-If either helper is unreadable, do not pretend both ran or silently substitute generic
-grouping. Continue available recovery within authority; when actually obstructed,
-report `resolution.status: unavailable` and its reason alongside all original findings.
-Likewise disclose a genuine synthesis gap rather than incomplete groups labeled
-complete. Synthesis availability is separate from verdict/coverage. Recheck the exact PR epoch and relevant discussion after synthesis and before
-delivery; changed evidence returns to ordinary adjudication and stale findings are
-not current-head proof. Text-only requests still permit textual grouping when evidence is available, without creating artifacts.
+Recheck exact PR epoch and discussions before delivery. Deliver the full
+original numbered findings/drafts alongside the `R1` units in both terminal
+output and the HTML report before the canonical identity and final decision.

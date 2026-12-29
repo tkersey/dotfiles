@@ -45,11 +45,12 @@ def sample():
     return {'schema': 'elenctic-report/v1', 'workflow': 'resolution',
             'identity': {'schema': 'elenctic-review-identity/v1', 'mode': 'campaign', 'repo': 'example/service',
                          'pr': 42, 'campaign_id': 'resolution-fixture', 'campaign_context_id': 'sha256:brief',
-                         'campaign_seed_thread_id': 'seed-fixture', 'campaign_policy_id': 'sha256:policy',
+                         'campaign_seed_thread_id': 'seed-fixture',
+                         'merge_policy': 'pragmatic', 'execution_mode': 'fork',
                          'base': 'a' * 40, 'candidate': 'b' * 40, 'view': 'pr-head', 'coverage': 'partial',
                          'selected_scope_coverage': 'complete', 'whole_pr_coverage': 'partial', 'verdict': 'BLOCKED'},
             'title': 'Cancellation and recovery — illustrative resolution report',
-            'pr_url': 'https://github.com/example/service/pull/42', 'generated_at': '2026-09-29T17:00:00Z',
+            'pr_url': 'https://github.com/example/service/pull/42', 'generated_at': '2026-12-28T17:00:00Z',
             'summary': 'Two blockers and two nonblocking findings. This is a fixture, not a real PR review.',
             'coverage_note': 'Selected files complete; a pre-Viewed exclusion lacks current evidence. Whole-PR coverage is partial.',
             'report_text': '#2 and #5 are blockers; #8 is a concern; #11 is a risk.\nR1: #2, #5, #8. R2: #11.\nBLOCKED.',
@@ -57,7 +58,7 @@ def sample():
 
 
 class ResolutionTests(unittest.TestCase):
-    def test_legacy_default_has_no_groups_or_invented_numbers(self):
+    def test_comments_default_has_no_groups_or_invented_numbers(self):
         raw = sample(); raw.pop('workflow'); raw.pop('resolution')
         for finding in raw['findings']: finding.pop('number')
         parsed = report.prepare(raw)
@@ -169,7 +170,7 @@ class ResolutionTests(unittest.TestCase):
             raw['findings'][-1]['number'] = 12
             report.write_report(raw, output)
 
-    def test_known_number_survives_legacy_regeneration(self):
+    def test_known_number_survives_regeneration_without_numbers(self):
         raw = sample(); previous = report.prepare(raw)
         raw['workflow'] = 'comments'; raw.pop('resolution')
         for finding in raw['findings']: finding.pop('number')
@@ -188,8 +189,6 @@ class ResolutionTests(unittest.TestCase):
         _, parsed = report.render(raw, previous=previous)
         self.assertEqual(parsed['finding_numbers']['f-new'], 12)
         self.assertEqual(parsed['finding_numbers']['f-docs'], 8)
-        # An explicitly recovered earlier association is history, not a new
-        # allocation. Preserve it if it does not conflict with another identity.
         raw['findings'][-1].update(id='f-recovered', number=1)
         raw['finding_numbers']['f-recovered'] = 1
         _, parsed = report.render(raw, previous=previous)
@@ -201,8 +200,6 @@ class ResolutionTests(unittest.TestCase):
     def test_number_binding_uses_complete_history_before_new_assignments(self):
         raw = sample(); previous = report.prepare(raw)
         raw['workflow'] = 'comments'; raw.pop('resolution')
-        # Additional recovered history must coexist with references already
-        # present in the old report, even if this input supplies only the delta.
         raw['finding_numbers'] = {'f-retired': 14}
         raw['findings'].append({**deepcopy(raw['findings'][-1]), 'id': 'f-new', 'number': 15})
         _, parsed = report.render(raw, previous=previous)
