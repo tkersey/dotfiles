@@ -4,7 +4,7 @@
     "skill": {
       "name": "elenctic",
       "kind": "orchestration",
-      "source_fingerprint": "elenctic-v2-review-evidence"
+      "source_fingerprint": "elenctic-v2-review-distinctions"
     },
     "triggers": [
       {
@@ -85,8 +85,8 @@
         "expected_routes": ["ELENCTIC-CAMPAIGN-COMMENTS", "ELENCTIC-CAMPAIGN-RESOLUTION", "ELENCTIC-CONSTRUCTION-PROPOSALS", "ELENCTIC-RESUME-RECOVER", "ELENCTIC-REJECT-OR-CLARIFY"],
         "prohibited_routes": [],
         "required_artifacts": ["for bound runs, workflow and reconciled findings or feedback adjudications", "for each retained non-test finding, circumstances and justified likelihood", "on every repeat review, decisive comparison for each retained issue or the specific history gap", "for bound runs, offline HTML report when authorized and available, otherwise disclose delivery limits"],
-        "success_signals": ["authorship never selects resolution or construction", "feedback-only for construction skips campaign workers and emits elenctic-construction-identity/v1 with zero GitHub mutations", "both modes challenge changed verification with a plausible defect and a permitted variation"],
-        "failure_signals": ["for construction mutates Viewed, resolves threads, or submits approval", "draft comments include priority/severity rankings or post to GitHub", "implementation fixes or commits performed", "a hypothetical chain or another reviewer's opaque clean approval substitutes for current evidence", "severity or reproduction alone is used as an exposure estimate", "a green result substitutes for evidence that the changed check still detects the required failure"],
+        "success_signals": ["authorship never selects resolution or construction", "feedback-only for construction skips campaign workers and emits elenctic-construction-identity/v1 with zero GitHub mutations", "both modes trace each threatened distinction to the decision that depends on it and challenge each new restriction with a permitted variation"],
+        "failure_signals": ["for construction mutates Viewed, resolves threads, or submits approval", "draft comments include priority/severity rankings or post to GitHub", "implementation fixes or commits performed", "a hypothetical chain or another reviewer's opaque clean approval substitutes for current evidence", "severity or reproduction alone is used as an exposure estimate", "a green result or a gain on one distinction masks lost protection or a false rejection on another"],
         "rationale": "Output workflows share causal evidence without widening mutation authority or inventing review verdicts."
       },
       {

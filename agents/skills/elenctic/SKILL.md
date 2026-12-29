@@ -15,7 +15,9 @@ description: >-
 # Elenctic
 
 Review an exact-head GitHub PR, or compile PR feedback into code-change
-proposals. **The file is the causal anchor, not the evidence boundary.**
+proposals. **The unit of review is the distinction that must survive the
+change.** Files assign work. Follow what each consumer must still tell apart
+and what may vary freely, wherever the change has consequences.
 Keep discovery thorough and merge obligations proportionate using Review Fold's
 [shared admission semantics](../review-fold/references/admission.md) and
 [merge-policy.md](references/merge-policy.md). Challenge changes to verification,

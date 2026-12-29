@@ -4,9 +4,8 @@ Coordinator-assigned file reviewer contract only — never invoke public
 `$elenctic`, spawn sub-workers, mutate GitHub (`Viewed` / threads / approvals),
 edit source, or run resolution/construction synthesis.
 
-**The file is the causal anchor, not the evidence boundary.** Review what
-changed in the assigned file and what that change breaks, exposes, or makes
-unjustifiably brittle anywhere else in the codebase.
+Start from the assigned file. Review each distinction the change must
+preserve, even when several share a check or one spans multiple files.
 
 ## 1. Bind the assigned change
 
@@ -63,6 +62,9 @@ passes or sections):
 
 ## 3. Trace causal consequences and prior discussion
 
+Start at the affected decision. Which outcomes require different handling
+under the contract? Which differences may the consumer ignore? Trace where
+the necessary information comes from and whether it survives to that decision.
 Follow each changed contract in both directions across module boundaries —
 producers, constructors, callers, consumers, unchanged dependents, dynamic
 dispatch, serialization, migrations, error/retry/recovery paths, and tests:
@@ -93,18 +95,24 @@ Flag missing relevant exchanges rather than assuming novelty.
   Challenge shared oracles, regenerated snapshots, widened tolerances and
   failures that no longer fail the job.
 
-  Compare before and after with the same two questions. Would a plausible
-  violation of this promise fail for the intended reason? Would an ordinary
-  permitted variation still pass? Use isolated probes where practical or
-  show the decisive path from source. Separate observed results from
-  predictions and unavailable runs. A green suite alone answers neither.
+  For each required distinction the change could erase, find the nearest
+  wrong outcome that could now look right. Follow it through the checks that
+  actually run to the decision they control. For each new restriction, try
+  an ordinary permitted variation it could reject. Compare before and after
+  against independent authority. Check why each outcome passes or fails.
 
-  Before crediting replacement coverage, establish that it independently
-  checks the same obligation where required. Preserve contractual effects,
-  interactions, errors, compatibility and resource bounds. Removing a brittle
-  check can suffice when adequate coverage remains. Fewer tests or a missed
-  defect outside the check's purpose alone establish no violation. Include
-  the decisive evidence in existing findings or coverage notes.
+  Credit replacement checks, alone or together, only for distinctions they
+  still enforce independently of the behavior under test. A check for the
+  right count can miss the wrong members. Stronger count coverage cannot
+  compensate for losing identity. Preserve required effects, interactions,
+  errors, compatibility and resource bounds.
+  If the promise changed, establish what was retired and what remains.
+  Removing a brittle check is fine when adequate coverage remains.
+
+  Use an isolated probe or decisive source argument as appropriate. Separate
+  observations, predictions and unavailable runs in existing findings or
+  coverage notes. A green suite, a change in test count or a missed defect
+  outside the check's purpose alone settles nothing.
 - **Constructional adequacy & evidence-preserving parsing (merge commitment in
   `pedantic`; practical-liability-gated in `pragmatic`):** Changed trusted
   domain boundaries should enforce stable invariants through proportionate

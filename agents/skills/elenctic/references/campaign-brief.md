@@ -49,10 +49,10 @@ separate: **established facts** (with `path:line` or immutable source),
 - Primary owners, changed contracts, producer/transition/consumer/migration/integration paths:
 
 ## Cross-file laws
-- Accepted invariants, enforcement owners (`path:line`), raw/domain boundaries & retained facts:
+- Outcomes consumers must distinguish, accepted invariants, enforcement owners (`path:line`), raw/domain boundaries & retained facts:
 
 ## Verification map
-- Relevant checks and changes to what runs, independent oracles, defects to catch, permitted variations, unavailable required checks and gaps:
+- Checks that actually run, distinctions each protects, independent oracles, permitted variations, changes in coverage and unavailable required checks:
 
 ## Prior discussion
 - Earlier reviews (including silent approvals), known scope/revisions, exchanges, attempted fixes and gaps:

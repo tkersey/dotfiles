@@ -36,7 +36,9 @@ Apply the [verification questions](worker-review.md#4-engineering-obligations)
 whenever a change affects what is checked, including prior-thread fixes.
 Both modes block missing or ineffective required verification and changed
 checks that reject ordinary permitted refactors, even if other tests pass.
-Distinguish losing protection from removing a redundant or incorrect check.
+Judge each affected distinction against the current obligation. Accept
+redundant or incorrect check removal when the remaining checks suffice.
+Honor authorized retirements only to the extent they change that obligation.
 A known missing mandatory check is an unmet obligation. Unavailable evidence
 of its outcome leaves a gap. Neither establishes a product failure.
 
@@ -72,7 +74,8 @@ earns no coverage and weighs neither for nor against a defect.
 
 For **every** candidate, including tests and previously unmentioned issues,
 try to defeat it with the strongest current case for merging. Compare prior
-scope, behavior, defenses or attempted fixes with today's witness. Reassess
+scope, behavior, defenses or attempted fixes with today's witness for the
+same distinction. A fix may cover only part of an earlier claim. Reassess
 likelihood when the path changed. Give the decisive comparison briefly.
 A path added later could not have been missed earlier. Distinguish a verified
 repair later undone from one that never worked. When the baseline is unknown,

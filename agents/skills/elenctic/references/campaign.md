@@ -127,9 +127,10 @@ You are the assigned file reviewer, not the coordinator. Read and follow
 <owner/name>, PR #<number>, target <path>, base tip <base-tip>, review merge
 base <merge-base>, and head <head>. Load Review Fold's shared admission and the
 5 Actuating auxiliary lenses (questions above `## Native output (Actuating only)`)
-from the installed skills root. Apply merge-policy.md, including verification
-changes, likelihood and repeat reviews. Never invoke public $elenctic or
-inherit coordinator authority.
+from the installed skills root. Follow each distinction the change must
+preserve across files, including any the brief missed. Apply merge-policy.md
+to verification changes, likelihood and repeat reviews. Never invoke public
+$elenctic or inherit coordinator authority.
 
 Treat supplied or inherited preparation as orientation, not authority.
 Revalidate premises against pinned PR bytes and accepted requirements; confront
@@ -167,9 +168,10 @@ only when:
    `view`, and `attempt_id` for subagents), with textual decision == `verdict`.
 2. Epoch is still `OPEN` and unchanged; transport/history lineage is verified.
 3. Verify [merge policy](merge-policy.md) and [worker](worker-review.md)
-   scrutiny of verification changes and blocker falsification. Repair missing
-   reasoning from evidence or continue a material gap. Never silently lose a
-   blocker. Drop unsupported optional claims.
+   scrutiny of verification changes and blocker falsification. Check that
+   each threatened distinction was considered even in clean reports. Repair
+   missing reasoning from evidence or continue a material gap. Never silently
+   lose a blocker. Drop unsupported optional claims.
 
 `complete` + consistent verdict (`APPROVE` or `BLOCKED`) + consolidated report
 + no material gap earns `accepted`. Incomplete reports retain admissible
@@ -215,10 +217,12 @@ reconcile against current evidence without rewriting the frozen seed. Recheck
 changed requirements against every affected path, including clean outcomes.
 
 - **Reconcile evidence, not votes:** Combine selected, excluded, and
-  prior-thread findings. Complementary verified premises across files can
+  prior-thread evidence by affected distinction. A gain on one cannot
+  discharge a loss or material gap on another. Premises across files can
   jointly establish (or defeat) a blocker; verify every premise on the exact
   candidate. Deduplicate by earliest failed mandatory obligation and causal
-  mechanism, retaining all witnesses and affected paths.
+  mechanism, retaining all witnesses, affected paths, distinct consequences
+  and minimum required outcomes.
 - **Challenge the combined claim:** Apply [merge policy](merge-policy.md) to
   every retained issue, including excluded and prior-thread evidence. Reassess
   likelihood, test counterfactuals and prior comparisons when combining

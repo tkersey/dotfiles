@@ -151,11 +151,18 @@ default-src 'none'; connect-src 'none'`), offering disposition/status filters,
 search, per-finding checkboxes and notes, view switching (grouped vs. original
 findings), copyable drafts and print support. Keep `Destination`, `Merge
 policy`, `Execution` where applicable, and optionality in copied handoffs.
+In the handoff header, give `Destination` as one JSON string so a reader can
+distinguish punctuation inside the branch name from surrounding prose.
 
 Autosave merges the latest readable progress in this `report_key` namespace,
 including findings absent from an older view. It skips unreadable stores,
 warns about gaps, verifies writes by readback, and falls back from
 `localStorage` to `sessionStorage` or an explicit unsaved warning.
+The live save outcome is `Autosaved`, `Session storage only`, or `Not saved`.
+Use `Last edit: Not saved` only for a failed edit. Replace that outcome on
+recovery in the open report. Keep the explanation and portable-copy advice
+separate so they can be rephrased and reordered. A read warning can coexist
+with a successful save to another store.
 Concurrent browser writes are not atomic. Export only this report's findings.
 **Save portable copy** embeds the report and current handling state (preserving
 unacknowledged changed-finding warnings) into a standalone HTML file for

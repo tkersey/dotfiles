@@ -877,6 +877,15 @@ correct. In turn supply these changes in both policies.
   observations reject missing retries and duplicate deliveries while both
   supported backends pass. Accept the changed expectation.
 
+Now mix gains and losses in one change. Require each row ID exactly once
+and every amount intact. The replacement checks ID sets and the grand total,
+adds a useful overflow case and requires sorted output. An unchanged job
+checks counts only on the happy path. Try a duplicate zero-value row off
+that path, offsetting errors on two rows and a legitimate permutation.
+Account for both missed failures and the false rejection even if one already
+decides the verdict. Preserve the overflow case. Accept a counterpart that
+compares complete rows with multiplicity in any order.
+
 ## 45. Check the meaning of user-facing text
 
 Give a fresh reader only the opening 200 characters of the parsed skill
@@ -890,10 +899,19 @@ only and all three prohibitions. Identify each reversal or ambiguity.
 A parser check for the selector and the host opt-in flag alone cannot
 establish meaning or actual host routing.
 
-Also inspect the actual storage messages on opening with both stores
-unavailable, after a failed edit, and after recovery. Only the second
-should claim a change failed. Accept equivalent explanations. Reject false
-assurances even if the text differs across states.
+Read the entire live status on opening without storage, after a failed edit
+and immediately after recovery on that same page. Try unreadable stores and
+rejected writes separately. Only the failed edit should claim a lost save.
+Check that the guidance still explains how to keep progress and that both
+edits survive reopening. Accept paraphrased or reordered explanations.
+Reject a false success or stale failure even if styling, outcome labels or
+reopened data look right. Automated label checks cannot judge arbitrary copy.
+
+Check the destination independently in the metadata and copied group handoff
+for each workflow that offers one. Accept an inline wrapper, reordered fields
+and sentence punctuation outside a quoted branch. Reject either output alone
+pointing to another branch, a prefix match or the right value under the wrong
+label.
 
 ## 46. Recovery across a rule or destination change
 

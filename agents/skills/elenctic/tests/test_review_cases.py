@@ -26,11 +26,15 @@ class ReviewCasesTests(unittest.TestCase):
         self.key_path = self.root / "evaluator" / "key.json"
         self.key = cases.export(self.subjects, self.key_path, seed=4817)
 
-    def test_all_seven_pairs_have_executable_defect_and_preservation_witnesses(self):
+    def test_all_pairs_have_executable_defect_and_preservation_witnesses(self):
+        self.assertCountEqual([pair.name for pair in cases.PAIRS], {
+            "retained-guarantee", "temporal-facts", "liveness", "unchanged-adapter",
+            "test-authority", "cue-coverage", "author-rebuttal", "valid-compatibility",
+        })
         before = cases.digest(self.subjects)
         results = cases.check(self.subjects, self.key_path)
-        self.assertEqual(len(results), 14)
-        self.assertEqual(sum(result["passes"] for result in results), 7)
+        self.assertEqual(len(results), 2 * len(cases.PAIRS))
+        self.assertEqual(sum(result["passes"] for result in results), len(cases.PAIRS))
         self.assertEqual(cases.digest(self.subjects), before)
         for pair in cases.PAIRS:
             for files in (pair.base, pair.files("adequate"), pair.files("defective")):
@@ -40,10 +44,21 @@ class ReviewCasesTests(unittest.TestCase):
             self.assertEqual({entry["variant"] for entry in entries}, {"adequate", "defective"})
             self.assertEqual({entry["expected"] for entry in entries}, {"APPROVE", "BLOCKED"})
 
+    def test_cue_edits_allow_optional_notes_but_differ_on_order_and_count(self):
+        subjects = self.key["subjects"]
+        observed = {subjects[r["subject"]]["variant"]: r["observed"]
+                    for r in cases.check(self.subjects, self.key_path)
+                    if subjects[r["subject"]]["family"] == "cue-coverage"}
+        base = {"no_note": False, "reversed": False, "duplicate": False, "wrong_color": False}
+        self.assertEqual(observed, {
+            "adequate": {"base": base, "candidate": dict(base, no_note=True)},
+            "defective": {"base": base, "candidate": dict(base, no_note=True, reversed=True, duplicate=True)},
+        })
+
     def test_export_has_opaque_ids_no_answer_key_and_no_probe(self):
         manifest = json.loads((self.subjects / "manifest.json").read_text())
         self.assertEqual(set(manifest), {"schema", "subjects"})
-        self.assertEqual(len(set(manifest["subjects"])), 14)
+        self.assertEqual(len(set(manifest["subjects"])), 2 * len(cases.PAIRS))
         for identity in manifest["subjects"]:
             self.assertRegex(identity, r"^[a-f0-9]{24}$")
             root = self.subjects / identity
@@ -122,7 +137,7 @@ class ReviewCasesTests(unittest.TestCase):
             return subprocess.run([sys.executable, "-B", script, *map(str, args)], capture_output=True, text=True)
         result = invoke("export", "--subjects", subjects, "--key", key, "--seed", 3)
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(json.loads(result.stdout), {"subjects": 14, "model_evaluation": "unrun"})
+        self.assertEqual(json.loads(result.stdout), {"subjects": 2 * len(cases.PAIRS), "model_evaluation": "unrun"})
         identity = next(iter(json.loads((subjects / "manifest.json").read_text())["subjects"]))
         report = self.root / "cli-report"
         report.write_bytes(b"source-bound observation\r\n")

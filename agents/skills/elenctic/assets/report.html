@@ -55,10 +55,7 @@
   const storageKey = report.report_key + ":handling";
   const names = {all:"All findings", "merge-blocker":"Merge blockers", risk:"Risks", concern:"Concerns"};
   let category = "all";
-  let mode = "memory";
   let startupWarning = "";
-  let readWarning = "";
-  let savedWarning = "";
   const state = {schema:version, report_key:report.report_key, entries:Object.create(null)};
   const rows = new Map();
   const construction = report.workflow === "construction";
@@ -104,14 +101,17 @@
       if (!prior || incoming.updated > prior.updated) state.entries[id] = incoming;
     }
   }
-  function status() {
-    const labels = {
-      local:"Autosaved in this browser. Refresh or reopen this same file to continue.",
-      session:"Session storage only: refresh in this tab is supported; closing it may lose progress.",
-      memory:"Not saved: browser storage is unavailable. Save a portable copy before refresh or closing."
-    };
-    const warn = [startupWarning, readWarning, savedWarning].filter(Boolean).join(" ");
-    $("storage").textContent = [labels[mode], warn].filter(Boolean).join(" ");
+  function status(mode, edited, readWarning) {
+    const [outcome, guidance] = {
+      local:["Autosaved", "Reopen this file in this browser to continue."],
+      session:["Session storage only", "Refresh in this tab is supported. Closing it may lose progress."],
+      memory:[edited ? "Last edit: Not saved" : "Not saved",
+        "Browser storage is unavailable. Save a portable copy before refresh or closing."]
+    }[mode];
+    const result = element("strong", outcome);
+    result.id = "save-outcome";
+    const warn = [startupWarning, readWarning].filter(Boolean).join(" ");
+    $("storage").replaceChildren(result, ". ", [guidance, warn].filter(Boolean).join(" "));
     $("storage").classList.toggle("warning", mode !== "local" || Boolean(warn));
   }
   const embedded = JSON.parse($("initial-state").textContent);
@@ -130,7 +130,7 @@
     // Merge before each replacement, including startup and import. A failed
     // read never authorizes overwriting that store, even if another saves.
     const stores = [];
-    readWarning = "";
+    let readWarning = "";
     for (const [name, property] of [["local","localStorage"],["session","sessionStorage"]]) {
       try {
         const value = window[property];
@@ -145,12 +145,10 @@
       try {
         candidate.value.setItem(storageKey, content);
         if (candidate.value.getItem(storageKey) !== content) throw new Error("Save readback failed");
-        mode = candidate.name; savedWarning = ""; status(); return;
-      } catch (_) { /* Try a session-only fallback before claiming the change was saved. */ }
+      } catch (_) { continue; }
+      return status(candidate.name, Boolean(edit), readWarning);
     }
-    mode = "memory";
-    savedWarning = edit ? "The last change could not be saved." : "";
-    status();
+    status("memory", Boolean(edit), readWarning);
   }
   function update(finding, changes) {
     persist(() => {
@@ -298,7 +296,7 @@
       `${construction ? "Construction proposal for" : "Address"} ${group.id} — ${group.title}.`,
       `Original findings: ${group.finding_ids.map(id => findingRef(findingById.get(id))).join(", ")}.`,
       `Report: ${report.title}`, `PR: ${report.pr_url}`, `${analysis ? "Analysis" : "Campaign"}: ${analysis ? report.identity.analysis_id : report.identity.campaign_id}`,
-      `${analysis ? "Inspected" : "Reviewed"} head: ${report.identity.candidate}`, `Destination: ${report.identity.base_ref}`, `Merge base: ${report.identity.base}`,
+      `${analysis ? "Inspected" : "Reviewed"} head: ${report.identity.candidate}`, `Destination: ${JSON.stringify(report.identity.base_ref)}`, `Merge base: ${report.identity.base}`,
       `${policyLabel}: ${policyDescription}`,
       ...(executionDescription ? [`Execution: ${executionDescription}`] : []),
       `Review verdict: ${analysis ? "Not established by comment analysis" : report.identity.verdict}`, `Coverage: ${report.coverage_note}`, "",

@@ -180,10 +180,15 @@ obstructions before making any claim of improved model performance.
 
 ## 2026-10-17 PR #343 revision: blind review subjects and report capture
 
-`review_cases.py` supplies seven defective/adequate pairs with base and candidate
+`review_cases.py` originally supplied seven defective/adequate pairs with base and candidate
 file trees: retained guarantees, temporal facts, liveness, composition through an
 unchanged adapter, test authority, partial/complete author rebuttals, and valid
-wire compatibility. These are small synthetic discriminators, not representative
+wire compatibility. The eighth pair changes a cue test. Assess color, order,
+multiplicity and freedom to change notes separately, including in the proposed
+repair. A correct overall verdict can miss one of these. Historical counts
+below refer to the original suite.
+
+These are small synthetic discriminators, not representative
 efficacy evidence. Their requirements state the supported domain; reviewer exports
 contain no allegation, expected verdict, family label, pairing, or executable probe.
 

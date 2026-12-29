@@ -52,7 +52,8 @@ nonblocking risks/concerns) into exactly one `R1`-style unit:
 - Required fields per unit: stable `id` (`R1`, `R2`, …), `title`, `finding_ids`,
   `rationale`, `objective` (explicitly preserving optionality of nonblocking
   members), per-member `completion_checks`, and acyclic `depends_on` (only real
-  coordination dependencies).
+  coordination dependencies). Keep every affected distinction in the
+  completion checks, including when a single repair covers several.
 - Group progress is derived solely from per-finding checkboxes; a shared group
   never turns optional findings into merge blockers.
 - Synthesis cannot silently reject or reclassify findings. If synthesis uncovers

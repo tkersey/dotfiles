@@ -4,7 +4,6 @@ from __future__ import annotations
 from copy import deepcopy
 from html.parser import HTMLParser
 import importlib.util
-from itertools import pairwise
 import json
 import os
 from pathlib import Path
@@ -343,7 +342,7 @@ class ScriptBehaviorTests(unittest.TestCase):
             constructor(tag, id = '') {
               this.tagName = tag.toUpperCase();
               this._id = '';
-              this.textContent = '';
+              this._text = '';
               this.value = '';
               this.checked = false;
               this.hidden = false;
@@ -368,10 +367,14 @@ class ScriptBehaviorTests(unittest.TestCase):
               };
               if (id) this.id = id;
             }
+            get textContent() {
+              return this._text + this.children.map(n => typeof n === 'string' ? n : n.textContent).join('');
+            }
+            set textContent(value) { this._text = String(value ?? ''); this.children = []; }
             get id() { return this._id; }
             set id(v) { this._id = v; if (v) byId.set(v, this); }
             append(...nodes) { for (const n of nodes) this.children.push(n); }
-            replaceChildren(...nodes) { this.children = [...nodes]; }
+            replaceChildren(...nodes) { this._text = ''; this.children = [...nodes]; }
             remove() {}
             setAttribute(k, v) { this.attributes[k] = String(v); }
             getAttribute(k) { return this.attributes[k]; }
@@ -469,10 +472,26 @@ class ScriptBehaviorTests(unittest.TestCase):
             control.checked = value;
             control.dispatch('change');
           }
-          function storageWarning() { return byId.get('storage').classList.contains('warning'); }
+          function storageStatus() {
+            const live = byId.get('storage');
+            return {
+              warning: live.classList.contains('warning'),
+              outcomes: [...elements(live)].filter(n => n.id === 'save-outcome').map(n => n.textContent),
+              text: live.textContent,
+            };
+          }
+          function metadataFields() {
+            const fields = [];
+            let term;
+            for (const node of elements(byId.get('metadata'))) {
+              if (node.tagName === 'DT') term = node.textContent;
+              if (node.tagName === 'DD') fields.push([term, node.textContent]);
+            }
+            return fields;
+          }
           if (input.actions) {
             const controls = {byId, windowListeners, localItems, sessionItems, exportedBlobs, find, withClass,
-              setChecked, observed, storageWarning, setLocalFailure: v => { currentLocalFailure = v; },
+              setChecked, observed, storageStatus, setLocalFailure: v => { currentLocalFailure = v; },
               setSessionFailure: v => { currentSessionFailure = v; }};
             new Function(...Object.keys(controls), input.actions)(...Object.values(controls));
           }
@@ -485,14 +504,13 @@ class ScriptBehaviorTests(unittest.TestCase):
             findingStates[f.id] = {checked: checkbox(f.id).checked, changedHidden: changedEl.hidden, note: note.value};
           }
           console.log(JSON.stringify({
-            storageText: byId.get('storage').textContent,
-            storageWarning: storageWarning(), observed, copied,
+            storage: storageStatus(), observed, copied,
             progress: byId.get('progress').textContent,
             local: localItems,
             session: sessionItems,
             findingStates,
             exportedTexts: exportedBlobs.map(b => b.text),
-            metadataTexts: [...elements(byId.get('metadata'))].map(c => c.textContent),
+            metadata: metadataFields(),
           }));
         '''
         run = subprocess.run(
@@ -518,22 +536,30 @@ class ScriptBehaviorTests(unittest.TestCase):
             }},
         })}
 
+    def assert_storage(self, status, outcome, *, read_gap=False):
+        self.assertEqual(status["outcomes"], [outcome])
+        self.assertEqual(status["warning"], read_gap or outcome != "Autosaved")
+        self.assertIn(outcome, status["text"])
+        # Explanations can move or change. Case 45 checks their meaning.
+        self.assertTrue(status["text"].replace(outcome, "").strip(" ."))
+        if outcome != "Last edit: Not saved":
+            self.assertNotIn("Last edit: Not saved", status["text"])
+
     def test_recovered_local_store_persists_newer_session_progress_and_requires_readback(self):
         raw = sample()
         older = self.progress_entry(raw, checked=False, updated=10, note="Old local")
         newer = self.progress_entry(raw, checked=True, updated=20, note="New session")
         failed = self.run_rendered(raw, local=older, session=newer, local_failure="unavailable")
-        self.assertIn("Session storage only", failed["storageText"])
+        self.assert_storage(failed["storage"], "Session storage only")
         recovered = self.run_rendered(raw, local=failed["local"], session=failed["session"])
-        self.assertIn("Autosaved", recovered["storageText"])
-        self.assertFalse(recovered["storageWarning"])
+        self.assert_storage(recovered["storage"], "Autosaved")
         reopened = self.run_rendered(raw, local=recovered["local"], session={})
         self.assertTrue(reopened["findingStates"]["f-cancel"]["checked"])
         self.assertEqual(re.findall(r"\d+", reopened["progress"]), ["1", "3"])
 
         # Readback failure on localStorage must fall back to sessionStorage.
         readback_fail = self.run_rendered(raw, local=older, session=newer, local_failure="readback")
-        self.assertIn("Session storage only", readback_fail["storageText"])
+        self.assert_storage(readback_fail["storage"], "Session storage only")
         self.assertTrue(readback_fail["findingStates"]["f-cancel"]["checked"])
 
     def test_changed_fingerprint_preserved_in_export_and_not_shown_for_unchecked_notes(self):
@@ -554,37 +580,24 @@ class ScriptBehaviorTests(unittest.TestCase):
 
     def test_write_warning_only_clears_after_a_successful_save(self):
         raw = sample()
-        # Even when storage was already unavailable, a failed edit needs its own warning.
-        for initial, failure in ((None, "write"), ("unavailable", "unavailable")):
-            with self.subTest(initial=initial):
+        for initial, failure in ((None, "write"), ("unavailable", "unavailable"),
+                                 ("read", "read"), (None, "readback")):
+            with self.subTest(initial=initial, failure=failure):
                 out = self.run_rendered(raw, local_failure=initial, session_failure=initial, actions=f"""
-                  observed.openWarning = storageWarning();
-                  observed.openText = byId.get('storage').textContent;
+                  observed.open = storageStatus();
                   setLocalFailure('{failure}');
                   setSessionFailure('{failure}');
                   setChecked('f-cancel', true);
-                  observed.failed = storageWarning();
-                  observed.failureText = byId.get('storage').textContent;
+                  observed.failed = storageStatus();
                   setSessionFailure(null);
                   setLocalFailure(null);
                   setChecked('f-docs', true);
                 """)
-                seen = out["observed"]
-                self.assertEqual(seen["openWarning"], initial is not None)
-                opening, failed = seen["openText"].strip(), seen["failureText"].strip()
-                self.assertTrue(opening)
-                self.assertTrue(seen["failed"])
-                self.assertTrue(failed)
-                # Compare the same storage failure with and without an edit.
-                # The failed edit must add to the storage guidance, not erase it.
-                guidance = opening if initial else self.run_rendered(
-                    raw, local_failure=failure, session_failure=failure)["storageText"].strip()
-                self.assertTrue(guidance)
-                self.assertIn(guidance, failed)
-                self.assertNotEqual(failed, guidance)
-                self.assertFalse(out["storageWarning"])
+                self.assert_storage(out["observed"]["open"], "Not saved" if initial else "Autosaved")
+                self.assert_storage(out["observed"]["failed"], "Last edit: Not saved")
+                self.assert_storage(out["storage"], "Autosaved")
                 reopened = self.run_rendered(raw, local=out["local"])
-                self.assertFalse(reopened["storageWarning"])
+                self.assert_storage(reopened["storage"], "Autosaved")
                 for finding_id in ("f-cancel", "f-docs"):
                     self.assertTrue(reopened["findingStates"][finding_id]["checked"])
 
@@ -601,8 +614,7 @@ class ScriptBehaviorTests(unittest.TestCase):
         self.assertTrue(current["checked"])
         self.assertEqual(current["note"], "From tab 2")
         self.assertTrue(current["changedHidden"])
-        self.assertIn("Execution", out["metadataTexts"])
-        self.assertIn("Forked sessions", out["metadataTexts"])
+        self.assertIn(["Execution", "Forked sessions"], out["metadata"])
 
     def test_older_view_preserves_unseen_entries_but_excludes_them_from_export(self):
         newer = sample()
@@ -631,14 +643,15 @@ class ScriptBehaviorTests(unittest.TestCase):
                   items[key] = value;
                   fail('read');
                   setChecked('f-cancel', true);
-                  observed.warning = storageWarning();
+                  observed.partial = storageStatus();
                   observed.duringFailure = items[key];
                   fail(null);
                   setChecked('f-recovery', true);
                 """)
-                self.assertTrue(out["observed"]["warning"])
+                saved = "Session storage only" if store == "local" else "Autosaved"
+                self.assert_storage(out["observed"]["partial"], saved, read_gap=True)
                 self.assertEqual(out["observed"]["duringFailure"], next(iter(incoming.values())))
-                self.assertFalse(out["storageWarning"])
+                self.assert_storage(out["storage"], "Autosaved")
                 reopened = self.run_rendered(raw, local=out["local"])
                 self.assertEqual(reopened["findingStates"]["f-docs"]["note"], "Unseen edit")
                 for f in raw["findings"]:
@@ -647,20 +660,25 @@ class ScriptBehaviorTests(unittest.TestCase):
     def check_handoff_destination(self, raw):
         base_ref = raw["identity"]["base_ref"]
         out = self.run_rendered(raw, actions="""
-          const context = withClass(byId.get('resolution-R1'), 'group-context');
-          find(context, n => n.tagName === 'BUTTON').click();
+          find(byId.get('resolution-R1'), n =>
+            n.tagName === 'BUTTON' && n.textContent === 'Copy R1 handoff').click();
         """)
-        metadata = out["metadataTexts"]
-        self.assertIn(("Destination", base_ref), list(pairwise(metadata)))
+        metadata = out["metadata"]
+        self.assertEqual([value for term, value in metadata if term == "Destination"], [base_ref])
         handoff, = out["copied"]
-        self.assertEqual(re.findall(r"\bDestination:\s*(\S+)", handoff), [base_ref])
+        header = handoff.partition("\n\n")[0]
+        fields = re.findall(r"\bDestination:[ \t]*(.+)", header)
+        self.assertEqual(len(fields), 1)
+        # Punctuation outside the quoted value belongs to the surrounding text.
+        destination, _ = json.JSONDecoder().raw_decode(fields[0])
+        self.assertEqual(destination, base_ref)
         return metadata, handoff
 
     def test_destination_in_metadata_and_copied_handoff(self):
         from test_construction import sample as construction_sample
         from test_resolution import sample as res_sample
         for raw in (res_sample(), construction_sample(campaign=True), construction_sample()):
-            for base_ref in ("main", "release/3"):
+            for base_ref in ("main", "release/3", 'release/3,"rc"'):
                 with self.subTest(workflow=raw["workflow"], mode=raw["identity"]["mode"], base_ref=base_ref):
                     raw["identity"]["base_ref"] = base_ref
                     self.check_handoff_destination(raw)
@@ -675,8 +693,8 @@ class ScriptBehaviorTests(unittest.TestCase):
                     if mode == "subagents":
                         raw["identity"]["campaign_seed_thread_id"] = None
                     metadata, handoff = self.check_handoff_destination(raw)
-                    self.assertIn(label, metadata)
-                    self.assertIn(policy.capitalize(), metadata)
+                    self.assertIn(["Execution", label], metadata)
+                    self.assertIn(["Merge policy", policy.capitalize()], metadata)
                     self.assertIn("Execution: " + label, handoff)
                     self.assertIn("Merge policy: " + policy.capitalize(), handoff)
                     members = next(g["finding_ids"] for g in raw["resolution"]["groups"] if g["id"] == "R1")

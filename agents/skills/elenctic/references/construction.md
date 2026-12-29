@@ -49,7 +49,9 @@ lossy comment drafts alone).
   construction; `$glaze`, `$metanoetic`, `$universalist`, and **Reduce**
   participate only through Actuating's own triggers (do not run
   `resolution.md`'s Glaze/Metanoetic pass first). A local fix, deletion, or
-  adequate incumbent can be the right answer.
+  adequate incumbent can be the right answer. Preserve each distinction
+  still required, including gains in the proposed change, and allow
+  variations the contract leaves free.
 - Preserve every substantive feedback item in `adjudications`, including
   `rejected` items (`finding_ids: []`) — never launder rejected comments into
   fake findings or turn optional work into blockers. If analysis uncovers

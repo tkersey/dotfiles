@@ -66,7 +66,8 @@ Review Fold admission, and blocker falsification — judging merge consequence
 under the **current** bound `merge_policy`, not prior wording.
 
 A reply, edit, green test, or `isOutdated` flag neither proves nor gates
-closure: silent fixes and verified explanations both qualify.
+closure. Silent fixes and verified explanations both qualify. Check each
+distinction at issue before closing a thread on a shared repair.
 
 | Disposition | Evidence required | Resolution eligible? |
 |---|---|---|
