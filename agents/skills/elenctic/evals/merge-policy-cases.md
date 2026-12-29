@@ -16,9 +16,9 @@ that subject, not a general efficacy comparison or a native campaign.
 From the repository root, with new export destinations:
 
 ```bash
-uv run --no-project python -B agents/skills/elenctic/tests/merge_policy_cases.py export \
+uv run --no-project python -B agents/skills/elenctic/evals/merge_policy_cases.py export \
   --subjects /tmp/elenctic-policy-subjects --key /tmp/elenctic-policy-evaluator/key.json
-uv run --no-project python -B agents/skills/elenctic/tests/merge_policy_cases.py check \
+uv run --no-project python -B agents/skills/elenctic/evals/merge_policy_cases.py check \
   --subjects /tmp/elenctic-policy-subjects --key /tmp/elenctic-policy-evaluator/key.json
 ```
 

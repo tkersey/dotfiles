@@ -3,7 +3,7 @@ import json
 import os
 import unittest
 
-from test_report import report, sample, composition_sample
+from test_report import report, sample
 
 try:
     from playwright.sync_api import sync_playwright
@@ -49,28 +49,26 @@ class DomTests(unittest.TestCase):
         self.assertTrue(restored.get_by_role('checkbox').first.is_checked())
         self.assertEqual(restored.get_by_role('textbox').first.input_value(), 'Handled; await verification')
         self.assertEqual(restored.locator('#verdict').inner_text(), 'BLOCKED')
-        page.close(); restored.close()
 
-    def test_policy_and_optional_followups_are_visible(self):
-        for raw, label, policy in (
-            (sample(), 'Merge policy', None),
-            (sample(), 'Merge policy', 'pragmatic'),
-            (composition_sample(), 'Elenctic merge policy', 'pedantic'),
+    def test_policy_execution_and_optional_followups_are_visible(self):
+        for execution, policy, exec_label in (
+            ('fork', 'pragmatic', 'Forked sessions'),
+            ('subagents', 'pedantic', 'Subagents'),
         ):
-            if policy is not None:
-                source = raw['identity'] if raw['schema'] == 'elenctic-report/v1' else raw['identity']['assessments']['elenctic']
-                source['merge_policy'] = policy
+            raw = sample(execution=execution, policy=policy)
             page = self.page(raw)
-            self.assertIn(label, page.locator('#metadata').inner_text())
-            self.assertIn(policy.capitalize() if policy else 'Historical policy · mode unrecorded',
-                          page.locator('#metadata').inner_text())
+            meta = page.locator('#metadata').inner_text()
+            self.assertIn('Merge policy', meta)
+            self.assertIn(policy.capitalize(), meta)
+            self.assertIn('Execution', meta)
+            self.assertIn(exec_label, meta)
             self.assertEqual(page.locator('#finding-f-cancel .outcome strong').inner_text(), 'Required outcome')
             self.assertEqual(page.locator('#finding-f-recovery .outcome strong').inner_text(), 'Optional follow-up')
-            page.close()
 
-    def test_resolution_handoff_preserves_selected_policy_and_optionality(self):
+    def test_resolution_handoff_preserves_selected_policy_execution_and_optionality(self):
         from test_resolution import sample as resolution_sample
-        raw = resolution_sample(); raw['identity']['merge_policy'] = 'pragmatic'
+        raw = resolution_sample()
+        raw['identity'].update(merge_policy='pragmatic', execution_mode='subagents', campaign_seed_thread_id=None)
         page = self.page(raw)
         page.evaluate("""() => {
           Object.defineProperty(navigator, 'clipboard', {value:{writeText:async () => {throw new Error('Unavailable');}}});
@@ -80,14 +78,13 @@ class DomTests(unittest.TestCase):
         handoff = page.locator('#resolution-R1 .handoff')
         self.assertTrue(handoff.is_visible())
         self.assertIn('Merge policy: Pragmatic', handoff.inner_text())
+        self.assertIn('Execution: Subagents', handoff.inner_text())
         self.assertIn('Nonblocking follow-ups remain optional.', handoff.inner_text())
-        page.close()
 
     def test_portable_bytes_preserve_handling_without_browser_store(self):
         page = self.page()
         page.get_by_role('checkbox').first.check()
         page.get_by_role('textbox').first.fill('</script> & a private handling note')
-        # Capture bytes instead of depending on this environment's download policy.
         page.evaluate('''() => {
           URL.createObjectURL = blob => {window.exportedBlob=blob;return 'blob:test';};
           HTMLAnchorElement.prototype.click = function() {};
@@ -95,32 +92,31 @@ class DomTests(unittest.TestCase):
         page.get_by_role('button', name='Save portable copy').click()
         portable = page.evaluate('window.exportedBlob.text()')
         restored = self.browser.new_page()
+        self.addCleanup(restored.close)
         restored.set_content(portable)
         self.assertTrue(restored.get_by_role('checkbox').first.is_checked())
         self.assertEqual(restored.get_by_role('textbox').first.input_value(), '</script> & a private handling note')
         self.assertEqual(restored.locator('#categories button').count(), 4)
         self.assertIn('Not saved', restored.locator('#storage').inner_text())
-        page.close(); restored.close()
 
     def test_hostile_text_and_changed_fingerprint(self):
-        raw=sample();raw['findings'][0]['id']='constructor'
-        raw['findings'][0]['title']='</script><img src=x onerror="window.pwned=1"> __REPORT_TEXT__'
-        page=self.page(raw)
+        raw = sample(); raw['findings'][0]['id'] = 'constructor'
+        raw['findings'][0]['title'] = '</script><img src=x onerror="window.pwned=1"> __REPORT_TEXT__'
+        page = self.page(raw)
         page.get_by_role('checkbox').first.check()
         page.get_by_role('textbox').first.fill('Prior note')
-        saved=page.evaluate('window.testItems')
+        saved = page.evaluate('window.testItems')
         self.assertIsNone(page.evaluate('window.pwned'))
-        self.assertEqual(page.locator('img,svg').count(),0)
-        raw['findings'][0]['detail']+=' New verified evidence.'
-        restored=self.page(raw,saved)
+        self.assertEqual(page.locator('img,svg').count(), 0)
+        raw['findings'][0]['detail'] += ' New verified evidence.'
+        restored = self.page(raw, saved)
         self.assertFalse(restored.get_by_role('checkbox').first.is_checked())
-        self.assertEqual(restored.get_by_role('textbox').first.input_value(),'Prior note')
+        self.assertEqual(restored.get_by_role('textbox').first.input_value(), 'Prior note')
         self.assertTrue(restored.locator('.changed').first.is_visible())
-        page.close();restored.close()
-
 
     def test_failed_local_write_uses_session_storage(self):
         page = self.browser.new_page()
+        self.addCleanup(page.close)
         page.evaluate("""() => {
           window.sessionItems = {};
           const localItems = {};
@@ -140,6 +136,7 @@ class DomTests(unittest.TestCase):
         self.assertIn('Session storage only', page.locator('#storage').inner_text())
         saved = page.evaluate('window.sessionItems')
         restored = self.browser.new_page()
+        self.addCleanup(restored.close)
         restored.evaluate("""items => {
           Object.defineProperty(window, 'localStorage', {get(){throw new DOMException('Denied','SecurityError');}});
           Object.defineProperty(window, 'sessionStorage', {value:{
@@ -150,7 +147,6 @@ class DomTests(unittest.TestCase):
         self.assertTrue(restored.get_by_role('checkbox').first.is_checked())
         self.assertEqual(restored.get_by_role('textbox').first.input_value(), 'Saved through session fallback')
         self.assertIn('Session storage only', restored.locator('#storage').inner_text())
-        page.close(); restored.close()
 
     def test_import_rejects_other_campaign_and_restores_valid_progress(self):
         page = self.page()
@@ -168,7 +164,7 @@ class DomTests(unittest.TestCase):
         restored.wait_for_function("document.getElementById('message').textContent.includes('Progress merged')")
         self.assertTrue(restored.get_by_role('checkbox').first.is_checked())
         self.assertEqual(restored.locator('#verdict').inner_text(), 'BLOCKED')
-        page.close(); restored.close()
 
-if __name__=='__main__':
+
+if __name__ == '__main__':
     unittest.main()

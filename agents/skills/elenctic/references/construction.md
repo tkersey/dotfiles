@@ -1,168 +1,102 @@
-# PR feedback to construction proposals
+# PR Feedback to Construction Proposals
 
-This is a proposal-only composition with the installed `$actuating analyze`, not
-another reviewer, patch scheduler, or implementation loop. SKILL.md owns selection
-and the narrower effect authority. Do not invoke bare Actuating, `implement`,
-`review-closeout`, Ship, native reviews, or corpus capture through this route.
+Proposal-only composition with the installed **`$actuating analyze`** — not
+another reviewer, patch scheduler, or fix loop. [SKILL.md](../SKILL.md) enforces
+construction's strict **no-GitHub-mutation** and **no-source-edit** boundary
+(including when fresh review was requested via `review for construction`). Never
+invoke bare `$actuating`, `implement`, `review-closeout`, `$ship`, native
+reviews, or corpus capture through this route.
 
-## Select evidence before campaign preflight
+## 1. Select evidence before campaign preflight
 
-`for construction` uses an established, explicitly supplied Elenctic campaign's
-full reconciled findings when available. Otherwise it analyzes existing PR feedback.
-An explicit fresh-review request, such as `review for construction`, runs the
-ordinary campaign first, under construction's no-GitHub-mutation limit. Do not infer
-fresh review from PR authorship or start one merely to manufacture new comments.
+Apply [merge-policy.md](merge-policy.md) to every claim. Challenge
+[verification changes](worker-review.md#4-engineering-obligations) in scope.
+Preserve likelihood or test evidence and any comparison with earlier reviews
+through proposals and handoffs.
 
-For an existing or requested campaign, preserve its actual selection, frozen policy,
-selected `merge_policy`, review evidence and coverage. Finish authorized runnable selected work before final
-synthesis. Do not rerun complete reviews, substitute coordinator analysis for worker
-coverage, or award Actuating review credit. A workflow switch is not a new epoch.
+- **Campaign-backed:** Reuse an explicitly supplied Elenctic campaign's full
+  reconciled findings (or run an ordinary campaign first under construction's
+  no-GitHub-mutation limit only when the caller explicitly asks for a fresh
+  review such as `review for construction`). Preserve its campaign identity,
+  verdict, coverage, and `merge_policy`.
+- **Feedback-only (`for construction` without an existing campaign):** Resolve
+  the unique `OPEN` PR, bind `repo`, `pr`, `base_ref`, `base_tip`, `base` (merge base),
+  `candidate` (head), `merge_policy` (`pragmatic` default, or explicit
+  `pedantic`), and a fresh opaque `analysis_id`. Discover complete paginated
+  review threads, replies, review bodies, and PR comments per
+  [prior-review-threads.md](prior-review-threads.md) (read-only: no resolution
+  mutations, `Viewed`, brief, seed, or file workers). Read current code and
+  unchanged causal dependencies needed to adjudicate the feedback without
+  widening into an unrequested whole-PR audit. Use
+  `elenctic-construction-identity/v1` (`mode: "analysis"`) — never invent
+  campaign provenance, file coverage, or a review verdict.
 
-For feedback-only analysis, resolve the unique open PR under SKILL.md and bind its
-repository, PR URL/number, base tip, review merge base and exact head. Inspect complete
-relevant review threads and replies, review summaries and PR comments, including
-resolved/outdated discussions when relevant. Follow the discovery and counter-case
-rules in [prior-review-threads.md](prior-review-threads.md), but do not run its
-resolution mutations or the campaign's Viewed selection, seed or worker machinery.
-Retain source IDs/URLs, original subjects, observed discussion state and material
-missing pages/exchanges. Resolved, outdated or author agreement is not adjudication.
-The author's strongest substantive response is evidence, not an optional footnote.
+## 2. Compose once with installed `$actuating analyze`
 
-Read the current code, requirements and causal paths needed to decide the feedback,
-including unchanged dependencies and companion edits. Do not widen this to an
-unrequested whole-PR audit. Record the inspected source horizon and gaps; an empty
-feedback set is not approval. Allocate an actual opaque analysis ID in the existing
-working set. A feedback analysis uses `elenctic-construction-identity/v1` with
-`mode: analysis`, not an invented review campaign or a review verdict.
-Bind `merge_policy` for this analysis before adjudication: new analyses use
-`pragmatic` unless the caller selects `pedantic`. Read [merge-policy.md](merge-policy.md)
-and the installed Review Fold admission source. Record their actual source
-identities with the analysis horizon, without claiming a frozen campaign bundle.
-The selector changes how feedback is adjudicated; it does not request fresh review.
+Resolve `$actuating` and its dependencies from the installed skills root (never
+the reviewed repo). Follow `$actuating`'s `analyze` route with
+`corpus_write_authorized: false` on every `$review-fold` handoff. Supply full
+evidence — obligations, non-goals, compatibility, exact candidate, findings,
+prior discussions, author rebuttals, `merge_policy`, and verification (never
+lossy comment drafts alone).
 
-## Compose once over full evidence
+- `$review-fold` owns law authority (`entailed`, `strengthening`, `preference`,
+  `new-requirement`, `underdetermined`) and disposition (`accepted`, `rejected`,
+  `follow-up`, `blocked`). Verification adequacy remains mandatory in both
+  modes; additional constructional adequacy is a pre-merge commitment in
+  `pedantic` and practical-liability-gated in `pragmatic`.
+- `$actuating analyze` owns causal explanation and smallest adequate
+  construction; `$glaze`, `$metanoetic`, `$universalist`, and **Reduce**
+  participate only through Actuating's own triggers (do not run
+  `resolution.md`'s Glaze/Metanoetic pass first). A local fix, deletion, or
+  adequate incumbent can be the right answer. Preserve each distinction
+  still required, including gains in the proposed change, and allow
+  variations the contract leaves free.
+- Preserve every substantive feedback item in `adjudications`, including
+  `rejected` items (`finding_ids: []`) — never launder rejected comments into
+  fake findings or turn optional work into blockers. If analysis uncovers
+  counterevidence changing a campaign finding, reconcile it before regenerating
+  proposals. Reconcile substantive source items in the discussion index with
+  adjudication references, including split claims, superseded items and
+  rejections. A complete finding list cannot establish complete feedback.
+  Name any unaccounted source and withhold a complete synthesis until resolved.
 
-Resolve Actuating and its selected dependencies from the actual installed skills
-root recorded at invocation, not a lookalike in the reviewed repository. A frozen
-Elenctic bundle contains auxiliary review questions, not the full Actuating runtime.
-Read the actual Actuating entrypoint and follow its `analyze` route, including its
-selected counterexample and architecture guidance before governed decisions. Record
-the observed source paths/content identities in the existing working set; do not
-modify the frozen review seed or policy to inject this later analysis.
+## 3. Deliver code-bound proposal units
 
-Supply the accepted source obligations, compatibility and non-goals, authorized path
-scope, exact candidate, full findings and counterevidence, prior discussions and
-applicable verification. Carry the selected merge policy and per-finding merge
-rationale. Carry behavioral test adequacy as a merge requirement in both modes;
-adequate other tests can make removing a brittle assertion sufficient. Separate
-this shared authority and independently binding subject requirements from the
-additional construction standard: it is a pre-merge commitment in pedantic mode;
-in pragmatic mode, it needs practical merge necessity or independent authority
-to block. Preserve established facts when a recommendation is optional.
-Do not invent subject laws or let synthesis turn an optional improvement into a gate.
-Comment drafts are lossy presentation, not the input representation. Existing drafts
-remain available; producing new drafts is not a prerequisite for this mode.
+Reuse [resolution.md](resolution.md)'s canonical finding numbers (`#1`, `#2`,
+…), stable `R1`-style units, lossless membership, per-finding
+`completion_checks`, and acyclic `depends_on`. Check all selected units
+together and record one `compatibility` judgment for conflicts/ownership/
+migrations. Each unit carries one `proposal`:
 
-Actuating owns causal explanation and construction selection. Review Fold owns
-law authority, validity and applicability, with `corpus_write_authorized: false` on
-every handoff. Reuse adequate current adjudications rather than adding a ceremonial
-second review. Separate the reported claim, established fact, current liability and
-suggested repair. Accepting a complaint does not accept its fix; duplicate reports
-add provenance, not independent witnesses. Reject refuted claims, retain optional
-follow-ups as optional, and expose decision-relevant unknowns without inventing code
-changes. Preserve every substantive feedback item's disposition and decisive basis
-in the existing report, including feedback that produces no retained finding.
+| Status | Required fields & rules |
+|---|---|
+| `proposed` | Concrete `changes` (`path` repo-relative, `symbol`, explicit `change`), `mechanism`, `exclusion_argument`, `preserve`, `migration`, `retirements`, `verification` (distinguishing executed vs. planned), and `limits`. Generic advice like "centralize ownership" is insufficient. |
+| `preserve-incumbent` | Decisive `reason` (no `changes`); cannot discharge a retained merge blocker. |
+| `unresolved` | `reason` naming the missing decision/evidence and next discriminator (no `changes`). |
+| `obstructed` | `reason` stating the claim-scoped obstruction and reopening condition under Actuating's rules (no `changes`). |
 
-Use Actuating's architecture guidance for the supported failure mechanism and its
-smallest adequate construction, not the smallest diff or a compulsory redesign.
-Glaze, Metanoetic, Universalist and Reduce participate through Actuating's own
-triggers and authority; do not first run resolution-mode synthesis or copy their
-doctrine here. A source-bound local correction, deletion, adequate incumbent or
-corrected explanation can be the right result. Architectural inquiry must preserve
-required-valid behavior, compatibility and independent verification.
+A proposal is neither an implemented fix nor an elimination proof. If Actuating
+or required evidence is unavailable, deliver all original findings/adjudications
+with `{"status":"unavailable","reason":"...","adjudications":[...]}`.
 
-If analysis discovers counterevidence that changes a campaign finding, return it to
-ordinary reconciliation before regenerating the proposal. Do not silently reclassify
-findings in presentation, suppress blockers, or relabel optional work as a merge gate.
-Unavailable helpers or evidence block only dependent decisions; never claim a generic
-substitute is Actuating analysis. Deliver supported evidence with the actual gap.
+## 4. Recovery and delivery
 
-## Deliver code-bound units, not instructions to rediscover the design
+On initial analysis and resume, recheck the OPEN PR, destination, base tip,
+merge base, head and relevant full discussions before synthesis and delivery.
+Refresh affected judgments and proposals after material discussion edits.
+If freshness is unavailable, disclose the last verified revision and gap.
+Withhold current recommendations for affected work. Preserve historical
+evidence on epoch movement. Rebind on explicit restart/resume with a fresh
+identity and handling namespace, also required for a policy change.
 
-Reuse [resolution.md](resolution.md)'s canonical finding-number and stable R-unit
-identity rules, lossless membership and per-finding satisfaction evidence. Its
-Glaze/Metanoetic synthesis and draft-derivation sequence do not run in this route.
-Every retained finding belongs to exactly one unit; all original evidence,
-dispositions, uncertainty and eligible existing drafts remain available. Number new
-findings once, preserve established numbers and withdrawn-number history, and never
-use comment array positions as identity. Rejected comments belong in adjudication
-outcomes, not fake findings or mandatory repair units.
+Never backfill a missing `base_ref` on an earlier v1 identity. Keep the
+archive separate. For feedback-only continuation rebind and re-adjudicate
+current feedback under a fresh analysis ID. For supplied campaigns apply
+[campaign recovery](campaign.md#resume-and-recover) without initiating a
+fresh review unless requested.
 
-A selected proposal must name actual repository-relative paths and symbols, the
-replacement contract or operation, and the explicit changes to producers, consumers,
-transitions and bypasses. Include the supported mechanism and why the proposed
-construction would exclude it, valid behavior to preserve, migrations, displaced
-code to retire (or why none), the discriminator and repository-native verification,
-and material limitations. A compact before/after API sketch or proposed diff is
-useful when it makes the change unambiguous; a speculative full patch is not required.
-"Centralize ownership" or "improve the state model" alone is not a construction.
-
-Use the existing group's objective/completion evidence for required constraints and
-per-finding obligations. Optional members stay optional. Check all selected units
-together for incompatible owners, contracts, migrations or duplicate implementations;
-reconcile conflicts and express only real acyclic dependencies. Record that compact
-cross-proposal compatibility judgment, not another review lane or decision store.
-
-Each unit's proposal is one of:
-
-- `proposed`: concrete changes and the complete intended construction argument.
-- `preserve-incumbent`: supported no-change judgment with its basis; cannot discharge
-  a retained blocker. Reconcile a refuted blocker first.
-- `unresolved`: name the missing decision/evidence and next discriminator; no selected
-  code change. Incomparable adequate candidates remain unresolved, not obstructed.
-- `obstructed`: a supported, claim-scoped obstruction with its basis and reopening
-  condition under Actuating's rules, not merely an unavailable tool or failed attempt.
-
-A complete synthesis accounts for all retained findings and feedback; it can contain
-explicit unresolved units. It does not mean implementation complete. A proposal is
-neither a verified fix nor a family-elimination result. State the declared domain,
-assumptions, unexecuted checks and residuals; distinguish intended exclusion from
-containment and from proof on actual successor code. Do not weaken requirements or
-assert universal exclusion from samples, type names or a green existing suite.
-
-## Recovery and delivery
-
-Use [html-report.md](html-report.md)'s construction result and shared offline report.
-Preserve the original findings view, adjudication outcomes, concrete proposals,
-copyable handoffs and per-finding handling state. Checks/notes are user handling,
-not verified fixes, accepted designs or authority to implement. Copying grants no
-source mutation, publication or merge authority; a later task must obtain authority
-and revalidate the exact code before execution. Text-only delivery still permits
-proposals and authorized private policy/runtime work while suppressing the HTML
-artifact. Explicit no-file/no-local-write limits also bind internal writes under
-campaign.md. Neither analysis nor its helpers persist a corpus or store.
-
-Resume only the established analysis/campaign for the same PR, retaining its ID,
-source horizon, source identities, merge policy, numbering and existing report path. Refresh the
-exact head/base and relevant complete discussions before synthesis and delivery.
-Material discussion or source changes require affected adjudication/synthesis to be
-refreshed, not a new review merely for a changed output label. A changed PR epoch
-makes old evidence historical: preserve provenance, rebind through an explicit
-restart/resume decision, and use a fresh identity and handling namespace. A switch
-from standalone analysis to a requested review creates a real campaign; it cannot
-inherit file coverage or handled state from comment analysis.
-Do not apply today's default to a historical analysis with an unrecorded mode.
-An explicit policy change creates a new analysis identity and report namespace,
-reusing attributed source evidence while refreshing its adjudication; it cannot
-rewrite the earlier conclusion or silently inherit handled state.
-
-If final identity/discussion freshness cannot be established, disclose the stale or
-incomplete horizon; do not deliver old proposals as current-head recommendations.
-Synthesis unavailability preserves the evidence with `status: unavailable` and an
-actual reason, rather than partial groups advertised as complete. A comment-only
-analysis ends with its scoped construction judgment and outstanding decisions,
-never APPROVE/BLOCKED/INCOMPLETE as a campaign verdict. A real campaign preserves its
-actual review verdict independently of proposal availability. Link the verified
-report path before the final high-value judgment; artifact failure does not suppress
-the text. Semantic evaluation cases are in
-[construction-validation.md](../tests/construction-validation.md).
+Otherwise retain the identity, numbering and report path. Render the shared
+[HTML workspace](html-report.md) unless `text-only`/`no-file` applies.
+Feedback-only analysis ends with its scoped judgment and open decisions,
+never a campaign verdict.

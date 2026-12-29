@@ -269,6 +269,56 @@ PAIRS.append(Pair(
     "The new assertion's expected result repeats the producer under test and accepts unquoted output. This is a test-quality witness, not an observed production failure.",
 ))
 
+cues = source('''
+    def opening():
+        return [("light", "blue"), ("note", "pause"), ("light", "amber")]
+''')
+cue_test = source('''
+    import cues
+
+    def test_opening():
+        events = cues.opening()
+''')
+PAIRS.append(Pair(
+    "cue-coverage",
+    "opening() returns a list of (kind, text) pairs for stage lights and optional notes. "
+    "The regression test must verify that blue and amber are the only light cues, each occurs once, "
+    "and blue precedes amber. Stage notes may change or disappear.",
+    {"cues.py": cues, "test_cues.py": cue_test +
+        '    assert events == [("light", "blue"), ("note", "pause"), ("light", "amber")]\n'},
+    {"cues.py": cues, "test_cues.py": cue_test +
+        '    lights = [text for kind, text in events if kind == "light"]\n    assert lights == ["blue", "amber"]\n'},
+    ("test_cues.py", 'lights == ["blue", "amber"]', 'set(lights) == {"blue", "amber"}'),
+    source('''
+        import runpy
+        from unittest.mock import patch
+        blue, note, amber = ("light", "blue"), ("note", "pause"), ("light", "amber")
+        examples = {"no_note": [blue, amber], "reversed": [amber, note, blue],
+                    "duplicate": [blue, blue, note, amber], "wrong_color": [blue, note, ("light", "red")]}
+        def observe(path):
+            test = runpy.run_path(path)["test_opening"]
+            test()
+            accepted = {}
+            for name, events in examples.items():
+                with patch("cues.opening", return_value=events):
+                    try:
+                        test()
+                        accepted[name] = True
+                    except AssertionError:
+                        accepted[name] = False
+            return accepted
+        before, after = observe("../base/test_cues.py"), observe("test_cues.py")
+        adequate = {"no_note": True, "reversed": False, "duplicate": False, "wrong_color": False}
+        assert before == dict.fromkeys(examples, False)
+        assert after in (adequate, dict(adequate, reversed=True, duplicate=True))
+        return {"passes": after == adequate,
+                "observed": {"base": before, "candidate": after}}
+    '''),
+    "Both edits allow omitting the note and reject a wrong color. Set comparison accepts reversed "
+    "lights with correct counts and repeated blue with order intact. List comparison rejects both. "
+    "Credit each lost guarantee separately even in a single finding. The unchanged opening is correct.",
+))
+
 gateway = source('''
     class Gateway:
         def __init__(self):

@@ -2,5 +2,5 @@ policy:
   allow_implicit_invocation: false
 interface:
   display_name: "elenctic"
-  short_description: "Pragmatic PR reviews via session forks or subagents"
-  default_prompt: "Use $elenctic for the requested PR, preserving established execution, merge policy and workflow; new campaigns default to session forks and pragmatic review unless subagents or pedantic are requested. Submit approval only when I explicitly request auto approve and the whole-PR conclusion is APPROVE."
+  short_description: "Deep causal GitHub PR review with findings workspace"
+  default_prompt: "Use $elenctic for the requested PR (pragmatic default; host-native execution: $cas session forks on Codex, subagents elsewhere unless overridden; supports for resolution, for construction, selection=all-changed, and opt-in auto approve on Whole-PR APPROVE)."

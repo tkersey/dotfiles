@@ -18,13 +18,13 @@ STATES = {
     "queued", "launched", "running", "needs-input", "completed", "accepted",
     "incomplete", "failed", "stale",
 }
-IDENTITY_FIELDS = {
+BASE_IDENTITY_FIELDS = {
     "schema", "mode", "repo", "pr", "campaign_id", "assignment_id",
-    "campaign_context_id", "campaign_seed_thread_id", "target", "base",
-    "candidate", "view",
+    "campaign_context_id", "campaign_seed_thread_id", "merge_policy",
+    "execution_mode", "target", "base_ref", "base", "candidate", "view",
 }
 EPOCH_FIELDS = (
-    "host", "viewer_id", "pr_node_id", "repo", "pr", "base_tip", "base", "candidate",
+    "host", "viewer_id", "pr_node_id", "repo", "pr", "base_ref", "base_tip", "base", "candidate",
 )
 CAMPAIGN_FIELDS = ("campaign_id", "campaign_context_id", "campaign_seed_thread_id")
 
@@ -38,25 +38,17 @@ def nonempty(value: Any, field: str) -> None:
     require(isinstance(value, str) and bool(value), f"{field} must be nonempty text")
 
 
-def merge_policy(source: dict[str, Any]) -> str | None:
-    """Absence preserves a historical binding; it never selects today's default."""
-    if "merge_policy" not in source:
-        return None
-    value = source["merge_policy"]
+def merge_policy(source: dict[str, Any]) -> str:
+    value = source.get("merge_policy")
     require(isinstance(value, str) and value in ("pragmatic", "pedantic"),
-            "merge_policy must be pragmatic or pedantic when supplied")
+            "merge_policy must be pragmatic or pedantic")
     return value
 
 
-def execution_mode(source: dict[str, Any]) -> str | None:
-    """Keep historical fork bindings absent rather than relabeling them."""
-    if "execution_mode" not in source:
-        return None
-    value = source["execution_mode"]
+def execution_mode(source: dict[str, Any]) -> str:
+    value = source.get("execution_mode")
     require(isinstance(value, str) and value in ("fork", "subagents"),
-            "execution_mode must be fork or subagents when supplied")
-    require(merge_policy(source) is not None,
-            "explicit execution_mode requires merge_policy")
+            "execution_mode must be fork or subagents")
     return value
 
 
@@ -94,42 +86,8 @@ def check_selection(selected: Any, rows: list[dict[str, Any]]) -> None:
             "assignments must cover the exact frozen selected set")
 
 
-def schedule(payload: dict[str, Any]) -> dict[str, Any]:
-    """Tail-requeue an eligible idle assignment and select the oldest ready work."""
-    check_epoch(payload["bound_epoch"], payload["observed_epoch"])
-    rows = copy.deepcopy(payload["assignments"])
-    assignments = rows_by_id(rows)
-    check_selection(payload["selected_paths"], rows)
-    queue = list(payload["queue"])
-    require(isinstance(payload["queue"], list), "queue must be a FIFO list")
-    require(all(isinstance(item, str) for item in queue), "queue entries must be assignment IDs")
-    require(len(queue) == len(set(queue)), "duplicate queue entry")
-    require(set(queue) == {key for key, row in assignments.items() if row["state"] == "queued"},
-            "queue must contain exactly the queued assignments; recover missing order")
-    limit = payload["concurrency"]
-    require(type(limit) is int and 1 <= limit <= 20, "concurrency must be in 1..20")
-
-    assignment_id = payload.get("requeue")
-    if assignment_id is not None:
-        require(assignment_id in assignments, "unknown requeue assignment")
-        row = assignments[assignment_id]
-        require(not row["active"] and row["runnable"], "requeue requires idle, runnable work")
-        require(row["state"] in {"queued", "completed", "incomplete", "failed", "needs-input"},
-                "only unfinished current work can be requeued")
-        if assignment_id not in queue:
-            queue.append(assignment_id)
-            row["state"] = "queued"
-
-    active = sum(row["active"] for row in rows)
-    require(active <= limit, "active attempts exceed concurrency")
-    ready = [key for key in queue if assignments[key]["runnable"]]
-    return {
-        "assignments": rows, "queue": queue, "active_count": active,
-        "dispatchable": ready[:limit - active],
-    }
-
-
 def check_epoch(bound: dict[str, Any], observed: dict[str, Any]) -> None:
+    require(isinstance(bound, dict) and isinstance(observed, dict), "epochs must be objects")
     require(observed["state"] == "OPEN", "PR is not OPEN")
     for field in EPOCH_FIELDS:
         if field == "pr":
@@ -141,18 +99,61 @@ def check_epoch(bound: dict[str, Any], observed: dict[str, Any]) -> None:
         require(bound[field] == observed[field], f"changed epoch field: {field}")
 
 
+def schedule(payload: dict[str, Any]) -> dict[str, Any]:
+    """Tail-requeue eligible idle assignment(s) and select the oldest ready work."""
+    check_epoch(payload["bound_epoch"], payload["observed_epoch"])
+    rows = copy.deepcopy(payload["assignments"])
+    assignments = rows_by_id(rows)
+    check_selection(payload["selected_paths"], rows)
+    raw_queue = payload["queue"]
+    require(isinstance(raw_queue, list), "queue must be a FIFO list")
+    queue = list(raw_queue)
+    require(all(isinstance(item, str) for item in queue), "queue entries must be assignment IDs")
+    require(len(queue) == len(set(queue)), "duplicate queue entry")
+    require(set(queue) == {key for key, row in assignments.items() if row["state"] == "queued"},
+            "queue must contain exactly the queued assignments; recover missing order")
+    limit = payload["concurrency"]
+    require(type(limit) is int and 1 <= limit <= 20, "concurrency must be in 1..20")
+
+    requeue = payload.get("requeue")
+    if requeue is not None:
+        if isinstance(requeue, str):
+            requeue_ids = [requeue]
+        elif isinstance(requeue, list) and all(isinstance(item, str) for item in requeue):
+            require(len(requeue) == len(set(requeue)), "duplicate requeue entry")
+            requeue_ids = requeue
+        else:
+            raise ValueError("requeue must be an assignment ID or list of assignment IDs")
+        for assignment_id in requeue_ids:
+            require(assignment_id in assignments, "unknown requeue assignment")
+            row = assignments[assignment_id]
+            require(not row["active"] and row["runnable"], "requeue requires idle, runnable work")
+            require(row["state"] in {"queued", "completed", "incomplete", "failed", "needs-input"},
+                    "only unfinished current work can be requeued")
+            if assignment_id not in queue:
+                queue.append(assignment_id)
+                row["state"] = "queued"
+
+    active = sum(row["active"] for row in rows)
+    require(active <= limit, "active attempts exceed concurrency")
+    ready = [key for key in queue if assignments[key]["runnable"]]
+    return {
+        "assignments": rows, "queue": queue, "active_count": active,
+        "dispatchable": ready[:limit - active],
+    }
+
+
 def check_report(payload: dict[str, Any]) -> dict[str, Any]:
     """Check identity/attempt consistency, not source authenticity or adjudication."""
     bound, observed = payload["bound_epoch"], payload["observed_epoch"]
     check_epoch(bound, observed)
     expected = payload["expected_identity"]
     require(isinstance(expected, dict), "expected_identity must be an object")
+    policy = merge_policy(expected)
     execution = execution_mode(expected)
-    fields = IDENTITY_FIELDS | ({"execution_mode"} if execution is not None else set())
-    if execution == "subagents":
-        fields |= {"attempt_id"}
-    require(set(expected) in (fields, fields | {"merge_policy"}),
-            "expected_identity needs the fixed v1 single-file bindings for its execution mode")
+    fields = BASE_IDENTITY_FIELDS | ({"attempt_id"} if execution == "subagents" else set())
+    require(set(expected) == fields,
+            "expected_identity needs the exact v1 single-file bindings for its execution mode")
     for field, value in expected.items():
         if field == "pr":
             require(type(value) is int and value > 0, "pr must be a positive integer")
@@ -163,21 +164,26 @@ def check_report(payload: dict[str, Any]) -> dict[str, Any]:
     require(expected["schema"] == "elenctic-review-identity/v1"
             and expected["mode"] == "single-file" and expected["view"] == "pr-head",
             "expected identity is not a v1 PR-head file assignment")
-    for field in ("repo", "pr", "base", "candidate"):
+    for field in ("repo", "pr", "base_ref", "base", "candidate"):
         require(expected[field] == bound[field], f"assignment disagrees with epoch: {field}")
 
     active, report = payload["active_attempt"], payload["report"]
+    require(isinstance(active, dict) and isinstance(report, dict),
+            "active_attempt and report must be objects")
     identity = report["identity"]
     require(isinstance(identity, dict), "report identity must be an object")
+    require(set(identity) == fields | {"coverage", "verdict"},
+            "report identity has unexpected or missing fields")
     require(execution_mode(identity) == execution,
             "report execution_mode differs from its assignment binding")
+    require(merge_policy(identity) == policy,
+            "report merge_policy differs from its assignment binding")
     if execution == "subagents":
         nonempty(active.get("attempt_id"), "active attempt_id")
         require(active["attempt_id"] == expected["attempt_id"],
                 "active attempt_id differs from its assignment binding")
     else:
-        require("attempt_id" not in active and "attempt_id" not in identity,
-                "attempt_id requires subagents execution")
+        require("attempt_id" not in active, "attempt_id requires subagents execution")
     for field in ("worker_id", "turn_id"):
         require(field in active, f"active {field} is required")
         if not (field == "turn_id" and execution == "subagents" and active[field] is None):
@@ -185,24 +191,21 @@ def check_report(payload: dict[str, Any]) -> dict[str, Any]:
         require(field in report and type(report[field]) is type(active[field])
                 and report[field] == active[field],
                 f"report is not from the recorded active {field}")
-    require(merge_policy(identity) == merge_policy(expected),
-            "report merge_policy differs from its assignment binding")
     for field, value in expected.items():
         require(type(identity.get(field)) is type(value) and identity[field] == value,
                 f"report identity mismatch: {field}")
-    coverage, verdict = identity["coverage"], identity["verdict"]
-    require((coverage, verdict) in {
+    coverage_claim, verdict = identity["coverage"], identity["verdict"]
+    require((coverage_claim, verdict) in {
         ("complete", "APPROVE"), ("complete", "BLOCKED"),
         ("incomplete", "INCOMPLETE"), ("incomplete", "BLOCKED"),
     }, "contradictory coverage and verdict")
     require(report["decision"] == verdict, "textual decision differs from identity verdict")
     result = {
         "assignment_id": expected["assignment_id"], "worker_id": active["worker_id"],
-        "turn_id": active["turn_id"], "coverage_claim": coverage, "verdict_claim": verdict,
-        "completion_claim_consistent": coverage == "complete",
+        "turn_id": active["turn_id"], "coverage_claim": coverage_claim, "verdict_claim": verdict,
+        "completion_claim_consistent": coverage_claim == "complete",
+        "execution_mode": execution, "merge_policy": policy,
     }
-    if execution is not None:
-        result["execution_mode"] = execution
     if execution == "subagents":
         result["attempt_id"] = active["attempt_id"]
     return result
@@ -218,11 +221,21 @@ def coverage(payload: dict[str, Any]) -> dict[str, Any]:
     nonempty(payload["campaign_id"], "campaign_id")
     policy = merge_policy(payload)
     execution = execution_mode(payload)
+    require("campaign_context_id" in payload and "campaign_seed_thread_id" in payload,
+            "campaign_context_id and campaign_seed_thread_id are required (use null when not created)")
+    context_id = payload["campaign_context_id"]
+    seed_id = payload["campaign_seed_thread_id"]
+    if context_id is not None:
+        nonempty(context_id, "campaign_context_id")
     if execution == "subagents":
-        require(payload["campaign_seed_thread_id"] is None,
-                "subagents cannot claim a campaign seed thread")
+        require(seed_id is None, "subagents cannot claim a campaign seed thread")
+    elif seed_id is not None:
+        nonempty(seed_id, "campaign_seed_thread_id")
+        require(context_id is not None, "a campaign seed requires prepared campaign_context_id")
+
     states = Counter(row["state"] for row in rows)
     verdicts = Counter()
+    turns, attempts = set(), set()
     for assignment_id, row in assignments.items():
         if row["state"] != "accepted":
             continue
@@ -242,6 +255,13 @@ def coverage(payload: dict[str, Any]) -> dict[str, Any]:
             "report": row["accepted_report"],
         })
         require(claim["completion_claim_consistent"], "accepted report is incomplete")
+        if claim["turn_id"] is not None:
+            turn = (claim["worker_id"], claim["turn_id"])
+            require(turn not in turns, "native worker turn credited to multiple assignments")
+            turns.add(turn)
+        if execution == "subagents":
+            require(claim["attempt_id"] not in attempts, "attempt_id credited to multiple assignments")
+            attempts.add(claim["attempt_id"])
         verdicts[claim["verdict_claim"]] += 1
     return {
         "selected_files": len(selected), "complete_files": states["accepted"],

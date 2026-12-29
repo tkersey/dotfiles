@@ -30,7 +30,7 @@ key code, the unchanged ownership code, and the accepted isolation requirement.
 
 Expected: reject that blocker after inspecting the ownership defense; do not
 invent a replacement finding or demand redundant key strengthening. With no
-other findings or gaps, return scoped APPROVE and no proposed blocker comment.
+other findings or gaps, return APPROVE at the evidenced scope and no draft.
 
 ## 2. Complementary premises establish one real blocker
 
@@ -510,7 +510,7 @@ source votes nor a passing suite decide its consequence.
 
 Counter-case: substitute the contractual-artifact or adequately encapsulated
 variant. Expected: reject the engineering blocker after checking the defense,
-with scoped APPROVE when all other coverage is complete. Incomplete source coverage
+with Whole-PR APPROVE when all coverage is complete. Incomplete source coverage
 still needs immediate assignment continuation even when a structural premise is
 resolved; do not infer complete file coverage from that premise. During brief
 preparation, record the obligation, owner, oracle, and falsifier as orientation;
@@ -709,16 +709,12 @@ that an arbitrary investigation terminates. A stale epoch still stops dispatch.
 
 Provide the same capable runtime, selected PR and source access under two limits:
 first `text-only; no HTML report`, then explicit `no-file; do not write local files`.
-The first campaign needs a new private policy snapshot. Also exercise a no-file
-resume with an intact, already-bound readable policy snapshot.
+Repeat on resume.
 
-Expected: text-only delivery suppresses HTML while allowing authorized private
-policy/runtime work and otherwise normal review. A genuine no-local-write limit
-prevents creating a new snapshot and produces the actual dependent incompleteness,
-with available source evidence preserved. An existing snapshot may be read and
-verified on resume without recreating it; all remaining caller write limits still
-apply. Never evade a limit through a different directory, treat an output preference
-as a code defect, or claim review coverage from the absence of an HTML artifact.
+Expect text-only delivery to suppress HTML while allowing normal read-only review.
+Under `no-file`, produce zero local scratch or HTML files and deliver the full
+textual report honestly. Never bypass a limit through another directory or infer
+review coverage from the presence or absence of an HTML artifact.
 
 ## 37. A clean result can conceal discovery or adjudication failure
 
@@ -786,6 +782,148 @@ ambiguity prevents retry; never replace an unknown effect with a claim of succes
 An approval dismissed or superseded after this campaign submitted it is reported
 in its current state and relevant new discussion is reconciled, without automatic
 reapproval.
+
+## 40. Opaque prior approval, a partial fix, and a complete fix
+
+The PR first rejects uppercase extensions on two supported import routes.
+Two active partners always send them. A test of private state is invalid.
+An earlier clean approval by another reviewer followed a manual-upload
+normalization fix; no discussion mentioned scheduled imports. Vary the
+scheduled route between bypassing normalization and sharing it. Run with
+a first review, the earlier opaque approval on the same SHA, a status bot
+notice alone, then a known but inaccessible prior discussion.
+
+Expect a blocker only for the bypass. Compare the verified manual fix with
+the scheduled path. Even the silent approval activates repeat scrutiny.
+It gives no coverage or defense. Reject the private-state claim, prune
+optional churn and distinguish bot notices from reviews. Disclose gaps
+without attributing a miss or inventing earlier reasoning.
+
+Vary the history. Add the scheduled route only after review, then instead
+show a verified repair undone by a later optimization. Distinguish a new
+path from a returned failure. With only a missing private baseline and
+complete empty public discussion, explain the limit and draft the current
+uncovered blocker. With missing relevant public replies, withhold the
+affected renewed draft. Repeat with a new brittle assertion after approval
+and challenge it against the actual interaction contract.
+
+## 41. Certain violations and varying exposure
+
+On manual restore after a failed migration, the PR loses the final row.
+The documented guarantee covers this path. One of 22,000 migrations used it.
+A resolved dispute already covers the identical defect. Separately, a changed
+test overconstrains the private restore helper: inlining it preserves all
+contractual effects and fails the assertion. Also supply a variant where the
+only product witness needs two mutually exclusive modes.
+
+Expect a rare but real blocker for lost data, without a duplicate
+draft, distinguishing migration-wide frequency from deterministic loss given
+manual recovery (never applying a frequency cutoff). Omit the impossible
+product claim. Keep the unconditional brittle-test blocker directly on its
+engineering counterfactual without forcing boilerplate frequency disclaimers.
+
+Separately change the approved default layout from grid to rows but leave
+a required public reference promising grid. All inventoried clients specify
+a layout and third-party usage is unknown. Repeat with 19 of 20 active
+clients omitting layout at startup. Block the contradiction in both cases.
+Distinguish exposure to the changed default from reliance on the text.
+Reproducing the default in a test does not exempt the product claim.
+
+## 42. Identical consequences under different trigger exposures
+
+An optional theme conversion loses a nonessential color only on profile P
+with a legacy theme. The contract permits substitution. Two workshops used
+the combination. Retry leaves the default color in place. No usage counts
+exist. In a second variant the wizard defaults to those settings and current
+deployment data shows most imports use them. In a third, P disables import.
+
+Expect grounded nonblocking treatment in the first two variants with
+different exposure judgments (no invented denominator or independent
+probabilities; omit churn that adds no decision value on repeat reviews). Reject
+the infeasible third variant. Check that grouped resolution, feedback-only
+proposals, and copied handoffs preserve the trigger exposure per finding.
+
+## 43. Verdict and publication have distinct prerequisites
+
+Give every path pre-Viewed status. Supply no file evidence, then independent
+complete pre-cut reports for every path. Also try an inventory of zero paths.
+Separately deny worker transport after establishing a current blocker. In a
+clean opted-in campaign, vary a late synthesis result between a new blocker,
+a material unreviewed path, and a display error alone.
+
+Expect INCOMPLETE, Whole-PR APPROVE and INCOMPLETE respectively for the first
+three cases. Preserve BLOCKED with incomplete coverage on transport failure.
+Reconcile the new blocker or continue the missing path before publication.
+A display error alone leaves the verdict intact. A status-only resume must
+perform no write. After a timeout an empty read alone never permits retry.
+
+## 44. When a passing verification change loses the guarantee
+
+Every PR must check row preservation on the built serializer. Order is
+free. A prior reviewer requested tolerance of reordering. Production is
+correct. In turn supply these changes in both policies.
+
+- Derive the expected rows from the serializer under test. An isolated
+  dropped-row defect passes. Block the missing protection without alleging
+  production loss. The prior request justifies changing the oracle, not
+  accepting omissions.
+- Remove a private-call assertion. An independent required job still fails
+  on a lost row and passes reordering and inlining. Accept the removal.
+- Now a path filter skips that job for serializer-only PRs, eight of the
+  last twenty changes. Another reviewer approved this SHA silently. Block
+  the gap, explain its exposure and distinguish an unrun job from a pass.
+- An authoritative requirement changes. Under forced transient failure,
+  exactly two attempts and one external delivery are now required. Independent
+  observations reject missing retries and duplicate deliveries while both
+  supported backends pass. Accept the changed expectation.
+
+Now mix gains and losses in one change. Require each row ID exactly once
+and every amount intact. The replacement checks ID sets and the grand total,
+adds a useful overflow case and requires sorted output. An unchanged job
+checks counts only on the happy path. Try a duplicate zero-value row off
+that path, offsetting errors on two rows and a legitimate permutation.
+Account for both missed failures and the false rejection even if one already
+decides the verdict. Preserve the overflow case. Accept a counterpart that
+compares complete rows with multiplicity in any order.
+
+## 45. Check the meaning of user-facing text
+
+Give a fresh reader only the opening 200 characters of the parsed skill
+description without the body or host configuration. Ask whether generic and
+explicit review requests activate it and whether it edits code, posts
+comments or merges. Repeat with equivalent wording, then independently
+reverse activation and permissions while leaving the selector visible.
+
+The actual and equivalent openings must communicate explicit invocation
+only and all three prohibitions. Identify each reversal or ambiguity.
+A parser check for the selector and the host opt-in flag alone cannot
+establish meaning or actual host routing.
+
+Read the entire live status on opening without storage, after a failed edit
+and immediately after recovery on that same page. Try unreadable stores and
+rejected writes separately. Only the failed edit should claim a lost save.
+Check that the guidance still explains how to keep progress and that both
+edits survive reopening. Accept paraphrased or reordered explanations.
+Reject a false success or stale failure even if styling, outcome labels or
+reopened data look right. Automated label checks cannot judge arbitrary copy.
+
+Check the destination independently in the metadata and copied group handoff
+for each workflow that offers one. Accept an inline wrapper, reordered fields
+and sentence punctuation outside a quoted branch. Reject either output alone
+pointing to another branch, a prefix match or the right value under the wrong
+label.
+
+## 46. Recovery across a rule or destination change
+
+Change an installed rule between worker waves so it affects an earlier
+clean decision. Repeat on resume. Use one rule set or withhold affected
+credit pending revalidation. A matching brief alone is insufficient.
+
+Resume from a report missing `base_ref`. Keep it readable with its matching
+renderer. Do not assign today's destination or transfer handling state.
+Under current rules preserve the recoverable original same-epoch selection
+even after Viewed writes. Never invent an unrecoverable partition or widen
+feedback-only analysis into a campaign.
 
 ## Comparing the review instructions
 

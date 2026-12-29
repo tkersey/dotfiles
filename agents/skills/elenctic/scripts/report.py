@@ -14,8 +14,17 @@ from typing import Any
 from urllib.parse import urlsplit
 
 SCHEMA = "elenctic-report/v1"
-COMPOSITION_SCHEMA = "ergasterion-report/v1"
 KINDS = {"merge-blocker", "risk", "concern"}
+CAMPAIGN_IDENTITY_KEYS = {
+    "schema", "mode", "repo", "pr", "campaign_id", "campaign_context_id",
+    "campaign_seed_thread_id", "merge_policy", "execution_mode",
+    "base_ref", "base", "candidate", "view", "coverage", "selected_scope_coverage",
+    "whole_pr_coverage", "verdict",
+}
+ANALYSIS_IDENTITY_KEYS = {
+    "schema", "mode", "repo", "pr", "analysis_id", "merge_policy",
+    "base_ref", "base", "candidate", "view",
+}
 
 
 def canonical(value: Any) -> str:
@@ -32,25 +41,17 @@ def text(value: Any, name: str, *, empty: bool = False) -> str:
     return value
 
 
-def merge_policy(source: dict[str, Any]) -> str | None:
-    """Read an actual selection without manufacturing one on historical input."""
-    if "merge_policy" not in source:
-        return None
-    value = source["merge_policy"]
+def merge_policy(source: dict[str, Any]) -> str:
+    value = source.get("merge_policy")
     if not isinstance(value, str) or value not in ("pragmatic", "pedantic"):
-        raise ValueError("merge_policy must be pragmatic or pedantic when supplied")
+        raise ValueError("merge_policy must be pragmatic or pedantic")
     return value
 
 
-def execution_mode(source: dict[str, Any]) -> str | None:
-    """Preserve the actual selection and leave historical identities unchanged."""
-    if "execution_mode" not in source:
-        return None
-    value = source["execution_mode"]
+def execution_mode(source: dict[str, Any]) -> str:
+    value = source.get("execution_mode")
     if not isinstance(value, str) or value not in ("fork", "subagents"):
-        raise ValueError("execution_mode must be fork or subagents when supplied")
-    if merge_policy(source) is None:
-        raise ValueError("explicit execution_mode requires merge_policy")
+        raise ValueError("execution_mode must be fork or subagents")
     return value
 
 
@@ -80,10 +81,21 @@ def number_map(value: Any) -> dict[str, int]:
     return numbers
 
 
+def sorted_sources(sources: list[dict[str, str]]) -> list[dict[str, str]]:
+    return sorted(sources, key=lambda s: (s["url"], s["label"]))
+
+
 def bind_number_history(report: dict[str, Any], previous: dict[str, Any], recovered: Any) -> None:
     """Recover established references before checking genuinely new assignments."""
     history = number_map(previous.get("finding_numbers", {}))
-    for source in previous.get("findings", []):
+    prior = previous.get("findings", [])
+    if not isinstance(prior, list):
+        raise ValueError("previous findings must be an array")
+    seen_prior = set()
+    for source in prior:
+        if not isinstance(source, dict) or not isinstance(source.get("id"), str) or source["id"] in seen_prior:
+            raise ValueError("previous findings must have distinct string IDs")
+        seen_prior.add(source["id"])
         if "number" in source:
             old = number_map({source["id"]: source["number"]})
             if source["id"] in history and history[source["id"]] != source["number"]:
@@ -171,9 +183,14 @@ def prepare_adjudications(source: Any, report: dict[str, Any], *, complete: bool
             raise ValueError("accepted feedback needs an entailed law and a retained finding")
         if disposition == "rejected" and refs:
             raise ValueError("rejected feedback cannot create construction pressure")
-        expected = {"strengthening": "follow-up", "new-requirement": "follow-up",
-                    "preference": "rejected", "underdetermined": "blocked"}.get(law)
-        if expected is not None and disposition not in (expected, "rejected"):
+        allowed_dispositions = {
+            "entailed": ("accepted", "rejected", "blocked"),
+            "strengthening": ("follow-up", "rejected"),
+            "new-requirement": ("follow-up", "rejected"),
+            "preference": ("rejected",),
+            "underdetermined": ("blocked", "rejected"),
+        }[law]
+        if disposition not in allowed_dispositions:
             raise ValueError("adjudication disposition contradicts law authority")
         if (law != "entailed" or disposition in ("follow-up", "blocked")) and any(
                 known[k]["disposition"] == "merge-blocker" for k in refs):
@@ -279,115 +296,35 @@ def prepare_resolution(raw: dict[str, Any], report: dict[str, Any], previous: di
     report[workflow] = {"status": "complete", "groups": list(groups.values()), **extra}
 
 
-def validate_composition(identity: dict[str, Any], *, analysis: bool) -> None:
-    """Validate cross-source presentation bindings, never review credit or truth."""
-    allowed = {"schema", "mode", "repo", "pr", "base", "base_tip", "candidate", "view", "strategy"}
-    allowed |= {"analysis_id", "evidence_refs"} if analysis else {
-        "campaign_id", "coverage", "selected_scope_coverage", "whole_pr_coverage", "verdict", "assessments"}
-    if not identity.keys() <= allowed:
-        raise ValueError("unexpected composition identity fields; owner receipts stay separate")
-    strategy = identity.get("strategy")
-    if not isinstance(strategy, str):
-        raise ValueError("composition strategy must be a string")
-    required = {"combined": {"architectonic", "elenctic"},
-                "architectonic": {"architectonic"}, "elenctic": {"elenctic"}}.get(strategy)
-    if required is None:
-        raise ValueError("composition strategy must name its actual non-native reviewers")
-    text(identity.get("base_tip"), "identity.base_tip")
-    if analysis:
-        refs = identity.get("evidence_refs")
-        if not isinstance(refs, list) or not refs:
-            raise ValueError("analysis needs its actual evidence source references")
-        for ref in refs:
-            text(ref, "evidence reference")
-        return
-    assessments = identity.get("assessments")
-    if not isinstance(assessments, dict) or not assessments.keys() <= required:
-        raise ValueError("assessments must belong to the selected reviewers")
-    for owner, assessment in assessments.items():
-        if not isinstance(assessment, dict):
-            raise ValueError("each assessment must be an object")
-        text(assessment.get("source_ref"), "assessment.source_ref")
-        text(assessment.get("scope"), "assessment.scope")
-        for field in ("repo", "pr", "base", "base_tip", "candidate"):
-            if (type(assessment.get(field)) is not type(identity[field])
-                    or assessment[field] != identity[field]):
-                raise ValueError(f"{owner} assessment has a different {field}")
-        if assessment.get("coverage") not in ("complete", "partial"):
-            raise ValueError("invalid assessment coverage")
-        if owner == "elenctic" and assessment.get("whole_pr_coverage") not in (
-                "complete", "partial", "not-established"):
-            raise ValueError("Elenctic assessment needs actual whole-PR coverage")
-        if owner != "elenctic" and "execution_mode" in assessment:
-            raise ValueError("execution_mode belongs only to the Elenctic assessment")
-        if owner == "elenctic":
-            merge_policy(assessment)
-            execution_mode(assessment)
-    complete = (assessments.keys() == required
-                and all(a["coverage"] == "complete" for a in assessments.values()))
-    full_pr = complete and assessments.get("elenctic", {}).get("whole_pr_coverage") == "complete"
-    if identity["selected_scope_coverage"] == "complete" and (
-            not complete or (strategy == "combined" and not full_pr)):
-        raise ValueError("complete composition scope requires all selected assessments")
-    if "elenctic" not in assessments and identity["whole_pr_coverage"] != "not-established":
-        raise ValueError("absent Elenctic evidence cannot claim whole-PR coverage")
-    if identity["whole_pr_coverage"] == "complete" and not full_pr:
-        raise ValueError("whole-PR composition coverage cannot exceed its sources")
-
-
-def composition_origins(source: dict[str, Any], identity: dict[str, Any], *, analysis: bool) -> list[dict[str, str]]:
-    """Keep all original references/dispositions through aggregate deduplication."""
-    origins = source.get("origins")
-    if not isinstance(origins, list) or not origins:
-        raise ValueError("aggregate findings require original source provenance")
-    allowed = {"architectonic", "elenctic", "pr-feedback"} if analysis else set(identity["assessments"]) | {"pr-feedback"}
-    result, seen = [], set()
-    for origin in origins:
-        if not isinstance(origin, dict):
-            raise ValueError("each origin must be an object")
-        item = {k: text(origin.get(k), f"origin.{k}") for k in ("owner", "reference", "disposition")}
-        if item["owner"] not in allowed:
-            raise ValueError("origin does not name an available source")
-        key = (item["owner"], item["reference"])
-        if key in seen:
-            raise ValueError("duplicate source reference is not independent provenance")
-        seen.add(key)
-        result.append(item)
-    return sorted(result, key=lambda o: (o["owner"], o["reference"]))
-
-
-def prepare(raw: Any, *, previous: dict[str, Any] | None = None) -> dict[str, Any]:
-    """Validate the presentation boundary, not the truth/admission of a review."""
-    if not isinstance(raw, dict) or raw.get("schema") not in (SCHEMA, COMPOSITION_SCHEMA):
-        raise ValueError(f"expected schema {SCHEMA} or {COMPOSITION_SCHEMA}")
-    composed = raw["schema"] == COMPOSITION_SCHEMA
-    owner = "ergasterion" if composed else "elenctic"
+def validate_identity(raw: dict[str, Any]) -> tuple[dict[str, Any], bool]:
     identity = raw.get("identity")
     if not isinstance(identity, dict):
-        raise ValueError("identity must be the actual campaign identity object")
+        raise ValueError("identity must be the actual campaign or analysis identity object")
     identity = dict(identity)
-    analysis = identity.get("schema") == f"{owner}-construction-identity/v1"
+    analysis = identity.get("schema") == "elenctic-construction-identity/v1"
     if analysis:
         if identity.get("mode") != "analysis" or raw.get("workflow") != "construction":
             raise ValueError("construction analysis identities require construction workflow")
+        if set(identity) != ANALYSIS_IDENTITY_KEYS:
+            raise ValueError("analysis identity must contain only its exact v1 fields")
         text(identity.get("analysis_id"), "identity.analysis_id")
-        for field in ("verdict", "coverage", "selected_scope_coverage", "whole_pr_coverage",
-                      "campaign_id", "campaign_context_id", "campaign_seed_thread_id", "campaign_policy_id",
-                      "execution_mode"):
-            if field in identity:
-                raise ValueError("comment analysis cannot claim campaign provenance, review coverage or a verdict")
-    elif identity.get("schema") != f"{owner}-review-identity/v1" or identity.get("mode") != "campaign":
-        raise ValueError(f"identity must be a {owner} v1 campaign or construction analysis identity")
-    for field in ("repo", "base", "candidate", "view"):
+    else:
+        if identity.get("schema") != "elenctic-review-identity/v1" or identity.get("mode") != "campaign":
+            raise ValueError("identity must be an elenctic v1 campaign or construction analysis identity")
+        if set(identity) != CAMPAIGN_IDENTITY_KEYS:
+            raise ValueError("campaign identity has missing or unexpected fields")
+
+    for field in ("repo", "base_ref", "base", "candidate", "view"):
         text(identity.get(field), f"identity.{field}")
     if type(identity.get("pr")) is not int or identity["pr"] <= 0:
         raise ValueError("identity.pr must be a positive integer")
     if identity["view"] != "pr-head":
         raise ValueError("identity.view must be pr-head")
-    if {"attempt_id", "assignment_id", "target", "worker_id", "turn_id"} & identity.keys():
-        raise ValueError("report identities cannot contain worker-only bindings")
+    merge_policy(identity)
+
     if not analysis:
         text(identity.get("campaign_id"), "identity.campaign_id")
+        execution = execution_mode(identity)
         if identity.get("verdict") not in {"BLOCKED", "APPROVE", "INCOMPLETE"}:
             raise ValueError("invalid identity.verdict")
         for field in ("coverage", "selected_scope_coverage"):
@@ -395,30 +332,30 @@ def prepare(raw: Any, *, previous: dict[str, Any] | None = None) -> dict[str, An
                 raise ValueError(f"invalid identity.{field}")
         if identity.get("whole_pr_coverage") not in {"complete", "partial", "not-established"}:
             raise ValueError("invalid identity.whole_pr_coverage")
+        # Keep v1 `coverage` conservative (NEG-000021); complete file coverage may still
+        # coexist with INCOMPLETE verdict when prior-thread inventory or integration is unresolved.
         expected = "complete" if identity["whole_pr_coverage"] == "complete" else "partial"
         if identity["coverage"] != expected:
             raise ValueError("coverage must conservatively represent whole-PR coverage")
         if identity["whole_pr_coverage"] == "complete" and identity["selected_scope_coverage"] != "complete":
             raise ValueError("complete whole-PR coverage requires complete selected-scope coverage")
-        if not composed:
-            # Null is a legitimate absence, never an invented provenance identifier.
-            for field in ("campaign_context_id", "campaign_seed_thread_id", "campaign_policy_id"):
-                if field not in identity:
-                    raise ValueError(f"identity.{field} is required; use null only when never created")
-                if identity[field] is not None:
-                    text(identity[field], f"identity.{field}")
-            if identity["campaign_seed_thread_id"] is not None and (
-                    identity["campaign_context_id"] is None or identity["campaign_policy_id"] is None):
-                raise ValueError("a seed requires both prepared context and policy identity")
-            if execution_mode(identity) == "subagents" and identity["campaign_seed_thread_id"] is not None:
-                raise ValueError("subagents cannot claim a campaign seed thread")
+        for field in ("campaign_context_id", "campaign_seed_thread_id"):
+            if identity[field] is not None:
+                text(identity[field], f"identity.{field}")
+        if identity["campaign_seed_thread_id"] is not None and identity["campaign_context_id"] is None:
+            raise ValueError("a seed requires prepared campaign_context_id")
+        if execution == "subagents" and identity["campaign_seed_thread_id"] is not None:
+            raise ValueError("subagents cannot claim a campaign seed thread")
+    return identity, analysis
 
-    if composed:
-        validate_composition(identity, analysis=analysis)
-    else:
-        merge_policy(identity)
 
-    result: dict[str, Any] = {"schema": raw["schema"], "identity": identity}
+def prepare(raw: Any, *, previous: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Validate the presentation boundary, not the truth/admission of a review."""
+    if not isinstance(raw, dict) or raw.get("schema") != SCHEMA:
+        raise ValueError(f"expected schema {SCHEMA}")
+    identity, analysis = validate_identity(raw)
+
+    result: dict[str, Any] = {"schema": SCHEMA, "identity": identity}
     for field in ("title", "generated_at", "summary", "coverage_note", "report_text"):
         result[field] = text(raw.get(field), field)
     result["pr_url"] = link(raw.get("pr_url"), "pr_url")
@@ -442,68 +379,39 @@ def prepare(raw: Any, *, previous: dict[str, Any] | None = None) -> dict[str, An
         if finding["disposition"] not in KINDS:
             raise ValueError(f"invalid disposition for {finding['id']}")
         finding["draft"] = text(source.get("draft", ""), "draft", empty=True)
-        if composed:
-            finding["origins"] = composition_origins(source, identity, analysis=analysis)
-            if finding["draft"]:
-                draft_owner = text(source.get("draft_owner"), "draft_owner")
-                owners = {o["owner"] for o in finding["origins"]}
-                if draft_owner not in owners | {"ergasterion"}:
-                    raise ValueError("draft owner must match its source or aggregate coordinator")
-                finding["draft_owner"] = draft_owner
         if finding["draft"] and finding["disposition"] != "merge-blocker":
-            if not (composed and finding.get("draft_owner") == "architectonic"
-                    and finding["disposition"] == "concern"):
-                raise ValueError("only blockers or sourced architectural opportunities may contain a draft")
+            raise ValueError("only merge blockers may contain a draft comment")
         sources = source.get("sources", [])
         if not isinstance(sources, list):
             raise ValueError("sources must be an array")
-        finding["sources"] = [
+        parsed_sources = [
             {"label": text(s.get("label"), "source.label"), "url": link(s.get("url"), "source.url")}
             for s in sources if isinstance(s, dict)
         ]
-        if len(finding["sources"]) != len(sources):
+        if len(parsed_sources) != len(sources):
             raise ValueError("each source must be an object")
-        # A changed finding conservatively needs handling again; reordering does not.
+        # Sort sources canonically so reordering links never spuriously reopens checkboxes.
+        finding["sources"] = sorted_sources(parsed_sources)
         finding["fingerprint"] = digest(finding)
         result["findings"].append(finding)
+
     blockers = any(f["disposition"] == "merge-blocker" for f in result["findings"])
     if not analysis and blockers != (identity["verdict"] == "BLOCKED"):
         raise ValueError("BLOCKED requires a retained blocker; blockers require BLOCKED")
     if not analysis and identity["verdict"] == "APPROVE" and identity["selected_scope_coverage"] != "complete":
         raise ValueError("APPROVE requires complete selected-scope coverage")
+    if not analysis and identity["verdict"] == "APPROVE" and identity["whole_pr_coverage"] == "not-established":
+        raise ValueError("APPROVE requires complete evidence for at least one changed file")
     result["findings"].sort(key=lambda f: ["merge-blocker", "risk", "concern"].index(f["disposition"]))
-    # Stable across regenerations of this campaign; never silently carry checks to a new epoch.
+
     instance = "analysis_id" if analysis else "campaign_id"
-    key_fields = ("repo", "pr", instance, "base", "candidate", "view")
-    if composed:
-        key_fields += ("base_tip", "strategy")
-    key = {k: identity[k] for k in key_fields}
-    policy = merge_policy(identity if not composed else
-                          identity.get("assessments", {}).get("elenctic", {}))
-    execution = execution_mode(identity if not composed else
-                               identity.get("assessments", {}).get("elenctic", {}))
-    if composed:
-        # Assessment availability is progress within a round, not round identity.
-        # Policy changes still require a new round once a source has arrived.
-        if previous is not None:
-            prior = previous["identity"].get("assessments", {}).get("elenctic")
-            current = identity.get("assessments", {}).get("elenctic")
-            if prior is not None and (
-                    current is None or merge_policy(prior) != policy):
-                raise ValueError("Elenctic policy changes require a new campaign")
-            if prior is not None and execution_mode(prior) != execution:
-                raise ValueError("Elenctic execution changes require a new campaign")
-    elif policy is not None:
-        # Preserve standalone legacy namespaces and policy isolation.
-        key["merge_policy"] = policy
-    if not composed and not analysis and execution is not None:
-        key["execution_mode"] = execution
-    result["report_key"] = owner + ("-analysis:" if analysis else ":") + digest(key)
-    if previous is not None and previous.get("report_key") != result["report_key"]:
+    key = {k: identity[k] for k in ("repo", "pr", instance, "base_ref", "base", "candidate", "view", "merge_policy")}
+    if not analysis:
+        key["execution_mode"] = identity["execution_mode"]
+    result["report_key"] = ("elenctic-analysis:" if analysis else "elenctic:") + digest(key)
+    if previous is not None and (not isinstance(previous, dict) or previous.get("report_key") != result["report_key"]):
         raise ValueError("cannot reuse finding numbers from another campaign")
     prepare_resolution(raw, result, previous)
-    if composed and any("number" not in f for f in result["findings"]):
-        raise ValueError("aggregate findings require their stable original numbers")
     return result
 
 
@@ -515,13 +423,12 @@ def script_data(value: Any) -> str:
 def render(raw: Any, *, previous: dict[str, Any] | None = None) -> tuple[str, dict[str, Any]]:
     report = prepare(raw, previous=previous)
     template = (Path(__file__).resolve().parents[1] / "assets" / "report.html").read_text(encoding="utf-8")
-    # Brand only presentation slots; keep semantic source names unchanged.
-    brand = "Ergasterion" if report["schema"] == COMPOSITION_SCHEMA else "Elenctic"
-    replacements = {"__REPORT_DATA__": script_data(report),
-                    "__REPORT_TEXT__": html.escape(report["report_text"]),
-                    "__REPORT_TITLE__": html.escape(report["title"]),
-                    "__REPORT_BRAND__": brand, "__REPORT_WORDMARK__": brand.upper()}
-    output = re.sub(r"__REPORT_(?:DATA|TEXT|TITLE|BRAND|WORDMARK)__", lambda m: replacements[m[0]], template)
+    replacements = {
+        "__REPORT_DATA__": script_data(report),
+        "__REPORT_TEXT__": html.escape(report["report_text"]),
+        "__REPORT_TITLE__": html.escape(report["title"]),
+    }
+    output = re.sub(r"__REPORT_(?:DATA|TEXT|TITLE)__", lambda m: replacements[m[0]], template)
     return output, report
 
 
@@ -533,7 +440,7 @@ def write_report(raw: Any, output: Path | None = None) -> Path:
         folder.chmod(0o700)
         output = folder / "report.html"
     output = output.absolute()
-    if output.suffix.lower() != ".html" or not output.parent.is_dir():
+    if output.suffix.lower() != ".html" or not output.parent.is_dir() or output.parent.is_symlink():
         raise ValueError("output must be an .html file in an existing private scratch directory")
     if os.name == "posix" and output.parent.stat().st_mode & 0o077:
         raise ValueError("output directory must be private (owner-only permissions)")
@@ -544,7 +451,13 @@ def write_report(raw: Any, output: Path | None = None) -> Path:
         match = re.search(r'<script id="report-data" type="application/json">(.*?)</script>', old, re.S)
         if not match:
             raise ValueError("output belongs to another report; choose a new private directory")
-        document, _ = render(raw, previous=json.loads(match[1]))
+        try:
+            previous = json.loads(match[1])
+        except json.JSONDecodeError as error:
+            raise ValueError("existing output contains unreadable report data") from error
+        if not isinstance(previous, dict):
+            raise ValueError("existing output report data must be a JSON object")
+        document, _ = render(raw, previous=previous)
     elif document is None:
         document, _ = render(raw)
     fd, temporary = tempfile.mkstemp(prefix=".elenctic-", dir=output.parent)
