@@ -54,9 +54,12 @@ class ContractIntegrityTests(unittest.TestCase):
         self.assertEqual(fm["name"], "elenctic")
         desc = fm["description"].strip()
         self.assertLessEqual(len(desc), 1024)
-        # Check the invocation token and actual host setting. Wording alone
-        # cannot establish how a reviewer interprets a request or uses authority.
-        self.assertIn("$elenctic", desc[:200])
+        # Non-Codex harnesses (Antigravity, Claude Code, Pi) ignore openai.yaml and
+        # route strictly from SKILL.md frontmatter; keep explicit/read-only routing cues visible.
+        head = desc[:200].lower()
+        self.assertIn("$elenctic", head)
+        self.assertIn("explicit-only", head)
+        self.assertIn("never edits", head)
         # Entrypoint body stays concise (well below Tune's 550-line ceiling).
         self.assertLessEqual(len(body.splitlines()), 160)
 
@@ -109,7 +112,8 @@ class ContractIntegrityTests(unittest.TestCase):
                          *sorted((SKILL / "scripts").glob("*.py")), SKILL / "assets" / "report.html"]
         for path in runtime_files:
             content = path.read_text(encoding="utf-8")
-            for forbidden in ("ergasterion", "freeze_policy", "0.153.4"):
+            for forbidden in ("ergasterion", "freeze_policy", "0.153.4",
+                              "campaign_policy_id", "source_order_fingerprint"):
                 self.assertNotIn(forbidden, content.lower(),
                                  f"Stale reference {forbidden!r} in {path.relative_to(SKILL)}")
 

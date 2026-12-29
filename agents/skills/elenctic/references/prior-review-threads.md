@@ -45,19 +45,14 @@ are detectable. Missing/partial history is a named gap, never proof of novelty.
 
 ### Review history
 
-Establish the review history **for this PR**, independently of open threads.
-Use actual submitted reviews (including approvals and dismissed reviews),
-substantive review exchanges and identified earlier reports or caller context.
-Record the earlier reviewed revision, scope, conclusion and relevant responses
-where known. A prior substantive review, even clean, by another reviewer or
-on the same SHA makes this a repeat review. A bot status notice, checkbox,
-retry or worker continuation alone does not.
-
-With no prior review evident after complete checks, use first-review practice.
-If history is partial or a known prior pass is inaccessible, name the limit
-and apply repeat scrutiny to available evidence without inventing an earlier
-judgment. Apply [repeat review](merge-policy.md#4-repeat-reviews) beyond
-matching threads. A prior opinion alone never supplies review credit.
+Record prior substantive review exchanges, prior Elenctic reports, and follow-up
+fix commits on this PR (plus any submitted reviews/approvals as context, without
+counting bot status notices, checkboxes, or retries as prior reviews). Prior
+discussions, author rebuttals, prior Elenctic passes, or fix commits activate
+[follow-up convergence discipline](merge-policy.md#4-follow-up-passes-and-convergence-discipline).
+Another reviewer's opaque clean approval supplies neither review credit nor a
+presumption against a real defect. When history is partial or an earlier pass is
+inaccessible, name the gap rather than inventing earlier reasoning or novelty.
 
 **Resolution eligibility:** Unresolved threads whose **original root comment's**
 GraphQL User node ID equals `viewer.id`. Never match by login alone, promote a
@@ -142,8 +137,8 @@ read-only modes). For each eligible thread in sequence:
 Carry verified current concerns, strongest responses, full-exchange references,
 and named gaps into the Campaign Brief and final reconciliation (including
 pre-Viewed anchors). Refresh full discussions before final reconciliation;
-re-adjudicate affected findings without mutating the frozen seed. A first
-substantive review arriving late activates repeat scrutiny for all findings.
+re-adjudicate affected findings without mutating the frozen seed and update
+convergence status if late feedback or fixes arrive.
 
 Thread investigation grants no file-review coverage or `Viewed` eligibility.
 Incomplete inventory/ownership that could hide open own threads withholds

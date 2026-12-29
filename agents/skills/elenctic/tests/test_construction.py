@@ -45,7 +45,7 @@ def sample(*, campaign=False, policy='pragmatic'):
         'status': 'unresolved', 'reason': 'The supported deployment budget is not established; no code change is selected.'}
     raw['construction'] = construction
     if not campaign:
-        raw['identity'] = {key: raw['identity'][key] for key in ('repo', 'pr', 'merge_policy', 'base', 'candidate', 'view')}
+        raw['identity'] = {key: raw['identity'][key] for key in ('repo', 'pr', 'merge_policy', 'base_ref', 'base', 'candidate', 'view')}
         raw['identity'].update(schema='elenctic-construction-identity/v1', mode='analysis', analysis_id='analysis-fixture')
         raw['coverage_note'] = 'Existing PR feedback and its causal code paths only; no file review campaign or whole-PR coverage.'
         raw['report_text'] = 'Illustrative comment analysis. Original findings #2, #5, #8, #11 and A5 rejection. R1 proposed; R2 unresolved. No review verdict.'

@@ -18,13 +18,12 @@ KINDS = {"merge-blocker", "risk", "concern"}
 CAMPAIGN_IDENTITY_KEYS = {
     "schema", "mode", "repo", "pr", "campaign_id", "campaign_context_id",
     "campaign_seed_thread_id", "merge_policy", "execution_mode",
-    "base", "candidate", "view", "coverage", "selected_scope_coverage",
+    "base_ref", "base", "candidate", "view", "coverage", "selected_scope_coverage",
     "whole_pr_coverage", "verdict",
 }
-OPTIONAL_CAMPAIGN_IDENTITY_KEYS = {"campaign_policy_id"}
 ANALYSIS_IDENTITY_KEYS = {
     "schema", "mode", "repo", "pr", "analysis_id", "merge_policy",
-    "base", "candidate", "view",
+    "base_ref", "base", "candidate", "view",
 }
 
 
@@ -86,41 +85,17 @@ def sorted_sources(sources: list[dict[str, str]]) -> list[dict[str, str]]:
     return sorted(sources, key=lambda s: (s["url"], s["label"]))
 
 
-def migrate_source_order(report: dict[str, Any], previous: dict[str, Any]) -> None:
-    """Prove equivalence to a v1 check made before source order was normalized."""
-    current = {f["id"]: f for f in report["findings"]}
-    prior = previous.get("findings", [])
-    if not isinstance(prior, list):
-        raise ValueError("previous findings must be an array")
-    seen = set()
-    for old in prior:
-        if not isinstance(old, dict) or not isinstance(old.get("id"), str) or old["id"] in seen:
-            raise ValueError("previous findings must have distinct string IDs")
-        seen.add(old["id"])
-        finding = current.get(old["id"])
-        if not finding or old.get("sources") == finding["sources"]:
-            continue
-        body = {k: v for k, v in old.items() if k not in ("number", "fingerprint", "source_order_fingerprint")}
-        sources = body.get("sources")
-        if not isinstance(sources, list) or not all(
-                isinstance(s, dict) and isinstance(s.get("url"), str) and isinstance(s.get("label"), str)
-                for s in sources):
-            continue
-        if digest({**body, "sources": sorted_sources(sources)}) != finding["fingerprint"]:
-            continue
-        # Preserve the old display order to rederive the alias even after
-        # several regenerations without an intervening browser visit.
-        legacy = digest(body)
-        if (old.get("fingerprint") == legacy or
-                (old.get("fingerprint") == finding["fingerprint"] and old.get("source_order_fingerprint") == legacy)):
-            finding["sources"] = sources
-            finding["source_order_fingerprint"] = legacy
-
-
 def bind_number_history(report: dict[str, Any], previous: dict[str, Any], recovered: Any) -> None:
     """Recover established references before checking genuinely new assignments."""
     history = number_map(previous.get("finding_numbers", {}))
-    for source in previous.get("findings", []):
+    prior = previous.get("findings", [])
+    if not isinstance(prior, list):
+        raise ValueError("previous findings must be an array")
+    seen_prior = set()
+    for source in prior:
+        if not isinstance(source, dict) or not isinstance(source.get("id"), str) or source["id"] in seen_prior:
+            raise ValueError("previous findings must have distinct string IDs")
+        seen_prior.add(source["id"])
         if "number" in source:
             old = number_map({source["id"]: source["number"]})
             if source["id"] in history and history[source["id"]] != source["number"]:
@@ -336,12 +311,10 @@ def validate_identity(raw: dict[str, Any]) -> tuple[dict[str, Any], bool]:
     else:
         if identity.get("schema") != "elenctic-review-identity/v1" or identity.get("mode") != "campaign":
             raise ValueError("identity must be an elenctic v1 campaign or construction analysis identity")
-        missing = CAMPAIGN_IDENTITY_KEYS - set(identity)
-        extra = set(identity) - (CAMPAIGN_IDENTITY_KEYS | OPTIONAL_CAMPAIGN_IDENTITY_KEYS)
-        if missing or extra:
+        if set(identity) != CAMPAIGN_IDENTITY_KEYS:
             raise ValueError("campaign identity has missing or unexpected fields")
 
-    for field in ("repo", "base", "candidate", "view"):
+    for field in ("repo", "base_ref", "base", "candidate", "view"):
         text(identity.get(field), f"identity.{field}")
     if type(identity.get("pr")) is not int or identity["pr"] <= 0:
         raise ValueError("identity.pr must be a positive integer")
@@ -369,8 +342,6 @@ def validate_identity(raw: dict[str, Any]) -> tuple[dict[str, Any], bool]:
         for field in ("campaign_context_id", "campaign_seed_thread_id"):
             if identity[field] is not None:
                 text(identity[field], f"identity.{field}")
-        if "campaign_policy_id" in identity and identity["campaign_policy_id"] is not None:
-            text(identity["campaign_policy_id"], "identity.campaign_policy_id")
         if identity["campaign_seed_thread_id"] is not None and identity["campaign_context_id"] is None:
             raise ValueError("a seed requires prepared campaign_context_id")
         if execution == "subagents" and identity["campaign_seed_thread_id"] is not None:
@@ -434,14 +405,12 @@ def prepare(raw: Any, *, previous: dict[str, Any] | None = None) -> dict[str, An
     result["findings"].sort(key=lambda f: ["merge-blocker", "risk", "concern"].index(f["disposition"]))
 
     instance = "analysis_id" if analysis else "campaign_id"
-    key = {k: identity[k] for k in ("repo", "pr", instance, "base", "candidate", "view", "merge_policy")}
+    key = {k: identity[k] for k in ("repo", "pr", instance, "base_ref", "base", "candidate", "view", "merge_policy")}
     if not analysis:
         key["execution_mode"] = identity["execution_mode"]
     result["report_key"] = ("elenctic-analysis:" if analysis else "elenctic:") + digest(key)
-    if previous is not None:
-        if not isinstance(previous, dict) or previous.get("report_key") != result["report_key"]:
-            raise ValueError("cannot reuse finding numbers from another campaign")
-        migrate_source_order(result, previous)
+    if previous is not None and (not isinstance(previous, dict) or previous.get("report_key") != result["report_key"]):
+        raise ValueError("cannot reuse finding numbers from another campaign")
     prepare_resolution(raw, result, previous)
     return result
 

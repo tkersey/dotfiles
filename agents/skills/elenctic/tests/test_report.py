@@ -29,7 +29,7 @@ def sample(*, execution: str = "fork", policy: str = "pragmatic") -> dict:
             "pr": 42, "campaign_id": "campaign-fixture", "campaign_context_id": "sha256:brief",
             "campaign_seed_thread_id": None if execution == "subagents" else "seed-fixture",
             "merge_policy": policy, "execution_mode": execution,
-            "base": "a" * 40, "candidate": "b" * 40, "view": "pr-head",
+            "base_ref": "main", "base": "a" * 40, "candidate": "b" * 40, "view": "pr-head",
             "coverage": "partial", "selected_scope_coverage": "complete",
             "whole_pr_coverage": "partial", "verdict": "BLOCKED",
         },
@@ -127,8 +127,9 @@ class ReportTests(unittest.TestCase):
             raw = sample(); raw["identity"][field] = value
             with self.subTest(field=field), self.assertRaises(ValueError):
                 report.prepare(raw)
-        # Reject unknown/spoofed identity keys and worker-only keys.
-        for extra in ("attempt_id", "assignment_id", "target", "worker_id", "turn_id", "native_standard_cleans", "unknown"):
+        # Reject unknown/spoofed identity keys, retired keys, and worker-only keys.
+        for extra in ("attempt_id", "assignment_id", "target", "worker_id", "turn_id",
+                      "campaign_policy_id", "native_standard_cleans", "unknown"):
             raw = sample(); raw["identity"][extra] = "injected"
             with self.subTest(extra=extra), self.assertRaises(ValueError):
                 report.prepare(raw)
@@ -150,6 +151,22 @@ class ReportTests(unittest.TestCase):
                 if verdict != "APPROVE":
                     raw["identity"].update(coverage="partial", whole_pr_coverage="partial")
                     self.assertEqual(report.prepare(raw)["identity"]["selected_scope_coverage"], "partial")
+
+    def test_no_complete_file_cannot_support_even_scoped_approval_and_malformed_history_fails(self):
+        raw = sample()
+        raw["findings"] = []
+        raw["identity"].update(verdict="APPROVE", selected_scope_coverage="complete",
+                               whole_pr_coverage="not-established")
+        with self.assertRaises(ValueError):
+            report.prepare(raw)
+        raw["identity"]["whole_pr_coverage"] = "partial"
+        self.assertEqual(report.prepare(raw)["identity"]["verdict"], "APPROVE")
+
+        previous = report.prepare(sample())
+        old = previous["findings"][0]
+        for rows in (None, {}, [{}], [{"id": []}], [old, old]):
+            with self.subTest(rows=rows), self.assertRaises(ValueError):
+                report.prepare(sample(), previous={**previous, "findings": rows})
 
     def test_seedless_incomplete_and_subagent_scopes(self):
         for execution in ("fork", "subagents"):
@@ -213,6 +230,9 @@ class ReportTests(unittest.TestCase):
         self.assertNotEqual(fingerprints(changed)["f-cancel"], fingerprints(first)["f-cancel"])
         raw["identity"]["candidate"] = "c" * 40
         self.assertNotEqual(report.prepare(raw)["report_key"], first["report_key"])
+        retargeted = sample()
+        retargeted["identity"]["base_ref"] = "release/1.0"
+        self.assertNotEqual(report.prepare(retargeted)["report_key"], first["report_key"])
 
     def test_policy_and_execution_isolate_namespaces_and_cannot_change_on_regeneration(self):
         keys = set()
@@ -310,7 +330,7 @@ class ScriptBehaviorTests(unittest.TestCase):
     """Execute the full rendered <script> against a minimal DOM harness (no source slicing)."""
 
     def run_rendered(self, raw: dict, *, previous=None, local=None, session=None,
-                     local_failure=None, actions: str = "") -> dict:
+                     local_failure=None, session_failure=None, actions: str = "") -> dict:
         document, payload = report.render(raw, previous=previous)
         markup = ReportMarkup(document)
         driver = r'''
@@ -383,7 +403,7 @@ class ScriptBehaviorTests(unittest.TestCase):
           const localItems = {...input.local};
           const sessionItems = {...input.session};
           let currentLocalFailure = input.local_failure;
-          let currentSessionFailure = null;
+          let currentSessionFailure = input.session_failure;
           function makeStore(items, getFailure) {
             return {
               getItem(k) {
@@ -479,7 +499,7 @@ class ScriptBehaviorTests(unittest.TestCase):
             input=json.dumps({
                 "targets": markup.targets, "scripts": markup.scripts, "report": payload,
                 "local": local or {}, "session": session or {},
-                "local_failure": local_failure, "actions": actions,
+                "local_failure": local_failure, "session_failure": session_failure, "actions": actions,
             }),
             capture_output=True, text=True, check=True, timeout=10,
         )
@@ -544,6 +564,7 @@ class ScriptBehaviorTests(unittest.TestCase):
           setLocalFailure(null);
           setChecked('f-docs', true);
         """)
+        self.assertIn("The last change could not be saved.", out["observed"]["failureText"])
         self.assertTrue(out["observed"]["failed"])
         self.assertTrue(out["observed"]["failureText"].strip())
         self.assertNotEqual(out["observed"]["failureText"], out["observed"]["clean"])
@@ -552,6 +573,12 @@ class ScriptBehaviorTests(unittest.TestCase):
         reopened = self.run_rendered(raw, local=out["local"])
         for finding_id in ("f-cancel", "f-docs"):
             self.assertTrue(reopened["findingStates"][finding_id]["checked"])
+
+        # Unavailable storage on initial open should not claim a user change failed before any edit.
+        blocked_open = self.run_rendered(raw, local_failure="unavailable", session_failure="unavailable")
+        self.assertIn("Not saved: browser storage is unavailable.", blocked_open["storageText"])
+        self.assertNotIn("The last change could not be saved.", blocked_open["storageText"])
+        self.assertTrue(blocked_open["storageWarning"])
 
     def test_cross_tab_recheck_supersedes_stale_warning(self):
         raw = sample()
@@ -624,7 +651,10 @@ class ScriptBehaviorTests(unittest.TestCase):
                     """)
                     self.assertIn(label, out["metadataTexts"])
                     self.assertIn(policy.capitalize(), out["metadataTexts"])
+                    self.assertIn("Destination", out["metadataTexts"])
+                    self.assertIn("main", out["metadataTexts"])
                     handoff, = out["copied"]
+                    self.assertIn("Destination: main", handoff)
                     self.assertIn("Execution: " + label, handoff)
                     self.assertIn("Merge policy: " + policy.capitalize(), handoff)
                     members = next(g["finding_ids"] for g in raw["resolution"]["groups"] if g["id"] == "R1")

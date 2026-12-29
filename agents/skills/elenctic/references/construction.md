@@ -9,10 +9,9 @@ reviews, or corpus capture through this route.
 
 ## 1. Select evidence before campaign preflight
 
-Use [the same bound rules](campaign.md#bind-the-governing-rules) for
-adjudication. Apply [merge policy](merge-policy.md) to every claim, including
-the repeat-review challenge and grounded likelihood for non-test findings.
-Keep these reasons with the evidence through proposals and handoffs.
+Apply [merge-policy.md](merge-policy.md) to every claim (including trigger
+exposure and follow-up convergence status) and preserve those reasons in
+proposals and handoffs.
 
 - **Campaign-backed:** Reuse an explicitly supplied Elenctic campaign's full
   reconciled findings (or run an ordinary campaign first under construction's

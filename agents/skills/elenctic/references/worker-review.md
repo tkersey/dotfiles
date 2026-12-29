@@ -16,8 +16,6 @@ unjustifiably brittle anywhere else in the codebase.
    `attempt_id` (`subagents` only), `merge_policy` (`pragmatic` | `pedantic`),
    `base_ref`, `base_tip`, `base` (review merge base), and `candidate` (head). Report any
    missing or inconsistent binding immediately instead of guessing.
-   Verify received brief bytes against `campaign_context_id` and read the
-   assigned immutable policy sources. Report any mismatch as a delivery gap.
 2. Read [merge-policy.md](merge-policy.md) and Review Fold's
    [shared admission contract](../../review-fold/references/admission.md). Use
    the assigned `merge_policy`; never override it.
@@ -118,16 +116,13 @@ boundaries in scope (never inventing subject laws or demanding legacy cleanup):
 
 ## 5. Challenge every finding and falsify blockers once
 
-Apply the [circumstances and likelihood rule](merge-policy.md#3-circumstances-and-likelihood)
-and [repeat-review challenge](merge-policy.md#4-repeat-reviews) to each
-candidate before classification, including issues absent from prior threads.
-Use these results in the same investigation and blocker check.
-
-Apply [merge-policy.md](merge-policy.md) to classify retained findings as
-**Merge blocker**, **Risk**, or **Concern**. Before finalizing or drafting
-comments, run a **one-shot falsification cut** on every provisional blocker
-from raw pinned bytes (not your prior narrative): construct the strongest
-evidence-backed case that it should *not* block merge:
+Apply [merge-policy.md](merge-policy.md) (including trigger exposure for
+conditional claims and follow-up convergence status when prior discussions or
+fixes exist) to classify retained findings as **Merge blocker**, **Risk**, or
+**Concern**. Before finalizing or drafting comments, run a **one-shot
+falsification cut** on every provisional blocker from raw pinned bytes (not your
+prior narrative): construct the strongest evidence-backed case that it should
+*not* block merge:
 
 - Did this delta actually introduce, newly expose, or worsen the issue?
 - Is the cited obligation accepted, applicable, and mandatory under the bound
@@ -167,9 +162,8 @@ Group retained findings as **Merge blockers**, **Risks**, then **Concerns**
 - **Where & why:** causal anchor (`path:line`, noting base side for deletions),
   affected locations, contract/claim, and earliest failed premise/mechanism.
 - **Evidence & impact:** concrete trace/witness/missing check, scope
-  (local/propagated), delta causality, and assumptions/limits. Give necessary
-  circumstances and reasoned likelihood for each non-test claim. On repeat
-  reviews state why each finding survives the earlier evidence and latest fix.
+  (local/propagated), delta causality, assumptions/limits, joint trigger
+  exposure for conditional claims, and convergence status on follow-up passes.
 - **Prior discussion (when related):** link, strongest response, why current
   evidence survives it, and existing-issue vs. uncovered-change status.
 
@@ -183,7 +177,7 @@ identity (for `subagents`, set `"campaign_seed_thread_id":null` and include
 `"attempt_id":"<token>"`; for `fork`, omit `attempt_id`):
 
 ```text
-Review identity: {"schema":"elenctic-review-identity/v1","mode":"single-file","repo":"<owner/name>","pr":123,"campaign_id":"<campaign-id>","assignment_id":"<assignment-id>","campaign_context_id":"<brief-digest>","campaign_seed_thread_id":"<seed-id>","merge_policy":"pragmatic","execution_mode":"fork","target":"<path>","base":"<merge-base>","candidate":"<head>","view":"pr-head","coverage":"<complete|incomplete>","verdict":"<BLOCKED|APPROVE|INCOMPLETE>"}
+Review identity: {"schema":"elenctic-review-identity/v1","mode":"single-file","repo":"<owner/name>","pr":123,"campaign_id":"<campaign-id>","assignment_id":"<assignment-id>","campaign_context_id":"<brief-digest>","campaign_seed_thread_id":"<seed-id>","merge_policy":"pragmatic","execution_mode":"fork","target":"<path>","base_ref":"<base-ref>","base":"<merge-base>","candidate":"<head>","view":"pr-head","coverage":"<complete|incomplete>","verdict":"<BLOCKED|APPROVE|INCOMPLETE>"}
 ```
 
 End with the matching decision:

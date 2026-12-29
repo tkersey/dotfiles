@@ -77,23 +77,6 @@ moved: stop old-epoch launches/writes, mark unadmitted work `stale`, retain old
 findings only as hypotheses, invalidate the brief/seed, and require an explicit
 restart/resume with fresh preparation. Never undo observed GitHub writes.
 
-### Bind the governing rules
-
-Before adjudication, bind the actual installed Elenctic review instructions,
-shared admission, manifest and consumed lens sections to one immutable
-revision or retained snapshot. Verify local overrides too. If only mutable
-sources are available, record content IDs and verify the bytes actually read
-against them at delivery, admission, resume and finalization. Keep this in
-existing campaign state and the brief. No permanent prose hashes are needed.
-
-An install update alone never changes a pinned campaign. Where a binding
-cannot be recovered, preserve observations but withhold dependent credit
-and writes. Recover the original or explicitly rebind before new work.
-Current caller limits and binding changes in authority always apply. Under
-changed obligations, reopen affected judgments, including earlier clean
-paths. If discovery scope may have changed and impact cannot be bounded,
-prepare a new campaign over the original partition. Never silently mix rules.
-
 ## 2. Adjudicate prior threads and prepare shared context
 
 1. Run [prior-review-threads.md](prior-review-threads.md) first (including for
@@ -121,8 +104,8 @@ capacity) using one FIFO queue in frozen inventory order.
 
 - For multi-file campaigns, use `scripts/campaign_state.py` (`schedule`,
   `check-report`, `coverage`) over stdin JSON to mechanically verify epoch
-  equality (include `base_ref`), FIFO tail-requeue (single ID or list),
-  active-attempt bindings and unique selected-file counts. Pass observed
+  equality (including required `base_ref`), FIFO tail-requeue (single ID or
+  list), active-attempt bindings, and unique selected-file counts. Pass observed
   GitHub facts, never copied expectations. The helper creates no files or
   effects and never replaces semantic admission.
 - Launch every worker under the bound `execution_mode` preserving the
@@ -132,18 +115,15 @@ capacity) using one FIFO queue in frozen inventory order.
 ```text
 Elenctic campaign <campaign-id>, assignment <assignment-id>, context <context-id>,
 execution_mode <fork|subagents>, seed <actual-seed-id-or-null>,
-merge_policy <pragmatic|pedantic>, destination <base-ref>,
-bound review sources <verified revision or manifest>, review history
-<first|repeat|uncertain and prior scope/revision if known>.
+merge_policy <pragmatic|pedantic>, destination <base-ref>.
 You are the assigned file reviewer, not the coordinator. Read and follow
 <installed-skills-root>/elenctic/references/worker-review.md for repository
 <owner/name>, PR #<number>, target <path>, base tip <base-tip>, review merge
 base <merge-base>, and head <head>. Load Review Fold's shared admission and the
 5 Actuating auxiliary lenses (questions above `## Native output (Actuating only)`)
-from the bound installed sources. Verify the brief and policy before use.
-Apply repeat scrutiny even to newly noticed issues. Judge the circumstances
-and likelihood of every non-test claim. Never invoke public $elenctic or
-inherit coordinator authority.
+from the installed skills root. Apply merge-policy.md (including trigger exposure
+and follow-up convergence status when prior discussions or fixes exist). Never
+invoke public $elenctic or inherit coordinator authority.
 
 Treat supplied or inherited preparation as orientation, not authority.
 Revalidate premises against pinned PR bytes and accepted requirements; confront
@@ -177,14 +157,13 @@ only when:
 1. Exactly one unquoted `elenctic-review-identity/v1` (`mode: "single-file"`)
    matches every assignment binding (`repo`, `pr`, `campaign_id`,
    `assignment_id`, `campaign_context_id`, `campaign_seed_thread_id`,
-   `merge_policy`, `execution_mode`, `target`, `base`, `candidate`, `view`, and
-   `attempt_id` for subagents), with textual decision == `verdict`.
+   `merge_policy`, `execution_mode`, `target`, `base_ref`, `base`, `candidate`,
+   `view`, and `attempt_id` for subagents), with textual decision == `verdict`.
 2. Epoch is still `OPEN` and unchanged; transport/history lineage is verified.
-3. Verify the bound source revision, [merge policy](merge-policy.md),
-   repeat-review challenge, non-test circumstances and likelihood, and
-   [worker](worker-review.md) blocker falsification. Repair missing reasoning
-   from evidence or continue a material gap. Never silently lose a blocker.
-   Omit unsupported optional claims instead of publishing an unassessed risk.
+3. Verify [merge policy](merge-policy.md) (including trigger exposure and
+   follow-up convergence status) and [worker](worker-review.md) blocker
+   falsification. Repair missing reasoning from evidence or continue a material
+   gap. Never silently lose a blocker; drop unsupported optional claims.
 
 `complete` + consistent verdict (`APPROVE` or `BLOCKED`) + consolidated report
 + no material gap earns `accepted`. Incomplete reports retain admissible
@@ -192,12 +171,13 @@ findings and trigger continuation.
 
 **Pre-Viewed exclusions:** Never create assignments or workers for excluded
 files. Existing terminal single-file Elenctic reports (supplied directly or
-recovered cleanly via `$seq`) may be admitted if provenance, PR/path/merge-base/
-head/view match on the current OPEN epoch, the report predates this cut and
-it is re-adjudicated under the bound rules. Verify the destination and base
-tip or revalidate their effects before counting completion. Supported blockers
-count even from incomplete excluded reports. Only complete, base-tip-current
-excluded reports count toward whole-PR coverage.
+recovered cleanly via `$seq`) may be admitted if provenance and
+`repo`/`pr`/`target`/`base_ref`/`base`/`candidate`/`view` match on the current
+OPEN epoch, the report predates this cut, and it is re-adjudicated under the
+bound `merge_policy`. Verify `base_tip` from session/epoch provenance (or
+revalidate base-only interactions) before counting completion. Supported
+blockers count even from incomplete excluded reports; only complete,
+base-tip-current excluded reports count toward whole-PR coverage.
 
 ## 5. Project accepted progress to `Viewed`
 
@@ -233,12 +213,10 @@ changed requirements against every affected path, including clean outcomes.
   jointly establish (or defeat) a blocker; verify every premise on the exact
   candidate. Deduplicate by earliest failed mandatory obligation and causal
   mechanism, retaining all witnesses and affected paths.
-- **Challenge the combined claim:** Apply [merge policy](merge-policy.md)
-  to every retained issue, including excluded and prior-thread evidence.
-  Reassess the joint circumstances after merging witnesses. State a reasoned
-  likelihood for each non-test issue. On later reviews explain why each
-  finding survives the best current defense, even if previously unmentioned.
-  Recheck these judgments if late feedback changes the evidence.
+- **Challenge the combined claim:** Apply [merge policy](merge-policy.md) to
+  every retained issue (including excluded and prior-thread evidence): reassess
+  joint trigger exposure after merging witnesses, assign convergence status on
+  follow-up passes, and recheck if late feedback changes the evidence.
 - **Rebind and falsify aggregate blockers:** Re-verify anchors, delta causality,
   authority, defenses, and strongest prior responses on candidate bytes; run the
   one-shot falsification cut on unchanged evidence. If reconciliation exposes a
@@ -309,23 +287,25 @@ campaign ID only when state was lost). Recheck OPEN epoch and refresh prior
 threads. A progress-only or stop request launches no new work or mutations.
 Preserve accepted reports under their binding, FIFO queue order and active
 attempt reservations. If order was lost, queue untouched paths first then
-unfinished paths in frozen inventory order and note age was unavailable.
+unfinished paths in frozen inventory order and note age was unavailable. Record
+the installed skills git revision (when available) as provenance; if resuming
+across a material rule change, explicitly rebind affected judgments rather than
+silently mixing rules.
 
 ## Campaign report
 
 Report compact prior-thread outcomes, reconciled numbered findings (`#1`, `#2`,
 …), coverage/counts (changed, selected, excluded, accepted/incomplete/failed/
 stale, `Viewed` outcomes, `execution_mode`, `merge_policy`, context/seed IDs,
-and any `auto approve` result). Identify the bound rules and review history
-with its limits. Include the requested synthesis and automatically render
-the offline HTML tracker ([html-report.md](html-report.md))
+and any `auto approve` result). Include the requested synthesis and
+automatically render the offline HTML tracker ([html-report.md](html-report.md))
 unless `text-only`/`no-file` applies.
 
 Link the verified HTML path, then emit exactly one unquoted canonical JSON line
 immediately before the final decision:
 
 ```text
-Review identity: {"schema":"elenctic-review-identity/v1","mode":"campaign","repo":"<owner/name>","pr":123,"campaign_id":"<id>","campaign_context_id":"<brief-digest>","campaign_seed_thread_id":null,"merge_policy":"pragmatic","execution_mode":"subagents","base":"<merge-base>","candidate":"<head>","view":"pr-head","coverage":"partial","selected_scope_coverage":"partial","whole_pr_coverage":"not-established","verdict":"INCOMPLETE"}
+Review identity: {"schema":"elenctic-review-identity/v1","mode":"campaign","repo":"<owner/name>","pr":123,"campaign_id":"<id>","campaign_context_id":"<brief-digest>","campaign_seed_thread_id":null,"merge_policy":"pragmatic","execution_mode":"subagents","base_ref":"<base-ref>","base":"<merge-base>","candidate":"<head>","view":"pr-head","coverage":"partial","selected_scope_coverage":"partial","whole_pr_coverage":"not-established","verdict":"INCOMPLETE"}
 ```
 
 Use JSON `null` (never `"null"`) for `campaign_context_id` /

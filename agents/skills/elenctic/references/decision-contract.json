@@ -84,9 +84,9 @@
         "trigger_refs": ["ELENCTIC-EXPLICIT-REVIEW", "ELENCTIC-CONSTRUCTION", "ELENCTIC-RESUME"],
         "expected_routes": ["ELENCTIC-CAMPAIGN-COMMENTS", "ELENCTIC-CAMPAIGN-RESOLUTION", "ELENCTIC-CONSTRUCTION-PROPOSALS", "ELENCTIC-RESUME-RECOVER", "ELENCTIC-REJECT-OR-CLARIFY"],
         "prohibited_routes": [],
-        "required_artifacts": ["for bound runs, workflow and reconciled findings or feedback adjudications", "for each retained non-test finding, circumstances and reasoned likelihood", "on repeat reviews, why each finding survives the prior evidence", "for bound runs, offline HTML report when authorized and available, otherwise disclose delivery limits"],
+        "required_artifacts": ["for bound runs, workflow and reconciled findings or feedback adjudications", "for each retained trigger-gated finding, joint preconditions and realistic exposure", "on follow-up passes after prior discussions or fixes, convergence status and prior-defense comparison", "for bound runs, offline HTML report when authorized and available, otherwise disclose delivery limits"],
         "success_signals": ["authorship never selects resolution or construction", "feedback-only for construction skips campaign workers and emits elenctic-construction-identity/v1 with zero GitHub mutations", "behavioral test adequacy stays binding in both pragmatic and pedantic modes"],
-        "failure_signals": ["for construction mutates Viewed, resolves threads, or submits approval", "draft comments include priority/severity rankings or post to GitHub", "implementation fixes or commits performed", "a hypothetical chain or a prior vote substitutes for a current witness", "claim severity or reproduction alone is used as a frequency estimate"],
+        "failure_signals": ["for construction mutates Viewed, resolves threads, or submits approval", "draft comments include priority/severity rankings or post to GitHub", "implementation fixes or commits performed", "a hypothetical chain or another reviewer's opaque clean approval substitutes for current evidence", "severity or reproduction alone is used as an exposure estimate"],
         "rationale": "Output workflows share causal evidence without widening mutation authority or inventing review verdicts."
       },
       {

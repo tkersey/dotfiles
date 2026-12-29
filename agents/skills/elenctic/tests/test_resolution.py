@@ -47,7 +47,7 @@ def sample():
                          'pr': 42, 'campaign_id': 'resolution-fixture', 'campaign_context_id': 'sha256:brief',
                          'campaign_seed_thread_id': 'seed-fixture',
                          'merge_policy': 'pragmatic', 'execution_mode': 'fork',
-                         'base': 'a' * 40, 'candidate': 'b' * 40, 'view': 'pr-head', 'coverage': 'partial',
+                         'base_ref': 'main', 'base': 'a' * 40, 'candidate': 'b' * 40, 'view': 'pr-head', 'coverage': 'partial',
                          'selected_scope_coverage': 'complete', 'whole_pr_coverage': 'partial', 'verdict': 'BLOCKED'},
             'title': 'Cancellation and recovery — illustrative resolution report',
             'pr_url': 'https://github.com/example/service/pull/42', 'generated_at': '2026-12-28T17:00:00Z',

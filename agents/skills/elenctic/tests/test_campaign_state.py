@@ -17,14 +17,14 @@ SPEC.loader.exec_module(campaign)
 
 # Independent oracle: do not derive expected epoch fields from the module under test.
 REQUIRED_EPOCH_FIELDS = (
-    "host", "viewer_id", "pr_node_id", "repo", "pr", "base_tip", "base", "candidate",
+    "host", "viewer_id", "pr_node_id", "repo", "pr", "base_ref", "base_tip", "base", "candidate",
 )
 
 
 def epoch():
     return {
         "host": "github.com", "viewer_id": "user-1", "pr_node_id": "pr-node-1",
-        "repo": "example/project", "pr": 7, "base_tip": "base-tip",
+        "repo": "example/project", "pr": 7, "base_ref": "main", "base_tip": "base-tip",
         "base": "merge-base", "candidate": "head",
     }
 
@@ -54,7 +54,7 @@ def report_input(assignment_id="a", coverage="complete", verdict="BLOCKED", *,
         "assignment_id": assignment_id, "campaign_context_id": "context-1",
         "campaign_seed_thread_id": None if execution == "subagents" else "seed-1",
         "merge_policy": policy, "execution_mode": execution,
-        "target": f"{assignment_id}.py", "base": "merge-base",
+        "target": f"{assignment_id}.py", "base_ref": "main", "base": "merge-base",
         "candidate": "head", "view": "pr-head",
     }
     active = {"worker_id": f"worker-{assignment_id}", "turn_id": turn_id}
@@ -226,7 +226,7 @@ class CampaignStateTests(unittest.TestCase):
 
     def test_report_bindings_and_extra_keys_strictly_checked(self):
         for field in ("campaign_id", "assignment_id", "campaign_context_id",
-                      "campaign_seed_thread_id", "target", "base", "candidate", "view"):
+                      "campaign_seed_thread_id", "target", "base_ref", "base", "candidate", "view"):
             data = report_input()
             data["report"]["identity"][field] = "another"
             with self.subTest(field=field), self.assertRaises(ValueError):
@@ -331,29 +331,29 @@ class CampaignStateTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             campaign.schedule(data)
 
-    def test_bound_destination_must_survive_even_when_commits_match(self):
-        for operation, data in (
-            (campaign.schedule, schedule_input([assignment("a")], ["a"])),
-            (campaign.check_report, report_input()),
-            (campaign.coverage, coverage_input([admitted()])),
+    def test_bound_destination_is_required_and_must_survive_even_when_commits_match(self):
+        for operation, make_data in (
+            (campaign.schedule, lambda: schedule_input([assignment("a")], ["a"])),
+            (campaign.check_report, report_input),
+            (campaign.coverage, lambda: coverage_input([admitted()])),
         ):
             with self.subTest(operation=operation.__name__):
-                ordinary = operation(data)
-                observed = data["observed_epoch"]
-                observed["base_ref"] = "main"
-                self.assertEqual(operation(data), ordinary)
-                data["bound_epoch"]["base_ref"] = "main"
-                self.assertEqual(operation(data), ordinary)
-                observed["base_ref"] = "release"
+                data = make_data()
+                operation(data)
+                for side in ("bound_epoch", "observed_epoch"):
+                    missing = make_data()
+                    del missing[side]["base_ref"]
+                    with self.assertRaises((KeyError, ValueError)):
+                        operation(missing)
+                changed = make_data()
+                changed["observed_epoch"]["base_ref"] = "release"
                 with self.assertRaises(ValueError):
-                    operation(data)
-                del observed["base_ref"]
-                with self.assertRaises(ValueError):
-                    operation(data)
+                    operation(changed)
                 for invalid in (None, "", 4):
-                    data["bound_epoch"]["base_ref"] = observed["base_ref"] = invalid
+                    bad = make_data()
+                    bad["bound_epoch"]["base_ref"] = bad["observed_epoch"]["base_ref"] = invalid
                     with self.assertRaises(ValueError):
-                        operation(data)
+                        operation(bad)
 
     def test_coverage_and_verdict_remain_independent(self):
         for cov, verdict, complete in (

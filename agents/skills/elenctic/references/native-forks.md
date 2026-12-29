@@ -57,9 +57,9 @@ Where supported, pass inherited settings via `--model` and `-c` (for example,
    follow-ups to the seed.
 2. Before assigning each worker, verify `forkedFromId == seed` and identical
    retained seed history (ignoring runtime status/timing fields), plus realized
-   model, reasoning effort, `cwd`, and read-only permissions. Each Elenctic
-   worker checks the inherited brief's UTF-8 digest against `campaign_context_id`
-   and verifies the campaign's bound review sources before use.
+   model, reasoning effort, `cwd`, and read-only permissions. Verified seed
+   lineage already guarantees identical inherited Campaign Brief bytes without
+   re-hashing inside the worker.
 3. Keep raw replies private and respect local write limits. Never echo inherited messages,
    private reasoning, or tool payloads. Handle app-server requests per
    [cas/app-server.md](../../cas/app-server.md) without granting worker

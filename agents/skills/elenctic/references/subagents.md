@@ -35,9 +35,8 @@ initial launch, continuation, or replacement:
 2. Send the canonical assignment, exact frozen brief, and `attempt_id`,
    requiring the worker to echo `attempt_id` in its `elenctic-review-identity/v1`
    line (with `execution_mode: "subagents"` and `campaign_seed_thread_id: null`).
-   Before use, the worker checks the received brief's UTF-8 digest
-   against `campaign_context_id` and checks the bound review sources. A
-   mismatch or unreadable input leaves this delivery without coverage credit.
+   A missing or truncated brief delivery leaves this attempt without coverage
+   credit.
 3. Record the runtime's attributed `worker_id`, `attempt_id`, and native
    `turn_id` (use `turn_id: null` if the harness exposes no turn ID — never put
    `worker_id` or `attempt_id` into `turn_id`).

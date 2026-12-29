@@ -21,10 +21,10 @@ STATES = {
 BASE_IDENTITY_FIELDS = {
     "schema", "mode", "repo", "pr", "campaign_id", "assignment_id",
     "campaign_context_id", "campaign_seed_thread_id", "merge_policy",
-    "execution_mode", "target", "base", "candidate", "view",
+    "execution_mode", "target", "base_ref", "base", "candidate", "view",
 }
 EPOCH_FIELDS = (
-    "host", "viewer_id", "pr_node_id", "repo", "pr", "base_tip", "base", "candidate",
+    "host", "viewer_id", "pr_node_id", "repo", "pr", "base_ref", "base_tip", "base", "candidate",
 )
 CAMPAIGN_FIELDS = ("campaign_id", "campaign_context_id", "campaign_seed_thread_id")
 
@@ -89,10 +89,6 @@ def check_selection(selected: Any, rows: list[dict[str, Any]]) -> None:
 def check_epoch(bound: dict[str, Any], observed: dict[str, Any]) -> None:
     require(isinstance(bound, dict) and isinstance(observed, dict), "epochs must be objects")
     require(observed["state"] == "OPEN", "PR is not OPEN")
-    # A destination branch can carry obligations even when its tip is unchanged.
-    if "base_ref" in bound:
-        nonempty(bound["base_ref"], "base_ref")
-        require(observed.get("base_ref") == bound["base_ref"], "missing or changed epoch field: base_ref")
     for field in EPOCH_FIELDS:
         if field == "pr":
             require(type(bound[field]) is int and bound[field] > 0, "pr must be a positive integer")
@@ -168,7 +164,7 @@ def check_report(payload: dict[str, Any]) -> dict[str, Any]:
     require(expected["schema"] == "elenctic-review-identity/v1"
             and expected["mode"] == "single-file" and expected["view"] == "pr-head",
             "expected identity is not a v1 PR-head file assignment")
-    for field in ("repo", "pr", "base", "candidate"):
+    for field in ("repo", "pr", "base_ref", "base", "candidate"):
         require(expected[field] == bound[field], f"assignment disagrees with epoch: {field}")
 
     active, report = payload["active_attempt"], payload["report"]

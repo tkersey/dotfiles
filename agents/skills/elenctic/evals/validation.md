@@ -112,8 +112,6 @@ uv run --no-project --with pyyaml python -B -m unittest discover \
   -s agents/skills/elenctic/tests -p test_contract_integrity.py -v
 uv run --no-project python -B -m unittest discover \
   -s agents/skills/elenctic/tests -p test_report.py -v
-uv run --no-project python -B -m unittest discover \
-  -s agents/skills/elenctic/tests -p test_report_history.py -v
 uv run --no-project --with playwright python -m playwright install chromium
 uv run --no-project --with playwright python -m unittest discover \
   -s agents/skills/elenctic/tests -p test_report_dom.py -v

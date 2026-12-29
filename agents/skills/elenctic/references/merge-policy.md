@@ -39,72 +39,58 @@ assertion can be sufficient when independent coverage already exists. Neither
 mode invents requirements, waives mandatory checks, or demands maximal type
 strength or speculative redesign.
 
-## 3. Circumstances and likelihood
+## 3. Trigger circumstances and real-world exposure
 
-For **every non-test candidate**, on the first and every later review, ask
-**what has to be true together, and how likely is that to happen in actual
-use?** Apply this before retaining a blocker, risk or concern, including
-documentation, tooling, design and prior feedback.
+Distinguish **unconditional / present obligations** (broken primary-path
+contracts, brittle behavioral tests, public API/doc contradictions, missing
+mandatory checks) from **trigger-gated / conditional claims** (races, retries,
+chained preconditions, edge-case configs, or structural risks without an active
+misusing caller). State unconditional violations directly with their witness or
+counterfactual—do not pad them with boilerplate frequency disclaimers.
 
-1. Trace the shortest supported path from an actor or operation to the
-   consequence. Identify necessary inputs, configuration, state, sequence or
-   timing. Check whether they can coexist and which guards, retries or
-   recovery paths prevent the consequence. Reject an infeasible trigger.
-2. Judge the **joint likelihood** in the relevant population or period.
-   Use actual callers, defaults, deployment, workload, recurrence, observed
-   incidents or a justified bound. Account for correlated steps and repeated
-   opportunities. A reproduction proves possibility. Even a deterministic
-   failure given the trigger says little about how often the trigger occurs.
-3. In each retained finding give the conditions, qualitative likelihood and
-   decisive evidence together, usually in one sentence. State what limits the
-   estimate. When frequency is unknown after checking available evidence,
-   give the missing fact and the strongest conditional judgment supported.
-   Explain how likely use of that path affects the recommendation. Never
-   invent a rate, multiply unsupported probabilities or equate missing data
-   with rarity. Keep likelihood separate from confidence in the diagnosis
-   and severity if it occurs.
+For **every trigger-gated candidate** (blocker, risk, or concern), establish
+what must hold together and how realistically that occurs in actual use:
 
-For example, suppose eight of the last ten nightly runs committed before a
-30-second retry and responded only afterward. If both writes persist without
-deduplication, duplicates are likely on that batch while those timings hold.
-These traces say nothing about interactive imports.
+1. **Joint preconditions:** Trace the shortest supported path from an actor or
+   operation to the failure (inputs, config, state, sequence, timing). Verify
+   that preconditions can coexist and check guards, retries, and recovery paths.
+   Reject infeasible triggers, hypothetical chains, and test-injected impossible
+   private states.
+2. **Real-world exposure:** Judge joint exposure using actual callers, defaults,
+   deployment, workload, recurrence, observed incidents, or a justified bound,
+   accounting for correlated steps and repeated opportunities. Keep **severity**,
+   **diagnostic confidence**, and **trigger likelihood** strictly separate:
+   reproducibility proves possibility, never frequency; never invent numbers or
+   equate missing data with rarity.
+3. **Proportionality without cutoffs:** State conditions, qualitative exposure,
+   decisive evidence, and any limiting unknown concisely (usually one sentence).
+   Unknown frequency alone never blocks, and never apply a frequency cutoff to
+   waive a rare demonstrated material failure in supported use (auth bypass,
+   data loss, compatibility break, explicit guarantee violation, or malformed
+   untrusted input where safe rejection is promised).
 
-Evaluate a present structural or verification gap as such. Separate certainty
-that it exists from the chance a permitted use suffers harm. A test-only
-finding about test adequacy uses the engineering counterfactual instead.
-Classify by claim, never path or evidence type. Split mixed claims. A product
-defect reproduced by a test still needs a likelihood judgment.
+## 4. Follow-up passes and convergence discipline
 
-**Use the result.** Reject unsupported chains of hypotheticals, including
-test-injected impossible private states. If only a conditional exposure is
-credible, narrow the claim and explain any practical reason to act now.
-Unknown frequency alone never blocks. A rare demonstrated material
-failure in supported use or a violated mandatory guarantee still blocks.
-Malformed external input counts when safe rejection is promised. Never apply
-a frequency cutoff or waive a binding test or construction obligation.
+Apply whenever [prior review history](prior-review-threads.md#review-history)
+contains prior discussions, author rebuttals, or fix commits on this PR:
 
-## 4. Repeat reviews
-
-Use [the prior review record](prior-review-threads.md#review-history) for
-every proposed finding on a later pass, including tests, minor concerns,
-carried findings and issues with no matching comment. Challenge the finding
-before seeking a fix. What would make the earlier outcome reasonable now?
-Require an answer grounded in the current change before retaining the claim.
-
-- Compare the previously reviewed behavior, any attempted fix and the current
-  candidate. Try the prior witness against today's defenses. Test the strongest
-  explanation for safe merge, including a deliberate tradeoff or a superseded
-  premise. Revisit the likelihood if exposure changed.
-- Distinguish a regression, incomplete fix, surviving issue and previously
-  overlooked path. For an apparent miss, establish a concrete current witness
-  or precise unmet obligation and explain what earlier evidence left uncovered.
-  Never speculate about another reviewer's motives. Earlier silence or approval
-  proves neither correctness nor novelty.
-- Keep only what survives. Include a short reason it still matters now with
-  the decisive comparison or missing baseline. Drop speculative objections,
-  preference churn and defeated claims altogether. Reuse unchanged decisive
-  evidence. No extra review round, mandatory novelty quota or progressively
-  higher threshold for real failures. Draft eligibility is a separate decision.
+- **No presumption from opaque approvals:** Another reviewer's clean approval or
+  silence is **never** a presumption against a real defect. Only concrete prior
+  exchanges, verified defenses, deliberate tradeoffs, or attempted fixes
+  constitute counterevidence that a finding must defeat.
+- **Confront prior defenses and fixes:** For any candidate touching a prior
+  thread or fix commit, test the prior witness against today's code and the
+  author's strongest defense; revisit exposure if the fix narrowed it. Reject
+  defeated claims outright.
+- **Tag convergence status:** Label each surviving finding on a follow-up pass
+  as exactly one of: **`regression`** (introduced by a fix), **`incomplete fix`**
+  (prior issue partially addressed), **`surviving`** (unchanged from prior
+  review), or **`missed in prior pass`** (concrete current witness or unmet
+  obligation on a previously unexamined path).
+- **Anti-churn pruning:** Enforce stricter pruning on *nonblocking* noise on
+  follow-up passes—drop preference churn and low-exposure concerns outright—while
+  keeping the exact same proof bar (no novelty quota, no escalating threshold)
+  for genuine merge blockers.
 
 ## 5. Dispositions and stopping boundary
 

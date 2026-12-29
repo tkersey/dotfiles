@@ -97,9 +97,7 @@
           typeof item.updated !== "number" || !Number.isFinite(item.updated)) {
         throw new Error("Progress contains an invalid finding entry; no data was imported.");
       }
-      const fingerprint = item.fingerprint === finding?.source_order_fingerprint
-        ? finding.fingerprint : item.fingerprint;
-      clean[id] = {checked:item.checked, note:item.note, fingerprint, updated:item.updated};
+      clean[id] = {checked:item.checked, note:item.note, fingerprint:item.fingerprint, updated:item.updated};
     }
     for (const [id, incoming] of Object.entries(clean)) {
       const prior = state.entries[id];
@@ -151,7 +149,7 @@
       } catch (_) { /* Try a session-only fallback before claiming the change was saved. */ }
     }
     mode = "memory";
-    savedWarning = "The last change could not be saved.";
+    savedWarning = edit ? "The last change could not be saved." : "";
     status();
   }
   function update(finding, changes) {
@@ -207,7 +205,7 @@
   $("pr-link").textContent = `${report.identity.repo} #${report.identity.pr}`;
   $("pr-link").href = report.pr_url;
   for (const [label,value] of [
-    ["Head",report.identity.candidate], ["Merge base",report.identity.base],
+    ["Destination",report.identity.base_ref], ["Head",report.identity.candidate], ["Merge base",report.identity.base],
     [policyLabel,policyDescription],
     ...(executionDescription ? [["Execution",executionDescription]] : []),
     ["Selected scope",analysis ? "Not reviewed" : report.identity.selected_scope_coverage],
@@ -300,7 +298,7 @@
       `${construction ? "Construction proposal for" : "Address"} ${group.id} — ${group.title}.`,
       `Original findings: ${group.finding_ids.map(id => findingRef(findingById.get(id))).join(", ")}.`,
       `Report: ${report.title}`, `PR: ${report.pr_url}`, `${analysis ? "Analysis" : "Campaign"}: ${analysis ? report.identity.analysis_id : report.identity.campaign_id}`,
-      `${analysis ? "Inspected" : "Reviewed"} head: ${report.identity.candidate}`, `Merge base: ${report.identity.base}`,
+      `${analysis ? "Inspected" : "Reviewed"} head: ${report.identity.candidate}`, `Destination: ${report.identity.base_ref}`, `Merge base: ${report.identity.base}`,
       `${policyLabel}: ${policyDescription}`,
       ...(executionDescription ? [`Execution: ${executionDescription}`] : []),
       `Review verdict: ${analysis ? "Not established by comment analysis" : report.identity.verdict}`, `Coverage: ${report.coverage_note}`, "",

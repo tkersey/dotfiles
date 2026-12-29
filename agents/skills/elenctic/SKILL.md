@@ -18,13 +18,8 @@ Review an exact-head GitHub PR, or compile PR feedback into code-change
 proposals. **The file is the causal anchor, not the evidence boundary.**
 Keep discovery thorough and merge obligations proportionate using Review Fold's
 [shared admission semantics](../review-fold/references/admission.md) and
-[merge-policy.md](references/merge-policy.md).
-
-On repeat reviews challenge **every** proposed finding against the earlier
-review and the strongest current defense, including newly noticed issues.
-On **every** review explain the circumstances and realistic likelihood of
-each non-test finding, including risks and concerns. Keep severity, confidence
-and likelihood separate. Apply these rules in all workflows and both policies.
+[merge-policy.md](references/merge-policy.md) (including trigger exposure for
+conditional claims and convergence discipline on follow-up passes).
 
 ## Invocation and option parsing
 

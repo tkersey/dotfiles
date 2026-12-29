@@ -50,6 +50,7 @@ credit, or use this exception to create a new campaign.
     "campaign_seed_thread_id": null,
     "merge_policy": "pragmatic",
     "execution_mode": "subagents",
+    "base_ref": "<base-ref>",
     "base": "<merge-base-sha>",
     "candidate": "<head-sha>",
     "view": "pr-head",
@@ -72,7 +73,7 @@ credit, or use this exception to create a new campaign.
       "disposition": "merge-blocker",
       "title": "<finding title>",
       "location": "<causal anchor, affected path, view>",
-      "detail": "<evidence, authority, impact, counter-case, circumstances and likelihood for non-test claims, prior review comparison when applicable, limits>",
+      "detail": "<evidence, authority, impact, counter-case, trigger exposure & convergence status per merge-policy.md, limits>",
       "required_outcome": "<minimum obligation or optional follow-up>",
       "draft": "<eligible rank-free comment/follow-up for merge-blocker only; omit otherwise>",
       "sources": [{ "label": "Existing review thread", "url": "<verified https URL>" }]
@@ -92,15 +93,13 @@ credit, or use this exception to create a new campaign.
   changed file with complete evidence. A scoped `APPROVE` can have partial
   whole-PR coverage. No `APPROVE` can have `not-established` coverage.
 - **Dispositions & fingerprints:** Exactly `merge-blocker`, `risk`, `concern`
-  (`[]` when zero findings). Only `merge-blocker` may carry `draft`. Include the
-  necessary circumstances and reasoned likelihood for **each non-test claim**
-  in `detail` and the original `report_text`. On later reviews preserve the
-  comparison that justified retaining each finding, including test findings.
-  This evidence travels with the finding into copied handoffs. Grouping and
-  numbering never reset checks. Changed evidence reopens a check with its
-  notes intact. Same-path regeneration recognizes a prior source-order
-  fingerprint only after verifying the earlier body and its equivalence
-  under canonical source sorting.
+  (`[]` when zero findings). Only `merge-blocker` may carry `draft`. Preserve
+  trigger exposure and follow-up convergence status (per
+  [merge-policy.md](merge-policy.md)) in `detail`, `report_text`, and copied
+  handoffs. Sources are sorted canonically before hashing `fingerprint`;
+  numbering, workflow, and grouping never reset checks, while changed evidence
+  reopens a check with its notes intact. `base_ref` is part of both campaign and
+  analysis identities and `report_key`.
 - **Stable numbers:** `resolution` and `construction` require canonical
   positive integer `number`s (supplied directly or recovered via
   `finding_numbers` / same-path history). Renumbering and reusing retired

@@ -39,8 +39,7 @@ separate: **established facts** (with `path:line` or immutable source),
 
 ## Bound candidate
 - Campaign ID / Execution mode / Merge policy:
-- Repository / PR / Destination / Base tip / Review merge base / Head:
-- Bound review sources and immutable revision or verified content IDs:
+- Repository / PR / Destination (`base_ref`) / Base tip / Review merge base / Head:
 - Selection (`unchecked` | `all-changed`): selected files & pre-Viewed exclusions:
 
 ## Intended change
@@ -56,7 +55,7 @@ separate: **established facts** (with `path:line` or immutable source),
 - Relevant tests/checks, oracle authorities, permitted refactorings, required unavailable checks, unexercised paths:
 
 ## Prior discussion
-- First, repeat or uncertain review history, prior revision and scope if known:
+- Prior discussions, fix commits, or prior Elenctic scope (plus submitted reviews as context):
 - Full-exchange index/references and observation point:
 - Relevant thread/comment links, covered obligations, strongest substantive responses, and gaps:
 
