@@ -4,7 +4,7 @@
     "skill": {
       "name": "synesthesia",
       "kind": "decision",
-      "source_fingerprint": "synesthesia-v5.2.0-invent-a-sense"
+      "source_fingerprint": "synesthesia-v5.3.0-invent-from-a-view"
     },
     "triggers": [
       {
@@ -34,6 +34,7 @@
         "description": "The user asks for a new way to perceive software or invites open exploration of an artifact. The root or owning workflow can start before any question, decision or expected use is known.",
         "cue_literals": [
           "invent a new way to perceive this code",
+          "give me a way of seeing this that I can build on",
           "show me a way of seeing this we haven't tried",
           "explore this without an agenda"
         ],
@@ -138,7 +139,7 @@
       },
       {
         "route_id": "SYN-ROUTE-EXPLAIN",
-        "description": "Invent or render a sensory experience with recoverable engineering correspondences and limits. An exploration can yield a way to look or a new question.",
+        "description": "Invent or render a sensory experience with recoverable engineering correspondences and limits. In open exploration, give the reader a way to make a new view from it.",
         "aliases": [
           "explore",
           "explain",
@@ -264,7 +265,7 @@
         ],
         "success_signals": [
           "representations may discover hypotheses before a finished technical translation",
-          "a gesture suggested by an association can itself become the material for a new sense",
+          "in open exploration the reader can change what a gesture follows or use what it produces to invent a different operation",
           "when perspective matters, the reader can tell what an observer can sense now and what would require new information",
           "varying a scene can reveal a new question or discriminator without requiring a second rendition",
           "a model of change preserves who can act and which consequences are required, possible or unknown",
@@ -276,6 +277,7 @@
         ],
         "failure_signals": [
           "metaphor treated as evidence",
+          "a later view silently recovers a distinction its inputs erased",
           "the agent demands proof of relevance before pursuing an association or forces a discovery to justify the detour",
           "invented runtime facts",
           "the image erases a distinction that changes the answer",
@@ -346,12 +348,13 @@
           "architecture remains perceptible through space, sound, rhythm, motion, texture, contrast, or pressure",
           "requested richness is preserved without redundant modalities",
           "existing structure can justify an explanation without an action list",
-          "an explicit exploration gives the reader an operation they can repeat and vary on the artifact even when its eventual use is unknown",
+          "in open exploration the reader can reshape the view and trace the effect back to the artifact even without the author's next question",
           "the scene conveys the relationship being taught and makes material uncertainty perceptible",
           "where the reader can vary the scene, responses follow from the stated model"
         ],
         "failure_signals": [
           "the requested sensory experience is replaced by technical paraphrase",
+          "an invitation to invent ends with only a prescribed replay or a list of unrelated views",
           "sensory richness is treated as inherently unrigorous",
           "examples become a fixed universal property-to-sensation dictionary",
           "a technical next step cuts short a requested exploration or rendition",

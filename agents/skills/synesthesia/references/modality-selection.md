@@ -3,6 +3,40 @@
 The examples below are starting points. You can invent the operation itself.
 For worked renditions, read [architecture-renditions.md](architecture-renditions.md).
 
+## What can you do with a trace?
+
+The [instrument](../assets/one-note.html) shows six gestures at a time.
+Reset, then tap A, B, A, Echo, A, B. At least one finger stays down.
+
+> Put a strip of paper under Switch. Prick it wherever the row disagrees
+> with Fingers. Run your thumb along the strip. You feel holes at 3, 4
+> and 6. Now lift the paper away. You have a row of your own.
+
+Run your thumbs along **any** two strips side by side. Prick a fresh
+strip wherever just one thumb meets a hole. Try Count's disagreement
+strip (4 and 6) against Switch's. You get a single hole at 3. This
+strip detects a quarrel between receivers. It goes quiet when both
+are wrong.
+
+What did we hold still? The alignment. Slide a copy of Switch's
+disagreement strip one gesture to the right. Cut the fresh strip to
+the overlap, columns 2 through 6. You get holes at 3, 5 and 6. Now
+you feel the **edges** of an error. The two strips give you no earlier
+mark to compare at 1. Smooth paper there would falsely say you checked
+and found no change.
+
+Which edge is a recovery? The new strip alone can't tell you. Lay it
+beside Switch's original disagreement strip. At 5 the edge meets smooth
+paper. The error clears. At 3 and 6 it begins.
+
+Reset and tap A, B, A, Echo, B, A, Echo, B. Number the six visible
+columns from 1 again. Switch now disagrees at 1, 2 and 5. The edge
+strip feels exactly the same, yet every edge has reversed direction.
+
+Each result can go back under your thumb. Keep the meaning and column
+positions in the run with each strip. The reader can change what earns
+a hole or invent a different way of bringing marks together.
+
 ## What else could an eyedropper pick up?
 
 Suppose a drawing tool has gray levels from 0 to 100. The paper is 40.

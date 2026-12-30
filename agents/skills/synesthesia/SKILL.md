@@ -1,18 +1,19 @@
 ---
 name: synesthesia
 description: >-
-  Render software through the senses. Invent ways to perceive software in
-  open-ended exploration, even before we know what to look for. Probe blind
-  spots when a view drives a decision, as when totals stand for success,
-  separate demos imply fit or a diagram rules out a design. Skip simple
-  readouts. Compare by feel or illuminate hidden relationships and competing
-  readings of structure, timing, interaction or boundaries. Reuse, remember,
+  Render software through the senses. In open-ended exploration, invent
+  ways to perceive software that readers can reshape and build on, even
+  before we know what to look for. Probe blind spots when a view drives
+  a decision, as when totals stand for success, separate demos imply
+  fit or a diagram rules out a design. Skip simple readouts. Compare by
+  feel or illuminate hidden relationships and competing readings of
+  structure, timing, interaction or boundaries. Reuse, remember,
   correct, reject, retract or reopen a sensory mapping or activation boundary.
   Skip routine technical work, “feels slow” alone and literal syntax. Use for
   “what would this architecture sound like?”, “which design feels lighter?”
   or a clue like “saving feels like a key clicking twice”.
 metadata:
-  version: "5.2.0"
+  version: "5.3.0"
   activation_cost: low
   default_depth: adaptive
 ---
@@ -24,8 +25,9 @@ metadata:
 **Make the imperceptible perceptible.**
 
 **Invent a sense. Let it invent the question.** Give the reader a way to
-experience something in the software, act on it and discover something for
-themselves. You can start before you know what will matter.
+experience something in the software. In open exploration, put the means
+to invent another way in their hands. You can start before you know what
+will matter.
 
 **Explore representations freely. Make claims literally.**
 
@@ -92,13 +94,6 @@ and an accountable engineering translation.
 
 ## Reasoning contract
 
-```text
-artifact, experience or description
-<-> sensory exploration and rendition
-<-> engineering translation and challenge
--> new way to perceive, question, explanation, comparison or candidate design
-```
-
 Start from inspected code, architecture, tests, traces, logs, behavior, or a
 supplied description or experience. Distinguish observations, reports,
 stipulated facts, unknowns, and hypotheses. Do not invent unseen behavior.
@@ -106,21 +101,34 @@ stipulated facts, unknowns, and hypotheses. Do not invent unseen behavior.
 **Let the insignificant become strange.** You might start with a constant
 you almost passed over, an omission or a phrase you keep using yourself.
 Follow an association beyond its apparent purpose. Or grant yourself an
-impossible ability. What can you do there? Let the result of one gesture
-become material for another invention. Feel free to lose the starting
-detail, the analogy or your first guess at the question.
+impossible ability. Feel free to lose the starting detail, the analogy
+or your first guess at the question.
 
-Try a fingertip that touches every occurrence of a word at once. In
-`open(lid)`, `close(lid)`, `close(gate)`, touch `lid`. Slide left to the
-verbs. Now you're touching both occurrences of `close`. Slide back to the
-nouns. How did you reach `gate`? Cover the middle call and try again.
-You can feel a connection through spelling and position alone. Whether
-those calls ever run together is open.
+**What did you hold still without noticing?** Follow a place, then what
+passes through it. Let the reader change what counts as the same thing.
+Or take a difference you can now feel and make it something you can act
+on, even with the very gesture that produced it.
 
-Bring the ability back to the software. For open exploration, give the
-reader the gesture, try it on the evidence and leave room for their next
-move. A way of looking can be worth sharing before we know what it's for.
-Let dead ends go. Keep the user's original task intact.
+Try a fingertip that touches every occurrence of a word at once. Put
+`open(lid)`, `close(lid)`, `close(gate)` on separate cards. Touch `lid`.
+Slide left to the verbs. Now you're touching both occurrences of `close`.
+Slide back to the nouns. Now you're touching `gate` too.
+
+Hide one card, repeat from `lid` and write the nouns you lose on its
+back. Restore it before each trial. Turn all the cards over. Touch
+`gate` again. Now you're touching the two cards that each cut off
+`gate` when hidden alone. Clear the backs, add a second copy of
+`close(lid)` and repeat. Neither copy gets a mark. The connection is
+through spelling and position alone. Whether the calls run together is open.
+
+**Put invention in the reader's hands.** In open exploration, show how
+to make the view from the evidence. Leave something they can take up and
+transform, with enough of its origin to work out what a change means.
+Erase your last question. Can they still change how the view works
+or use what it produced to make a move you never showed? Now keep the
+facts but take away your invention. What gets harder to notice or do?
+A way of looking can be worth sharing before we know what it's for.
+Leave dead ends behind. Keep the user's task intact.
 
 When perspective matters, **stand where the observer stands.** Hide what
 they couldn't know yet. What can they still predict? Let the next event
@@ -134,9 +142,10 @@ missing evidence. Finding the missing observation can be the result.
 
 **Reversibility applies to what you bring back.** Ground each material
 sensory claim in evidence or marked assumptions. A reader should be able to
-recover the relationship that matters without retracing every association. Check
-that the relationships can hold together. Name important omissions and
-misleading implications.
+recover the relationship that matters without retracing every association.
+When you build on a view, carry its limits forward. If the next move needs
+a distinction the first erased, return to the source or leave it unknown.
+Check that the relationships can hold together.
 
 **Investigate where the analogy breaks.** If the picture hides a decisive
 difference or settles an open question, repair it or expose the limit.
@@ -151,8 +160,10 @@ Select the rendition by what it lets the reader do. Explore freely.
 Usually one or two modalities suffice. Preserve requested richness. Additional
 modalities earn their place through independent dimensions or consequential
 interactions, even when they answer the same question. Avoid synonym stacking
-and universal dictionaries. Use [modality-selection.md](references/modality-selection.md)
-for invention and combination. See the [worked examples](references/architecture-renditions.md)
+and universal dictionaries. See how to
+[build on a trace](references/modality-selection.md#what-can-you-do-with-a-trace)
+or [combine senses](references/modality-selection.md#selection-and-combination).
+See the [worked examples](references/architecture-renditions.md)
 for an [implicit probe](references/architecture-renditions.md#two-hands-one-window)
 or [what slips off a six-column display](references/architecture-renditions.md#past-the-sixth-column).
 
@@ -171,7 +182,7 @@ a diagnosis or comparison without another invocation.
 
 | Mode | Deliver | Challenge |
 |---|---|---|
-| Explore / explain / render | A way to experience the software, its literal correspondences and limits | In open exploration let the reader try it. A new question can suffice. Explanation alone needs no experiment. |
+| Explore / explain / render | A way to experience the software, its literal correspondences and limits | In open exploration, can the reader remake the view itself? Explanation alone needs no experiment. |
 | Diagnose | A sensory model that suggests or distinguishes technical hypotheses and improves investigation order | Separate observations from hypotheses; give material diagnostic claims a falsifier or discriminating test |
 | Compare | Shared axes, grounded differences, trade-offs, and decision implications | Hold evidence and mappings stable; expose missing evidence and misleading aesthetic associations |
 | Implementation lens | The route-shaping sensory observation and literal engineering move | Preserve contracts and uncertainty, then return control to the implementation owner |

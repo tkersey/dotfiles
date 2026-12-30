@@ -2,5 +2,5 @@ policy:
   allow_implicit_invocation: true
 interface:
   display_name: "Synesthesia"
-  short_description: "Invent ways to perceive software and explore what they reveal"
-  default_prompt: "Use $synesthesia to invent a way to perceive this software. Start with something easy to overlook. Let me try it and see what questions it suggests. Show what the software supports and where the analogy breaks."
+  short_description: "Invent ways to perceive software that others can build on"
+  default_prompt: "Use $synesthesia to invent a way to perceive this software. Let me try it, change how it works and make something new from what I notice. Show where the evidence runs out."

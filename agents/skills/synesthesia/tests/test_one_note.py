@@ -72,6 +72,35 @@ class OneNote(unittest.TestCase):
             self.page.click("#threads summary")
         self.assertEqual(windows[0], windows[1])
 
+    def test_disagreement_strips(self):
+        # Use only the six displayed columns, as in the tracing exercise.
+        self.play("A", "B", "A", "echo", "A", "B")
+
+        def strip(name):
+            row = self.page.get_by_role("row", name=name)
+            cells = row.locator("td[aria-label]").all()
+            self.assertEqual(len(cells), 6)
+            return {i for i, cell in enumerate(cells, 1)
+                    if "mismatch" in cell.get_attribute("aria-label")}
+
+        def edges(holes):
+            shifted = {i + 1 for i in holes}
+            return (holes ^ shifted) & set(range(2, 7))
+
+        switch, count = strip("Switch"), strip("Count")
+        self.assertEqual(switch, {3, 4, 6})
+        self.assertEqual(count, {4, 6})
+        self.assertEqual(switch ^ count, {3})
+        self.assertEqual(edges(switch), {3, 5, 6})
+        self.assertEqual(edges(switch) - switch, {5})
+
+        # The same edges can have opposite directions.
+        self.play("reset", "A", "B", "A", "echo", "B", "A", "echo", "B")
+        other = strip("Switch")
+        self.assertEqual(other, {1, 2, 5})
+        self.assertEqual(edges(other), edges(switch))
+        self.assertEqual(edges(other) - other, {3, 6})
+
     def test_held_press_crosses_edge(self):
         self.page.click("#threads summary")
         self.play("A", "B", "B", "echo", "echo", "echo")
