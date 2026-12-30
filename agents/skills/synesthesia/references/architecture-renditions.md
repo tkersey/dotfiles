@@ -158,6 +158,11 @@ old lift. A receiver that sees only the finger and gesture gets the same
 four events either way. One ending needs silence and the other needs sound.
 Even a complete history of those fields cannot tell it which to produce.
 
+Stay with that receiver. Press B in both stories. Now you can predict the
+required sound again because B alone suffices. Lift B. The answers split
+again. You learned nothing new about A in between. A distinction can stop
+mattering for a moment without becoming safe to forget.
+
 A finger can lift only once per press. A message can arrive twice. Could
 the software recover the physical constraint? Give each press a fresh
 identity and let its lift remove only that press from the active set.
@@ -170,3 +175,33 @@ after delivery. Delayed duplicate presses could revive an ended note. A
 reliable way to read current contacts could eliminate event accounting
 altogether. Check what the actual boundary provides before carrying over
 the design.
+
+## Past the sixth column
+
+Why linger over `historySize = 6` in the [instrument](../assets/one-note.html)?
+There is no reason to suspect six is wrong.
+
+> Let the columns run through your hands like a strip of paper. Tie a
+> thread from each fingertip to the ink it put down. Feel the slight tug
+> when a mark slips off the left edge while you're still attached to it.
+> Close your eyes. Which parts of the past could you still pull on?
+
+Close **Follow a press off the edge** and reset before each row. Each
+letter toggles that finger. Stop after the echoes and predict the number
+the next lift of A will carry.
+
+| Tap | Then | Last six columns | Holding |
+|---|---|---|---|
+| A B B B B | Echo six times | Six echoes of B #3 | A |
+| B B A B B | Echo six times | Six echoes of B #3 | A |
+
+Someone arriving now sees the same display. Open the threads before
+lifting A. One reaches back to A #1, the other to A #2. Lift A to check.
+Both endings are silent. The difference matters for naming the press
+even though it makes no difference to the required sound.
+
+The thread reads the source's live contacts. The display alone cannot
+recover the number. Widen the strip to any fixed length and enough echoes
+will push the mark out again. To keep the origin perceptible, pin just
+the marks still under tension. Their lifetimes would set the boundary
+of the view. The question about a column count has fallen away.

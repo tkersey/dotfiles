@@ -1,8 +1,93 @@
 # Synesthesia modality selection
 
-Choose a representation whose relations illuminate the evidence—not a phrase
-that merely sounds favorable. Sensory richness is welcome when it carries
-structure. For worked renditions, read [architecture-renditions.md](architecture-renditions.md).
+The examples below are starting points. You can invent the operation itself.
+For worked renditions, read [architecture-renditions.md](architecture-renditions.md).
+
+## What can you do with a trace?
+
+The [instrument](../assets/one-note.html) shows six gestures at a time.
+Reset, then tap A, B, A, Echo, A, B. At least one finger stays down.
+
+> Put a strip of paper under Switch. Prick it wherever the row disagrees
+> with Fingers. Run your thumb along the strip. You feel holes at 3, 4
+> and 6. Now lift the paper away. You have a row of your own.
+
+Run your thumbs along **any** two strips side by side. Prick a fresh
+strip wherever just one thumb meets a hole. Try Count's disagreement
+strip (4 and 6) against Switch's. You get a single hole at 3. This
+strip detects a quarrel between receivers. It goes quiet when both
+are wrong.
+
+What did we hold still? The alignment. Slide a copy of Switch's
+disagreement strip one gesture to the right. Cut the fresh strip to
+the overlap, columns 2 through 6. You get holes at 3, 5 and 6. Now
+you feel the **edges** of an error. The two strips give you no earlier
+mark to compare at 1. Smooth paper there would falsely say you checked
+and found no change.
+
+Which edge is a recovery? The new strip alone can't tell you. Lay it
+beside Switch's original disagreement strip. At 5 the edge meets smooth
+paper. The error clears. At 3 and 6 it begins.
+
+Reset and tap A, B, A, Echo, B, A, Echo, B. Number the six visible
+columns from 1 again. Switch now disagrees at 1, 2 and 5. The edge
+strip feels exactly the same, yet every edge has reversed direction.
+
+Each result can go back under your thumb. A reader might have no
+interest in errors. What can they still take away?
+
+### Lift the threads
+
+Return to the first run. Open **Follow a press off the edge** and
+select the tracing. Copy it as tab-separated text. Each press has its
+own thread, even when the same finger comes down again.
+
+| Step | 1 | 2 | 3 | 4 | 5 | 6 |
+|---|---|---|---|---|---|---|
+| A #1 | Press | Hold | Lift | Echo | . | . |
+| B #2 | . | Press | Hold | Hold | Hold | Lift |
+| A #3 | . | . | . | . | Press | Hold |
+
+Run a finger along B's thread. Both of A's touches cross it. You can
+lift that interval out intact. The step numbers let you lay it back
+against the other threads, the sound rows or a record of your own.
+
+One reader marks where they looked away. Suppose they missed steps
+3 and 4. On either side they see the same two fingers down. Fold the
+paper there. B's thread meets itself across the fold. A's two ends
+belong to different presses. The reader supplied the fold. The source
+supplied the identities. Nothing in the instrument tracks attention.
+
+Steps count gestures since Reset. In the second run the visible
+columns are steps 3–8. A thread can enter from the left with its
+beginning unknown. Copies from the same run can meet at a shared
+step. The same numbers after Reset belong to a different run.
+The tracing uses source information the receivers still don't get.
+
+## What else could an eyedropper pick up?
+
+Suppose a drawing tool has gray levels from 0 to 100. The paper is 40.
+A stripe takes its value from the paper. A dot has its own value of 70.
+We keep saying the stripe “picks up” the paper color. Stay with that verb.
+
+> Tip the paper slowly toward the light. The stripe rises with it. The dot
+> stays put. Touch the eyedropper to the stripe while it's moving.
+> What if you could paint the dot with that movement?
+
+Move the paper from 40 to 45. The stripe goes from 40 to 45 and the dot
+stays at 70. Reset to 40. Now imagine applying the sampled motion to the
+dot at 70. Replay the move. The dot would rise to 75. Try 40 to 35 instead.
+Would the dot fall to 65? Suddenly we can ask to copy **how a mark responds**
+while leaving its appearance alone at the instant of copying.
+
+One possible new binding is `dot = paper + 30`. It breaks when the paper exceeds 70.
+Clipping would sacrifice some motion. Restricting the paper would take
+away an existing choice. The imagined tool has exposed a design question.
+The original editor still has only the stated behaviors.
+
+The phrase suggested the move. The stated rules let us check it. With
+only a still image, even the stripe's response would be unknown. If changing
+the paper left every mark fixed, we could let the idea go.
 
 ## Selection and combination
 
@@ -12,7 +97,7 @@ a changing chord. A fingertip resting on a catch can feel exactly which
 movement frees it. The operation may suggest a question before you know
 the technical explanation. Check the answer against the artifact.
 
-Invent a sense when familiar ones leave too much work to the reader. Imagine
+Familiar senses can also leave too much work to the reader. Imagine
 being able to hear unfinished obligations through walls. Let a note keep its
 pitch across a handoff but change timbre with its owner. Now close the room
 that started the work. Can the note still sound? If your evidence ends at

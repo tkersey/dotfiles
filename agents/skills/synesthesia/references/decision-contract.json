@@ -4,7 +4,7 @@
     "skill": {
       "name": "synesthesia",
       "kind": "decision",
-      "source_fingerprint": "synesthesia-v5.1.0-implicit-discovery"
+      "source_fingerprint": "synesthesia-v5.4.0-reader-invention"
     },
     "triggers": [
       {
@@ -26,6 +26,22 @@
         "exclusions": [
           "literal syntax or output-shape request without sensory intent",
           "literal appearance description without cross-modal intent",
+          "literal-only task"
+        ]
+      },
+      {
+        "trigger_id": "SYN-OPEN-EXPLORATION",
+        "description": "The user asks for a new way to perceive software or invites open exploration of an artifact. The root or owning workflow can start before any question, decision or expected use is known.",
+        "cue_literals": [
+          "invent a new way to perceive this code",
+          "give me a way of seeing this that I can build on",
+          "show me a way of seeing this we haven't tried",
+          "explore this without an agenda"
+        ],
+        "cue_regexes": [],
+        "exclusions": [
+          "a striking detail in routine work",
+          "a routine review, repo tour or vague uncertainty alone",
           "literal-only task"
         ]
       },
@@ -123,8 +139,9 @@
       },
       {
         "route_id": "SYN-ROUTE-EXPLAIN",
-        "description": "Render a coherent sensory experience with recoverable engineering correspondences and limits; no unresolved defect is required.",
+        "description": "Invent or render a sensory experience with recoverable engineering correspondences and limits. In open exploration, leave a result the reader can use for a purpose they choose later.",
         "aliases": [
+          "explore",
           "explain",
           "teach",
           "render"
@@ -158,7 +175,7 @@
       },
       {
         "route_id": "SYN-ROUTE-DIRECT-LITERAL",
-        "description": "Use literal handling when the evidence directly settles the task or an unsolicited probe adds nothing useful. Honor explicit renditions.",
+        "description": "Use literal handling when the evidence directly settles the task or an unsolicited probe adds nothing useful. Honor explicit explorations and renditions.",
         "aliases": [
           "direct",
           "handoff"
@@ -179,6 +196,7 @@
         "clause_id": "SYN-ACTIVATION-001",
         "trigger_refs": [
           "SYN-EXPLICIT-SENSORY",
+          "SYN-OPEN-EXPLORATION",
           "SYN-COMPARE-FEEL",
           "SYN-ROOT-AMBIGUITY",
           "SYN-HANDOFF-AMBIGUITY",
@@ -200,9 +218,10 @@
         ],
         "success_signals": [
           "explicit sensory architecture requests do not require a bug or competing diagnosis",
+          "an invitation to explore an artifact can precede the invention of both a sense and a reason to use it",
           "a view used to settle a decision can prompt sensory exploration before a missing relationship or competing explanation is known",
           "the new viewpoint tests what could vary or become possible under the same facts",
-          "a direct answer can settle an unsolicited pass without requiring a finding or cancelling an explicit rendition",
+          "a direct answer can settle an unsolicited pass without requiring a finding or cancelling an explicit exploration or rendition",
           "ordinary technical work retains its owner",
           "a concurrent durable event is handled under SYN-MEMORY-003 without rerunning the sensory pass",
           "one-off reuse checks the meaning, relevant history and present applicability without requiring a write"
@@ -210,19 +229,20 @@
         "failure_signals": [
           "activation solely because ordinary work mentions architecture, performance, readability, flakiness, UX, handoff, or closeout",
           "the agent mistakes a limit of its own picture for a requirement because no one has named a gap",
-          "the presence of a summary, demo or diagram alone triggers exploration",
+          "the presence of a summary, demo, diagram or curious detail alone triggers exploration",
           "keyword matching overrides a literal syntax request",
           "explicit rendition is declined merely because literal explanation is sufficient",
           "canonical capture without its independent eligibility check",
           "a reported sensation is treated as proof of its mechanism",
           "a request for local reuse triggers durable capture or overrides a standing correction"
         ],
-        "rationale": "A decision that rests on a representation can justify testing the view. Discovering what it hides is an outcome, never a prerequisite."
+        "rationale": "An invitation to explore and a decision resting on a view are independent reasons to begin. Relevance can emerge later."
       },
       {
         "clause_id": "SYN-REVERSIBILITY-002",
         "trigger_refs": [
           "SYN-EXPLICIT-SENSORY",
+          "SYN-OPEN-EXPLORATION",
           "SYN-COMPARE-FEEL",
           "SYN-ROOT-AMBIGUITY",
           "SYN-HANDOFF-AMBIGUITY",
@@ -241,10 +261,12 @@
           "evidence or marked assumptions",
           "limits and omitted relations for explanation",
           "uncertainty and falsifier or discriminating test for material diagnostic claims",
-          "explanation, comparison, investigation, or route delta"
+          "a way to perceive the artifact, a question, explanation, comparison, investigation or route delta"
         ],
         "success_signals": [
           "representations may discover hypotheses before a finished technical translation",
+          "in open exploration the reader can apply a rule of their own to something the sense produced and trace the result back to the evidence",
+          "when perspective matters, the reader can tell what an observer can sense now and what would require new information",
           "varying a scene can reveal a new question or discriminator without requiring a second rendition",
           "a model of change preserves who can act and which consequences are required, possible or unknown",
           "a mismatch can suggest a candidate design checked against required uses and choices",
@@ -255,6 +277,8 @@
         ],
         "failure_signals": [
           "metaphor treated as evidence",
+          "a later view silently recovers a distinction its inputs erased",
+          "the agent demands proof of relevance before pursuing an association or forces a discovery to justify the detour",
           "invented runtime facts",
           "the image erases a distinction that changes the answer",
           "the image presents one of several compatible histories as observed",
@@ -264,7 +288,7 @@
           "explanatory imagery requires an irrelevant experimental falsifier",
           "minimum output becomes a cap on useful exploration"
         ],
-        "rationale": "Apply to material sensory claims, including reused mappings. Preserve the relationships and uncertainty needed to answer the question."
+        "rationale": "Ground the claims that survive exploration, including reused mappings. Discarded associations need no defense."
       },
       {
         "clause_id": "SYN-MEMORY-003",
@@ -305,6 +329,7 @@
         "clause_id": "SYN-RENDITION-004",
         "trigger_refs": [
           "SYN-EXPLICIT-SENSORY",
+          "SYN-OPEN-EXPLORATION",
           "SYN-COMPARE-FEEL"
         ],
         "expected_routes": [
@@ -323,14 +348,17 @@
           "architecture remains perceptible through space, sound, rhythm, motion, texture, contrast, or pressure",
           "requested richness is preserved without redundant modalities",
           "existing structure can justify an explanation without an action list",
+          "in open exploration the reader can abandon the author's question and still use the discovery without rebuilding it from the raw facts",
           "the scene conveys the relationship being taught and makes material uncertainty perceptible",
           "where the reader can vary the scene, responses follow from the stated model"
         ],
         "failure_signals": [
           "the requested sensory experience is replaced by technical paraphrase",
+          "a replay, a choice among supplied moves or a shared metaphor is counted as independent invention",
+          "the reader must discard the entire rendition and start over to use a distinction the author did not anticipate",
           "sensory richness is treated as inherently unrigorous",
           "examples become a fixed universal property-to-sensation dictionary",
-          "a technical next step cuts short a requested rendition",
+          "a technical next step cuts short a requested exploration or rendition",
           "a new variation, interactive instrument or experiment is demanded for an already clear explanation"
         ],
         "rationale": "Preserve architecture-to-senses translation as a first-class capability, not decorative output or a diagnosis-only permission."

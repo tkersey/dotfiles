@@ -30,6 +30,10 @@
   .miss { stroke: var(--miss); color: var(--miss); font-weight: bold }
   details { margin-top: 1.5rem; border-top: 1px solid #b2c1b7; padding-top: 1rem }
   summary { cursor: pointer; font-weight: 600 }
+  #origins { border-left: 3px solid var(--note); padding-left: .75rem; font-weight: 600 }
+  #tracing { width: 100%; display: block; margin: .5rem 0; padding: .35rem;
+    font: clamp(.6875rem, 3.45vw, .9375rem)/1.6 monospace; color: inherit; background: white;
+    border: 1px solid #b2c1b7; border-radius: .5rem; white-space: pre }
   @media (max-width: 32rem) {
     .controls { grid-template-columns: 1fr 1fr }
     #echo { grid-column: span 2 }
@@ -74,6 +78,23 @@ order. Echo repeats the last lift message without moving a finger.</p>
   <p>Try pressing A, lifting it, then pressing A again. Which receivers can
   tell the difference between lifting now and hearing the old lift again?</p>
 </details>
+<details id="threads">
+  <summary>Follow a press off the edge</summary>
+  <p id="origins" aria-live="polite" aria-atomic="true"></p>
+  <p>Imagine a thread joining each held finger to the column where it first
+  touched the glass. Press A, press and lift B, then keep echoing B.
+  Feel the pull when A's column slips away. Lift A to cut the thread.</p>
+  <p>These threads come from the fingers at the source. The four receivers
+  still get exactly the same messages.</p>
+  <label for="tracing"><strong>Take a tracing</strong> · one thread per press</label>
+  <textarea readonly id="tracing" wrap="off" rows="3" aria-describedby="legend"
+    placeholder="Press A or B to leave a mark."></textarea>
+  <button id="select" disabled>Select tracing</button>
+  <p id="legend">Copy these rows into a text editor or spreadsheet.
+  Steps count gestures since Reset. Hold means contact continues.
+  Echo repeats that press’s lift. A dot means no contact or message
+  for that press here. Only the visible steps are shown.</p>
+</details>
 <script>
 function instrument() {
   const hands = new Map(), fingers = new Set(), presses = new Set()
@@ -104,10 +125,12 @@ function instrument() {
       event = {down: true, finger: key, press: ++serial}
       hands.set(key, event.press)
     }
+    const kind = key === 'echo' ? 'Echo' : event.down ? 'Press' : 'Lift'
     return {
       gesture: key === 'echo' ? '↺' + event.finger : key + (event.down ? '↓' : '↑'),
-      action: (key === 'echo' ? 'Echo lift ' : event.down ? 'Press ' : 'Lift ') + event.finger,
-      press: event.press, contacts: [...hands.keys()], echo: lastLift?.finger, sound: receive(event)
+      kind, finger: event.finger,
+      action: (key === 'echo' ? 'Echo lift' : kind) + ' ' + event.finger,
+      press: event.press, contacts: [...hands], echo: lastLift?.finger, sound: receive(event)
     }
   }
 }
@@ -162,9 +185,51 @@ function trace(step, index) {
     preserveAspectRatio="none" class="${on !== held ? 'miss' : ''}"><path d="${path}"/></svg></td>`
 }
 
+// A lift or echo can be the only remaining mark of an earlier contact.
+function tracing() {
+  const threads = new Map()
+  for (const step of steps) {
+    for (const [finger, press] of step.contacts) threads.set(press, finger)
+    threads.set(step.press, step.finger)
+  }
+  const rows = [['Step', ...steps.map(step => step.number)]]
+  for (const [press, finger] of threads) {
+    const marks = steps.map(step => {
+      if (step.press === press) return step.kind
+      return step.contacts.some(([, id]) => id === press) ? 'Hold' : '.'
+    })
+    rows.push([finger + ' #' + press, ...marks])
+  }
+  return rows
+}
+
+function showThreads() {
+  const origins = $('#origins')
+  let label = ''
+  if ($('#threads').open) {
+    const held = steps.at(-1)?.contacts ?? []
+    label = held.map(([finger, press]) => {
+      const visible = steps.some(step => step.press === press)
+      return `${finger} #${press} · ${visible ? 'in view' : 'past the left edge'}`
+    }).join(' / ') || 'No fingers down'
+  }
+  if (origins.textContent !== label) origins.textContent = label
+  const paper = $('#tracing')
+  const rows = $('#threads').open && steps.length ? tracing() : []
+  paper.value = rows.map(row => row.join('\t')).join('\n')
+  paper.rows = Math.max(3, rows.length)
+  paper.style.tabSize = Math.max(6, ...rows.flat().map(cell => String(cell).length + 1))
+  $('#select').disabled = !rows.length
+}
+$('#threads').ontoggle = showThreads
+$('#select').onclick = () => {
+  $('#tracing').focus()
+  $('#tracing').select()
+}
+
 function render() {
   const now = steps.at(-1)
-  const held = now?.contacts ?? []
+  const held = now?.contacts.map(([finger]) => finger) ?? []
   for (const key of ['A', 'B']) {
     const button = $('#' + key)
     button.textContent = (held.includes(key) ? 'Lift ' : 'Press ') + key
@@ -189,12 +254,14 @@ function render() {
     ? `${now.action}, press ${now.press}. Holding ${held.join(' and ') || 'none'}. `
       + (misses.length ? `Mismatch for ${misses.join(', ')}.` : 'All agree.')
     : 'Reset. No fingers down.'
+  showThreads()
   level()
 }
 
 for (const button of document.querySelectorAll('.controls button')) {
   button.onclick = () => {
-    steps.push(move(button.id))
+    const number = (steps.at(-1)?.number ?? 0) + 1
+    steps.push({number, ...move(button.id)})
     if (steps.length > historySize) steps.shift()
     render()
   }
