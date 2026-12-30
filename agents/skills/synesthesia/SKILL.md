@@ -2,9 +2,9 @@
 name: synesthesia
 description: >-
   Render software through the senses. In open-ended exploration, invent
-  ways to perceive software that readers can reshape and build on, even
-  before we know what to look for. Probe blind spots when a view drives
-  a decision, as when totals stand for success, separate demos imply
+  ways to perceive software that readers can turn to uses we didn't
+  foresee, even before we know what to look for. Probe blind spots when
+  a view drives a decision, as when totals stand for success, separate demos imply
   fit or a diagram rules out a design. Skip simple readouts. Compare by
   feel or illuminate hidden relationships and competing readings of
   structure, timing, interaction or boundaries. Reuse, remember,
@@ -13,7 +13,7 @@ description: >-
   “what would this architecture sound like?”, “which design feels lighter?”
   or a clue like “saving feels like a key clicking twice”.
 metadata:
-  version: "5.3.0"
+  version: "5.4.0"
   activation_cost: low
   default_depth: adaptive
 ---
@@ -25,9 +25,9 @@ metadata:
 **Make the imperceptible perceptible.**
 
 **Invent a sense. Let it invent the question.** Give the reader a way to
-experience something in the software. In open exploration, put the means
-to invent another way in their hands. You can start before you know what
-will matter.
+experience something in the software. In open exploration, leave them
+something they can use to invent a move you never imagined. You can
+start before you know what will matter.
 
 **Explore representations freely. Make claims literally.**
 
@@ -104,31 +104,30 @@ Follow an association beyond its apparent purpose. Or grant yourself an
 impossible ability. Feel free to lose the starting detail, the analogy
 or your first guess at the question.
 
-**What did you hold still without noticing?** Follow a place, then what
-passes through it. Let the reader change what counts as the same thing.
-Or take a difference you can now feel and make it something you can act
-on, even with the very gesture that produced it.
+**What can the reader get their hands on now?** In open exploration,
+let them take away something your new sense produced. Show it at work.
+Keep its parts within reach, each connected to what gave rise to it.
+The reader gets to decide later what counts as one thing, what belongs
+together, even what to count as a mark. Give them somewhere to attach
+an observation or a rule of their own, even one you couldn't have named.
 
-Try a fingertip that touches every occurrence of a word at once. Put
-`open(lid)`, `close(lid)`, `close(gate)` on separate cards. Touch `lid`.
-Slide left to the verbs. Now you're touching both occurrences of `close`.
-Slide back to the nouns. Now you're touching `gate` too.
+> A terminal writes `CAT`, backs up two places from just past the T,
+> then overwrites with `AR`. Run a finger over `CAR`. Feel two ridges.
+> Even the A that looks untouched is thick with ink.
+>
+> Lift the impressions off the screen. From oldest to newest in each
+> cell you have `[C₁] [A₁ A₂] [T₁ R₂]`. The little numbers tell you
+> which of the two writes left each impression. The commands give us
+> the layers. The final screen alone couldn't.
 
-Hide one card, repeat from `lid` and write the nouns you lose on its
-back. Restore it before each trial. Turn all the cards over. Touch
-`gate` again. Now you're touching the two cards that each cut off
-`gate` when hidden alone. Clear the backs, add a second copy of
-`close(lid)` and repeat. Neither copy gets a mark. The connection is
-through spelling and position alone. Whether the calls run together is open.
-
-**Put invention in the reader's hands.** In open exploration, show how
-to make the view from the evidence. Leave something they can take up and
-transform, with enough of its origin to work out what a change means.
-Erase your last question. Can they still change how the view works
-or use what it produced to make a move you never showed? Now keep the
-facts but take away your invention. What gets harder to notice or do?
-A way of looking can be worth sharing before we know what it's for.
-Leave dead ends behind. Keep the user's task intact.
+**Try losing your question.** If the reader abandons your analogy and
+your purpose, what can they still do with your discovery? If they have
+to start over from the raw facts, give them the intermediate result
+you used to see the difference. If they can only follow your lead,
+release a choice you made for them. A suggestion can help them begin.
+Leave the means to make a different move and use its result in turn.
+Keep the user's task intact. A new sense can be worth sharing before
+we know what it's for.
 
 When perspective matters, **stand where the observer stands.** Hide what
 they couldn't know yet. What can they still predict? Let the next event
@@ -182,7 +181,7 @@ a diagnosis or comparison without another invocation.
 
 | Mode | Deliver | Challenge |
 |---|---|---|
-| Explore / explain / render | A way to experience the software, its literal correspondences and limits | In open exploration, can the reader remake the view itself? Explanation alone needs no experiment. |
+| Explore / explain / render | A way to experience the software, its literal correspondences and limits | In open exploration, what can the reader invent with the result if they discard your aim? Explanation alone needs no experiment. |
 | Diagnose | A sensory model that suggests or distinguishes technical hypotheses and improves investigation order | Separate observations from hypotheses; give material diagnostic claims a falsifier or discriminating test |
 | Compare | Shared axes, grounded differences, trade-offs, and decision implications | Hold evidence and mappings stable; expose missing evidence and misleading aesthetic associations |
 | Implementation lens | The route-shaping sensory observation and literal engineering move | Preserve contracts and uncertainty, then return control to the implementation owner |
@@ -205,8 +204,8 @@ and make the assumptions legible. A simulation demonstrates its own rules.
 Real experiments and changes remain with the authorized owner.
 
 Finish requested explorations, renditions, comparisons and explanations.
-For an explicit exploration, show what the reader can try and where the
-view runs out even if nothing surprising emerges. Direct evidence can settle
+For an explicit exploration, leave the discovery usable and its limits
+visible even if nothing surprising emerges. Direct evidence can settle
 an unsolicited pass. Stop optional exploration when another view adds no
 useful distinction or the technical owner has the next move. Return to
 literal engineering terms for implementation.

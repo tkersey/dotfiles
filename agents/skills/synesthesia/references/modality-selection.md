@@ -33,9 +33,36 @@ Reset and tap A, B, A, Echo, B, A, Echo, B. Number the six visible
 columns from 1 again. Switch now disagrees at 1, 2 and 5. The edge
 strip feels exactly the same, yet every edge has reversed direction.
 
-Each result can go back under your thumb. Keep the meaning and column
-positions in the run with each strip. The reader can change what earns
-a hole or invent a different way of bringing marks together.
+Each result can go back under your thumb. A reader might have no
+interest in errors. What can they still take away?
+
+### Lift the threads
+
+Return to the first run. Open **Follow a press off the edge** and
+select the tracing. Copy it as tab-separated text. Each press has its
+own thread, even when the same finger comes down again.
+
+| Step | 1 | 2 | 3 | 4 | 5 | 6 |
+|---|---|---|---|---|---|---|
+| A #1 | Press | Hold | Lift | Echo | . | . |
+| B #2 | . | Press | Hold | Hold | Hold | Lift |
+| A #3 | . | . | . | . | Press | Hold |
+
+Run a finger along B's thread. Both of A's touches cross it. You can
+lift that interval out intact. The step numbers let you lay it back
+against the other threads, the sound rows or a record of your own.
+
+One reader marks where they looked away. Suppose they missed steps
+3 and 4. On either side they see the same two fingers down. Fold the
+paper there. B's thread meets itself across the fold. A's two ends
+belong to different presses. The reader supplied the fold. The source
+supplied the identities. Nothing in the instrument tracks attention.
+
+Steps count gestures since Reset. In the second run the visible
+columns are steps 3–8. A thread can enter from the left with its
+beginning unknown. Copies from the same run can meet at a shared
+step. The same numbers after Reset belong to a different run.
+The tracing uses source information the receivers still don't get.
 
 ## What else could an eyedropper pick up?
 

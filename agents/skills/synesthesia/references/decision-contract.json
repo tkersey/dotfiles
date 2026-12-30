@@ -4,7 +4,7 @@
     "skill": {
       "name": "synesthesia",
       "kind": "decision",
-      "source_fingerprint": "synesthesia-v5.3.0-invent-from-a-view"
+      "source_fingerprint": "synesthesia-v5.4.0-reader-invention"
     },
     "triggers": [
       {
@@ -139,7 +139,7 @@
       },
       {
         "route_id": "SYN-ROUTE-EXPLAIN",
-        "description": "Invent or render a sensory experience with recoverable engineering correspondences and limits. In open exploration, give the reader a way to make a new view from it.",
+        "description": "Invent or render a sensory experience with recoverable engineering correspondences and limits. In open exploration, leave a result the reader can use for a purpose they choose later.",
         "aliases": [
           "explore",
           "explain",
@@ -265,7 +265,7 @@
         ],
         "success_signals": [
           "representations may discover hypotheses before a finished technical translation",
-          "in open exploration the reader can change what a gesture follows or use what it produces to invent a different operation",
+          "in open exploration the reader can apply a rule of their own to something the sense produced and trace the result back to the evidence",
           "when perspective matters, the reader can tell what an observer can sense now and what would require new information",
           "varying a scene can reveal a new question or discriminator without requiring a second rendition",
           "a model of change preserves who can act and which consequences are required, possible or unknown",
@@ -348,13 +348,14 @@
           "architecture remains perceptible through space, sound, rhythm, motion, texture, contrast, or pressure",
           "requested richness is preserved without redundant modalities",
           "existing structure can justify an explanation without an action list",
-          "in open exploration the reader can reshape the view and trace the effect back to the artifact even without the author's next question",
+          "in open exploration the reader can abandon the author's question and still use the discovery without rebuilding it from the raw facts",
           "the scene conveys the relationship being taught and makes material uncertainty perceptible",
           "where the reader can vary the scene, responses follow from the stated model"
         ],
         "failure_signals": [
           "the requested sensory experience is replaced by technical paraphrase",
-          "an invitation to invent ends with only a prescribed replay or a list of unrelated views",
+          "a replay, a choice among supplied moves or a shared metaphor is counted as independent invention",
+          "the reader must discard the entire rendition and start over to use a distinction the author did not anticipate",
           "sensory richness is treated as inherently unrigorous",
           "examples become a fixed universal property-to-sensation dictionary",
           "a technical next step cuts short a requested exploration or rendition",
