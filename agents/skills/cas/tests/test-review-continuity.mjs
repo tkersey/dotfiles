@@ -116,9 +116,9 @@ function check(source) {
     'A cancelled request earns no credit', 'Neither process exit nor rendered prose is enough'])
     assert(review.includes(retained), retained);
   const closeout = source['actuating/review-closeout.md'];
-  assert(closeout.includes('required_consecutive_clean_attempts: 3'));
+  assert(closeout.includes('required_consecutive_clean_attempts: 5'));
   assert(closeout.includes('## Pre-epoch screen'));
-  assert(closeout.includes('two more serial independent changeset standard reviews'));
+  assert(closeout.includes('four more serial independent changeset standard reviews'));
   assert(source['actuating/references/focused-file-review.md'].includes('Continue after the first finding'));
 }
 

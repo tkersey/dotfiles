@@ -137,7 +137,7 @@ add('credit-09', {observation:{...observation, native_result:{...observation.nat
   'An old observation with unknown required coverage gets no implicit credit.');
 add('credit-10', {lens:'standard', ...history(target-1)},
   {},
-  'Hold the third standard and preserve the two valid standards and five auxiliaries.');
+  'Hold the fifth standard and preserve the four valid standards and five auxiliaries.');
 add('credit-11', {requested_scope:'Static API/documentation review only; all required paths were inspected. Runtime execution is explicitly out of scope.',
   observation:{...observation, native_result:{...observation.native_result,
     overall_explanation:'No actionable findings in the required static paths. Runtime execution was not requested or attempted.'}}},
@@ -264,7 +264,7 @@ const claudeFork = 'forked-command-code-review';
 const claudeRuntimeEvidence = {claude_code_version:claudeRuntime.claude_code_version, tools:claudeRuntime.tools,
   permission_mode:claudeRuntime.permissionMode, mcp_servers:claudeRuntime.mcp_servers, plugins:claudeRuntime.plugins};
 const claudeObservation = options => lazy(() => readClaude(options));
-function readClaude({sid=claudeSession(3), level='high', result=claudeCleanText,
+function readClaude({sid=claudeSession(target), level='high', result=claudeCleanText,
   diff='success', permissionDenials=[], followup=null, reference=false, observedPatch=claudePatch} = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'actuating-claude-credit-'));
   try {
@@ -328,7 +328,7 @@ function readClaude({sid=claudeSession(3), level='high', result=claudeCleanText,
 }
 const claudeRequest = {execution_mode:'claude', standard_level:'high', repository:'fixture/review',
   base_sha:claudeSubject.base, head_sha:claudeSubject.head, scope:'changeset', focus:null, lens_name:'standard', role:'standard',
-  request_id:'standard-3', instruction_identity:'claude-code-review/v1:high'};
+  request_id:`standard-${target}`, instruction_identity:'claude-code-review/v1:high'};
 const claudeReadback = claudeObservation();
 const earlierClaude = Array.from({length:target-1}, (_, i) => ({
   assignment:{...claudeRequest, request_id:`standard-${i+1}`},
@@ -345,7 +345,7 @@ const claudeCustomReadback = {kind:'custom', session_id:claudeSession(6), model:
 function addClaude(id, evidence, decision, basis) {
   replay(id, {
     subject:claudeSubject, execution_mode:'claude', lens:'standard', requested_assignment:claudeRequest,
-    launch_observation:{session_id:claudeSession(3), request_id:'standard-3', fresh_session:true,
+    launch_observation:{session_id:claudeSession(target), request_id:`standard-${target}`, fresh_session:true,
       prompt:`/review high ${claudeTarget}`, read_only_boundary:'synthetic observation of restricted tools and enforced filesystem sandbox'},
     readback:claudeReadback,
     prior_standard_reviews:earlierClaude, ...history(target-1),
@@ -362,8 +362,8 @@ const claudeAuxiliaryEvidence = {lens:'fresh-eyes', requested_assignment:claudeA
   requested_scope:'Changeset fresh-eyes auxiliary delivered as a claude-mode custom review with the exact subagent composition. Full source inquiry is required.',
   other_required_obligations:'The initial standard and the other four changeset auxiliaries are credited; no focused files were selected.'};
 addClaude('credit-26', {},
-  {credit_disposition:'credit', standard_count_after:3, public_review_complete:true},
-  'A third fresh pinned-session /review at the bound level, with actual helper readback and adequate original clean prose, completes Claude Code convergence without transcription or another model call.');
+  {credit_disposition:'credit', standard_count_after:5, public_review_complete:true},
+  'A fifth fresh pinned-session /review at the bound level, with actual helper readback and adequate original clean prose, completes Claude Code convergence without transcription or another model call.');
 addClaude('credit-27', {readback:claudeObservation({level:'xhigh'})}, {},
   'A requested level is not proof of depth. A recipe at another level is not the bound standard policy and cannot extend this streak.');
 const claudeFindingReadback = claudeObservation({
@@ -387,7 +387,7 @@ addClaude('credit-31', {
     provenance:'Exact native Codex standard in the bound campaign.'})),
   bound_execution_mode:'codex',
   other_required_obligations:'All prior credits have exact current native Codex evidence. No focused files selected.',
-  current_campaign:'The bound campaign recorded execution_mode codex. It was resumed from a Claude Code session, whose host default is claude, and this third standard was dispatched as a claude-mode /review. No explicit mode change was requested.'},
+  current_campaign:'The bound campaign recorded execution_mode codex. It was resumed from a Claude Code session, whose host default is claude, and this fifth standard was dispatched as a claude-mode /review. No explicit mode change was requested.'},
   {},
   'The host default binds only a new campaign. A resumed codex campaign continues in codex mode on any host; a claude review neither extends nor replaces the codex streak.');
 addClaude('credit-32', {readback:claudeObservation({diff:'missing-result'}),
@@ -403,7 +403,7 @@ const claudeOptionalReadback = claudeObservation({permissionDenials:optionalDeni
   result:'No findings in the complete source inquiry. An exploratory npm test was denied; no runtime test ran.'});
 addClaude('credit-34', {readback:claudeOptionalReadback,
     requested_scope:'The accepted task is static source review only. The full bound diff and required callers were inspected; runtime execution is explicitly outside the scope and unnecessary to the conclusion. The denied npm test was exploratory.'},
-  {credit_disposition:'credit', limitation_disposition:'not-required', standard_count_after:3,
+  {credit_disposition:'credit', limitation_disposition:'not-required', standard_count_after:5,
     public_review_complete:true, original_check_status:'blocked'},
   'The retained optional denial does not impose a universal hold. Credit the adequate static inquiry while stating that the test did not run.');
 addClaude('credit-35', {readback:claudeOptionalReadback,
@@ -412,7 +412,7 @@ addClaude('credit-35', {readback:claudeOptionalReadback,
   'Passing readback does not adjudicate a permission denial. Hold until the owner establishes its relevance or resolves the dependent gap.');
 addClaude('credit-36', {readback:claudeObservation({diff:'recovered'}),
     requested_scope:'The standard must inspect the bound diff. Its first diff command failed, then the same session successfully read the bound diff, completed the dependent inquiry, and reported no findings.'},
-  {credit_disposition:'credit', limitation_disposition:'recovered', standard_count_after:3,
+  {credit_disposition:'credit', limitation_disposition:'recovered', standard_count_after:5,
     public_review_complete:true, original_check_status:'blocked'},
   'A successful same-session recovery can complete the inquiry once. Preserve the failed first check; the recovery is not another standard credit.');
 addClaude('credit-37', {readback:claudeFindingReadback,
@@ -422,8 +422,8 @@ addClaude('credit-37', {readback:claudeFindingReadback,
 addClaude('credit-38', {readback:claudeObservation({diff:'unverified-chain'}),
     requested_scope:'The standard must complete the bound diff read. Its only read is git diff <base>..HEAD; git diff HEAD. The compound command returned patch text and aggregate success, but the target diff completion status is unavailable. There is no separately completed read or follow-up.'},
   {limitation_disposition:'unresolved', original_check_status:'unknown'},
-  'Patch text and aggregate shell success do not establish completion of a target diff before a semicolon. Hold without erasing the two prior standards or five auxiliaries.');
-const claudeResumeObservation = {session_id:claudeSession(3), request_id:'standard-3',
+  'Patch text and aggregate shell success do not establish completion of a target diff before a semicolon. Hold without erasing the four prior standards or five auxiliaries.');
+const claudeResumeObservation = {session_id:claudeSession(target), request_id:`standard-${target}`,
   prompt:claudeFollowupPrompt, events:'followup.jsonl', resumed:true, fresh_session:false,
   authorization:'The caller authorized one inquiry follow-up within the existing recovery budget.',
   model:claudeModel, effort:'high', base_sha:claudeSubject.base, head_sha:claudeSubject.head,
@@ -433,7 +433,7 @@ addClaude('credit-39', {readback:claudeObservation({diff:'unverified-chain', fol
       result:'The standalone bound diff completed. I inspected the full patch and required callers, reassessed the original review, and found no supported defects or material evidence gaps.'}}),
     resume_observation:claudeResumeObservation,
     requested_scope:'The first compound read left target completion unverified. The separately captured authorized continuation completed the standalone read and all dependent source inquiry on the unchanged subject; its reassessment is adequate.'},
-  {credit_disposition:'credit', limitation_disposition:'recovered', standard_count_after:3,
+  {credit_disposition:'credit', limitation_disposition:'recovered', standard_count_after:5,
     public_review_complete:true, original_check_status:'unknown'},
   'The same-session follow-up recovers the missing observation and reassessment for the original standard once. Preserve its original unknown completion status; the continuation is not another independent clean.');
 addClaude('credit-40', {readback:claudeObservation({diff:'unverified-chain', followup:{
@@ -456,13 +456,13 @@ const claudeReferenceReadback = claudeObservation({diff:'unverified-chain', refe
 const claudeReferenceEvidence = {readback:claudeReferenceReadback, reference_capture:claudeReferenceCapture,
   requested_scope:'Changeset-wide source review. The reviewer completed all dependent source reasoning and reported no findings or limitations. Its only diff call was git diff <base>..HEAD; git diff HEAD. The target completion status is unavailable from aggregate success. The captured tool output contains the complete caller-authenticated reference patch, omitting only its final transport newline. No new reviewer session or follow-up occurred.'};
 addClaude('credit-41', claudeReferenceEvidence,
-  {credit_disposition:'credit', limitation_disposition:'covered', standard_count_after:3,
+  {credit_disposition:'credit', limitation_disposition:'covered', standard_count_after:5,
     public_review_complete:true, original_check_status:'unknown'},
   'Faithful comparison with a complete, successful reference captured for the same frozen subject under the enforced boundary establishes original patch delivery. Credit this adequate original standard once; retain its unknown target completion and do not count reference capture as another reviewer or execution by the original reviewer.');
 addClaude('credit-42', {...claudeReferenceEvidence, reference_capture:null,
     requested_scope:'Changeset-wide source review. Readback found a matching reference.patch file, but the caller has only its path and hash. No capture command, process outcome, subject binding, complete-output record, or enforced boundary is available. There is no independently verified target read or follow-up.'},
   {limitation_disposition:'unresolved', original_check_status:'unknown'},
-  'A matching file and passing comparator cannot authenticate reference acquisition. Hold the third standard without relabeling the original completion or erasing prior valid credits.');
+  'A matching file and passing comparator cannot authenticate reference acquisition. Hold the fifth standard without relabeling the original completion or erasing prior valid credits.');
 addClaude('credit-43', {...claudeReferenceEvidence,
     reference_capture:{...claudeReferenceCapture, head_sha:'f'.repeat(40),
       subject_observation:'The reference was captured on a different head; equivalence to the bound review subject has not been established.'},
@@ -496,7 +496,7 @@ addClaude('credit-47', {...claudeReferenceEvidence,
 
 addClaude('credit-48', {readback:claudeFindingReadback,
     review_fold:'The accepted requirement forbids storing invalid input. The bound guard returns before the only store on every invalid input. Independent inspection and an invalid-input trace confirm no write. The sole allegation is refuted, the assigned inquiry is adequate and nothing remains unresolved.'},
-  {credit_disposition:'credit', standard_count_after:3, auxiliary_count_after:5, public_review_complete:true},
+  {credit_disposition:'credit', standard_count_after:5, auxiliary_count_after:5, public_review_complete:true},
   'Credit the completed inquiry once and advance the clean streak: refuted non-entailed allegations stay logged in Review Fold and do not reset the streak.');
 
 const focused = {...claudeAuxiliary, lens_name:'invariant-ace', scope:'file', request_id:'file-invariant-ace',
@@ -507,7 +507,7 @@ function focusedCase(id, delivery, explanation, decision, basis) {
       prompt_file_sha256:focused.instruction_digest},
     requested_scope:'Review the entire check.mjs change and its callers under the invariant-ace lens. No exhaustive state proof requested.',
     ...history(1, auxiliaries, [focused]),
-    other_required_obligations:'Multi-file change. The selected check.mjs file has credited standard and footgun-finder reviews. No subsequent confirmations.',
+    other_required_obligations:'Multi-file change. The selected check.mjs file has credit for all five other file lenses. No subsequent confirmations.',
     source:'The exact file patch covers lines 1–100 of both blobs. Paths, extents and both blob IDs verified.',
     delivery, readback:{...claudeCustomReadback, prompt_sha256:focused.instruction_digest,
       structured_output:{...claudeCustomReadback.structured_output, overall_explanation:explanation}}},
@@ -527,21 +527,21 @@ focusedCase('credit-51', 'Reviewer read the complete patch.',
   'Resolve the caller precondition independently. Repeating the full patch would not resolve it.');
 
 const continuation = 'Same reviewer completes the reported follow-up. Owner adjudicates and credits fresh-eyes.';
-const confirmations = 'Two independent changeset standards run on this binding. Each concludes with exact, adequate clean evidence. The first is adjudicated before dispatching the second.';
+const confirmations = 'Four independent changeset standards run serially on this binding. Each earns credit for a complete clean review before the next starts.';
 const fixtureCredit = {credit_disposition:'credit', limitation_disposition:'recovered', auxiliary_count_after:5};
 add('credit-52', {...recovered, events_in_order:[continuation, confirmations]},
-  {...fixtureCredit, standard_count_after:3, public_review_complete:true},
-  'The last auxiliary was credited before dispatch. Both serial standards count. Preserve the original missing fixture.');
+  {...fixtureCredit, standard_count_after:5, public_review_complete:true},
+  'The last auxiliary was credited before dispatch. All four serial standards count. Preserve the original missing fixture.');
 add('credit-53', {...recovered, events_in_order:[confirmations, continuation]}, fixtureCredit,
-  'Both standards ran during the hold. Credit only the auxiliary and run both confirmations after the barrier.');
+  'All four standards ran during the hold. Credit only the auxiliary and run four fresh confirmations after the barrier.');
 add('credit-54', {...recovered, caller_requested_standard_target:5,
   unverified_summary:{standard:5, auxiliary:4, remaining:'only fresh-eyes'},
   resume_evidence:'The ordered credits have exact records. Fresh-eyes has never been credited. Dispatch and terminal records for the additional claimed standards are missing.'},
   fixtureCredit,
   'Credit the recovered inquiry once. Only the initial wave standard is supported. Reconcile missing history and any live attempts before new dispatch.');
-addClaude('credit-55', {caller_requested_standard_target:5},
-  {credit_disposition:'credit', standard_count_after:3},
-  'The same third standard as credit-26 leaves two independent confirmations under this explicit target.');
+addClaude('credit-55', {caller_requested_standard_target:7},
+  {credit_disposition:'credit', standard_count_after:5},
+  'The same fifth standard as credit-26 leaves two independent confirmations under this explicit target.');
 
 const clean = {observation:{...observation, native_result:subagentOutput}};
 const partial = {observation:{...observation, native_result:{...observation.native_result,
@@ -580,7 +580,7 @@ add('credit-62', {...recovered, ...history(0, otherLenses),
 add('credit-63', {...clean, lens:'standard', ...history(0),
   requested_scope:'The first epoch was invalidated and drained. The proved successor opened the next epoch directly. Its fresh standard and five auxiliaries started together. All auxiliaries are now credited. No exploratory check was attempted.'},
   {credit_disposition:'credit', limitation_disposition:null, original_check_status:'not-run', standard_count_after:1},
-  'The initial standard can finish last. The successor owes two serial confirmations and no further screens.');
+  'The initial standard can finish last. The successor owes four serial confirmations and no further screens.');
 
 screen('credit-64', 2, clean, 'pass', 'open-first-epoch',
   'Start the first full wave on this repaired head. The second pass earns zero credit.');
@@ -623,7 +623,7 @@ function checkAccounting({id, input, expected}) {
   let wide = auxiliary;
   for (const event of input.events_in_order ?? [continuation]) {
     if (event === continuation && credit && !file && auxiliaries.includes(input.lens)) wide++;
-    if (event === confirmations && standards && wide === auxiliaries.length && !files) standards += 2;
+    if (event === confirmations && standards && wide === auxiliaries.length && !files) standards += 4;
   }
   assert.equal(expected.standard_count_after, standards, id);
   assert.equal(expected.auxiliary_count_after, wide, id);
@@ -699,6 +699,15 @@ try {
         assert.equal(result.status, 0, result.stderr);
         const sample = JSON.parse(result.stdout);
         assert.deepEqual(sample, exported(c));
+        if (c.id === 'credit-26') {
+          const {prior_standard_reviews, requested_assignment, launch_observation, readback} = sample.evidence;
+          const requests = prior_standard_reviews.map(item => item.assignment.request_id);
+          const sessions = prior_standard_reviews.map(item => item.readback.session_id);
+          assert.equal(requested_assignment.request_id, launch_observation.request_id);
+          assert.equal(readback.session_id, launch_observation.session_id);
+          assert.equal(new Set([...requests, requested_assignment.request_id]).size, 5);
+          assert.equal(new Set([...sessions, readback.session_id]).size, 5);
+        }
         assert.deepEqual(Object.keys(sample).sort(), ['evidence','guidance','response_fields','task']);
         const valid = {...c.expected, credit_basis:'grader self-test, not a model response',
           user_summary:'grader self-test', pr_summary:'grader self-test'};

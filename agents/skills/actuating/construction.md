@@ -150,9 +150,10 @@ no separate report packet is required.
 
 ## Simulation-first correctness
 
-Reviews and example tests sample traces; stateful and concurrent laws quantify
-over them. Classify changed software by its actual properties and tier
-verification proportionally (docs-only changes need no classification):
+Reviews and example tests sample traces. Stateful and concurrent laws quantify
+over them. A sequence law depends on the order of operations, even when all
+state is in memory. Classify changed software by its actual properties and tier
+verification proportionally (docs-only changes need no classification).
 
 - **Tier 1 — Core stateful/concurrent systems & state-machine changes:** The
   Goal builds or materially changes durable state (data outliving a run and
@@ -184,20 +185,33 @@ verification proportionally (docs-only changes need no classification):
   pure/deterministic logic or an isolated seam inside a stateful repo without
   altering durable formats, concurrency, recovery, or state-machine transitions.
   Require property tests for sequence/pure laws, targeted negative-control
-  regressions, and fault injection at touched effect seams. If a simulator
-  already exists in the repo, run and extend it; do not build a brand-new
-  full-system simulator from scratch for an unrelated local fix. Never silently
+  regressions, and fault injection at touched effect seams. Run the applicable
+  repository simulator when one exists and extend it as needed. For a confirmed
+  sequence defect in stateful or concurrent software, exercise the affected real
+  code in a deterministic simulator and calibrate the property generator as
+  well. If needed, build the smallest simulator that runs those paths, controls
+  their nondeterminism, and checks the affected laws. One run can satisfy both
+  obligations when the simulator drives the property generator through admitted
+  operation sequences on real code and checks the affected laws. Never silently
   downgrade a Tier 1 change to Tier 2.
 - **Tier 3 — Pure libraries & one-shot fail-fast tools:** Property-based tests
   with two-way law coverage, domain/boundary generators, and optimization
   oracles. One-shot tools also inject failures at every effect seam to confirm
   errors are reported and leave no partial state a later run reads.
 
+On the exact candidate, replay applicable pinned seeds and traces and run a
+fresh sweep in each required simulator. Record the seeds, generator version,
+and event kinds that exercised the changed code. A sweep is incomplete if it
+misses an event kind the changed code handles within the accepted fault and
+behavior scope.
+Event-kind coverage alone does not establish coverage of the combinations,
+ordering, or timing a law depends on.
+
 An optional **executable behavioral model** (e.g., Quint) may explore abstract
-state transitions to resolve design uncertainty, but never substitutes for Tier
-1 real-code simulation; keep sampling, bounded search, exhaustive checking, and
-induction distinct and verify correspondence to real code. In `analyze`,
-classify and judge against these rules without building or mutating.
+state transitions to resolve design uncertainty. Required real-code simulation
+still applies. Keep sampling, bounded search, exhaustive checking, and induction
+distinct and verify correspondence to real code. In `analyze`, classify and judge
+against these rules without building or mutating.
 
 ## Proof acceptance
 
@@ -205,6 +219,9 @@ Required verification gates local completion and reviewability on the exact
 delivered head; only the user may reduce accepted verification requirements.
 Track each required check's command, mode, inputs, candidate, and terminal
 result in the proof inventory.
+
+For continuing obligations that require executable evidence, keep the checks
+in the repository's verification path and confirm they run there.
 
 Before realizing a candidate, pick an exact-head verifier and discriminator.
 Observe the result when the caller relies on it, before later mutation or

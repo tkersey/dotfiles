@@ -108,9 +108,9 @@ the same inventory one at a time). All assignments are eligible together.
   never gates dispatch of its siblings.
 - Five changeset auxiliaries (`soundness-skeptic`, `footgun-finder`,
   `invariant-ace`, `complexity-mitigator`, `fresh-eyes`).
-- Three file-local lenses (`standard`, `footgun-finder`, `invariant-ace`) per
+- All six lenses independently for each
   [selected file](references/review-contract.md#focused-file-reviews), up
-  to three files. Only successor epochs may omit proven stable files.
+  to three files. Reselect from the full base-to-head diff on each successor.
 
 The epoch stays frozen from first dispatch, including before any result,
 until all live work is terminal, evidence is folded and the epoch closes.
@@ -123,16 +123,16 @@ close the epoch and return through construction before reviewing a successor.
 ## Convergence confirmations
 
 After the entire initial wave is terminal, adjudicated and credited, run
-**two more serial independent changeset standard reviews** on the unchanged
-head by default (`required_consecutive_clean_attempts: 3`). The wave's own
-standard supplies clean #1. For an explicit higher count, continue one fresh
-confirmation at a time to that target.
+**four more serial independent changeset standard reviews** on the unchanged
+head by default (`required_consecutive_clean_attempts: 5`). The wave's own
+clean standard supplies #1. Dispatch each fresh confirmation only after
+adjudicating and crediting its predecessor. Honor any explicit higher target.
 
-- **Clean criterion:** Each [eligible](references/review-contract.md#review-credit-admission)
-  standard with zero admitted current entailed findings and zero unresolved
-  holds advances the streak once. Refuted, preference, out-of-scope or
-  already-adjudicated non-entailed reports remain in `$review-fold` without
-  resetting the streak.
+- **Clean criterion:** Count an [eligible changeset standard](references/review-contract.md#review-credit-admission)
+  once when the inquiry is complete, every finding (including supplements)
+  is resolved, and no current binding violation remains. A fully refuted
+  report counts. Keep those decisions in `$review-fold`. An unresolved
+  finding or material evidence gap holds the count and pauses further confirmations.
 - **Invalidation:** Any admitted current entailed material finding stops
   further confirmations, invalidates the candidate and all credit, folds live
   owner evidence, and returns to construction (counting the closed epoch once

@@ -73,11 +73,13 @@ of who found it). Apply according to the software's
 completion, review entry or publication of a fix. Reuse applicable evidence
 across those boundaries.
 
-1. **Re-inject:** Run pinned seeds/traces and a fresh sweep (Tier 1 simulator
-   or existing repo simulator; Tier 2/3 property generator + effect-seam fault
-   injection) on the defective predecessor or an isolated defect-restoring copy
-   outside the target worktree (outside an open review epoch). (A
-   simulator-found defect's own seed already satisfies this.)
+1. **Re-inject:** Run pinned seeds and traces and a fresh sweep on the
+   defective predecessor or an isolated defect-restoring copy outside the target
+   worktree, outside an open review epoch. Use the applicable simulator, property
+   generator, and effect-seam fault injection required by the tier. For confirmed
+   sequence defects in stateful or concurrent software, both the real-code
+   simulator and property generator must catch the defect. A generator's own
+   failing seed establishes its catch when the evidence remains applicable.
 2. **Calibrate if missed:** Determine whether the generator missed the deciding
    combination/order/timing or the independent oracle missed the wrong
    observation. Extend the generator or oracle (not a scripted replay of the
@@ -85,12 +87,16 @@ across those boundaries.
    wrong observation (an unrelated crash, timeout, or build error is not a
    catch).
 3. **Pin:** Pin a seed and trace (or property witness) that fails on the
-   defective version and passes with the fix.
+   defective version. Replay each required pinned witness on the exact repair
+   and run a fresh sweep in each required simulator or property generator.
+   Require both the replay and the sweeps to pass, including the applicable
+   [event-kind coverage](construction.md#simulation-first-correctness).
 
 Build/packaging/documentation defects whose wrong observation is not runtime
 behavior use ordinary controls alone (state that classification). False alarms
 or simulator/fake/oracle bugs are oracle corrections requiring independent
-evidence, never weakened laws. If an in-scope defect cannot be expressed in the
-simulator, report the obstruction, apply the ordinary control, and leave the
-affected simulation coverage claim unresolved until expressed or accepted by
-the user.
+evidence, never weakened laws. If a required simulator or property generator
+cannot express an in-scope defect within the authorized scope, report the
+obstruction and apply the ordinary control. The affected coverage claim remains
+unresolved until the required harness expresses the defect or the user accepts
+the gap.

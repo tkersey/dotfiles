@@ -4,7 +4,7 @@
     "skill": {
       "name": "actuating",
       "kind": "mixed",
-      "source_fingerprint": "actuating-construction-core-v77"
+      "source_fingerprint": "actuating-construction-core-v78"
     },
     "triggers": [
       {
@@ -120,15 +120,15 @@
         "success_signals": [
           "Only before the first standard epoch, run at most two uncredited screens per closeout. Recovery belongs to the original attempt",
           "A second observation-only hold opens the first epoch with the gap retained. A second invalidation requires repair and proof before direct epoch entry",
-          "Each epoch freezes the inventory and opens with its own standard, five changeset auxiliaries and three file lenses per selected file. Only later epochs can omit proven stable files",
-          "Distinct serial confirmations after the credited wave reach the clean target including the wave standard (three or explicit higher). Refuted findings preserve the streak",
+          "Each epoch freezes the inventory and opens with its own standard, five changeset auxiliaries and all six lenses independently per selected file. Recompute selection from the full bound base on every successor",
+          "Distinct serial confirmations after the credited wave reach the clean target including the wave standard (five or explicit higher). An adequate, fully refuted standard counts once after every finding is resolved",
           "invalidated-batch supersession drains live attempts, preserves partial findings, and closes as superseded, not complete"
         ],
         "failure_signals": [
           "a late return, duplicate result or conflicting summary supplies credit without the prerequisite evidence at dispatch",
           "a third screen runs, a successor after epoch entry is screened again, or a screen or file standard counts toward convergence",
-          "the initial standard gates its siblings or a held wave enables confirmations",
-          "a refuted or non-entailed finding resets the clean streak or an incomplete inquiry is reported clean"
+          "the initial standard gates its siblings, a selected file or lens is omitted, or a held wave enables confirmations",
+          "a refuted or non-entailed finding resets the clean streak, or an incomplete inquiry or unresolved finding earns clean credit"
         ],
         "rationale": "Bound screening before first entry while preserving independent discovery across the entire initial wave on every reviewed head."
       },
@@ -244,10 +244,12 @@
         "required_artifacts": ["tiered simulation/property verification and confirmed-defect re-injection evidence"],
         "success_signals": [
           "changed software is classified accurately into Tier 1 (core stateful/concurrent simulator + lifecycle tables + executable laws), Tier 2 (scoped local change in stateful repo), or Tier 3 (pure/one-shot property + seam fault tests)",
-          "confirmed runtime defects are re-injected and calibrated in the applicable simulator/generator before local completion, reviewability or publication"
+          "confirmed runtime defects are re-injected and calibrated in the applicable simulator or generator before local completion, reviewability or publication",
+          "confirmed sequence defects in stateful or concurrent software require both real-code simulation and property-generator calibration, using a minimal simulator if needed",
+          "pinned replay and fresh sweeps pass on the exact repaired candidate and exercise every in-scope event kind handled by the changed code"
         ],
         "failure_signals": [
-          "a Tier 1 stateful/concurrent change is silently downgraded to Tier 2 or skips defect re-injection",
+          "a Tier 1 stateful/concurrent change is silently downgraded to Tier 2, a sequence defect skips required simulator calibration, or a sweep misses a handled event kind",
           "a Tier 2 local pure fix is blocked on building an unrelated full-system simulator from scratch"
         ],
         "rationale": "Simulation-first rigor scales proportionally to actual trace-dependent risk."

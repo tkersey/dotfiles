@@ -1,6 +1,6 @@
 {
   "schema": "actuating-review-contract/v29",
-  "contract_id": "actuating-review-contract-v51",
+  "contract_id": "actuating-review-contract-v52",
   "closeout_review": {
     "default_policy": "standard",
     "policies": ["standard", "consilium"],
@@ -129,22 +129,13 @@
   "focused_file_reviews": {
     "maximum_files": 3,
     "single_logical_file_changeset_exempt": true,
-    "lenses": ["standard", "footgun-finder", "invariant-ace"],
+    "lenses": ["standard", "soundness-skeptic", "footgun-finder", "invariant-ace", "complexity-mitigator", "fresh-eyes"],
     "instructions_ref": "agents/skills/actuating/references/focused-file-review.md",
-    "epoch_1_reviews_all_selected_files": true,
-    "epoch_2_plus_stability_filter": {
-      "omit_only_when_all_true": [
-        "prior_adequate",
-        "behavior_stable",
-        "dependencies_stable",
-        "material_risk === false"
-      ],
-      "unknown_keeps_file": true
-    },
+    "every_epoch_reviews_all_selected_files": true,
     "counts_toward_standard_streak": false
   },
   "standard_convergence": {
-    "required_consecutive_clean_attempts": 3,
+    "required_consecutive_clean_attempts": 5,
     "explicit_higher_target_applies": true,
     "refuted_findings_reset_streak": false,
     "file_standard_counts_toward_streak": false,

@@ -26,12 +26,12 @@ Never silently switch executors, mix credit across modes/policies, or represent
 one executor's output as another's native review. Resume under the recorded
 mode on whichever harness resumes the campaign.
 
-Bind the caller's clean target (default three, explicit higher requests
+Bind the caller's clean target (default five, explicit higher requests
 apply) and scheduling choice. Freeze the exact UTF-8 JSON bytes of the
 `review_context` below before each screen or epoch. A screen has no file
-assignments. Before opening each epoch, [rank and filter the files](#focused-file-reviews)
-and bind the selected files in rank order. Retain the ranking and omission
-evidence alongside it. Give the screen and the epoch standard distinct
+assignments. Before opening each epoch, [rank the eligible files](#focused-file-reviews)
+and bind the selected files in rank order. Retain the ranking evidence
+alongside it. Give the screen and the epoch standard distinct
 request IDs and independent executions even on identical inputs.
 
 Set `review_context_digest` to SHA-256 of those bytes and `review_contract_digest`
@@ -45,7 +45,7 @@ review_context:
   phase: screen | epoch
   execution_mode: codex | claude | subagents
   standard_level: null | low | medium | high | xhigh | max
-  required_consecutive_clean_attempts: 3 | explicit higher integer
+  required_consecutive_clean_attempts: 5 | explicit higher integer
   scheduling: parallel | serial
   repository:
   base_sha:
@@ -131,18 +131,11 @@ ignore tests, comments, formatting, and mechanical hunks. Rank eligible files
 by filtered additions-plus-deletions descending (tie-break by head path, or
 base path on deletion) and take up to three.
 
-Screens never affect epoch numbering.
-
-- **Epoch 1:** Select every ranked file. Dispatch the three file lenses with
-  the changeset standard and all five auxiliaries.
-- **Epoch 2+ (change-scoped stability filter):** Re-rank from the full bound
-  base, then omit a ranked file **only** when pre-dispatch evidence establishes
-  all four conditions since its last adequate review:
-  1. `prior_adequate`: all prior lenses for this file were adequate;
-  2. `behavior_stable`: supported behavior (including failure/recovery) is unchanged;
-  3. `dependencies_stable`: callers, callees, data, and contracts still justify prior reasoning (identical file bytes alone are insufficient);
-  4. `material_risk: false`: no elevated risk of silent wrong answers, lost state, false success, or recurring failures.
-  Any unknown (`null`) keeps the file.
+Each epoch assigns all six lenses independently to each selected file,
+alongside the six changeset assignments. Recompute the selection from the full
+bound base on every successor and run the complete selected inventory even
+when a focal file is unchanged since its previous review. File-omission
+comparisons are offline only.
 
 For each ordinary text focal file, capture one full-context `focal_patch` once
 under the authorized read-only boundary (`context` >= larger side's line count):
@@ -183,8 +176,9 @@ Keep three judgments distinct.
   `overall_explanation`. Fold supported findings even from partial, stale
   or ineligible work, reassessing their applicability to the current head.
 - Credit the **assigned inquiry** only for authentic, current, adequate
-  evidence with no unresolved entailed finding. An empty report can fail
-  this test and a refuted report can pass it.
+  evidence with no unresolved finding or current binding violation. Include
+  supplemental reports. An empty report can fail this test and a fully
+  refuted report can pass it.
 - Spend that credit toward **convergence** only for the exact obligation
   enabled at dispatch and still valid at adjudication. Only the initial
   changeset standard and distinct serial changeset confirmations advance
@@ -238,11 +232,11 @@ affected obligation, and continue independent authorized work.
 | Lens | Role | Scope | Starting point |
 |---|---|---|---|
 | `standard` | `standard` | changeset + file | General best judgment (native Codex, Claude `/review`, or pinned rubric + Actuating precedence) |
-| `soundness-skeptic` | `auxiliary` | changeset | Positive judgment -> weakest necessary premise and supporting evidence |
+| `soundness-skeptic` | `auxiliary` | changeset + file | Positive judgment -> weakest necessary premise and supporting evidence |
 | `footgun-finder` | `auxiliary` | changeset + file | Reasonable caller expectation vs actual behavior, defaults, partial failure, and bypasses |
 | `invariant-ace` | `auxiliary` | changeset + file | Valid admission -> permitted transitions, aliases/interleavings, preservation, and simulator/lifecycle fidelity |
-| `complexity-mitigator` | `auxiliary` | changeset | Independently maintained truths -> distinct live obligations vs competing owners |
-| `fresh-eyes` | `auxiliary` | changeset | Accepted outcome -> independent end-to-end reconstruction and introduced obligations |
+| `complexity-mitigator` | `auxiliary` | changeset + file | Independently maintained truths -> distinct live obligations vs competing owners |
+| `fresh-eyes` | `auxiliary` | changeset + file | Accepted outcome -> independent end-to-end reconstruction and introduced obligations |
 
 These are search priorities, not exclusive defect categories or quotas.
 Convergence is adversarial falsification evidence, not universal soundness proof.

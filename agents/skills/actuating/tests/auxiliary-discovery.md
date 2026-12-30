@@ -235,12 +235,13 @@ and reported separately, never added to its constituent review costs.
 Use a separate full-inventory shadow comparison to study selection offline.
 Before dispatch, freeze the ranking and bind the proposal to the initial
 wave, subject and Goal. Keep its evidence out of reviewer inputs. Compare all
-six changeset lenses and three lenses per ranked file against the retained
+six changeset lenses and all six lenses per selected file against the retained
 subset. A run which actually omitted reviews has no observations of their
 discoveries or cost. Summarize it without `file_selection` and leave that
 counterfactual unknown. Never add shadow requests to live review.
 
-Use `proposeFileSelection(plan)` from `review-discovery-audit.mjs` before
+Production always reviews the full selected inventory. Use
+`proposeFileSelection(plan)` from `review-discovery-audit.mjs` offline before
 seeing results. Epoch 1 keeps every file. On a successor reassess every
 current focus against the full base-to-head change. Omit a file in the
 comparison only when all four judgments support omission.
@@ -285,8 +286,9 @@ For the current `combined` shadow, `batch_id` identifies the initial wave,
 excluding any earlier screen. Its costs cover the initial inventory alone.
 The historical `gate_then_wave` comparison still recognizes a singleton
 credited gate at `batch_id` followed by the wide wave at `wave_batch_id`
-(inferred if omitted). Keep any historical awards under their original
-policy. They grant no credit in a current epoch.
+(inferred if omitted), with that policy's three file lenses. Use the bound
+historical helper for old combined inventories with three file lenses.
+Keep historical awards under their original policy.
 
 Compare the full inventory with retained reviews on that same revision.
 `lost_witnesses` lists admitted findings reported only by omitted reviews,

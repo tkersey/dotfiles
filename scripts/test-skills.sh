@@ -680,6 +680,7 @@ dispatch_suite() {
       ;;
     zig) run_pytest zig "$SKILLS/zig/tests" ;;
     actuating-fast)
+      require_bin "jaq or jq" "$JAQ_BIN" || return 77
       node "$SKILLS/actuating/tests/test-contract-integrity.mjs" &&
         node "$SKILLS/actuating/tests/test-dispatch-options.mjs" &&
         node "$SKILLS/actuating/tests/test-auxiliary-discovery.mjs" &&
@@ -687,7 +688,12 @@ dispatch_suite() {
         node "$SKILLS/actuating/tests/test-review-credit.mjs" &&
         node --test "$SKILLS/actuating/tests/test-review-action-fixture.mjs" &&
         node --test "$SKILLS/actuating/tests/test-review-discovery-audit.mjs" &&
-        sh "$SKILLS/actuating/tests/test-construction-cycle-scenarios.sh"
+        sh "$SKILLS/actuating/tests/test-construction-cycle-scenarios.sh" &&
+        node --test "$SKILLS/actuating/tests/test-dependency-construction.mjs" \
+          "$SKILLS/actuating/tests/test-continuation-construction.mjs" \
+          "$SKILLS/actuating/tests/test-success-premises.mjs" &&
+        sh "$SKILLS/actuating/tests/test-post-elimination-scenarios.sh" &&
+        JAQ_BIN="$JAQ_BIN" sh "$SKILLS/actuating/tests/test-semantic-hotspot-scenarios.sh"
       ;;
     actuating-reconciler)
       require_bin ledger "$LEDGER_BIN" || return 77

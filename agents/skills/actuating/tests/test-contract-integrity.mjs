@@ -54,14 +54,15 @@ assert.equal(convergence.serial_confirmations_after_credited_wave, true);
 assert.equal(convergence.prerequisites_required_at_dispatch, true);
 assert.equal(policy.review_credit.count_each_obligation_once, true);
 assert.equal(policy.review_credit.current_entailed_violation_invalidates_regardless_of_priority, true);
-assert.equal(policy.standard_convergence.required_consecutive_clean_attempts, 3);
+assert.equal(policy.standard_convergence.required_consecutive_clean_attempts, 5);
 assert.equal(policy.standard_convergence.explicit_higher_target_applies, true);
 assert.equal(policy.standard_convergence.refuted_findings_reset_streak, false);
 assert.equal(policy.standard_convergence.file_standard_counts_toward_streak, false);
 assert.equal(policy.standard_convergence.self_review_counts_toward_streak, false);
 assert.equal(policy.focused_file_reviews.maximum_files, 3);
-assert.deepEqual(policy.focused_file_reviews.lenses, ['standard', 'footgun-finder', 'invariant-ace']);
-assert.equal(policy.focused_file_reviews.epoch_2_plus_stability_filter.unknown_keeps_file, true);
+assert.deepEqual(policy.focused_file_reviews.lenses, policy.required_lenses.map(lens => lens.name));
+assert.equal(policy.focused_file_reviews.every_epoch_reviews_all_selected_files, true);
+assert(!Object.hasOwn(policy.focused_file_reviews, 'epoch_2_plus_stability_filter'));
 assert.equal(policy.review_entry.simulation_and_reinjection_required_when_applicable, true);
 assert.equal(policy.review_entry.anti_weakening_diff_audit_required, true);
 
@@ -144,9 +145,6 @@ for (const retired of [
   'references/counterexample-guided-normalization.md',
   'references/feedback-failures.md',
   'references/post-elimination-falsification.md',
-  'tests/test-semantic-hotspot-scenarios.sh',
-  'tests/test-success-premises.mjs',
-  'tests/test-post-elimination-scenarios.sh',
 ]) {
   assert(!existsSync(resolve(root, retired)), `retired surface still present: ${retired}`);
 }
@@ -164,4 +162,4 @@ assert(reduceSkillMd.includes('## Actuating composition'));
 assert(reduceSkillMd.includes('<a id="check-duties"></a>'));
 assert(readBytes('SKILL.md').length < 6000, 'SKILL.md should stay concise');
 
-console.log('actuating: machine contract, upstream rubric hash, 5 orthogonal lenses + 3 file-local lenses, SKDC-v1 integrity, and retired-surface checks passed');
+console.log('actuating: machine contract, upstream rubric hash, six lenses at both scopes, SKDC-v1 integrity, and retired-surface checks passed');

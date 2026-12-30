@@ -15,7 +15,7 @@ assert.equal(cap, 2);
 const required = policy.standard_convergence.required_consecutive_clean_attempts;
 const standard = {scope:'changeset', focus:null, role:'standard', lens:'standard'};
 
-function initialWave({focused_files, epoch, stability_filter = []}) {
+function initialWave({focused_files}) {
   const slots = new Map([['standard:1', standard]]);
   const {maximum_files, lenses} = policy.focused_file_reviews;
   assert(focused_files.length <= maximum_files);
@@ -23,9 +23,6 @@ function initialWave({focused_files, epoch, stability_filter = []}) {
     if (role === 'auxiliary') slots.set('changeset:' + name, {scope:'changeset', focus:null, role, lens:name});
   }
   focused_files.forEach((focus, i) => {
-    const prior = stability_filter.find(f => f.head_path === (focus.head_path ?? focus.base_path));
-    if (epoch > 1 && prior?.prior_adequate === true && prior.behavior_stable === true &&
-        prior.dependencies_stable === true && prior.material_risk === false) return;
     for (const lens of lenses) {
       const {role} = policy.required_lenses.find(l => l.name === lens);
       slots.set('file:' + i + ':' + lens, {scope:'file', focus, role, lens});
@@ -36,6 +33,10 @@ function initialWave({focused_files, epoch, stability_filter = []}) {
 
 function observe(events, overrides = {}) {
   const input = {...fixture.defaults, ...overrides};
+  assert(Number.isSafeInteger(input.epoch) && input.epoch >= 1, 'unknown epoch history');
+  const native = ['codex', 'claude'].includes(input.execution_mode);
+  const instructionsAllowed = (assignment, event) =>
+    assignment !== standard || !native || !Object.hasOwn(event, 'custom_instructions');
   const target = Math.max(required, input.requested_cleans ?? 0);
   let {head, proof} = input;
   const proofCurrent = () => proof?.head === head && proof?.status === 'passed';
@@ -75,6 +76,7 @@ function observe(events, overrides = {}) {
       if (slot === 'screen') {
         const permitted = event.recovery ? screening === 'held' : screening === 'due' && screens < cap;
         assert(!opened && permitted, 'dispatch out of order: screen');
+        assert(instructionsAllowed(standard, event), 'custom native standard prompt');
         if (!event.recovery) counted = false;
         screening = 'active';
         attempts.set(id, {slot, assignment:standard});
@@ -85,10 +87,12 @@ function observe(events, overrides = {}) {
       const needWave = due.size > 0;
       const permitted = needWave ? due.has(slot) : !invalid && cleans < target && slot === 'standard:' + (cleans + 1);
       assert(screening === 'ready' && permitted && !active.has(slot) && !superseding, 'dispatch out of order: ' + slot);
+      const assignment = needWave ? wide.get(slot) : standard;
+      assert(instructionsAllowed(assignment, event), 'custom native standard prompt');
       opened = true;
       if (needWave) unfinished.add(slot);
       capacity.delete(slot);
-      attempts.set(id, {slot, assignment:needWave ? wide.get(slot) : standard});
+      attempts.set(id, {slot, assignment});
       active.add(slot);
       continue;
     }
@@ -107,7 +111,8 @@ function observe(events, overrides = {}) {
     const {scope, focus, role, lens} = r;
     const violation = r.findings.some(f => f.authority === 'entailed' && f.applicability === 'current');
     const matches = r.id === id && r.head === head && r.slot === attempt.slot &&
-      isDeepStrictEqual({scope, focus, role, lens}, attempt.assignment);
+      isDeepStrictEqual({scope, focus, role, lens}, attempt.assignment) &&
+      instructionsAllowed(attempt.assignment, r);
     if (attempt.slot === 'screen') {
       const returned = matches && ['clean','findings'].includes(r.verdict);
       if (returned && !counted) {
@@ -150,7 +155,7 @@ function observe(events, overrides = {}) {
   };
 }
 
-const {screen, standards:[first, second, third], auxiliaries, file_reviews, hold, defect, blocked, refuted, stable} = fixture;
+const {screen, standards:[first, second, third, fourth, fifth, sixth], auxiliaries, file_reviews, hold, defect, blocked, refuted, stable} = fixture;
 const dispatch = ({id, slot}) => ({dispatch:true, id, slot});
 const terminal = r => ({id:r.id, terminal:{...(r.slot === 'screen' ? screen : fixture.clean), ...r}});
 const fold = ({id}) => ({fold:true, id});
@@ -162,15 +167,17 @@ const screened = run(screen);
 const withStandard = [...screened, ...run(first)];
 const initial = [first, ...auxiliaries, ...file_reviews];
 const wave = [...screened, ...parallel(initial)];
-const confirmation = run({...second, ...refuted});
+const confirmation = run(second);
 const confirm = [...wave, ...confirmation];
-const full = [...confirm, ...run(third)];
+const lastTwo = [...run(fourth), ...run(fifth)];
+const confirmations = [...confirmation, ...run(third), ...lastTwo];
+const full = [...wave, ...confirmations];
 const noFiles = {focused_files:[]};
 const frozen = {epoch_open:true, mutable:false, complete:false, screens:1, clean_standards:0};
 const passed = {...frozen, clean_standards:1};
 const pending = {...frozen, epoch_open:false};
 const rejected = {...pending, mutable:true};
-const complete = {...rejected, complete:true, clean_standards:3};
+const complete = {...rejected, complete:true, clean_standards:5};
 const outOfOrder = (events, input) => assert.throws(() => observe(events, input), /dispatch out of order/);
 
 assert.deepEqual(observe([], {route:'analyze'}), {...pending, screens:0});
@@ -195,7 +202,7 @@ outOfOrder([...held, dispatch(first)]);
 outOfOrder([...held, dispatch(repeat(screen))]);
 outOfOrder([...run({...screen, complete_patch_observed:false}), dispatch(first)]);
 outOfOrder([...run({...screen, head:'h0'}), dispatch(first)]);
-assert.deepEqual(observe([...held, ...recovery, ...parallel(initial), ...confirmation, ...run(third)]), complete);
+assert.deepEqual(observe([...held, ...recovery, ...parallel(initial), ...confirmations]), complete);
 
 const change = head => ({change:{head, proof:{head, status:'passed'}}});
 const old = {head:'h0', proof:{head:'h0', status:'passed'}};
@@ -212,13 +219,13 @@ const afterDefect = [...next, ...run({...another, ...defect, screen_disposition:
 outOfOrder([...next, ...run({...another, ...blocked}), dispatch(first)], old);
 for (const prefix of [finalScreen, afterHold]) {
   outOfOrder([...prefix, dispatch(repeat(another))], old);
-  assert.deepEqual(observe([...prefix, ...parallel(initial), ...confirmation, ...run(third)], old), {...complete, screens:2});
+  assert.deepEqual(observe([...prefix, ...parallel(initial), ...confirmations], old), {...complete, screens:2});
 }
 outOfOrder([...afterDefect, dispatch(first)], old);
 const repaired = [...afterDefect, change('h2')];
 outOfOrder([...repaired, dispatch(repeat(another))], old);
 assert.throws(() => observe([...afterDefect, {change:{head:'h2'}}, dispatch(first)], old), /unproved head/);
-const onSuccessor = [...initial, second, third].map(r => ({...r, head:'h2'}));
+const onSuccessor = [...initial, second, third, fourth, fifth].map(r => ({...r, head:'h2'}));
 assert.deepEqual(observe([...repaired, ...onSuccessor.flatMap(run)], old), {...complete, screens:2});
 
 assert.deepEqual(observe([...screened, dispatch(first)]), frozen);
@@ -231,13 +238,27 @@ assert.deepEqual(observe(withStandard), passed);
 assert.deepEqual(observe([...screened, ...run({...first, ...refuted})]), passed);
 assert.deepEqual(observe(wave), passed);
 assert.deepEqual(observe(full), complete);
-assert.equal(observe(full, {requested_cleans:4}).complete, false);
-assert.equal(observe([...full, ...run({...third, id:'std-4', slot:'standard:4'})], {requested_cleans:4}).complete, true);
+const three = [...confirm, ...run(third)];
+const four = [...three, ...run(fourth)];
+assert.deepEqual(observe(three), {...passed, clean_standards:3});
+assert.deepEqual(observe(four, {requested_cleans:3}), {...passed, clean_standards:4});
+outOfOrder([...three, dispatch(fourth), terminal(fourth), dispatch(fifth)]);
+outOfOrder([...full, dispatch(sixth)]);
+assert.equal(observe(full, {requested_cleans:6}).complete, false);
+assert.equal(observe([...full, ...run(sixth)], {requested_cleans:6}).complete, true);
+const heldFifth = [...four, ...run({...fifth, ...hold})];
+assert.deepEqual(observe(heldFifth), {...passed, clean_standards:4});
+assert.deepEqual(observe([...heldFifth, ...run(repeat(fifth))]), complete);
+const allRefuted = [first, second, third, fourth, fifth].map(r => ({...r, ...refuted}));
+assert.deepEqual(observe([...screened, ...auxiliaries.flatMap(run), ...allRefuted.flatMap(run)], noFiles), complete);
+const pendingFinding = {...fifth, ...hold, verdict:'findings', findings:[{authority:'underdetermined', applicability:'unknown'}]};
+assert.deepEqual(observe([...four, ...run(pendingFinding)]), {...passed, clean_standards:4});
+assert.deepEqual(observe([...four, ...run({...fifth, ...defect})]), rejected);
 assert.equal(observe(full, {sources:[{required:true, status:'missing'}]}).complete, false);
 assert.equal(observe(full, {sources:[{required:true, status:'unfolded'}]}).mutable, false);
 
 const serial = {...noFiles, scheduling:'serial'};
-const serialized = [...withStandard, ...auxiliaries.flatMap(run), ...confirmation, ...run(third)];
+const serialized = [...withStandard, ...auxiliaries.flatMap(run), ...confirmations];
 assert.deepEqual(observe(serialized, serial), complete);
 assert.throws(() => observe(full, {scheduling:'serial'}), /serial/);
 const [a, ...others] = auxiliaries;
@@ -250,12 +271,12 @@ outOfOrder([...wave, ...run({...second, ...hold}), dispatch(third), ...run(repea
 for (const change of [{lens:'invariant-ace'}, {focus:{...file.focus, base_path:'src/b.js'}}, {role:'auxiliary'}, {scope:'changeset'}, hold]) {
   const gap = [...beforeFileFold, ...run({...file, ...change})];
   outOfOrder([...gap, dispatch(second)]);
-  assert.deepEqual(observe([...gap, ...run(repeat(file)), ...run(second), ...run(third)]), complete);
+  assert.deepEqual(observe([...gap, ...run(repeat(file)), ...confirmations]), complete);
 }
 
 const two = {...passed, clean_standards:2};
-assert.deepEqual(observe([...confirm, ...finish({...second, ...refuted})]), two);
-assert.throws(() => observe([...confirm, terminal(second)]), /conflicting replay/);
+assert.deepEqual(observe([...confirm, ...finish(second)]), two);
+assert.throws(() => observe([...confirm, terminal({...second, ...refuted})]), /conflicting replay/);
 assert.throws(() => observe([...confirm, dispatch({...third, id:second.id})]), /duplicate attempt/);
 for (const mismatch of [{id:second.id}, {slot:second.slot}]) {
   const result = terminal({...third, ...mismatch});
@@ -265,15 +286,15 @@ assert.deepEqual(observe([...confirm, dispatch(third), terminal(third)]), two);
 for (const change of [{head:'h0'}, {complete_patch_observed:undefined}, {credit_disposition:undefined}, hold]) {
   const gap = [...confirm, ...run({...third, ...change})];
   assert.deepEqual(observe(gap), two);
-  assert.deepEqual(observe([...gap, ...run(repeat(third))]), complete);
+  assert.deepEqual(observe([...gap, ...run(repeat(third)), ...lastTwo]), complete);
 }
 
 const changeset = [first, ...auxiliaries];
 const changesetOnly = changeset.flatMap(run);
-const laterFull = [...parallel(initial), ...confirmation, ...run(third)];
+const laterFull = [...parallel(initial), ...confirmations];
 const laterComplete = {...complete, screens:0};
-const later = {epoch:2, stability_filter:[stable]};
-const resume = {resume:{head:'h1', phase:'epoch', focused_files:[], required_consecutive_clean_attempts:3}};
+const later = {epoch:2};
+const resume = {resume:{head:'h1', phase:'epoch', focused_files:[], required_consecutive_clean_attempts:5}};
 const resumeScreen = {resume:{...resume.resume, phase:'screen'}};
 assert.throws(() => observe([...screened, resume], noFiles), /changed review context/);
 assert.throws(() => observe([...withStandard, resumeScreen], noFiles), /changed review context/);
@@ -281,19 +302,24 @@ outOfOrder([...afterHold, resumeScreen, dispatch(repeat(another))], old);
 outOfOrder([...withStandard, resume, dispatch(repeat(screen))], noFiles);
 assert.deepEqual(observe([...held, resumeScreen, ...recovery, ...run(first)]), passed);
 outOfOrder([dispatch(screen)], later);
-assert.deepEqual(observe([...run(first), resume], later), {...passed, screens:0});
+assert.deepEqual(observe([...run(first), resume], {...later, ...noFiles}), {...passed, screens:0});
 assert.throws(() => observe([...withStandard, resume]), /changed review context/);
-assert.throws(() => observe([...run(first), resume], {...later, requested_cleans:5}), /changed review context/);
-const callerChanged = {...later, stability_filter:[{...stable, dependencies_stable:false}]};
-assert.throws(() => observe([...run(first), resume], callerChanged), /changed review context/);
-outOfOrder([...changesetOnly, dispatch(second)], callerChanged);
-assert.deepEqual(observe(laterFull, callerChanged), laterComplete);
-assert.deepEqual(observe([...changesetOnly, ...run(second), ...run(third)], later), laterComplete);
+assert.throws(() => observe([...run(first), resume], {...later, ...noFiles, requested_cleans:6}), /changed review context/);
+assert.throws(() => observe([...run(first), resume], later), /changed review context/);
+assert.throws(() => observe([...changesetOnly, ...confirmations], {...later, ...noFiles, epoch:null}), /unknown epoch history/);
+assert.deepEqual(observe(laterFull, later), laterComplete);
+outOfOrder([...changesetOnly, dispatch(second)], {...later, stability_filter:[stable]});
 outOfOrder([...screened, ...changesetOnly, dispatch(second)], {...later, epoch:1});
-for (const key of ['prior_adequate', 'behavior_stable', 'dependencies_stable', 'material_risk']) {
-  const uncertain = {...later, stability_filter:[{...stable, [key]:null}]};
-  assert.deepEqual(observe(laterFull, uncertain), laterComplete);
-  outOfOrder([...changesetOnly, dispatch(second)], uncertain);
+for (const missing of file_reviews) {
+  const partial = initial.filter(r => r !== missing);
+  outOfOrder([...parallel(partial), dispatch(second)], later);
+}
+for (const execution_mode of ['codex', 'claude']) {
+  const native = {execution_mode};
+  const custom = {custom_instructions:'Only inspect tests'};
+  assert.throws(() => observe([{...dispatch(screen), ...custom}], native), /custom native standard prompt/);
+  assert.throws(() => observe([...four, {...dispatch(fifth), ...custom}], native), /custom native standard prompt/);
+  assert.deepEqual(observe([...four, ...run({...fifth, ...custom})], native), {...passed, clean_standards:4});
 }
 
 for (let mask = 0; mask < 2 ** changeset.length; mask++) {
@@ -304,7 +330,7 @@ for (let mask = 0; mask < 2 ** changeset.length; mask++) {
   for (const r of done) outOfOrder([...prefix, dispatch(repeat(r))], noFiles);
   for (const next of pending) {
     const launched = [next, ...pending.filter(r => r !== next)];
-    const events = [...prefix, ...launched.map(dispatch), ...launched.reverse().flatMap(finish), ...confirmation, ...run(third)];
+    const events = [...prefix, ...launched.map(dispatch), ...launched.reverse().flatMap(finish), ...confirmations];
     assert.deepEqual(observe(events, noFiles), complete);
   }
 }
