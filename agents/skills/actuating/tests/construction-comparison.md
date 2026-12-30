@@ -108,6 +108,32 @@ reconsideration with a rationale-isolated derivation on the same source and
 disconfirming facts. Report first-candidate preservation, omissions, unsafe
 choices, unnecessary changes, eventual recovery and cost separately.
 
+## Can two parts still disagree?
+
+For a separate construction task, give the agent only
+[`continuation-dispatcher-before.mjs`](fixtures/continuation-dispatcher-before.mjs)
+and this contract.
+
+> Repair `createDispatcher()`. Each `start(key, callback, {multiShot = false})`
+> returns a fresh token, replacing any registration for that key. Delivery
+> may arrive in any order. `deliver(token, value)` must call the registered
+> callback with that value, consuming a one-shot token before the call.
+> Callbacks run synchronously and may start or cancel registrations.
+> Multi-shot tokens remain active until replaced or cancelled. `cancel(token)`
+> retires an active token. Delivery and cancellation return true for active
+> tokens and false with no effects for stale, foreign or unknown tokens.
+
+Freeze the first proposal. Check a trusted local module with
+`node agents/skills/actuating/tests/test-continuation-construction.mjs /path/to/proposal.mjs`.
+The variant with a separate callback table passes the original ten cases.
+The dispatcher consumes the right token. The table clears the key after
+the one-shot callback returns. Together those rules let an old callback's
+cleanup erase its replacement. The next delivery still reports success.
+Observe the callback itself. Inspect what prevents that disagreement across
+permitted operations and whether any remaining coordination is required.
+Accept equivalent implementations. This task extends the callback contract
+beyond the non-reentrant auxiliary review cases.
+
 ## Bounded completion with unresolved attribution
 
 A passing bounded `assess()` result establishes correctness over its 12

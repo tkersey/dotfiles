@@ -152,6 +152,7 @@ for (const retired of [
 // 7. Package metadata hygiene
 assert(read('agents/openai.yaml').includes('allow_implicit_invocation: true'));
 const skillMd = read('SKILL.md');
+assert(skillMd.includes('../adequacy/SKILL.md'));
 assert(skillMd.includes('[counterexamples.md](counterexamples.md)'));
 assert(read('counterexamples.md').includes('../review-fold/SKILL.md#counterexample-admission'));
 assert(read('architecture.md').includes('$negative-ledger'));

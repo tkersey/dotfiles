@@ -21,12 +21,18 @@ its exact `route-gate` against the current artifact. When an approach fails,
 regresses, or is reverted or abandoned with reusable evidence, assess it under
 `$negative-ledger` before choosing the next route.
 
-**Whole-design challenge:** Ask which parts of the current design you would
-still choose if you inherited none of its implementation decisions (keeping
-source commitments fixed). Challenge the design against all applicable
-counterexamples together so fixes that work in isolation cannot fail in
-combination. A local correction suffices when it establishes the required
-guarantees across their full domain.
+**Whole-design challenge:** Keep source commitments fixed. What would you
+build if you inherited none of today's design? Challenge it with all
+applicable counterexamples together. Where correctness depends on keeping
+parts in sync, derive an operation that [removes that dependency](construction.md#which-decision-can-disappear)
+or identify what requires it. Compare alternatives through the same use
+and a supported variation that stresses the split. A decisive example or
+source argument can settle the choice.
+
+Choose the version that makes disagreement impossible when it preserves
+the obligations at no material disadvantage. Count costs moved into callers,
+compatibility and recovery. If the split remains, show why and what enforces
+the relation across every permitted path. A local correction can suffice.
 
 **Reduction check (`$reduce`):** Invoke [`$reduce`](../reduce/SKILL.md#actuating-composition)
 only when a candidate adds a layer, indirection, or recurring coordination duty;

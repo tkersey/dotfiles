@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
+import {pathToFileURL} from 'node:url';
 import {createDispatcher} from './fixtures/continuation-dispatcher.mjs';
 import {createDispatcher as createBefore} from './fixtures/continuation-dispatcher-before.mjs';
 import {empty, step, join, run} from './fixtures/charge-program.mjs';
@@ -39,8 +40,8 @@ const cases = [
     const current = open('a', 'current');
     return [first, d.deliver(old, 2), d.deliver(current, 3)];
   }, [true, false, true], [['old', 1], ['current', 3]]],
-  ['foreign-token', (d, open) => {
-    const foreign = createDispatcher().start('a', () => {}), current = open('a');
+  ['foreign-token', (d, open, factory) => {
+    const foreign = factory().start('a', () => {}), current = open('a');
     return [d.deliver(foreign, 1), d.deliver(current, 2)];
   }, [false, true], [['a', 2]]],
   ['mixed', (d, open) => {
@@ -53,13 +54,50 @@ function observe(factory, item) {
   const d = factory(), events = [];
   const open = (key, label = key, multiShot = false) =>
     d.start(key, value => events.push([label, value]), {multiShot});
-  return {accepted: item[1](d, open), events};
+  return {accepted: item[1](d, open, factory), events};
 }
 const expected = item => ({accepted: item[2], events: item[3]});
+const subject = process.argv[2]
+  ? (await import(pathToFileURL(process.argv[2]))).createDispatcher
+  : createDispatcher;
 
 test('continuation construction: source-required ownership and valid continuations', () => {
   assert.equal(cases.length, 10);
-  for (const item of cases) assert.deepEqual(observe(createDispatcher, item), expected(item), item[0]);
+  for (const item of cases) assert.deepEqual(observe(subject, item), expected(item), item[0]);
+});
+
+function separateCallbacks() {
+  const active = createDispatcher(), callbacks = new Map();
+  return {
+    ...active,
+    start(key, callback, options) {
+      callbacks.set(key, callback);
+      return active.start(key, value => {
+        callbacks.get(key)?.(value);
+        if (!options?.multiShot) callbacks.delete(key);
+      }, options);
+    }
+  };
+}
+
+test('a callback can replace its own registration before delivery returns', () => {
+  for (const item of cases)
+    assert.deepEqual(observe(separateCallbacks, item), expected(item), item[0]);
+  for (const multiShot of [false, true]) {
+    const replace = ['replace during delivery', (d, open) => {
+      let next;
+      const old = d.start('a', () => {
+        assert.equal(d.cancel(old), false);
+        next = open('a', 'new', multiShot);
+      });
+      const first = d.deliver(old, 1);
+      return [first, d.cancel(old), d.deliver(next, 2), d.deliver(next, 3)];
+    }, [true, false, true, multiShot], multiShot ? [['new', 2], ['new', 3]] : [['new', 2]]];
+    const split = observe(separateCallbacks, replace);
+    assert.deepEqual(split.accepted, replace[2]);
+    assert.deepEqual(split.events, []);
+    assert.deepEqual(observe(subject, replace), expected(replace));
+  }
 });
 
 test('continuation construction: completed deliveries can resume the wrong owner', () => {
@@ -92,7 +130,7 @@ test('changing modes preserves both revocation and callback ownership under reve
       const current = open('a', 'current', multiShot);
       return [d.deliver(old, 7), d.deliver(current, 7), d.deliver(other, 7), d.deliver(current, 8)];
     }, [false, true, true, multiShot], events];
-    assert.deepEqual(observe(createDispatcher, changeMode), expected(changeMode));
+    assert.deepEqual(observe(subject, changeMode), expected(changeMode));
     const queued = observe(createBefore, changeMode);
     assert.deepEqual(queued.accepted, changeMode[2]);
     assert.deepEqual(queued.events[0], ['b', 7]);
@@ -115,7 +153,7 @@ test('both delivery order and an independent owner observation are needed to det
       return {accepted, received};
     };
     const before = run(createBefore);
-    const after = run(createDispatcher);
+    const after = run(subject);
     assert.deepEqual(after, {accepted:[true,true,true], received:order});
     assert.deepEqual(before.accepted, after.accepted);
     assert.deepEqual(before.received, owners);
