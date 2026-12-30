@@ -53,16 +53,26 @@ judgment. No summary, digest, or supporting skill grants authority.
 
 ## Core loop: one construction decision
 
-**What must the next caller still be able to do? Which operation preserves
-that ability after every covered response or failure and rules out known
-violations?**
+**What must the next caller still be able to do? What must the available
+operations make impossible?**
 
-Use the same [construction decision](construction.md#construction-decision)
-before committing a design, edit, simplification, test, evidence reuse,
-handoff or completion claim. Apply the proposed choice to what remains owed.
-Derive what it forces and build that into the operation. Keep only choices
-that can be carried through using what each actor will know and control
-when they must act. A direct correction can settle this in one step.
+Apply [`$adequacy`](../adequacy/SKILL.md) in the
+[construction decision](construction.md#construction-decision) for the
+initial design and every substantive successor, including read-only analysis.
+Can every part fulfill its proposed contract while the whole defeats the
+purpose? Can a caller lose a promised choice? Try to construct both cases.
+If either is possible, revise the proposed operation where it allowed the
+violation or took the choice away. Keep source commitments fixed.
+
+**When two parts must agree, why can they decide independently?** Change
+what operations accept, produce or allow next so the disagreement cannot
+arise. Preserve every promised choice through covered replies and failures
+with what each actor will know and control then. A direct correction can do
+this in one place.
+
+Apply the same reasoning to edits, simplifications, tests, evidence reuse,
+handoffs and completion claims. Reuse it for mechanical work while its
+premises hold. No separate pass or report is needed.
 
 Starting with the first current entailed liability admitted by `$review-fold`,
 reconsider the whole implementation against the Goal and all applicable

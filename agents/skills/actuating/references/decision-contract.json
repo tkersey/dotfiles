@@ -4,7 +4,7 @@
     "skill": {
       "name": "actuating",
       "kind": "mixed",
-      "source_fingerprint": "actuating-construction-core-v78"
+      "source_fingerprint": "actuating-construction-core-v79"
     },
     "triggers": [
       {
@@ -54,25 +54,25 @@
       {
         "route_id": "ACT-IMPLEMENT",
         "description": "Derive, realize, and verify locally without review dispatch or publication.",
-        "aliases": ["implement"],
+        "aliases": [],
         "terminal": false
       },
       {
         "route_id": "ACT-ANALYZE",
         "description": "Read-only construction judgment with corpus_write_authorized: false and no mutation or publication.",
-        "aliases": ["analyze"],
+        "aliases": [],
         "terminal": true
       },
       {
         "route_id": "ACT-REVIEW-CLOSEOUT",
         "description": "Falsify reviewable heads via Adaptive Funnel or Consilium, realize successors, publish via Ship, and converge.",
-        "aliases": ["review-closeout"],
+        "aliases": [],
         "terminal": false
       },
       {
         "route_id": "ACT-CLOSE",
         "description": "Derive terminal closure judgment (continue, ready-to-ship, complete, or blocked) from exact owner facts.",
-        "aliases": ["close"],
+        "aliases": [],
         "terminal": true
       }
     ],
@@ -156,10 +156,12 @@
         "required_artifacts": ["construction decision and applicable causal evidence and regression sensitivity controls"],
         "success_signals": [
           "initial design and successors derive the available operations from remaining obligations, including obligations already incurred",
+          "Adequacy tests the proposed contracts against the required use and promised choices from the first design through every substantive successor, including read-only analysis",
           "each offered choice preserves a way through every covered response or failure with the facts, time, resources and authority then available",
           "promised choices stay open for the right actor until the decision is theirs, including during migration and handoff",
           "first admitted liability reopens the whole implementation against the Goal and all applicable counterexamples together",
-          "independent decisions are kept in agreement across permitted variations while preserving required-valid behavior and accumulated representation-independent target discriminators",
+          "the construction removes an avoidable independent decision when doing so preserves required uses at no material disadvantage, or justifies the split and enforces agreement across permitted variations",
+          "independent observations and accumulated representation-independent target discriminators remain intact",
           "conditional Reduce challenge runs before mutation when adding layers/coordination, retiring mechanisms/fallbacks/checks, or exploring Metanoetic subtraction without triggering on routine local fixes",
           "new or changed regressions establish defect sensitivity before realization"
         ],
@@ -167,6 +169,8 @@
           "separate successful traces require conflicting decisions before the actor can distinguish them, or every step is safe while required progress fails",
           "a test sees only the final state after the deciding observation has been erased",
           "named-member guards accumulate instead of eliminating the causal failure family",
+          "the implementation satisfies its proposed contracts but their composition still defeats the purpose or excludes a promised choice",
+          "a second writer, retry or restore can still contradict the decision before use even though the repaired path calls a shared helper",
           "a fix or candidate reset breaks required-valid sibling behavior, drops an established target behavioral discriminator, or stacks compatibility guards around a refuted candidate"
         ],
         "rationale": "Every engineering commitment must leave the next actor able to fulfill the remaining promise."

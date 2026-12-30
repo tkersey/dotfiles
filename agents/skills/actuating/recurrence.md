@@ -51,8 +51,11 @@ count. Observation-only holds are recovery work and do not invalidate.
   [re-injection](counterexamples.md#re-inject-confirmed-defects), extend the
   deficient generator/oracle, and reassess the software's tier classification
   before picking the next repair.
-- When a repair introduced the failing decision, revisit why that decision
-  exists via [construction decision](construction.md#construction-decision) and
+- When another path breaks the same relationship, revisit the decision that
+  lets the paths disagree even if it predates every repair. Use the new path
+  to challenge the [division of work](architecture.md) before patching it.
+  When a repair introduced the failing decision, revisit why it exists via
+  [construction decision](construction.md#construction-decision) and
   [premise-guided investigation](../universalist/references/claim-appropriate-proof.md#premise-guided-investigation).
   Use [review recovery](references/review-contract.md#review-recovery) for
   evidenced transient failures; avoid equivalent retries without a relevant

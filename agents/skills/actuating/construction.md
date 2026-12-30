@@ -55,20 +55,25 @@ justify an irreversible commitment.
    retries. A path to success from each state in isolation can require
    foresight. A loop of safe steps can still miss the deadline.
 3. **Construct the choice.** Use [Universalist](architecture.md) to derive
-   the simplest native operation that enforces the result. Compute a forced
-   decision once at its owner. If several moves work, preserve all promised
-   alternatives and choose freely within implementation discretion. Make the
-   result itself supply what the next operation needs. Validate external facts
-   on entry, preserve established relations through composition and recheck
-   volatile facts at use. Remove precautions every caller would have to repeat.
+   the simplest native operation before assuming today's division of work.
+   If two parts must agree, hold one fixed and vary the other. Which required
+   use needs that freedom? Where the design introduced it, go back to the
+   first operation that allowed the disagreement. Drop the second input,
+   derive the view, or replace a sequence callers must coordinate with one
+   operation that enforces the result. Make a forced decision once at its
+   owner and carry it to any successor that cannot derive it. Preserve
+   promised alternatives and enforce relationships between genuinely
+   independent choices where they meet. Validate external facts on entry,
+   preserve established relations and recheck volatile facts at use.
 4. **Challenge both directions.** Try to defeat the purpose using only allowed
    operations. Try a required use or extension the design would exclude.
    Apply [all applicable counterexamples](counterexamples.md#compile-the-first-loss-of-guarantee).
-   Where independent decisions must agree, vary one while both local checks
-   pass. Remove the dependency, derive one from the other or enforce the
-   relationship where they meet. Keep independent observations independent.
-   Derive faster equivalents from the meaning if the direct operation costs
-   too much.
+   Try to recreate the disagreement through another producer, alias, retry
+   or restore while each local check passes. Show what prevents it before
+   the first dependent effect. A shared helper still leaves a choice if
+   callers can skip it or overwrite its answer. Keep independent observations
+   independent. Derive faster equivalents from the meaning if the direct
+   operation costs too much.
 
 If no move works, revisit the earliest commitment that took away the needed
 choice. Can we remove it, defer the effect, recover a distinction in time or
@@ -86,6 +91,17 @@ ability on every supported rollback path, or defer switching writers. Retire
 the old spelling once no old jobs remain and no writer, replay or rollback
 can recreate them. With all clients stopped and no replay or downgrade, one
 atomic conversion may suffice.
+
+### Which decision can disappear?
+
+An editor may publish only the exact revision a reviewer approved. A new
+editing command forgot to clear the document's `approved` flag. Adding a
+reset fixes that command. Why can editing decide what the reviewer approved?
+Bind approval to the immutable revision. Publish that same revision after
+checking its approval. An edit creates a fresh revision, so even an edit
+between check and publication cannot substitute unreviewed text. If the
+reviewer can revoke approval independently, the revision alone cannot settle
+that question. Enforce revocation at the required publication boundary.
 
 ### One decision before the caller knows enough
 
