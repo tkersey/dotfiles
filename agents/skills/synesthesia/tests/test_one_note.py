@@ -56,8 +56,40 @@ class OneNote(unittest.TestCase):
         self.assertTrue(self.page.evaluate("document.documentElement.scrollWidth <= innerWidth"))
         self.assertEqual(self.play("B"), ["None", "Off", "Off", "Off", "Off"])
 
+    def test_same_window_different_next_lift(self):
+        windows = []
+        for prefix, press in [("ABBBB", 1), ("BBABB", 2)]:
+            self.play("reset", *prefix, *(["echo"] * 6))
+            self.assertEqual(self.page.text_content("#origins"), "")
+            self.assertEqual(self.page.locator("thead th").all_inner_texts()[1:-1],
+                             ["↺B\n#3"] * 6)
+            windows.append((self.page.inner_text("body"), self.page.inner_html("table")))
+            self.page.click("#threads summary")
+            self.page.get_by_text(f"A #{press} · past the left edge", exact=True).wait_for()
+            self.assertEqual(self.play("A"), ["None", "Off", "Off", "Off", "Off"])
+            self.assertIn(f"Lift A, press {press}.", self.page.inner_text("#summary"))
+            self.assertEqual(self.page.inner_text("#origins"), "No fingers down")
+            self.page.click("#threads summary")
+        self.assertEqual(windows[0], windows[1])
+
+    def test_held_press_crosses_edge(self):
+        self.page.click("#threads summary")
+        self.play("A", "B", "B", "echo", "echo", "echo")
+        self.assertEqual(self.page.inner_text("#origins"), "A #1 · in view")
+        self.play("B")
+        self.assertEqual(self.page.inner_text("#origins"),
+                         "A #1 · past the left edge / B #3 · in view")
+        self.assertTrue(self.page.evaluate("document.documentElement.scrollWidth <= innerWidth"))
+        self.play("A", "A")
+        self.assertEqual(self.page.inner_text("#origins"), "B #3 · in view / A #4 · in view")
+        self.play("reset")
+        self.assertEqual(self.page.inner_text("#origins"), "No fingers down")
+        self.assertTrue(self.page.evaluate("!audio"))
+
     def test_lifting_now_and_replaying_an_old_lift(self):
         self.assertEqual(self.play("A", "A", "A", "A"), ["None", "Off", "Off", "Off", "Off"])
+        self.assertEqual(self.play("B"), ["B", "On", "On", "On", "On"])
+        self.assertEqual(self.play("B"), ["None", "Off", "Off", "Off", "Off"])
         self.assertEqual(self.play("reset", "A", "A", "A", "echo"),
                          ["A", "Off ×", "Off ×", "Off ×", "On"])
         self.assertEqual(self.page.locator("thead th").all_inner_texts()[1:5],
@@ -68,6 +100,8 @@ class OneNote(unittest.TestCase):
         self.page.wait_for_function("audio?.state === 'running' && volume.gain.value > .01")
         self.page.select_option("#listen", label="Finger ID")
         self.page.wait_for_function("volume.gain.value < .001")
+        self.assertEqual(self.play("B"), ["A+B", "On", "On", "On", "On"])
+        self.assertEqual(self.play("B"), ["A", "Off ×", "Off ×", "Off ×", "On"])
         self.assertEqual(self.play("reset"), ["None", "Off", "Off", "Off", "Off"])
         self.assertEqual(self.page.input_value("#listen"), "Sound off")
         self.assertTrue(self.page.is_disabled("#echo"))

@@ -2,5 +2,5 @@ policy:
   allow_implicit_invocation: true
 interface:
   display_name: "Synesthesia"
-  short_description: "Render software by feel and probe blind spots in familiar views"
-  default_prompt: "Use $synesthesia to make this software perceptible or explore a sensation I describe. Let me vary the scene and discover what a familiar view might hide. Show what the evidence supports, where the analogy breaks and what that suggests for the design."
+  short_description: "Invent ways to perceive software and explore what they reveal"
+  default_prompt: "Use $synesthesia to invent a way to perceive this software. Start with something easy to overlook. Let me try it and see what questions it suggests. Show what the software supports and where the analogy breaks."

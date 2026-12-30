@@ -1,8 +1,32 @@
 # Synesthesia modality selection
 
-Choose a representation whose relations illuminate the evidence—not a phrase
-that merely sounds favorable. Sensory richness is welcome when it carries
-structure. For worked renditions, read [architecture-renditions.md](architecture-renditions.md).
+The examples below are starting points. You can invent the operation itself.
+For worked renditions, read [architecture-renditions.md](architecture-renditions.md).
+
+## What else could an eyedropper pick up?
+
+Suppose a drawing tool has gray levels from 0 to 100. The paper is 40.
+A stripe takes its value from the paper. A dot has its own value of 70.
+We keep saying the stripe “picks up” the paper color. Stay with that verb.
+
+> Tip the paper slowly toward the light. The stripe rises with it. The dot
+> stays put. Touch the eyedropper to the stripe while it's moving.
+> What if you could paint the dot with that movement?
+
+Move the paper from 40 to 45. The stripe goes from 40 to 45 and the dot
+stays at 70. Reset to 40. Now imagine applying the sampled motion to the
+dot at 70. Replay the move. The dot would rise to 75. Try 40 to 35 instead.
+Would the dot fall to 65? Suddenly we can ask to copy **how a mark responds**
+while leaving its appearance alone at the instant of copying.
+
+One possible new binding is `dot = paper + 30`. It breaks when the paper exceeds 70.
+Clipping would sacrifice some motion. Restricting the paper would take
+away an existing choice. The imagined tool has exposed a design question.
+The original editor still has only the stated behaviors.
+
+The phrase suggested the move. The stated rules let us check it. With
+only a still image, even the stripe's response would be unknown. If changing
+the paper left every mark fixed, we could let the idea go.
 
 ## Selection and combination
 
@@ -12,7 +36,7 @@ a changing chord. A fingertip resting on a catch can feel exactly which
 movement frees it. The operation may suggest a question before you know
 the technical explanation. Check the answer against the artifact.
 
-Invent a sense when familiar ones leave too much work to the reader. Imagine
+Familiar senses can also leave too much work to the reader. Imagine
 being able to hear unfinished obligations through walls. Let a note keep its
 pitch across a handoff but change timbre with its owner. Now close the room
 that started the work. Can the note still sound? If your evidence ends at
