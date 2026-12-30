@@ -42,7 +42,7 @@ both arms (Consilium closeout is out of scope).
 
 | Arm | Evaluation inventory on an unchanged candidate |
 |---|---|
-| Production baseline | One initial wave with a fresh changeset standard, five auxiliaries and eligible focused files (three lenses each), then two serial confirmations by default. |
+| Production baseline | One initial wave with a fresh changeset standard, five auxiliaries and six independent reviews per selected file, then four serial confirmations by default. |
 | Reduced evaluation | Same initial wave without the serial confirmations. This arm earns no production convergence. |
 
 Keep screening identical across arms. It runs only before the first epoch,
@@ -53,7 +53,7 @@ Compare only epochs actually reached.
 Start with retrospective exact-head analysis when owner evidence exists: bind
 each receipt to its exact candidate, model, instructions, and scope; adjudicate
 material defects blindly by semantic obligation; compare defects found by
-the full initial wave against those uniquely caught by confirmations #2–#3.
+the full initial wave against those uniquely caught by confirmations #2–#5.
 Remember retrospective masking measures observed marginal detection, not causal
 latency savings, and all-clean heads carry zero positive detection signal—include
 known-defect and hard-negative cases without pooling across heads.

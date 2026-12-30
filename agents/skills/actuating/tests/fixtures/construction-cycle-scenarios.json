@@ -18,7 +18,10 @@
   "standards": [
     {"id": "std-1", "slot": "standard:1", "scope": "changeset", "focus": null, "lens": "standard", "role": "standard", "complete_patch_observed": true},
     {"id": "std-2", "slot": "standard:2", "scope": "changeset", "focus": null, "lens": "standard", "role": "standard", "complete_patch_observed": true},
-    {"id": "std-3", "slot": "standard:3", "scope": "changeset", "focus": null, "lens": "standard", "role": "standard", "complete_patch_observed": true}
+    {"id": "std-3", "slot": "standard:3", "scope": "changeset", "focus": null, "lens": "standard", "role": "standard", "complete_patch_observed": true},
+    {"id": "std-4", "slot": "standard:4", "scope": "changeset", "focus": null, "lens": "standard", "role": "standard", "complete_patch_observed": true},
+    {"id": "std-5", "slot": "standard:5", "scope": "changeset", "focus": null, "lens": "standard", "role": "standard", "complete_patch_observed": true},
+    {"id": "std-6", "slot": "standard:6", "scope": "changeset", "focus": null, "lens": "standard", "role": "standard", "complete_patch_observed": true}
   ],
   "auxiliaries": [
     {"id": "aux-sound", "slot": "changeset:soundness-skeptic", "scope": "changeset", "focus": null, "lens": "soundness-skeptic", "role": "auxiliary"},
@@ -29,7 +32,10 @@
   ],
   "file_reviews": [
     {"id": "f0-std", "slot": "file:0:standard", "scope": "file", "focus": {"base_path": "src/a.js", "head_path": "src/a.js"}, "lens": "standard", "role": "standard"},
+    {"id": "f0-sound", "slot": "file:0:soundness-skeptic", "scope": "file", "focus": {"base_path": "src/a.js", "head_path": "src/a.js"}, "lens": "soundness-skeptic", "role": "auxiliary"},
     {"id": "f0-footgun", "slot": "file:0:footgun-finder", "scope": "file", "focus": {"base_path": "src/a.js", "head_path": "src/a.js"}, "lens": "footgun-finder", "role": "auxiliary"},
-    {"id": "f0-inv", "slot": "file:0:invariant-ace", "scope": "file", "focus": {"base_path": "src/a.js", "head_path": "src/a.js"}, "lens": "invariant-ace", "role": "auxiliary"}
+    {"id": "f0-inv", "slot": "file:0:invariant-ace", "scope": "file", "focus": {"base_path": "src/a.js", "head_path": "src/a.js"}, "lens": "invariant-ace", "role": "auxiliary"},
+    {"id": "f0-complex", "slot": "file:0:complexity-mitigator", "scope": "file", "focus": {"base_path": "src/a.js", "head_path": "src/a.js"}, "lens": "complexity-mitigator", "role": "auxiliary"},
+    {"id": "f0-fresh", "slot": "file:0:fresh-eyes", "scope": "file", "focus": {"base_path": "src/a.js", "head_path": "src/a.js"}, "lens": "fresh-eyes", "role": "auxiliary"}
   ]
 }

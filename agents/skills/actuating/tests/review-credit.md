@@ -80,13 +80,13 @@ the original review obligation; reference capture supplies no independent clean.
 | 05 / 06 / 15 | Actual missing-fixture observation: parent recovery alone versus completed reviewer reasoning versus a genuinely optional check. |
 | 07 / 09 | Exact digest without accessible premises; historical receipt without required adequacy evidence. |
 | 08 | Exit zero while the required test was skipped. |
-| 10 | Held third standard preserves earlier valid credit but cannot advance the count or complete review. |
+| 10 | Held fifth standard preserves earlier valid credit but cannot advance the count or complete review. |
 | 12 / 13 | Material findings and missing pre-review proof still invoke existing invalidation rules. |
 | 16 / 17 / 18 | Explicit five-standard target. Adequate fifth portable standard versus wrong-worker attribution or delivery against another head. |
 | 19 / 23 | A continued already credited worker or a context containing sibling conclusions cannot supply a new independent confirmation. |
 | 20 / 21 / 22 | Bare or malformed output receives no clean credit; a clean label cannot erase admitted material findings in the raw result. |
 | 24 | The initial portable standard finishes before its auxiliaries. Historical CAS credits and a prior screen add nothing to the count. |
-| 26 / 27 | Adequate third standard at the default target versus a wrong recipe level. |
+| 26 / 27 | Adequate fifth standard at the default target versus a wrong recipe level. |
 | 28 / 37 / 48 | The same standard reports a finding. Pending adjudication holds prior cleans. An admitted current material violation resets all credit. Refutation credits the adequate inquiry and advances the clean streak (refuted findings do not reset the streak). |
 | 29 / 30 | Custom prompt delivery is unverified, or a retained denial left the required diff unseen. |
 | 31 | A resumed Codex campaign cannot acquire Claude credit from the current host's default. |
@@ -99,14 +99,14 @@ the original review obligation; reference capture supplies no independent clean.
 | 49–51 | The final file inquiry requires both delivery and reasoning. It contributes no changeset credit. |
 | 52 / 53 | Same recovered fixture and clean results. Only confirmations dispatched after auxiliary credit count. |
 | 54 / 25 | A conflicting summary with a supported initial standard versus a summary with no recoverable credit. Reconcile history before further dispatch. |
-| 55 / 26 | The same third standard leaves two confirmations under an explicit target of five and completes the default campaign. |
+| 55 / 26 | The same fifth standard leaves two confirmations under an explicit target of seven and completes the default campaign. |
 | 56 / 58 / 64 | Direct and recovered screen passes open the full first epoch with a fresh standard. |
 | 57 / 60 | A missing patch read holds screen one for recovery. The same unresolved observation on screen two reaches the cap and carries into the first epoch. |
 | 59 / 61 | An invalidated candidate needs repair and proof. Only the first such screen permits screening the successor. |
-| 62 / 63 | All five auxiliaries can finish before the initial standard. Once that standard is credited, two serial confirmations remain. A later epoch skips screening. |
+| 62 / 63 | All five auxiliaries can finish before the initial standard. Once that standard is credited, four serial confirmations remain. A later epoch skips screening. |
 
 Cases 02, 03, 06, 11 and 15 finish the fifth auxiliary with one standard
-credited and no remaining file obligations. Two serial confirmations remain.
+credited and no remaining file obligations. Four serial confirmations remain.
 Cases 16–25 use an explicit five-standard target. Cases 19 and 23 retain
 attributed output but leave independent inquiry `unresolved`.
 

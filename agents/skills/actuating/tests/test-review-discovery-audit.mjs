@@ -183,10 +183,8 @@ const plan = (files, epoch = 2) => ({
   subject_id: 'subject-001', subject_sha256: hash, goal_sha256: goalHash,
   epoch, batch_id: 'batch-1', evidence_ref: 'synthetic:before-dispatch', files
 });
-const inventory = (focus = null) =>
-  (focus === null
-    ? ['standard', 'soundness-skeptic', 'footgun-finder', 'invariant-ace', 'complexity-mitigator', 'fresh-eyes']
-    : ['standard', 'footgun-finder', 'invariant-ace'])
+const inventory = (focus = null, lenses = ['standard', 'soundness-skeptic', 'footgun-finder', 'invariant-ace', 'complexity-mitigator', 'fresh-eyes']) =>
+  lenses
     .map(lens => review(`${focus ?? 'whole'}-${lens}`, [], {focus, scope: focus === null ? 'changeset' : 'file',
       lens, standard_ordinal: focus === null && lens === 'standard' ? 1 : null}));
 
@@ -325,8 +323,8 @@ test('selection compares initial unions, preserving shared, partial and later di
   assert.deepEqual(actual, baseline);
   assert.deepEqual(file_selection.lost_witnesses, ['lost', 'partial']);
   assert.deepEqual(file_selection.unresolved_attempts, ['b-footgun-finder']);
-  assert.deepEqual(file_selection.omitted_cost.tokens, {measured_subtotal: 50, unknown_count: 1});
-  assert.deepEqual(file_selection.retained_cost.execution_ms, {measured_subtotal: 180, unknown_count: 0});
+  assert.deepEqual(file_selection.omitted_cost.tokens, {measured_subtotal: 110, unknown_count: 1});
+  assert.deepEqual(file_selection.retained_cost.execution_ms, {measured_subtotal: 240, unknown_count: 0});
   assert.equal(file_selection.initial_elapsed_ms, 35);
   assert.equal(file_selection.shadow, 'combined');
   initial.reverse();
@@ -335,7 +333,7 @@ test('selection compares initial unions, preserving shared, partial and later di
 
 test('the historical shadow keeps the gate, wave and confirmations distinct without borrowing later discoveries', () => {
   const [gate, ...wide] = inventory();
-  const focus = inventory('a');
+  const focus = inventory('a', ['standard', 'footgun-finder', 'invariant-ace']);
   const input = sample([[gate], [...wide, ...focus], [review('later', ['lost'], {lens: 'standard', standard_ordinal: 2})]]);
   input.batches[0].elapsed_ms = 7;
   input.batches[1].elapsed_ms = 31;
@@ -381,6 +379,7 @@ for (const [name, change, expected] of [
   ['missing epoch', i => delete i.file_selection.epoch, /epoch/],
   ['duplicate focus', i => i.file_selection.files.push(stable('a')), /Duplicate file focus/],
   ['missing whole file', i => i.batches[0].attempts.splice(6), /Incomplete initial inventory/],
+  ['missing file lens', i => i.batches[0].attempts.pop(), /Incomplete initial inventory/],
   ['duplicate lens', i => i.batches[0].attempts.at(-1).lens = 'standard', /Unexpected initial/],
   ['wrong standard', i => i.batches[0].attempts[0].standard_ordinal = 2, /Unexpected initial/],
   ['later file review', i => i.batches.push({id: 'later', attempts: [review('later', [], {scope: 'file', focus: 'a'})]}), /Only changeset confirmations/],
