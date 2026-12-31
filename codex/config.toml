@@ -52,7 +52,7 @@ max_raw_memories_for_consolidation = 1024
 max_unused_days = 180
 disable_on_external_context = false
 extract_model = "gpt-6-luna"
-consolidation_model = "gpt-6.1-sol"
+consolidation_model = "gpt-6.2-sol"
 
 [tui]
 animations = false
