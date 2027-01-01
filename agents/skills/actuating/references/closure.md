@@ -37,13 +37,10 @@ Apply only the selected policy. For standard review, establish from the
 original assignments that each repair followed [exhaustive initial
 inquiry](../review-closeout.md#before-repair) on the rejected head.
 Successor reviews cannot supply missing predecessor evidence.
-Standard review requires evidence of lawful
-[screening](../review-closeout.md#pre-epoch-screen) before the first epoch
-or the [limited recovery for missing entry proof](../review-closeout.md#missing-entry-proof-discovered-later).
-Both require a fully credited initial wave on the final head and enough
-distinct eligible serial confirmations to reach the bound clean target under one
-executor and policy. By default the wave's clean changeset standard and four
-serial confirmations supply five cleans. Screens supply zero.
+Require a fully credited initial wave on the final head and enough
+distinct eligible serial confirmations to reach the bound clean target
+under one executor and policy. By default the wave's clean changeset
+standard and four serial confirmations supply five cleans.
 [Reconstruct eligibility](review-contract.md#review-credit-admission)
 from original dispatch and adjudication evidence. Consilium requires verified
 `CONVERGED` with reported active quorum.

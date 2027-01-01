@@ -63,58 +63,17 @@ never restart a stopped campaign or switch to standard review to clear a stop.
 ## Standard review: Adaptive Funnel
 
 Read [review-contract.md](references/review-contract.md) before dispatch.
-Both screening and review require an exact `reviewable` head with
-[local proof](construction.md#proof-acceptance), applicable
-[simulation](construction.md#simulation-first-correctness) and
-[confirmed-defect re-injection](counterexamples.md#re-inject-confirmed-defects).
-
-## Pre-epoch screen
-
-Screen **only before the first review epoch**, at most **two attempts per
-closeout**. Run one changeset standard on the proved head using the selected
-executor. Inspect the complete base-to-head patch and apply the same
-[inquiry and finding rules](references/review-contract.md#review-credit-admission).
-Record `screen_disposition: pass | hold` and its basis separately. A pass
-requires an adequate inquiry, every finding resolved and no current
-binding violation. Otherwise hold. A screen opens no epoch and earns
-**zero review credit**. It never replaces an assignment or advances the
-clean streak.
-
-Apply `$review-fold` first. An admitted current violation invalidates even
-with an observation gap. Otherwise an undecided material claim holds
-**either** attempt for adjudication, authorizing neither repair on that
-basis nor advancement. After refutation decide from the remaining evidence.
-Only a gap without such a claim is an observation-only hold.
-
-| Screen outcome | First attempt | Second attempt |
-|---|---|---|
-| Pass | Open Epoch 1 on this head | Open Epoch 1 on this head |
-| Observation-only hold | Recover the same inquiry before advancing. Report a blocker if recovery is impossible. | Open Epoch 1 on this head, carrying the gap and any partial findings into review. |
-| Admitted current binding violation | Open Epoch 1 on this proved head for discovery only | Same |
-
-A screen can reject a candidate. It cannot authorize repair. Keep the
-violation active and exhaust the [initial wave](#initial-review-wave)
-on that candidate even if the screen also reported a gap or an undecided
-claim. Resolve these before repair. The wave earns no clean credit on a
-rejected head.
-
-Count a returned screen once. [Observation recovery](references/review-contract.md#review-recovery)
-belongs to that attempt. A timeout or lost handle cannot authorize a duplicate.
-Keep the subject fixed while a screen is live. Fold supported findings through
-`$review-fold` even on a hold. Reassess remaining gaps alongside epoch
-evidence. Require the epoch's own complete inquiry and resolve findings before
-convergence. The cap waives no proof or review obligation.
-
-If a passed subject changes independently before Epoch 1, use the remaining
-attempt if available. Never run a third screen. Once any epoch has opened,
-**every proved successor enters its next epoch directly**, even after
-resumption or a reset of review credit.
+Open every epoch directly with the [initial review wave](#initial-review-wave)
+on an exact `reviewable` head. Require [local proof](construction.md#proof-acceptance),
+applicable [simulation](construction.md#simulation-first-correctness) and
+[confirmed-defect re-injection](counterexamples.md#re-inject-confirmed-defects)
+before dispatch.
 
 ### Missing entry proof discovered later
 
 If the record is missing, pause dependent launches and recover the
 original evidence. A timely pass preserves work whose premises hold.
-Unknown history grants neither credit nor another attempt.
+Unknown history grants no credit or permission to duplicate work.
 
 If required proof had **not** passed at entry, record the breach and
 withdraw reviewability. Stop new launches on that basis, including queued
@@ -128,21 +87,14 @@ assignments. Preserve any rejection. If proof cannot be restored within
 authority on that head, report the conflict as blocked. A fresh wave
 cannot settle a pending claim by silence.
 
-Keep a valid earlier screen if only later review lacked proof. For an
-actual screen whose **only** conduct defect was missing entry proof,
-apply the following recovery once its claims are adjudicated. Recover
-a verdictless attempt as the same inquiry. For a returned screen before
-any epoch, use a remaining attempt if available. With the cap spent or
-any epoch opened, start a fresh full epoch directly, even on unchanged
-code. Never backdate a pass, excuse an omitted screen or another screening
-violation, or waive an independent requirement that proof precede an effect
-already taken. Leave any such unmet obligation blocked for its owner.
+Never backdate proof. If an independent requirement demanded proof
+before an effect already taken, leave that breach blocked for its owner.
 
 ## Initial review wave
 
-Freeze the subject and inventory before dispatch in each epoch. Each
-epoch opens with one batch, in parallel by default (`serial-reviews` runs
-the same inventory one at a time). All assignments are eligible together.
+Freeze the subject and complete inventory before dispatch. All assignments
+are eligible together. Run them in parallel by default. `serial-reviews`
+runs the same inventory one at a time in any order.
 
 - One **fresh changeset standard** from the selected executor. Its result
   never gates dispatch of its siblings.
@@ -156,6 +108,7 @@ the same inventory one at a time). All assignments are eligible together.
 remains due.** Freeze the head from first dispatch. Continue all live
 and queued assignments, including after a finding by the standard,
 an auxiliary or the owner. Every reviewer continues past the first finding.
+A missing observation or undecided claim holds only work that depends on it.
 If [entry proof is withdrawn](#missing-entry-proof-discovered-later),
 pause dependent launches without dropping their obligations.
 
@@ -216,10 +169,9 @@ all edits until the epoch closes; self-review earns no executor credit.
 
 ## Continuity and closure
 
-On resume recover the number, subjects and outcomes of prior screens and
-whether any epoch has opened. Unknown history never grants another attempt.
-Derive what remains from the [Working Set](construction.md#construction-working-set).
-Recover the frozen inputs, target, live attempts, distinct request bindings,
+On resume derive what remains from the [Working Set](construction.md#construction-working-set).
+Keep the original contract and evidence for work already dispatched.
+Recover the epoch history, frozen inputs, target, live attempts, request bindings,
 observations, folds, dispositions and prerequisites at dispatch. Reconstruct
 unfinished inquiries even when the head has no credit left. If a summary
 conflicts or evidence is missing, reconcile with the owners before new

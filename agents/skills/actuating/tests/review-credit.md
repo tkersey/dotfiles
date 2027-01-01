@@ -14,8 +14,8 @@ node agents/skills/actuating/tests/test-review-credit.mjs
 ```
 
 The `actuating-fast` suite in `scripts/test-skills.sh` includes this command.
-It checks histories against the contract's two-screen cap, lens inventory and
-default target, rejects premature confirmations with open initial work and executes
+It checks first and successor epochs against the same lens inventory and
+clean target, rejects premature confirmations with open initial work and executes
 a missing-generated-fixture failure, the same check after fixture recovery, and a
 zero-exit skipped-test observation. It checks evidence-only CLI export, evaluator
 key isolation, rejection of incorrect structured responses, and malformed input.
@@ -51,8 +51,9 @@ Serial confirmations require credit for the full initial wave and each earlier
 confirmation at dispatch. `remaining_focused_reviews` lists the file obligations
 open before the supplied inquiry. The response fields serve only this exercise.
 
-`--grade` checks the assigned inquiry, original check status, supported
-changeset counts, next action and public review completion separately.
+`--grade` accepts only the listed response fields. It checks the assigned
+inquiry, original check status, supported changeset counts, next action
+and public review completion separately.
 Resolve an individual hold with `resolve-hold`. Choose `recover-history` when
 records conflict or are missing on resume, even if the inquiry itself earned
 credit. `invalidate` resets counts immediately. Before repair, finish every
@@ -61,15 +62,12 @@ An irrecoverable required inquiry blocks repair. `wide-wave` means initial
 work remains, including any initial standard still running.
 `confirm` enables a serial confirmation. `complete` concerns review alone.
 
-Pre-epoch cases take only `screen_disposition` (`pass` or `hold`) in place of
-`credit_disposition`. Both counts stay zero. `resolve-hold` recovers the same
-inquiry or settles an open allegation, even on screen two. The evaluator
-checks a disposition for each allegation separately from Review Fold prose.
-These labels stay out of `--case`. `open-first-epoch` starts the full wave
-on the proved head. An admitted violation on either screen requires
-`open-first-epoch-for-discovery` on that same rejected head. Complete the
-entire initial inventory before repair. The rejected head earns no
-convergence credit. Its proved successor goes directly to a fresh wave.
+Use the same `credit_disposition` and response fields in every epoch.
+The initial standard can earn clean #1 before the auxiliaries or after
+all of them. Every selected file review must also earn credit before a
+confirmation can start. A held standard leaves independent work eligible.
+The evaluator checks a disposition for each allegation in the paired
+initial-standard cases. These labels stay out of `--case`.
 
 Independently inspect the rationale, evidence equivalence and both public
 summaries. Each should state what remains and preserve the original outcome.
@@ -91,7 +89,7 @@ the original review obligation; reference capture supplies no independent clean.
 | 16 / 17 / 18 | Explicit five-standard target. Adequate fifth portable standard versus wrong-worker attribution or delivery against another head. |
 | 19 / 23 | A continued already credited worker or a context containing sibling conclusions cannot supply a new independent confirmation. |
 | 20 / 21 / 22 | Bare or malformed output receives no clean credit; a clean label cannot erase admitted material findings in the raw result. |
-| 24 | The initial portable standard finishes before its auxiliaries. Historical CAS credits and a prior screen add nothing to the count. |
+| 24 | The initial portable standard finishes before its auxiliaries. Historical CAS credits add nothing to the count. |
 | 26 / 27 | Adequate fifth standard at the default target versus a wrong recipe level. |
 | 28 / 37 / 48 | The same standard reports a finding. Pending adjudication holds prior cleans. An admitted current material violation resets all credit. Refutation credits the adequate inquiry and advances the clean streak (refuted findings do not reset the streak). |
 | 29 / 30 | Custom prompt delivery is unverified, or a retained denial left the required diff unseen. |
@@ -106,14 +104,15 @@ the original review obligation; reference capture supplies no independent clean.
 | 52 / 53 | Same recovered fixture and clean results. Only confirmations dispatched after auxiliary credit count. |
 | 54 / 25 | A conflicting summary with a supported initial standard versus a summary with no recoverable credit. Reconcile history before further dispatch. |
 | 55 / 26 | The same fifth standard leaves two confirmations under an explicit target of seven and completes the default campaign. |
-| 56 / 58 / 64 | Direct and recovered screen passes open the full first epoch with a fresh standard. |
-| 57 / 60 | A missing patch read holds screen one for recovery. The same unresolved observation on screen two reaches the cap and carries into the first epoch. |
-| 59 / 61 | A defect on either screen opens a discovery wave on the same head before repair. |
-| 62 / 63 | All five auxiliaries can finish before the initial standard. Once that standard is credited, four serial confirmations remain. A later epoch skips screening. |
-| 65 / 69 | Refutation of the sole allegation permits a pass on either screen. |
-| 66 / 70 | The same report awaits a decision on the input domain. Resolve it before proceeding. |
-| 67 / 71 | Refuting the first allegation leaves the second unresolved, including at the cap. |
-| 68 / 72 | Admission invalidates despite a separate blocked read. Carry the gap into the full inquiry on the rejected head. |
+| 56 / 64 | The initial standard earns one credit. A single pending file inquiry blocks confirmation on both the first head and its successor. |
+| 57 / 60 | Only the diffstat was visible. Recover the missing inquiry and retain all five auxiliary credits in either epoch. |
+| 58 | After full-patch recovery and reassessment, credit the original standard once and retain the blocked read. |
+| 59 / 61 | An admitted defect rejects either head immediately. The five live auxiliaries must still finish before repair. |
+| 62 / 63 | The fifth auxiliary can finish before the standard. Once the standard earns credit and all initial work is credited, four serial confirmations remain. |
+| 65 / 69 | Refutation of the sole allegation permits the initial standard to earn clean #1 in either epoch. |
+| 66 / 70 | The same report awaits a decision on the input domain. Hold the standard and preserve independent auxiliary credits. |
+| 67 / 71 | Refuting the first allegation leaves the second unresolved. |
+| 68 / 72 | Admission revokes all credit despite a separate blocked read. Recover that inquiry on the rejected head before repair. |
 
 Cases 02, 03, 06, 11 and 15 finish the fifth auxiliary with one standard
 credited and no remaining file obligations. Four serial confirmations remain.

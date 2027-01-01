@@ -58,8 +58,8 @@ const rules = [
     '[shared review recovery](review-contract.md#review-recovery)', '[old retry allowance](review-contract.md#scheduling)'],
   ['rejection preserves inquiry', 'actuating/review-closeout.md',
     'Invalidation revokes acceptance immediately. Every initial inquiry remains due.', 'Stop review on the first finding.'],
-  ['screen cannot authorize repair', 'actuating/review-closeout.md',
-    'It cannot authorize repair', 'It can authorize immediate repair'],
+  ['direct entry on every head', 'actuating/review-closeout.md',
+    'Open every epoch directly with the [initial review wave]', 'Require a preliminary review on the first head'],
   ['recovery retains scope', 'actuating/review-closeout.md',
     'Recover each gap on the same head, scope and lens', 'Review the successor instead'],
   ['outage blocks repair', 'actuating/review-closeout.md',
@@ -72,10 +72,10 @@ const rules = [
     'all available complete and partial evidence', 'discard partial output'],
   ['rejection gives no credit', 'actuating/review-closeout.md',
     'On rejection, close the epoch without credit', 'Carry credit to the next epoch'],
-  ['screen is bounded before epoch entry', 'actuating/review-closeout.md',
-    'only before the first review epoch**, at most **two attempts per closeout', 'before every epoch without a cap'],
-  ['screen cannot advance convergence', 'actuating/review-closeout.md',
-    'earns **zero review credit**', 'earns the first clean credit'],
+  ['initial assignments are peers', 'actuating/review-closeout.md',
+    'All assignments are eligible together', 'Admit the standard before the other assignments'],
+  ['first clean belongs to the wave', 'actuating/review-closeout.md',
+    "The wave's own clean standard supplies #1", 'Any earlier clean standard supplies #1'],
   ['wave standard is independent', 'actuating/review-closeout.md',
     'Its result never gates dispatch of its siblings', 'Wait for its result to launch siblings'],
   ['successor receives full review', 'actuating/review-closeout.md',
@@ -123,7 +123,8 @@ function check(source) {
     assert(review.includes(retained), retained);
   const closeout = source['actuating/review-closeout.md'];
   assert(closeout.includes('required_consecutive_clean_attempts: 5'));
-  assert(closeout.includes('## Pre-epoch screen'));
+  assert(closeout.includes('## Initial review wave'));
+  assert(!closeout.includes('## Pre-epoch screen'));
   assert(closeout.includes('four more serial independent changeset standard reviews'));
   assert(source['actuating/references/focused-file-review.md'].includes('Continue after the first finding'));
 }

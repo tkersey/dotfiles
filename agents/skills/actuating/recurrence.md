@@ -33,9 +33,8 @@ outcomes since the last supported progress.
 Retain concise attempt history in the
 [Working Set](construction.md#construction-working-set) across heads, credit
 resets, delegation, and compaction (unknown history stays unknown). Count each
-rejected candidate once when its exhaustive wave returns for repair,
-including when a screen first rejected it. Keep the two-attempt screen
-count separate. Observation-only holds are recovery work and do not invalidate.
+rejected candidate once when its exhaustive wave returns for repair.
+Observation-only holds are recovery work and do not invalidate.
 
 - Trigger [fresh Glaze + Metanoetic reconsideration](architecture.md)
   immediately on a failed prediction, persistent obstruction, cycling,

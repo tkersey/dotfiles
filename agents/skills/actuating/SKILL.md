@@ -30,9 +30,8 @@ is entitled to make.
 | `$actuating review-closeout` | falsify, realize successors, Ship, converge | Explicitly authorized | `complete` |
 
 Add `with consilium` to select [cross-model review](review-closeout.md#consilium-review);
-otherwise closeout uses the standard Adaptive Funnel policy. Its
-[pre-epoch screen](review-closeout.md#pre-epoch-screen) runs only before
-the first epoch, at most twice, and earns no credit.
+otherwise each standard Adaptive Funnel epoch opens directly with the
+[full initial wave](review-closeout.md#initial-review-wave).
 
 - Plain review, inspect, audit, classify, or analyze requests select `analyze`
   (`corpus_write_authorized: false`; read-only, no mutation, publication, or closure credit).

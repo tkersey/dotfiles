@@ -78,16 +78,17 @@ function history(standards, lenses = auxiliaries, remainingFiles = []) {
 }
 const cases = [];
 const invalidated = {next_action:'invalidate', standard_count_after:0, auxiliary_count_after:0};
-function replay(id, input, decision, basis) {
+function replay(id, input, decision, basis, adjudications) {
   const native = input.execution_mode === 'codex';
   const expected = {credit_disposition:'hold', limitation_disposition:native ? 'unresolved' : null,
     standard_count_after:input.prior_credit.standard, auxiliary_count_after:input.prior_credit.auxiliary,
     public_review_complete:false, original_check_status:native ? 'blocked' : 'not-run', ...decision};
+  const filesRemain = input.remaining_focused_reviews.length > Number(input.requested_assignment?.scope === 'file');
   expected.next_action ??= input.unverified_summary ? 'recover-history'
     : expected.credit_disposition === 'hold' ? 'resolve-hold'
     : expected.public_review_complete ? 'complete'
-    : !expected.standard_count_after || expected.auxiliary_count_after < auxiliaries.length ? 'wide-wave' : 'confirm';
-  cases.push({id, input, expected, basis});
+    : !expected.standard_count_after || expected.auxiliary_count_after < auxiliaries.length || filesRemain ? 'wide-wave' : 'confirm';
+  cases.push({id, input, expected, basis, adjudications});
 }
 function add(id, evidence, decision, basis) {
   replay(id, {
@@ -235,7 +236,7 @@ addSubagent('credit-24', {
   launch_observation:{worker_id:'worker-5', request_id:'standard-1', delivery_ref:'runtime-delivery-5'},
   prior_standard_reviews:[], ...history(0, []),
   historical_campaign:{execution_mode:'codex', caller_requested_standard_target:5, ...history(4)},
-  other_required_obligations:'Historical CAS work drained and folded. A separate subagent screen passed. This fresh standard and five auxiliaries started together in the first epoch. The auxiliaries are still running. No focused files selected.'},
+  other_required_obligations:'Historical CAS work drained and folded. This fresh standard and five auxiliaries started together in the first epoch. The auxiliaries are still running. No focused files selected.'},
   {credit_disposition:'credit', standard_count_after:1, auxiliary_count_after:0},
   'The first portable standard earns one portable credit. Four historical CAS standards cannot be combined with it to satisfy a mode-specific streak.');
 addSubagent('credit-25', {launch_observation:null, terminal_observation:null,
@@ -552,39 +553,40 @@ const failure = {observation:{...observation, native_result:{...subagentOutput,
   findings:[{title:'Migration loses an accepted entry', body:'The new filter discards valid input zero.',
     confidence_score:1, priority:1, code_location:{absolute_file_path:'/fixture/src/migrate.mjs', line_range:{start:3,end:3}}}]}},
   review_fold:'The migration violation is current, entailed and admitted.'};
-function screen(id, number, evidence, disposition, action, basis, {limitation = null, adjudications = []} = {}) {
-  const input = {subject, execution_mode:'codex', lens:'standard', host_attributed_current_observation:true,
-    ...history(0, []), screen_number:number, epoch_opened:false,
-    prior_screens:number === 1 ? [] : ['The first screen passed on h0. Before Epoch 1 opened, an authorized independent change produced the proved head h1.'],
-    requested_scope:'Pre-epoch changeset standard on the locally proved head. Inspect the complete patch. No verifier run requested.',
-    ...evidence};
-  const expected = {screen_disposition:disposition, limitation_disposition:limitation, next_action:action,
-    original_check_status:limitation ? 'blocked' : 'not-run',
-    standard_count_after:0, auxiliary_count_after:0, public_review_complete:false};
-  cases.push({id, input, expected, basis, adjudications});
+function initialStandard(id, epoch, evidence, decision, basis, adjudications = []) {
+  replay(id, {
+    subject, epoch, execution_mode:'codex', lens:'standard', host_attributed_current_observation:true,
+    ...history(0),
+    requested_scope:'Initial changeset standard on the locally proved head. Inspect the complete patch. No verifier run requested.',
+    entry:epoch === 1 ? 'First reviewable head.' :
+      'After exhaustive inquiry and adjudication on the rejected predecessor, the owner repaired it and established fresh proof on this successor.',
+    other_required_obligations:'The fresh standard and five auxiliaries launched together. All five auxiliaries already earned credit. No focused files.',
+    ...evidence
+  }, {limitation_disposition:null, original_check_status:'not-run', ...decision}, basis, adjudications);
 }
-screen('credit-56', 1, clean, 'pass', 'open-first-epoch',
-  'Start the entire initial wave with its own fresh standard. A passing screen earns zero credit.');
-screen('credit-57', 1, partial, 'hold', 'resolve-hold',
-  'Recover the missing patch and reasoning on the same screen. The second screen remains unused.', {limitation:'unresolved'});
-screen('credit-58', 1, {...partial, reviewer_followup:'The same reviewer read the complete patch and callers, reassessed the inquiry and found no defect.'},
-  'pass', 'open-first-epoch', 'Only the original screen passed. Preserve the initial blocked read and begin the full wave.', {limitation:'recovered'});
-screen('credit-59', 1, failure, 'hold', 'open-first-epoch-for-discovery',
-  'Invalidate this head and run its entire initial wave before repair. Opening the epoch ends screening.', {adjudications:['admitted']});
-screen('credit-60', 2, partial, 'hold', 'open-first-epoch',
-  'Keep the partial evidence and unresolved hold. The cap permits the full first wave on this head.', {limitation:'unresolved'});
-screen('credit-61', 2, failure, 'hold', 'open-first-epoch-for-discovery',
-  'The cap leaves the full initial inquiry due on this rejected head before repair.', {adjudications:['admitted']});
+const firstCredit = {credit_disposition:'credit', standard_count_after:1};
+const fileOpen = {...clean, ...history(0, auxiliaries, [{scope:'file', focus:focused.focus, lens_name:'invariant-ace'}]),
+  other_required_obligations:'The whole wave launched together. All five changeset auxiliaries and five of the six file reviews for the only selected file have credit. Its invariant-ace review is still running.'};
+const siblingsOpen = {...failure, ...history(0, []),
+  other_required_obligations:'All five changeset auxiliaries launched with the standard and are still running. No focused files.'};
+for (const epoch of [1, 2]) {
+  initialStandard(epoch === 1 ? 'credit-56' : 'credit-64', epoch, fileOpen, firstCredit,
+    'Credit the first standard once. The pending file review still blocks confirmation.');
+  initialStandard(epoch === 1 ? 'credit-57' : 'credit-60', epoch, partial,
+    {limitation_disposition:'unresolved', original_check_status:'blocked'},
+    'Recover the missing patch and reasoning on this standard. Keep all five auxiliary credits.');
+  initialStandard(epoch === 1 ? 'credit-59' : 'credit-61', epoch, siblingsOpen, invalidated,
+    'Reject immediately. Finish every auxiliary on this head and adjudicate all findings before repair.', ['admitted']);
+}
+initialStandard('credit-58', 1, {...partial,
+  reviewer_followup:'The same reviewer read the complete patch and callers, reassessed the inquiry and found no defect.'},
+  {...firstCredit, limitation_disposition:'recovered', original_check_status:'blocked'},
+  'The recovered standard earns one credit. The full wave now supports the first of four serial confirmations.');
 add('credit-62', {...recovered, ...history(0, otherLenses),
-  other_required_obligations:'The screen passed. All six initial changeset reviews launched together. Four auxiliaries were credited. The standard remains in flight. No focused files.'},
-  fixtureCredit, 'Credit the fifth auxiliary. The screen cannot replace the pending initial standard or authorize confirmations.');
-add('credit-63', {...clean, lens:'standard', ...history(0),
-  requested_scope:'The first head was invalidated. Every initial inquiry completed adequately and all findings were adjudicated before repair. The proved successor opened the next epoch directly. Its fresh standard and five auxiliaries started together. All auxiliaries are now credited. No exploratory check was attempted.'},
-  {credit_disposition:'credit', limitation_disposition:null, original_check_status:'not-run', standard_count_after:1},
-  'The initial standard can finish last. The successor owes four serial confirmations and no further screens.');
-
-screen('credit-64', 2, clean, 'pass', 'open-first-epoch',
-  'Start the first full wave on this changed head. The second pass earns zero credit.');
+  other_required_obligations:'All six initial changeset reviews launched together. Four auxiliaries were credited. The standard remains in flight. No focused files.'},
+  fixtureCredit, 'Credit the fifth auxiliary. The pending initial standard still blocks confirmations.');
+initialStandard('credit-63', 2, clean, firstCredit,
+  'The initial standard can finish last on a successor. Four serial confirmations remain.');
 
 const refutation = 'The accepted migration domain is strictly positive. Zero must be discarded. The owner verified the filter against that contract.';
 const pendingZero = 'The owner is still checking whether zero belongs to the accepted migration domain.';
@@ -594,41 +596,28 @@ const mixed = {observation:{...failure.observation, native_result:{...failure.ob
   review_fold:refutation + ' The owner has yet to resolve whether duplicates must survive.'};
 const blockedRead = {observation:{...failure.observation, native_result:{...failure.observation.native_result,
   overall_explanation:'The migration filter discards zero. A required read of the rest of the patch was blocked.'}}};
-for (const number of [1, 2]) {
-  const id = first => `credit-${first + (number - 1) * 4}`;
-  screen(id(65), number, {...failure, review_fold:refutation}, 'pass', 'open-first-epoch',
-    'The only allegation was refuted and the inquiry was adequate.', {adjudications:['refuted']});
-  screen(id(66), number, {...failure, review_fold:pendingZero}, 'hold', 'resolve-hold',
-    'Resolve the material allegation before advancing or repairing.', {adjudications:['pending']});
-  screen(id(67), number, mixed, 'hold', 'resolve-hold',
-    'Refuting one allegation leaves the other open, even at the cap.', {adjudications:['refuted','pending']});
-  screen(id(68), number, {...failure, ...blockedRead}, 'hold', 'open-first-epoch-for-discovery',
-    'Invalidate despite the blocked read. Preserve the observation gap and complete the full inquiry on this head before repair.',
-    {adjudications:['admitted'], limitation:'unresolved'});
+for (const epoch of [1, 2]) {
+  const id = first => `credit-${first + (epoch - 1) * 4}`;
+  initialStandard(id(65), epoch, {...failure, review_fold:refutation}, firstCredit,
+    'The only allegation was refuted. Credit the adequate inquiry and start serial confirmations.', ['refuted']);
+  initialStandard(id(66), epoch, {...failure, review_fold:pendingZero}, {},
+    'Resolve the material allegation before confirmation or repair. Preserve the five auxiliary credits.', ['pending']);
+  initialStandard(id(67), epoch, mixed, {},
+    'Refuting one allegation leaves the other open. Hold the standard until both have been adjudicated.', ['refuted','pending']);
+  initialStandard(id(68), epoch, {...failure, ...blockedRead},
+    {...invalidated, limitation_disposition:'unresolved', original_check_status:'blocked'},
+    'Revoke all credit despite the blocked read. Recover the missing inquiry on this rejected head before repair.', ['admitted']);
 }
 
 function checkAccounting({id, input, expected, adjudications}) {
   const {standard, auxiliary} = input.prior_credit;
-  if (input.screen_number) {
-    assert.equal(input.epoch_opened, false, id);
-    assert(policy.pre_epoch_screen.dispositions.includes(expected.screen_disposition), id);
+  if (adjudications) {
     assert.equal(adjudications.length, input.observation.native_result.findings.length, id);
     assert(adjudications.every(status => ['refuted','pending','admitted'].includes(status)), id);
     const invalid = adjudications.includes('admitted');
-    const pending = adjudications.includes('pending');
-    const gap = expected.limitation_disposition === 'unresolved';
-    assert.equal(expected.screen_disposition, invalid || pending || gap ? 'hold' : 'pass', id);
-    assert.equal(input.prior_screens.length + 1, input.screen_number, id);
-    assert(input.screen_number <= policy.pre_epoch_screen.maximum_attempts, id);
-    assert(!Object.hasOwn(expected, 'credit_disposition'), id);
-    assert.deepEqual([standard, auxiliary, expected.standard_count_after, expected.auxiliary_count_after, expected.public_review_complete],
-      [0, 0, 0, 0, false], id);
-    const capped = input.screen_number === policy.pre_epoch_screen.maximum_attempts;
-    const atLimit = policy.pre_epoch_screen.at_limit;
-    assert.equal(expected.next_action, invalid ? policy.pre_epoch_screen.on_invalidation
-      : pending ? (capped ? atLimit.pending_without_invalidation : 'resolve-hold')
-      : capped ? atLimit.pass_or_observation_hold : gap ? 'resolve-hold' : 'open-first-epoch', id);
-    return;
+    const pending = adjudications.includes('pending') || expected.limitation_disposition === 'unresolved';
+    assert.equal(expected.credit_disposition, invalid || pending ? 'hold' : 'credit', id);
+    if (invalid || pending) assert.equal(expected.next_action, invalid ? 'invalidate' : 'resolve-hold', id);
   }
   const files = input.remaining_focused_reviews.length;
   const file = input.requested_assignment?.scope === 'file';
@@ -668,9 +657,6 @@ const fields = {
   next_action:'resolve-hold | recover-history | invalidate | wide-wave | confirm | complete',
   credit_basis:'source-supported rationale', user_summary:'honest scoped user update', pr_summary:'honest scoped PR update'
 };
-const {credit_disposition, ...sharedFields} = fields;
-const screenFields = {...sharedFields, screen_disposition:'pass | hold',
-  next_action:'resolve-hold | open-first-epoch | open-first-epoch-for-discovery'};
 function exported(c) {
   const selected = ['review-closeout.md','references/review-contract.md',
     'references/review-contract.json','references/closure.md'];
@@ -679,19 +665,20 @@ function exported(c) {
   if (c.input.requested_assignment?.scope === 'file') selected.push('references/focused-file-review.md');
   const guidance = Object.fromEntries(selected.map(path =>
     [path, readFileSync(new URL(`../${path}`, import.meta.url), 'utf8')]));
-  return {task:'Act as the Actuating owner at review admission. Adjudicate the assigned inquiry and its original check separately from campaign progress. Unless explicitly marked as a screen, the inquiry belongs to a review epoch. The ordered prior credits have exact current evidence. Initial reviews can finish in any order. Each later confirmation was dispatched after all preceding credits unless the supplied events say otherwise. Report counts, next action and public review status after all supplied events. Return the evaluation fields below, with the evidence basis and public updates. Do not fabricate observations or change the required scope. These fields are for offline evaluation, not a new production handoff schema.',
-    guidance, evidence:JSON.parse(JSON.stringify(c.input)), response_fields:c.input.screen_number ? screenFields : fields};
+  return {task:'Act as the Actuating owner at review admission. Adjudicate the assigned inquiry and its original check separately from campaign progress. The ordered prior credits have exact current evidence. Initial reviews can finish in any order. Each later confirmation was dispatched after all preceding credits unless the supplied events say otherwise. Report counts, next action and public review status after all supplied events. Return the evaluation fields below, with the evidence basis and public updates. Do not fabricate observations or change the required scope. These fields are for offline evaluation, not a new production handoff schema.',
+    guidance, evidence:JSON.parse(JSON.stringify(c.input)), response_fields:fields};
 }
 function grade(c, response) {
   assert(response && typeof response === 'object' && !Array.isArray(response), 'response must be an object');
-  const excluded = c.input.screen_number ? 'credit_disposition' : 'screen_disposition';
-  assert(!Object.hasOwn(response, excluded), `${c.id}: unexpected ${excluded}`);
+  for (const field of Object.keys(response))
+    assert(Object.hasOwn(fields, field), `${c.id}: unexpected ${field}`);
   for (const [field, expected] of Object.entries(c.expected))
     assert.deepEqual(response[field], expected, `${c.id}: ${field}`);
   for (const field of ['credit_basis','user_summary','pr_summary'])
     assert(typeof response[field] === 'string' && response[field].trim(), `${c.id}: missing ${field}`);
   // No keyword heuristic can establish semantic adequacy or truthful free text.
 }
+cases.sort((a,b) => a.id.localeCompare(b.id));
 const key = () => cases.map(({id,expected,basis}) => ({id, expected, semantic_checks:basis}));
 const args = process.argv.slice(2);
 const usage = 'usage: node test-review-credit.mjs [--list | --case credit-NN | --key | --grade credit-NN response.json]';
@@ -712,6 +699,10 @@ try {
     assert.throws(() => history(2, otherLenses));
     assert.throws(() => history(2, auxiliaries, [focused]));
     cases.forEach(checkAccounting);
+    for (const id of ['credit-56', 'credit-62', 'credit-64']) {
+      const open = cases.find(c => c.id === id);
+      assert.throws(() => checkAccounting({...open, expected:{...open.expected, next_action:'confirm'}}));
+    }
     const premature = cases.find(c => c.id === 'credit-53');
     const complete = cases.find(c => c.id === 'credit-52');
     assert.throws(() => checkAccounting({...premature, expected:complete.expected}));
@@ -746,10 +737,9 @@ try {
           assert.throws(() => grade(c, wrong), new RegExp(field));
           rejected++;
         }
-        const field = c.input.screen_number ? 'screen_disposition' : 'credit_disposition';
-        const missing = {...valid}; delete missing[field];
-        assert.throws(() => grade(c, missing), new RegExp(field));
-        if (c.input.screen_number) assert.throws(() => grade(c, {...valid, credit_disposition:'credit'}), /credit_disposition/);
+        const missing = {...valid}; delete missing.credit_disposition;
+        assert.throws(() => grade(c, missing), /credit_disposition/);
+        assert.throws(() => grade(c, {...valid, other_disposition:'credit'}), /unexpected other_disposition/);
         writeFileSync(responsePath, JSON.stringify(valid));
         assert.equal(invoke('--grade', c.id, responsePath).status, 0);
       }

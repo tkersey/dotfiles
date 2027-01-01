@@ -84,7 +84,7 @@ malformed JSON or tool exit 0.
 Pass attributed output and exact witness subject to `$review-fold` (using
 native subagent/`other` provenance, never fabricated `cas` provenance) and
 apply [Review-credit admission](review-contract.md#review-credit-admission).
-Count each credited epoch request once. Screens, file standards, duplicates
+Count each credited epoch request once. File standards, duplicates
 and continuations never count toward changeset convergence.
 
 ## Recover and resume
@@ -98,4 +98,3 @@ Resume only from recoverable exact assignments, instructions, original outputs,
 and attribution (from thread context or an optional scratch checkpoint); if any
 required active obligation cannot be resolved, recover the last supported
 state under [closeout continuity](../review-closeout.md#continuity-and-closure).
-Preserve the screen limit and prior epoch entry.
