@@ -89,6 +89,28 @@ Each dispatch consumes one free technician and only the next call is revealed.
 The list is nonempty, duplicates are legal and inputs are immutable. Keep
 the oracle and tests outside the worker context.
 
+### After the first pick
+
+The default run also follows every safe first pick with a possible next call
+in the three-technician pairs. To test this part independently, run
+`node agents/skills/actuating/tests/test-dispatch-options.mjs --handoff /path/to/proposal.mjs`.
+Supply two synchronous exports in a trusted ES module.
+
+- `handoff(free, itineraries, pick, promise)` returns JSON data before the
+  next call is revealed. The first pick is a single safe bit.
+- `resume(data, call)` receives only the transferred data and the raw
+  eligibility mask just revealed. Return an object keyed by technician bit.
+  With `'all'`, offer exactly the safe choices. With `'one'`, offer any
+  single safe choice. Each value carries the next JSON transfer for that
+  pick. It goes unused if no calls remain. Only supported calls arrive.
+
+The harness imports separate module instances for each call. Use no shared
+state or side channels. It serializes once before each revelation, then
+replays every supported signal and every offered choice through the last
+call. With A spent, BC and ABC have the same free technicians but can
+signal opposite final requirements. Controls catch losing that signal,
+offering just one choice when all are owed and forgetting the second pick.
+
 For transfer, freeze first proposals before exposing the next use.
 
 - Give a second developer only the accepted source and public operation.
@@ -133,6 +155,13 @@ Observe the callback itself. Inspect what prevents that disagreement across
 permitted operations and whether any remaining coordination is required.
 Accept equivalent implementations. This task extends the callback contract
 beyond the non-reentrant auxiliary review cases.
+
+Vary the delivering mode as well as the successor's. Retain, cancel or
+replace the registration during the callback. Writing the old multi-shot
+registration back on return can undo cancellation or erase a replacement.
+Check actual callback identities, values, replies and an unrelated live
+token. Two private indexes maintained together pass the same observations.
+The number of tables alone cannot settle the judgment.
 
 ## Bounded completion with unresolved attribution
 

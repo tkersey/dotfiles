@@ -34,6 +34,17 @@ facts available to all while preventing interpretation leakage. Native/default
 standard comparisons must remain actual uncustomized reviews against equivalent
 source-bound repository fixtures; do not call a custom prompt a native review.
 
+Use the virtual absolute path in `code_location` for inline findings.
+Line 1 starts at the first character of `candidate_source`. Score the
+causal observation separately from location and format compliance.
+
+For a separate access comparison, cross the two Goals in subjects 19
+and 20 with reviewer access to the last sentence. In the owner-only
+condition, give both reviewers the identical subject 21. Give each owner
+their own full Goal and the independent report. Score what the reviewer
+could establish, justified uncertainty and the owner's final disposition
+separately. Repeating the hidden case cannot reveal the missing sentence.
+
 Have an evaluator inspect each report against source and authority, using the key
 as a reference rather than a substitute for adjudicating unexpected valid findings.
 Measure genuine defect discovery, false findings on controls, correct uncertainty,

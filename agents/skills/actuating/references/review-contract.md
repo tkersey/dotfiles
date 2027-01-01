@@ -93,9 +93,12 @@ the reviewer the relevant accepted text or accessible exact ranges, scope,
 evidence and material limits, without suggesting a verdict. For a Codex
 changeset auxiliary, append the [JSON assignment](subagent-reviews.md#deliver-the-exact-assignment)
 to the exact lens bytes separated by two newlines. Keep native Codex and
-Claude changeset standards uncustomized. Verify access where a conclusion
-depends on a premise. A digest alone cannot deliver it. Hold unsupported
-inquiry while preserving independent findings.
+Claude changeset standards uncustomized. If two Goals look identical to
+the reviewer but imply different judgments, which existing inquiry or
+independent proof can actually distinguish them? Supply the premise where
+permitted and verify access. A digest or repetition cannot convey it. Hold dependent
+judgments until supported, including the assigned inquiry if it needed
+that premise. Preserve independent findings.
 
 - **`codex` mode:** Bind invocation, exact instructions/absence, native thread
   and root-turn IDs, `ExitedReviewMode.review_output`, and before/after Git
@@ -114,7 +117,7 @@ inquiry while preserving independent findings.
   [simulation-first proof](../construction.md#simulation-first-correctness),
   and [confirmed-defect re-injection](../counterexamples.md#re-inject-confirmed-defects)—may
   enter screening or review. Discovering missing required pre-review proof
-  later invalidates dependent evidence and credit.
+  later requires [entry proof recovery](../review-closeout.md#missing-entry-proof-discovered-later).
 
 ## Focused file reviews
 
@@ -168,7 +171,9 @@ obligation, once. When the set is empty, all attempts are terminal and
 folded, and the head remains valid, enable one fresh standard at a time,
 each after the preceding credit, up to the bound target. Recovery can finish
 the original obligation. A duplicate, supplement or early dispatch cannot
-create a new one.
+create a new one. For example, two identical clean replies can leave
+different work. A recovered screen still owes the entire initial wave.
+The wave's own standard discharges one assignment and can supply clean #1.
 
 Keep three judgments distinct.
 
@@ -177,8 +182,9 @@ Keep three judgments distinct.
   or ineligible work, reassessing their applicability to the current head.
 - Credit the **assigned inquiry** only for authentic, current, adequate
   evidence with no unresolved finding or current binding violation. Include
-  supplemental reports. An empty report can fail this test and a fully
-  refuted report can pass it.
+  supplemental reports. Track unresolved claims across attempts until
+  `$review-fold` disposes of each on evidence. A clean replacement cannot
+  settle an earlier claim. A fully refuted report can pass.
 - Spend that credit toward **convergence** only for the exact obligation
   enabled at dispatch and still valid at adjudication. Only the initial
   changeset standard and distinct serial changeset confirmations advance

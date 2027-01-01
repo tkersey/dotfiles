@@ -17,6 +17,7 @@ const readJson = rel => JSON.parse(read(rel));
 
 // 1. Review contract manifest invariants
 const policy = readJson('references/review-contract.json');
+assert.equal(policy.schema, 'actuating-review-contract/v30');
 assert.equal(policy.closeout_review.default_policy, 'standard');
 assert.deepEqual(policy.closeout_review.policies, ['standard', 'consilium']);
 assert.equal(policy.closeout_review.consilium.selection, 'explicit-only');
@@ -43,6 +44,7 @@ assert.deepEqual(screen.dispositions, ['pass', 'hold']);
 assert.equal(screen.recovery_consumes_attempt, false);
 assert.equal(screen.earns_review_credit, false);
 assert.equal(screen.at_limit.pass_or_observation_hold, 'open-first-epoch');
+assert.equal(screen.at_limit.pending_without_invalidation, 'resolve-hold');
 assert.equal(screen.at_limit.invalidated, 'repair-then-open-first-epoch');
 assert(!Object.hasOwn(policy.adaptive_funnel, 'stage_1_fast_gate'));
 const {initial_wave, convergence} = policy.adaptive_funnel;
@@ -53,6 +55,7 @@ assert.equal(initial_wave.non_cancelling_barrier_unless_superseded, true);
 assert.equal(convergence.serial_confirmations_after_credited_wave, true);
 assert.equal(convergence.prerequisites_required_at_dispatch, true);
 assert.equal(policy.review_credit.count_each_obligation_once, true);
+assert.equal(policy.review_credit.unresolved_claims_survive_replacement, true);
 assert.equal(policy.review_credit.current_entailed_violation_invalidates_regardless_of_priority, true);
 assert.equal(policy.standard_convergence.required_consecutive_clean_attempts, 5);
 assert.equal(policy.standard_convergence.explicit_higher_target_applies, true);
@@ -64,6 +67,9 @@ assert.deepEqual(policy.focused_file_reviews.lenses, policy.required_lenses.map(
 assert.equal(policy.focused_file_reviews.every_epoch_reviews_all_selected_files, true);
 assert(!Object.hasOwn(policy.focused_file_reviews, 'epoch_2_plus_stability_filter'));
 assert.equal(policy.review_entry.simulation_and_reinjection_required_when_applicable, true);
+assert.equal(policy.review_entry.locally_proved_reviewable_head_required, true);
+assert.equal(policy.review_entry.missing_entry_proof_recovery_ref,
+  'agents/skills/actuating/review-closeout.md#missing-entry-proof-discovered-later');
 assert.equal(policy.review_entry.anti_weakening_diff_audit_required, true);
 
 // 2. Pinned upstream Codex rubric byte integrity (actual third-party upstream artifact)

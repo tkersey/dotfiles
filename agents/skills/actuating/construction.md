@@ -30,14 +30,16 @@ Start at a use the caller must be able to finish. Work backward to the
 from the choices still open there. Use this for the initial Goal and every
 substantive successor, directly in the work.
 
-Apply this to the engineering work itself. Before committing to an interface, data
-layout or rollout order, construct the next dependent use through it. Before
-discarding a check or handing off, show how the next actor can still obtain
-the evidence or perform the action it enabled. For example, if a caller
-will have to recover a partial write, derive what its return value must
-carry before choosing an error type. Keep uncertain choices revisable
-while investigating within authority. A passing example alone cannot
-justify an irreversible commitment.
+Before committing to an interface, layout or rollout order, try the next
+use through the proposed operations alone. Vary a supported caller, reply or
+time of revelation. Where does the caller first need a fact or a choice
+the designer had? For example, derive what a caller recovering a partial
+write needs from the result before choosing an error type.
+
+Does the accepted use force the missing guarantee? If so, derive it even
+when nobody named it. If two compliant designs disagree, keep the choice
+open until needed and settle it within authority. A newly possible use
+alone creates no obligation.
 
 1. **Substitute the decision.** Apply its effects to the requirements. What
    does it establish, spend, expose or make impossible? Carry forward the
@@ -51,9 +53,10 @@ justify an irreversible commitment.
    the facts, time, resources and authority then available. The actor needs
    one move that works across futures it cannot yet distinguish. Branch when
    the deciding fact becomes available. Follow each obligation to discharge
-   or a justified downstream guarantee, showing required progress even through
-   retries. A path to success from each state in isolation can require
-   foresight. A loop of safe steps can still miss the deadline.
+   or a justified downstream guarantee. Where progress is owed, show what
+   ensures it across retries and handoffs. Two owners
+   can each plan to switch once and finish, yet switch forever if each
+   handoff restarts the plan.
 3. **Construct the choice.** Use [Universalist](architecture.md) to derive
    the simplest native operation before assuming today's division of work.
    If two parts must agree, hold one fixed and vary the other. Which required
@@ -65,6 +68,8 @@ justify an irreversible commitment.
    promised alternatives and enforce relationships between genuinely
    independent choices where they meet. Validate external facts on entry,
    preserve established relations and recheck volatile facts at use.
+   While control is away, who can supersede the decision? On return,
+   which effects can the original caller still perform?
 4. **Challenge both directions.** Try to defeat the purpose using only allowed
    operations. Try a required use or extension the design would exclude.
    Apply [all applicable counterexamples](counterexamples.md#compile-the-first-loss-of-guarantee).
@@ -174,8 +179,10 @@ verification proportionally (docs-only changes need no classification).
 - **Tier 1 — Core stateful/concurrent systems & state-machine changes:** The
   Goal builds or materially changes durable state (data outliving a run and
   read back later), concurrency/actor interleavings, retry/restart/recovery/replay,
-  clocks/deadlines/schedules, or coordinated external effects (daemons,
-  runtimes, stores, schedulers, protocols). Required construction elements:
+  clocks/deadlines/schedules, coordinated external effects or state-machine
+  transitions, including purely in-memory protocols. Exercise the affected
+  real paths with the smallest simulator that covers their laws and sources
+  of nondeterminism. Required construction elements:
   - **Executable laws & two-way coverage:** Each trace-dependent law is an
     executable check carrying its accepted-source citation (and construction
     rule if applicable); sequence laws are checked by property tests. Every
@@ -302,9 +309,12 @@ Carry the Goal, source binding, exact base/head, construction, witnesses and
 provenance, [attempt history](recurrence.md#progress-before-another-iteration),
 proof inventory, retirements, residuals, and dormant restrictions across
 delegation, resumption, and compaction. Preserve effects already incurred,
-pending outcomes and who can act next. Before dropping detail, check that
-the recipient can still decide in time with their actual access and budget.
-Reuse proof only where its premises still hold. Recover or reopen just the
+pending outcomes and who can act next. Try the recipient's next operation
+using only what crosses the handoff and what they can recover in time.
+Before dropping a check or record, reconstruct the decision it supported.
+Can they make every promised choice, or one safe choice if that is all
+the Goal asks? Follow the result through the next handoff too. Reuse
+proof only where its premises still hold. Recover or reopen just the
 dependent work when they change.
 
 Keep disposable probes, reproduction scripts and optional working-set checkpoints
@@ -316,6 +326,11 @@ Preserve reusable consequences through
 object-level work.
 
 ## Completion
+
+Before the first publication effect, reconcile the Goal's exposure and
+ordering constraints with [Ship](../ship/SKILL.md). If review must precede
+exposure and the route cannot do that, resolve the conflict before pushing.
+Distinguish the public, locally proved and converged heads when they differ.
 
 `implement` ends when the exact head fulfills the Goal, required validation
 (including applicable [re-injection](counterexamples.md#re-inject-confirmed-defects))

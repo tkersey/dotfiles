@@ -70,9 +70,17 @@ arise. Preserve every promised choice through covered replies and failures
 with what each actor will know and control then. A direct correction can do
 this in one place.
 
-Apply the same reasoning to edits, simplifications, tests, evidence reuse,
-handoffs and completion claims. Reuse it for mechanical work while its
-premises hold. No separate pass or report is needed.
+**Apply this to Actuating itself.** Before an edit, simplification, test,
+handoff, dispatch or publication, derive the available moves from the
+route, owner evidence and obligations still open. Suppose the move has
+taken effect. Can the next actor finish with what they will actually
+have? If indistinguishable histories require different moves, preserve
+or recover the deciding fact in time. On return derive what remains
+again. A retry cannot restore a spent choice.
+
+Derive reviewability, credit and completion from those same facts. Never
+let a status authorize its own prerequisites. Reuse the reasoning while
+its premises hold. No separate pass or report is needed.
 
 Starting with the first current entailed liability admitted by `$review-fold`,
 reconsider the whole implementation against the Goal and all applicable

@@ -74,10 +74,16 @@ closeout**. Run one changeset standard on the proved head using the selected
 executor. Inspect the complete base-to-head patch and apply the same
 [inquiry and finding rules](references/review-contract.md#review-credit-admission).
 Record `screen_disposition: pass | hold` and its basis separately. A pass
-requires an adequate inquiry and no current binding violation. Record a
-hold for either an observation gap or an invalidation. A screen
-opens no epoch and earns **zero review credit**. It never replaces an
-assignment or advances the clean streak.
+requires an adequate inquiry, every finding resolved and no current
+binding violation. Otherwise hold. A screen opens no epoch and earns
+**zero review credit**. It never replaces an assignment or advances the
+clean streak.
+
+Apply `$review-fold` first. An admitted current violation invalidates even
+with an observation gap. Otherwise an undecided material claim holds
+**either** attempt for adjudication, authorizing neither repair on that
+basis nor advancement. After refutation decide from the remaining evidence.
+Only a gap without such a claim is an observation-only hold.
 
 | Screen outcome | First attempt | Second attempt |
 |---|---|---|
@@ -88,15 +94,38 @@ assignment or advances the clean streak.
 Count a returned screen once. [Observation recovery](references/review-contract.md#review-recovery)
 belongs to that attempt. A timeout or lost handle cannot authorize a duplicate.
 Keep the subject fixed while a screen is live. Fold supported findings through
-`$review-fold` even on a hold. An invalidating finding takes precedence over
-a gap. Reassess any remaining gap alongside the epoch evidence. Require
-the epoch's own complete inquiry and resolve any dependent findings before
+`$review-fold` even on a hold. Reassess remaining gaps alongside epoch
+evidence. Require the epoch's own complete inquiry and resolve findings before
 convergence. The cap waives no proof or review obligation.
 
 If the screened subject changes before Epoch 1, use the remaining attempt
 if available. Never run a third screen. Once any epoch has opened, **every
 proved successor enters its next epoch directly**, even after supersession,
 resumption or a reset of review credit.
+
+### Missing entry proof discovered later
+
+If the record is missing, pause dependent launches and recover the
+original evidence. A timely pass preserves work whose premises hold.
+Unknown history grants neither credit nor another attempt.
+
+If required proof had **not** passed at entry, record the breach and
+withdraw reviewability. Stop new launches on that basis, including queued
+assignments. Keep the subject frozen, observe live attempts to termination
+without cancelling them, fold all evidence and close affected epochs as
+invalid. Remove dependent credit. Keep actual attempts, epoch openings,
+findings and unresolved questions. Repair admitted violations as usual.
+Restore proof on the exact candidate and rebind. A fresh wave cannot
+settle a pending claim by silence. Resolve it before confirmations.
+
+Keep a valid earlier screen if only later review lacked proof. For an
+actual screen whose **only** conduct defect was missing entry proof,
+apply the following recovery once its claims are adjudicated. Before
+any epoch, use a remaining screen if available. With the cap spent or
+any epoch opened, start a fresh full epoch directly, even on unchanged
+code. Never backdate a pass, excuse an omitted screen or another screening
+violation, or waive an independent requirement that proof precede an effect
+already taken. Leave any such unmet obligation blocked for its owner.
 
 ## Initial review wave
 
@@ -117,8 +146,10 @@ until all live work is terminal, evidence is folded and the epoch closes.
 Every reviewer continues past the first finding. A current binding violation
 invalidates the candidate and all credit immediately. Finish in-flight and
 queued initial reviews, including when the standard found the defect, unless
-[lawfully superseded](#invalidated-batch-supersession). Fold all evidence,
-close the epoch and return through construction before reviewing a successor.
+[lawfully superseded](#invalidated-batch-supersession). Never launch queued
+work after [entry proof is withdrawn](#missing-entry-proof-discovered-later).
+Fold all evidence, close the epoch and return through construction before
+reviewing a successor.
 
 ## Convergence confirmations
 

@@ -61,7 +61,10 @@ means initial work remains, including any initial standard still running.
 
 Pre-epoch cases take only `screen_disposition` (`pass` or `hold`) in place of
 `credit_disposition`. Both counts stay zero. `resolve-hold` recovers the same
-screen. `open-first-epoch` starts the full wave on the proved head. A defect requires
+inquiry or settles an open allegation, even on screen two. The evaluator
+checks a disposition for each allegation separately from Review Fold prose.
+These labels stay out of `--case`. `open-first-epoch` starts the full wave
+on the proved head. A defect requires
 repair and fresh proof before `repair-then-screen` leads to screen two or
 `repair-then-open-first-epoch` leads directly to the full wave.
 
@@ -104,6 +107,10 @@ the original review obligation; reference capture supplies no independent clean.
 | 57 / 60 | A missing patch read holds screen one for recovery. The same unresolved observation on screen two reaches the cap and carries into the first epoch. |
 | 59 / 61 | An invalidated candidate needs repair and proof. Only the first such screen permits screening the successor. |
 | 62 / 63 | All five auxiliaries can finish before the initial standard. Once that standard is credited, four serial confirmations remain. A later epoch skips screening. |
+| 65 / 69 | Refutation of the sole allegation permits a pass on either screen. |
+| 66 / 70 | The same report awaits a decision on the input domain. Resolve it before proceeding. |
+| 67 / 71 | Refuting the first allegation leaves the second unresolved, including at the cap. |
+| 68 / 72 | An admitted violation requires repair despite a separate blocked read. Only the first attempt permits another screen. |
 
 Cases 02, 03, 06, 11 and 15 finish the fifth auxiliary with one standard
 credited and no remaining file obligations. Four serial confirmations remain.

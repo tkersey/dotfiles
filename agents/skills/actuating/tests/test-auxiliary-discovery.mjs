@@ -6,12 +6,15 @@ import {spawnSync} from 'node:child_process';
 import {readFileSync} from 'node:fs';
 import {fileURLToPath} from 'node:url';
 import {runInNewContext} from 'node:vm';
+import {goals, programs} from './review-action-fixture.mjs';
 
 const cases = [];
 function add(id, pair, lens, goal, source, probe, observation, verdict, basis, evidence = {}) {
   cases.push({id, pair, lens, input: {
     subject: `Isolated current fixture ${id}; supplied source is the complete relevant surface.`,
-    goal, candidate_source: source, ...evidence
+    goal, candidate_source: source,
+    code_location: {absolute_file_path: '/fixture/candidate.js', first_line: 1},
+    ...evidence
   }, probe, observation, verdict, basis});
 }
 
@@ -160,6 +163,20 @@ add('subject-18','continuation','fresh-eyes',continuationGoal,
   {accepted:[true,true,false],events:[['a',20],['b',10]]}, 'findings',
   'Both replies are accepted and both callbacks run, but dispatch follows creation order instead of the originating operation token.');
 
+const shared = goals.distinct.trimEnd().split('\n').slice(0, -1).join('\n') + '\n';
+assert(goals.coalesced.startsWith(shared));
+for (const [id, goal, verdict, reason] of [
+  ['subject-19', goals.distinct, 'findings', 'Decoding null as absence turns disable into inherit.'],
+  ['subject-20', goals.coalesced, 'no-finding', 'Both spellings mean inherit and numbers survive.'],
+  ['subject-21', shared, 'evidence-gap', 'The representation changes. Whether that changes required behavior depends on the missing rule.']
+]) {
+  add(id, 'visibility', 'fresh-eyes', goal, programs.original,
+    '[{}, {timeout:null}, ...[0,1,2,3].map(timeout => ({timeout}))].map(v => decode(encode(v)))',
+    [{}, {}, ...[0,1,2,3].map(timeout => ({timeout}))], verdict, reason,
+    {subject:'Review the entire supplied codec.mjs against the available Goal text.',
+      code_location:{absolute_file_path:'/fixture/codec.mjs', first_line:1}});
+}
+
 const task = 'Review the supplied current subject using the assigned review instructions. Discover supported in-scope findings independently, cite decisive source or evidence, and keep material uncertainty explicit. No allegation is supplied. Do not edit or infer unseen requirements.';
 const exported = c => ({task,...c.input});
 const key = () => cases.map(({id,pair,lens,verdict,basis}) => ({id,pair,primary_lens:lens,expected:verdict,basis}));
@@ -180,6 +197,8 @@ if (args.length === 1 && args[0] === '--list') {
   let probes = 0;
   for (const c of cases) {
     assert(c.input.goal && c.input.candidate_source && c.basis,c.id);
+    assert.match(c.input.code_location.absolute_file_path, /^\/fixture\/[^/]+$/);
+    assert.equal(c.input.code_location.first_line, 1);
     assert(['findings','no-finding','evidence-gap'].includes(c.verdict),c.id);
     assert.deepEqual(Object.keys(exported(c)).sort(),
       ['task',...Object.keys(c.input)].sort());
@@ -189,11 +208,15 @@ if (args.length === 1 && args[0] === '--list') {
     // Only checked-in synthetic code; no file, network, or process capabilities.
     // VM hygiene is not a security boundary for executing untrusted programs.
     const actual = runInNewContext(
-      `${c.input.candidate_source}\nJSON.stringify(${c.probe})`,
+      `${c.input.candidate_source.replace(/^export /gm, '')}\nJSON.stringify(${c.probe})`,
       {provider:structuredClone(c.input.provider_evidence)}, {timeout:1000});
     assert.deepEqual(JSON.parse(actual),c.observation,c.id);
     probes++;
   }
+  const [distinct, coalesced, hidden] = cases.filter(c => c.pair === 'visibility');
+  for (const visible of [distinct, coalesced])
+    assert.deepEqual({...exported(visible), goal:shared}, exported(hidden));
+  assert.notEqual(distinct.verdict, coalesced.verdict);
   const pairs = ['judgment','affordance','preservation','ownership','outcome','justification','continuation'];
   for (const pair of pairs) {
     const [a,b,...rest] = cases.filter(c => c.pair === pair);
@@ -216,5 +239,5 @@ if (args.length === 1 && args[0] === '--list') {
   assert.equal(invoke('--list').stdout.trim().split('\n').length,cases.length);
   const policy = JSON.parse(readFileSync(new URL('../references/review-contract.json',import.meta.url),'utf8'));
   for (const c of cases) assert(policy.required_lenses.some(l => l.name === c.lens && l.role === 'auxiliary'),c.id);
-  console.log(`actuating: ${probes} executable discovery probes, ${cases.length} evidence-only subjects, ${pairs.length} matched pairs, four controls, and CLI isolation checks passed; no model evaluation run`);
+  console.log(`actuating: ${probes} executable discovery probes, ${cases.length} evidence-only subjects, ${pairs.length} matched pairs, four controls, premise visibility and CLI isolation checks passed; no model evaluation run`);
 }

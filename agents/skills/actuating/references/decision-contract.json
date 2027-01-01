@@ -4,7 +4,7 @@
     "skill": {
       "name": "actuating",
       "kind": "mixed",
-      "source_fingerprint": "actuating-construction-core-v79"
+      "source_fingerprint": "actuating-construction-core-v80"
     },
     "triggers": [
       {
@@ -88,7 +88,7 @@
           "plain review or analysis selects ACT-ANALYZE with corpus_write_authorized: false and zero mutation"
         ],
         "failure_signals": [
-          "implicit activation or analysis mutates code, writes corpus captures, or claims closure credit",
+          "implicit activation or analysis mutates code, writes corpus captures, dispatches closeout reviews or claims closure credit",
           "a summary, digest, or supporting skill substitutes for source or owner authority"
         ],
         "rationale": "Authority and fact ownership stay bound to their actual owners across every route."
@@ -120,6 +120,8 @@
         "success_signals": [
           "Only before the first standard epoch, run at most two uncredited screens per closeout. Recovery belongs to the original attempt",
           "A second observation-only hold opens the first epoch with the gap retained. A second invalidation requires repair and proof before direct epoch entry",
+          "Pending material claims survive retries until adjudicated. A clean replacement alone settles none",
+          "Missing entry proof stops queued launches, drains live work, preserves actual openings and attempts and costs dependent credit. Only the isolated proof lapse on an otherwise conforming screen permits the limited recovery",
           "Each epoch freezes the inventory and opens with its own standard, five changeset auxiliaries and all six lenses independently per selected file. Recompute selection from the full bound base on every successor",
           "Distinct serial confirmations after the credited wave reach the clean target including the wave standard (five or explicit higher). An adequate, fully refuted standard counts once after every finding is resolved",
           "invalidated-batch supersession drains live attempts, preserves partial findings, and closes as superseded, not complete"
@@ -127,6 +129,7 @@
         "failure_signals": [
           "a late return, duplicate result or conflicting summary supplies credit without the prerequisite evidence at dispatch",
           "a third screen runs, a successor after epoch entry is screened again, or a screen or file standard counts toward convergence",
+          "a later pass erases a skipped screen or an independent requirement for proof before an earlier effect",
           "the initial standard gates its siblings, a selected file or lens is omitted, or a held wave enables confirmations",
           "a refuted or non-entailed finding resets the clean streak, or an incomplete inquiry or unresolved finding earns clean credit"
         ],
@@ -158,7 +161,7 @@
           "initial design and successors derive the available operations from remaining obligations, including obligations already incurred",
           "Adequacy tests the proposed contracts against the required use and promised choices from the first design through every substantive successor, including read-only analysis",
           "each offered choice preserves a way through every covered response or failure with the facts, time, resources and authority then available",
-          "promised choices stay open for the right actor until the decision is theirs, including during migration and handoff",
+          "each Actuating action follows from route, remaining authority, effects and owner evidence. Promised choices stay open for the right actor through migration and handoff using only transferred or timely recoverable facts",
           "first admitted liability reopens the whole implementation against the Goal and all applicable counterexamples together",
           "the construction removes an avoidable independent decision when doing so preserves required uses at no material disadvantage, or justifies the split and enforces agreement across permitted variations",
           "independent observations and accumulated representation-independent target discriminators remain intact",
@@ -167,6 +170,7 @@
         ],
         "failure_signals": [
           "separate successful traces require conflicting decisions before the actor can distinguish them, or every step is safe while required progress fails",
+          "returning control restores an authority the caller spent or another actor superseded",
           "a test sees only the final state after the deciding observation has been erased",
           "named-member guards accumulate instead of eliminating the causal failure family",
           "the implementation satisfies its proposed contracts but their composition still defeats the purpose or excludes a promised choice",
@@ -221,6 +225,7 @@
         ],
         "failure_signals": [
           "process exit 0, prose summaries, or mixed-executor streaks earn review credit",
+          "a digest or repeated reviews stand in for access to a premise needed for the judgment",
           "Consilium stops or halts are cleared by switching to standard review"
         ],
         "rationale": "Execution admission and semantic credit remain distinct and verifiable."

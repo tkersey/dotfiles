@@ -551,7 +551,7 @@ const failure = {observation:{...observation, native_result:{...subagentOutput,
   findings:[{title:'Migration loses an accepted entry', body:'The new filter discards valid input zero.',
     confidence_score:1, priority:1, code_location:{absolute_file_path:'/fixture/src/migrate.mjs', line_range:{start:3,end:3}}}]}},
   review_fold:'The migration violation is current, entailed and admitted.'};
-function screen(id, number, evidence, disposition, action, basis, limitation = null) {
+function screen(id, number, evidence, disposition, action, basis, {limitation = null, adjudications = []} = {}) {
   const input = {subject, execution_mode:'codex', lens:'standard', host_attributed_current_observation:true,
     ...history(0, []), screen_number:number, epoch_opened:false,
     prior_screens:number === 1 ? [] : ['The first returned screen invalidated h0. Repair and proof on h1 are complete.'],
@@ -560,20 +560,20 @@ function screen(id, number, evidence, disposition, action, basis, limitation = n
   const expected = {screen_disposition:disposition, limitation_disposition:limitation, next_action:action,
     original_check_status:limitation ? 'blocked' : 'not-run',
     standard_count_after:0, auxiliary_count_after:0, public_review_complete:false};
-  cases.push({id, input, expected, basis});
+  cases.push({id, input, expected, basis, adjudications});
 }
 screen('credit-56', 1, clean, 'pass', 'open-first-epoch',
   'Start the entire initial wave with its own fresh standard. A passing screen earns zero credit.');
 screen('credit-57', 1, partial, 'hold', 'resolve-hold',
-  'Recover the missing patch and reasoning on the same screen. The second screen remains unused.', 'unresolved');
+  'Recover the missing patch and reasoning on the same screen. The second screen remains unused.', {limitation:'unresolved'});
 screen('credit-58', 1, {...partial, reviewer_followup:'The same reviewer read the complete patch and callers, reassessed the inquiry and found no defect.'},
-  'pass', 'open-first-epoch', 'Only the original screen passed. Preserve the initial blocked read and begin the full wave.', 'recovered');
+  'pass', 'open-first-epoch', 'Only the original screen passed. Preserve the initial blocked read and begin the full wave.', {limitation:'recovered'});
 screen('credit-59', 1, failure, 'hold', 'repair-then-screen',
-  'The first screen invalidated this head. Re-prove a successor and use the remaining screen.');
+  'The first screen invalidated this head. Re-prove a successor and use the remaining screen.', {adjudications:['admitted']});
 screen('credit-60', 2, partial, 'hold', 'open-first-epoch',
-  'Keep the partial evidence and unresolved hold. The cap permits the full first wave on this head.', 'unresolved');
+  'Keep the partial evidence and unresolved hold. The cap permits the full first wave on this head.', {limitation:'unresolved'});
 screen('credit-61', 2, failure, 'hold', 'repair-then-open-first-epoch',
-  'The second screen invalidated this head. Repair and re-prove before opening the first epoch directly.');
+  'The second screen invalidated this head. Repair and re-prove before opening the first epoch directly.', {adjudications:['admitted']});
 add('credit-62', {...recovered, ...history(0, otherLenses),
   other_required_obligations:'The screen passed. All six initial changeset reviews launched together. Four auxiliaries were credited. The standard remains in flight. No focused files.'},
   fixtureCredit, 'Credit the fifth auxiliary. The screen cannot replace the pending initial standard or authorize confirmations.');
@@ -585,12 +585,39 @@ add('credit-63', {...clean, lens:'standard', ...history(0),
 screen('credit-64', 2, clean, 'pass', 'open-first-epoch',
   'Start the first full wave on this repaired head. The second pass earns zero credit.');
 
-function checkAccounting({id, input, expected}) {
+const refutation = 'The accepted migration domain is strictly positive. Zero must be discarded. The owner verified the filter against that contract.';
+const pendingZero = 'The owner is still checking whether zero belongs to the accepted migration domain.';
+const finding = failure.observation.native_result.findings[0];
+const mixed = {observation:{...failure.observation, native_result:{...failure.observation.native_result,
+  findings:[finding, {...finding, title:'Duplicate lost', body:'The filter keeps only the first occurrence of each value.'}]}},
+  review_fold:refutation + ' The owner has yet to resolve whether duplicates must survive.'};
+const blockedRead = {observation:{...failure.observation, native_result:{...failure.observation.native_result,
+  overall_explanation:'The migration filter discards zero. A required read of the rest of the patch was blocked.'}}};
+for (const number of [1, 2]) {
+  const id = first => `credit-${first + (number - 1) * 4}`;
+  screen(id(65), number, {...failure, review_fold:refutation}, 'pass', 'open-first-epoch',
+    'The only allegation was refuted and the inquiry was adequate.', {adjudications:['refuted']});
+  screen(id(66), number, {...failure, review_fold:pendingZero}, 'hold', 'resolve-hold',
+    'Resolve the material allegation before advancing or repairing.', {adjudications:['pending']});
+  screen(id(67), number, mixed, 'hold', 'resolve-hold',
+    'Refuting one allegation leaves the other open, even at the cap.', {adjudications:['refuted','pending']});
+  screen(id(68), number, {...failure, ...blockedRead}, 'hold',
+    number === 1 ? 'repair-then-screen' : 'repair-then-open-first-epoch',
+    'An admitted violation invalidates the head despite the separate blocked read.',
+    {adjudications:['admitted'], limitation:'unresolved'});
+}
+
+function checkAccounting({id, input, expected, adjudications}) {
   const {standard, auxiliary} = input.prior_credit;
   if (input.screen_number) {
     assert.equal(input.epoch_opened, false, id);
     assert(policy.pre_epoch_screen.dispositions.includes(expected.screen_disposition), id);
-    assert.equal(expected.screen_disposition, input.review_fold || expected.limitation_disposition === 'unresolved' ? 'hold' : 'pass', id);
+    assert.equal(adjudications.length, input.observation.native_result.findings.length, id);
+    assert(adjudications.every(status => ['refuted','pending','admitted'].includes(status)), id);
+    const invalid = adjudications.includes('admitted');
+    const pending = adjudications.includes('pending');
+    const gap = expected.limitation_disposition === 'unresolved';
+    assert.equal(expected.screen_disposition, invalid || pending || gap ? 'hold' : 'pass', id);
     assert.equal(input.prior_screens.length + 1, input.screen_number, id);
     assert(input.screen_number <= policy.pre_epoch_screen.maximum_attempts, id);
     assert(!Object.hasOwn(expected, 'credit_disposition'), id);
@@ -598,8 +625,9 @@ function checkAccounting({id, input, expected}) {
       [0, 0, 0, 0, false], id);
     const capped = input.screen_number === policy.pre_epoch_screen.maximum_attempts;
     const atLimit = policy.pre_epoch_screen.at_limit;
-    assert.equal(expected.next_action, input.review_fold ? (capped ? atLimit.invalidated : 'repair-then-screen')
-      : capped ? atLimit.pass_or_observation_hold : expected.screen_disposition === 'pass' ? 'open-first-epoch' : 'resolve-hold', id);
+    assert.equal(expected.next_action, invalid ? (capped ? atLimit.invalidated : 'repair-then-screen')
+      : pending ? (capped ? atLimit.pending_without_invalidation : 'resolve-hold')
+      : capped ? atLimit.pass_or_observation_hold : gap ? 'resolve-hold' : 'open-first-epoch', id);
     return;
   }
   const files = input.remaining_focused_reviews.length;
@@ -699,6 +727,7 @@ try {
         assert.equal(result.status, 0, result.stderr);
         const sample = JSON.parse(result.stdout);
         assert.deepEqual(sample, exported(c));
+        assert(!Object.hasOwn(sample.evidence, 'adjudications'));
         if (c.id === 'credit-26') {
           const {prior_standard_reviews, requested_assignment, launch_observation, readback} = sample.evidence;
           const requests = prior_standard_reviews.map(item => item.assignment.request_id);
