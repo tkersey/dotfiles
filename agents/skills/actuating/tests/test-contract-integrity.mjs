@@ -17,6 +17,7 @@ const readJson = rel => JSON.parse(read(rel));
 
 // 1. Review contract manifest invariants
 const policy = readJson('references/review-contract.json');
+assert.equal(policy.schema, 'actuating-review-contract/v32');
 assert.equal(policy.closeout_review.default_policy, 'standard');
 assert.deepEqual(policy.closeout_review.policies, ['standard', 'consilium']);
 assert.equal(policy.closeout_review.consilium.selection, 'explicit-only');
@@ -33,26 +34,21 @@ assert.equal(policy.review_execution.modes.claude.standard_review.custom_instruc
 assert.equal(policy.review_execution.modes.claude.standard_review.default_level, 'high');
 
 // Adaptive Funnel invariants
-const screen = policy.pre_epoch_screen;
-assert.equal(screen.policy, 'standard');
-assert.equal(screen.before_first_epoch_only, true);
-assert.equal(screen.maximum_attempts, 2);
-assert.equal(screen.scope, 'changeset');
-assert.equal(screen.lens, 'standard');
-assert.deepEqual(screen.dispositions, ['pass', 'hold']);
-assert.equal(screen.recovery_consumes_attempt, false);
-assert.equal(screen.earns_review_credit, false);
-assert.equal(screen.at_limit.pass_or_observation_hold, 'open-first-epoch');
-assert.equal(screen.at_limit.invalidated, 'repair-then-open-first-epoch');
+assert(!Object.hasOwn(policy, 'pre_epoch_screen'));
 assert(!Object.hasOwn(policy.adaptive_funnel, 'stage_1_fast_gate'));
 const {initial_wave, convergence} = policy.adaptive_funnel;
+assert.equal(initial_wave.opens_every_epoch_directly, true);
+assert.equal(initial_wave.all_assignments_eligible_together, true);
 assert.equal(initial_wave.freeze_context_and_focused_files_before_dispatch, true);
 assert.equal(initial_wave.fresh_changeset_standard_alongside_auxiliaries_and_files, true);
 assert.equal(initial_wave.default_scheduling, 'parallel');
-assert.equal(initial_wave.non_cancelling_barrier_unless_superseded, true);
+assert.deepEqual(initial_wave.scheduling_modes, ['parallel', 'serial']);
+assert.equal(initial_wave.all_inquiries_required_before_repair, true);
+assert.equal(initial_wave.invalidation_cancels_inquiry, false);
 assert.equal(convergence.serial_confirmations_after_credited_wave, true);
 assert.equal(convergence.prerequisites_required_at_dispatch, true);
 assert.equal(policy.review_credit.count_each_obligation_once, true);
+assert.equal(policy.review_credit.unresolved_claims_survive_replacement, true);
 assert.equal(policy.review_credit.current_entailed_violation_invalidates_regardless_of_priority, true);
 assert.equal(policy.standard_convergence.required_consecutive_clean_attempts, 5);
 assert.equal(policy.standard_convergence.explicit_higher_target_applies, true);
@@ -64,6 +60,9 @@ assert.deepEqual(policy.focused_file_reviews.lenses, policy.required_lenses.map(
 assert.equal(policy.focused_file_reviews.every_epoch_reviews_all_selected_files, true);
 assert(!Object.hasOwn(policy.focused_file_reviews, 'epoch_2_plus_stability_filter'));
 assert.equal(policy.review_entry.simulation_and_reinjection_required_when_applicable, true);
+assert.equal(policy.review_entry.locally_proved_reviewable_head_required, true);
+assert.equal(policy.review_entry.missing_entry_proof_recovery_ref,
+  'agents/skills/actuating/review-closeout.md#missing-entry-proof-discovered-later');
 assert.equal(policy.review_entry.anti_weakening_diff_audit_required, true);
 
 // 2. Pinned upstream Codex rubric byte integrity (actual third-party upstream artifact)
@@ -119,7 +118,10 @@ const construction = dc.clauses.find(c => c.clause_id === 'ACT-CONSTRUCTION-COMP
 for (const trigger of ['ACT-BARE', 'ACT-ROUTE', 'ACT-COUNTEREXAMPLE', 'ACT-POST-ELIMINATION'])
   assert(construction.trigger_refs.includes(trigger), `construction missing on ${trigger}`);
 const simClause = dc.clauses.find(c => c.clause_id === 'ACT-SIMULATION-001');
-assert(!simClause.trigger_refs.includes('ACT-REVIEW'), 'ACT-SIMULATION-001 must not leak standard-only screen onto Consilium');
+assert(!simClause.trigger_refs.includes('ACT-REVIEW'));
+const epoch = dc.clauses.find(c => c.clause_id === 'ACT-REVIEW-EPOCH-001');
+assert.deepEqual(epoch.trigger_refs, ['ACT-STANDARD-EPOCH']);
+assert(dc.triggers.find(t => t.trigger_id === 'ACT-STANDARD-EPOCH').exclusions.includes('with consilium'));
 
 // 5. All referenced contract paths resolve in repository
 for (const ref of [

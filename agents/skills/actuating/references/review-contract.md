@@ -1,8 +1,8 @@
 # Static Review Contract
 
 [review-contract.json](review-contract.json) is checked-in policy, not mutable
-state. [review-closeout.md](../review-closeout.md) owns standard screening,
-initial review waves, convergence and the separate Consilium policy. This
+state. [review-closeout.md](../review-closeout.md) owns standard
+review waves, convergence and the separate Consilium policy. This
 contract owns executor binding, hash formulas, file selection, credit
 admission and recovery.
 
@@ -27,22 +27,20 @@ one executor's output as another's native review. Resume under the recorded
 mode on whichever harness resumes the campaign.
 
 Bind the caller's clean target (default five, explicit higher requests
-apply) and scheduling choice. Freeze the exact UTF-8 JSON bytes of the
-`review_context` below before each screen or epoch. A screen has no file
-assignments. Before opening each epoch, [rank the eligible files](#focused-file-reviews)
-and bind the selected files in rank order. Retain the ranking evidence
-alongside it. Give the screen and the epoch standard distinct
-request IDs and independent executions even on identical inputs.
+apply) and scheduling choice. Before each epoch, [rank the eligible files](#focused-file-reviews)
+and bind the selected files in rank order. Keep the ranking evidence.
+Freeze the exact UTF-8 JSON bytes of the `review_context` below.
+Use distinct request IDs and independent executions for distinct assignments
+and confirmations, even on identical inputs.
 
 Set `review_context_digest` to SHA-256 of those bytes and `review_contract_digest`
 to SHA-256 of the unchanged [manifest bytes](review-contract.json). Recompute
 from the original inputs on resume. Never revise a dispatched inventory in
-place. Drain outstanding work before rebinding a changed subject. Preserve
-the closeout's screen history across bindings.
+place. Drain outstanding work before rebinding a changed subject. Never
+reinterpret earlier requests or transfer credit across contract versions.
 
 ```yaml
 review_context:
-  phase: screen | epoch
   execution_mode: codex | claude | subagents
   standard_level: null | low | medium | high | xhigh | max
   required_consecutive_clean_attempts: 5 | explicit higher integer
@@ -93,9 +91,12 @@ the reviewer the relevant accepted text or accessible exact ranges, scope,
 evidence and material limits, without suggesting a verdict. For a Codex
 changeset auxiliary, append the [JSON assignment](subagent-reviews.md#deliver-the-exact-assignment)
 to the exact lens bytes separated by two newlines. Keep native Codex and
-Claude changeset standards uncustomized. Verify access where a conclusion
-depends on a premise. A digest alone cannot deliver it. Hold unsupported
-inquiry while preserving independent findings.
+Claude changeset standards uncustomized. If two Goals look identical to
+the reviewer but imply different judgments, which existing inquiry or
+independent proof can actually distinguish them? Supply the premise where
+permitted and verify access. A digest or repetition cannot convey it. Hold dependent
+judgments until supported, including the assigned inquiry if it needed
+that premise. Preserve independent findings.
 
 - **`codex` mode:** Bind invocation, exact instructions/absence, native thread
   and root-turn IDs, `ExitedReviewMode.review_output`, and before/after Git
@@ -113,8 +114,8 @@ inquiry while preserving independent findings.
   [proof acceptance](../construction.md#proof-acceptance), applicable
   [simulation-first proof](../construction.md#simulation-first-correctness),
   and [confirmed-defect re-injection](../counterexamples.md#re-inject-confirmed-defects)—may
-  enter screening or review. Discovering missing required pre-review proof
-  later invalidates dependent evidence and credit.
+  enter review. Discovering missing required pre-review proof
+  later requires [entry proof recovery](../review-closeout.md#missing-entry-proof-discovered-later).
 
 ## Focused file reviews
 
@@ -156,29 +157,30 @@ reviews never advance the changeset standard streak.
 
 ## Review-credit admission
 
-Apply the same standards for evidence and adequacy to the
-[pre-epoch screen](../review-closeout.md#pre-epoch-screen), using only
-`screen_disposition` for its result. Its two-attempt limit governs entry
-to the first epoch. It supplies no credit, including on recovery.
+Retain each request and the owner evidence that enabled it. Opening the
+epoch enables exactly the frozen initial inventory. Each eligible result
+discharges its own obligation once. The wave's changeset standard can
+supply clean #1. Wait for the entire wave to be terminal, folded,
+adjudicated and credited on the valid head. Then enable one fresh
+standard at a time after each preceding credit, up to the bound target.
+Recovery can finish the original obligation. A duplicate, supplement
+or early dispatch cannot create a new one.
 
-At each epoch dispatch retain the request and the owner evidence that
-enabled it. Opening the epoch enables the entire frozen initial inventory,
-including its own standard. Each eligible result discharges only its own
-obligation, once. When the set is empty, all attempts are terminal and
-folded, and the head remains valid, enable one fresh standard at a time,
-each after the preceding credit, up to the bound target. Recovery can finish
-the original obligation. A duplicate, supplement or early dispatch cannot
-create a new one.
-
-Keep three judgments distinct.
+Keep four judgments distinct.
 
 - Preserve the original attributed report, including findings, verdict and
   `overall_explanation`. Fold supported findings even from partial, stale
   or ineligible work, reassessing their applicability to the current head.
-- Credit the **assigned inquiry** only for authentic, current, adequate
-  evidence with no unresolved finding or current binding violation. Include
-  supplemental reports. An empty report can fail this test and a fully
-  refuted report can pass it.
+- Derive **inquiry completion** from authentic, terminal, correctly bound
+  evidence of full assigned coverage and reasoning, including supplements.
+  Resolve material observation gaps and adjudicate every finding. A verdict
+  alone cannot discharge the assignment. A complete inquiry can establish
+  a violation and finish with zero credit. Keep the reason in the existing
+  `credit_basis`. Track unresolved claims across attempts until `$review-fold`
+  disposes of each on evidence. A clean replacement cannot settle one.
+- Award **credit** only for a completed inquiry on a still-valid candidate.
+  A fully refuted report can pass. Rejection removes all credit while
+  preserving completed inquiry on the frozen head.
 - Spend that credit toward **convergence** only for the exact obligation
   enabled at dispatch and still valid at adjudication. Only the initial
   changeset standard and distinct serial changeset confirmations advance
@@ -199,9 +201,9 @@ reported limitations explicitly:
 | `unresolved` | Materiality or sufficiency unestablished -> **hold credit**. |
 
 A changeset standard observing only `--stat` or commit messages has an
-observation gap. Require full patch inspection and reassessment for credit.
-A held epoch obligation pauses dependent advancement. Only a second screen's
-observation-only hold may pass into Epoch 1 under the rule above.
+observation gap. Require full patch inspection and reassessment to complete
+the inquiry, even on a rejected head. A held obligation pauses dependent
+advancement. Independent assignments remain eligible.
 Under standard review a material finding means any established violation of
 a current binding requirement, regardless of severity or reporter. It
 invalidates the candidate and all credit immediately, even if the
@@ -210,9 +212,9 @@ suggested improvement alone does neither.
 
 ## Review recovery
 
-For an infrastructure-blocked invalidated initial wave, consider
-[invalidated-batch supersession](../review-closeout.md#invalidated-batch-supersession)
-first.
+Apply the same recovery rules on rejected heads. An outage, exhausted
+budget or unavailable executor can [block repair](../review-closeout.md#before-repair).
+None discharges an unfinished assignment.
 
 Recover evidenced transient failures automatically without a fixed attempt
 count or per-retry approval. Observe possibly live work and collect available

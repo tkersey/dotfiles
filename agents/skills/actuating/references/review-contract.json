@@ -1,6 +1,6 @@
 {
-  "schema": "actuating-review-contract/v29",
-  "contract_id": "actuating-review-contract-v52",
+  "schema": "actuating-review-contract/v32",
+  "contract_id": "actuating-review-contract-v55",
   "closeout_review": {
     "default_policy": "standard",
     "policies": ["standard", "consilium"],
@@ -98,27 +98,16 @@
       "instructions_ref": "agents/skills/actuating/references/lenses/fresh-eyes-review.md"
     }
   ],
-  "pre_epoch_screen": {
-    "policy": "standard",
-    "before_first_epoch_only": true,
-    "maximum_attempts": 2,
-    "scope": "changeset",
-    "lens": "standard",
-    "dispositions": ["pass", "hold"],
-    "recovery_consumes_attempt": false,
-    "earns_review_credit": false,
-    "at_limit": {
-      "pass_or_observation_hold": "open-first-epoch",
-      "invalidated": "repair-then-open-first-epoch"
-    }
-  },
   "adaptive_funnel": {
     "initial_wave": {
+      "opens_every_epoch_directly": true,
+      "all_assignments_eligible_together": true,
       "freeze_context_and_focused_files_before_dispatch": true,
       "fresh_changeset_standard_alongside_auxiliaries_and_files": true,
       "default_scheduling": "parallel",
       "scheduling_modes": ["parallel", "serial"],
-      "non_cancelling_barrier_unless_superseded": true
+      "all_inquiries_required_before_repair": true,
+      "invalidation_cancels_inquiry": false
     },
     "convergence": {
       "serial_confirmations_after_credited_wave": true,
@@ -143,12 +132,14 @@
   },
   "review_entry": {
     "locally_proved_reviewable_head_required": true,
+    "missing_entry_proof_recovery_ref": "agents/skills/actuating/review-closeout.md#missing-entry-proof-discovered-later",
     "simulation_and_reinjection_required_when_applicable": true,
     "anti_weakening_diff_audit_required": true
   },
   "review_credit": {
     "dispositions": ["credit", "hold"],
     "count_each_obligation_once": true,
+    "unresolved_claims_survive_replacement": true,
     "current_entailed_violation_invalidates_regardless_of_priority": true,
     "limitation_dispositions": ["recovered", "covered", "not-required", "unresolved"],
     "incomplete_inquiry_phrase": "No defect established; assigned inquiry incomplete"

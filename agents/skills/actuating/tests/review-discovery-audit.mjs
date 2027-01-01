@@ -129,17 +129,16 @@ function selectFiles(plan, policy) {
   return {retained_files, omitted_files};
 }
 
-function compareFileSelection(plan, subject, batches, costs) {
+function compareFileSelection(plan, subject, batches, costs, historicalScreens) {
   const policy = reviewPolicy();
   const selection = selectFiles(plan, policy);
   bindReviewedSubject(plan, subject, 'file_selection');
   const evidence_ref = text(plan.evidence_ref, 'file_selection.evidence_ref');
-  const screened = batches[0]?.attempts[0].screen_disposition != null;
-  if (screened && plan.epoch !== 1) fail('Screen applies only before the first epoch');
-  const epoch = screened ? batches.slice(1) : batches;
+  if (historicalScreens && plan.epoch !== 1) fail('Historical screens belong before the first epoch');
+  const epoch = batches.slice(historicalScreens);
   const initial = epoch[0];
   if (text(plan.batch_id, 'file_selection.batch_id') !== initial?.id) fail('Expected the initial batch');
-  const split = !screened && initial.attempts.length === 1;
+  const split = !historicalScreens && initial.attempts.length === 1;
   const wave = split ? epoch[1] : initial;
   if (split && (initial.attempts[0].standard_ordinal !== 1 || !wave))
     fail('Expected a singleton standard gate followed by the wide wave');
@@ -227,6 +226,7 @@ export function auditReviewDiscovery(input) {
     evidence.get(id).add(evidence_ref);
   };
   audited.forEach(remember);
+  let historicalScreens = 0;
   const batches = array(input.batches, 'batches').map((batch, batchIndex) => {
     object(batch, `batches[${batchIndex}]`);
     const id = text(batch.id, `batches[${batchIndex}].id`);
@@ -251,8 +251,10 @@ export function auditReviewDiscovery(input) {
       const screen_disposition = entry.screen_disposition == null ? null
         : choice(entry.screen_disposition, ['pass', 'hold'], `${path}.screen_disposition`);
       if (screen_disposition) {
-        if (batchIndex !== 0 || entries.length !== 1 || scope !== 'changeset' || lens !== 'standard' || standard_ordinal !== null)
-          fail('Expected one leading screen on this subject with changeset standard scope and no ordinal');
+        if (batchIndex !== historicalScreens || historicalScreens >= 2 || entries.length !== 1 ||
+            scope !== 'changeset' || lens !== 'standard' || standard_ordinal !== null)
+          fail('Expected at most two leading historical screens, each a singleton changeset standard without an ordinal');
+        historicalScreens++;
       } else if (scope === 'changeset' && lens === 'standard') {
         if (!Number.isSafeInteger(standard_ordinal) || standard_ordinal < 1) fail(`${path}.standard_ordinal must be positive`);
         unique(ordinals, standard_ordinal, 'changeset standard ordinal');
@@ -275,10 +277,11 @@ export function auditReviewDiscovery(input) {
       const reported_witnesses = ordered(findings.map(item => item.id));
       const outcome = findings.length ? 'findings' : execution === 'incomplete' || inquiry === 'incomplete' ? 'incomplete'
         : inquiry === 'unknown' || verdict === 'unavailable' ? 'unknown' : credit === 'hold' ? 'held' : verdict;
-      const result = {id: attemptId, scope, focus, lens, standard_ordinal, screen_disposition, execution, verdict, credit, credit_issues, inquiry, report_ref, outcome,
+      const result = {id: attemptId, scope, focus, lens, standard_ordinal, execution, verdict, credit, credit_issues, inquiry, report_ref, outcome,
         credited_clean: !screen_disposition && outcome === 'clean', reported_witnesses, at_award: awardEvidence(entry.at_award, `${path}.at_award`),
         new_to_prior_batches: reported_witnesses.filter(item => !seen.has(item)),
         repeated_from_prior_batches: reported_witnesses.filter(item => seen.has(item))};
+      if (screen_disposition) result.screen_disposition = screen_disposition;
       result.streak_eligible_at_award = streakEligible(result);
       attempts.push(result);
       return result;
@@ -320,7 +323,7 @@ export function auditReviewDiscovery(input) {
     },
     review_cost: sumCosts([...costs.values()]), episode: episode(input.episode ?? null, identity)};
   if (input.file_selection != null)
-    result.file_selection = compareFileSelection(input.file_selection, identity, batches, costs);
+    result.file_selection = compareFileSelection(input.file_selection, identity, batches, costs, historicalScreens);
   return result;
 }
 

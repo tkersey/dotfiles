@@ -34,6 +34,17 @@ facts available to all while preventing interpretation leakage. Native/default
 standard comparisons must remain actual uncustomized reviews against equivalent
 source-bound repository fixtures; do not call a custom prompt a native review.
 
+Use the virtual absolute path in `code_location` for inline findings.
+Line 1 starts at the first character of `candidate_source`. Score the
+causal observation separately from location and format compliance.
+
+For a separate access comparison, cross the two Goals in subjects 19
+and 20 with reviewer access to the last sentence. In the owner-only
+condition, give both reviewers the identical subject 21. Give each owner
+their own full Goal and the independent report. Score what the reviewer
+could establish, justified uncertainty and the owner's final disposition
+separately. Repeating the hidden case cannot reveal the missing sentence.
+
 Have an evaluator inspect each report against source and authority, using the key
 as a reference rather than a substitute for adjudicating unexpected valid findings.
 Measure genuine defect discovery, false findings on controls, correct uncertainty,
@@ -108,18 +119,17 @@ interpretation. A new candidate or revised interpretation starts a separate
 comparison. Do not pool repairs into a descending novelty curve. Preserve prior
 evidence without forcing engineering families to remain fixed for a statistic.
 
-Before the first epoch only, record any screen on this subject as a separate
-singleton batch. A closeout has at most two returned screens across all heads.
-Include observation recovery in the original screen's evidence and cost.
-A repaired head starts a separate comparison. For each epoch, group the
-fresh changeset standard (ordinal 1), five auxiliaries and all focused reviews
-in one initial batch. Keep each later serial confirmation in its own batch.
+Every epoch begins with one batch containing the fresh changeset standard
+(ordinal 1), five changeset auxiliaries and all six lenses per selected file.
+Group these assignments together even under serial scheduling. Keep each
+later serial confirmation in its own batch (ordinals 2 through 5 by default).
+A repaired head starts a separate comparison.
 
 Record only the work actually reached. Calculate each batch's contribution
 beyond earlier batches and a request's exclusive contribution against its
 batch siblings. Changing sibling completion order must not change those
 results. Preserve the original scope, focal file and changeset-standard ordinal.
-Screens and file standards never advance convergence.
+File standards never advance convergence.
 
 For each independently established witness, establish which original assignments
 it applies to; file focus does not imply responsibility for every unrelated witness.
@@ -171,12 +181,13 @@ own `subject_id`, `subject_sha256` and `goal_sha256` from the originating eviden
 The episode assessment binds the same Goal and its own final candidate bytes.
 Recover missing bindings from source evidence before importing older records.
 
-Give the screen changeset scope, the standard lens, `screen_disposition`
-of `pass` or `hold`, and null `standard_ordinal` and `credit`. Its reports,
-discoveries, applicable misses and costs remain visible. A mistaken award
-gets a `screen_credit` issue and cannot enter either credited or eligible
-misses. A screen can never supply the epoch's own standard. Verify the cap
-across subjects from the closeout history.
+For historical data only, preserve each returned screen as a leading singleton
+batch outside the epoch. Keep both if proof recovery produced two on the same
+subject. Include observation recovery in the original attempt and its cost.
+Retain changeset scope, standard lens, `screen_disposition` of `pass` or `hold`,
+and null `standard_ordinal` and `credit`. A mistaken award gets a `screen_credit`
+issue and contributes to neither credited nor eligible misses. These reports
+can establish discoveries but never supply the wave's standard.
 
 Retain original and supplemental reports under `report_ref`. Set `verdict` to
 `findings` if either reports findings, `clean` for a clean result throughout,
@@ -282,8 +293,8 @@ every attempt, replacement and supplement. Include all admitted witnesses
 and the total effort of those calls, using `null` for an unknown total.
 For instance, a 20 s timeout and 30 s replacement cost 50 s together.
 
-For the current `combined` shadow, `batch_id` identifies the initial wave,
-excluding any earlier screen. Its costs cover the initial inventory alone.
+For the `combined` shadow, `batch_id` identifies the initial wave.
+Its costs cover the initial inventory alone.
 The historical `gate_then_wave` comparison still recognizes a singleton
 credited gate at `batch_id` followed by the wide wave at `wave_batch_id`
 (inferred if omitted), with that policy's three file lenses. Use the bound

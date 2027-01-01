@@ -30,9 +30,8 @@ is entitled to make.
 | `$actuating review-closeout` | falsify, realize successors, Ship, converge | Explicitly authorized | `complete` |
 
 Add `with consilium` to select [cross-model review](review-closeout.md#consilium-review);
-otherwise closeout uses the standard Adaptive Funnel policy. Its
-[pre-epoch screen](review-closeout.md#pre-epoch-screen) runs only before
-the first epoch, at most twice, and earns no credit.
+otherwise each standard Adaptive Funnel epoch opens directly with the
+[full initial wave](review-closeout.md#initial-review-wave).
 
 - Plain review, inspect, audit, classify, or analyze requests select `analyze`
   (`corpus_write_authorized: false`; read-only, no mutation, publication, or closure credit).
@@ -70,17 +69,25 @@ arise. Preserve every promised choice through covered replies and failures
 with what each actor will know and control then. A direct correction can do
 this in one place.
 
-Apply the same reasoning to edits, simplifications, tests, evidence reuse,
-handoffs and completion claims. Reuse it for mechanical work while its
-premises hold. No separate pass or report is needed.
+**Apply this to Actuating itself.** Before editing, simplifying, testing,
+handing off, dispatching or publishing, derive the available moves from
+the route, owner evidence and open obligations. After the proposed move,
+can the next actor finish with what they will have? If indistinguishable
+histories require different moves, preserve or recover the deciding fact
+in time. On return, derive what remains. A retry cannot restore a spent choice.
 
-Starting with the first current entailed liability admitted by `$review-fold`,
+Derive reviewability, credit and completion from those same facts. Never
+let a status authorize its own prerequisites. Reuse the reasoning while
+its premises hold. No separate pass or report is needed.
+
+In standard review, an admitted violation revokes all credit immediately.
+[Exhaust the initial inventory](review-closeout.md#before-repair) before repair.
+From the first current entailed liability admitted by `$review-fold`,
 reconsider the whole implementation against the Goal and all applicable
 counterexamples together. Apply [architecture compilation](architecture.md)
 (shared `$glaze` + `$metanoetic`, `$universalist`, conditional `$reduce`, and
-`$negative-ledger` route checks) before choosing a response. Recover working
-state and attempt history on return; reuse valid evidence without repeating
-adequate work.
+`$negative-ledger` route checks) before choosing a response. On return,
+recover attempt history and reuse valid work.
 
 ## Selected guidance
 

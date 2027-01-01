@@ -18,8 +18,8 @@ A candidate is `reviewable` only once realization, authority-complete diffs,
 retirements, [proof acceptance](../construction.md#proof-acceptance),
 applicable [simulation-first checks](../construction.md#simulation-first-correctness),
 and [confirmed-defect re-injection](../counterexamples.md#re-inject-confirmed-defects)
-finish cleanly on the exact head. Discovering missing pre-review proof later
-invalidates prior credit.
+finish cleanly on the exact head. Missing proof at entry invalidates
+dependent credit even if discovered later.
 
 Full `complete` requires every item below on the exact delivered head:
 
@@ -33,12 +33,14 @@ completeness and historical claims match the actual evidence horizon
 no later falsifier of Goal, exclusion claim, proof, publication, or review
 ```
 
-Apply only the selected policy. Standard review requires evidence of lawful
-[screening](../review-closeout.md#pre-epoch-screen) before the first epoch,
-a fully credited initial wave on the final head and enough distinct eligible
-serial confirmations to reach the bound clean target under one
-executor and policy. By default the wave's clean changeset standard and four
-serial confirmations supply five cleans. Screens supply zero.
+Apply only the selected policy. For standard review, establish from the
+original assignments that each repair followed [exhaustive initial
+inquiry](../review-closeout.md#before-repair) on the rejected head.
+Successor reviews cannot supply missing predecessor evidence.
+Require a fully credited initial wave on the final head and enough
+distinct eligible serial confirmations to reach the bound clean target
+under one executor and policy. By default the wave's clean changeset
+standard and four serial confirmations supply five cleans.
 [Reconstruct eligibility](review-contract.md#review-credit-admission)
 from original dispatch and adjudication evidence. Consilium requires verified
 `CONVERGED` with reported active quorum.

@@ -45,10 +45,9 @@ both arms (Consilium closeout is out of scope).
 | Production baseline | One initial wave with a fresh changeset standard, five auxiliaries and six independent reviews per selected file, then four serial confirmations by default. |
 | Reduced evaluation | Same initial wave without the serial confirmations. This arm earns no production convergence. |
 
-Keep screening identical across arms. It runs only before the first epoch,
-at most twice per closeout. Record its findings and cost separately. It
-earns no credit and cannot supply the initial standard in either arm.
-Compare only epochs actually reached.
+Compare only epochs actually reached. Keep the full initial inventory
+identical in both arms, including on rejected candidates. A rejection
+ends confirmations and leaves every unfinished initial inquiry due.
 
 Start with retrospective exact-head analysis when owner evidence exists: bind
 each receipt to its exact candidate, model, instructions, and scope; adjudicate

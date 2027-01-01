@@ -191,9 +191,31 @@ const inventory = (focus = null, lenses = ['standard', 'soundness-skeptic', 'foo
 const award = (dispositions = [], dispatch_authorized = true) =>
   ({dispatch_authorized, dispositions, evidence_ref: 'synthetic:original-decision'});
 
+test('first and later epochs open with the same full wave and four serial confirmations', () => {
+  const initial = [...inventory('a'), ...inventory()].reverse();
+  const confirmations = [2, 3, 4, 5].map(n => [review(`standard-${n}`, [], {lens: 'standard', standard_ordinal: n})]);
+  const input = sample([initial, ...confirmations]);
+  for (const batch of input.batches) for (const attempt of batch.attempts) attempt.at_award = award();
+  for (const epoch of [1, 2]) {
+    input.file_selection = plan([{...stable('a'), material_risk: true}], epoch);
+    const result = auditReviewDiscovery(input);
+    assert.equal(result.file_selection.batch_id, 'batch-1');
+    assert.equal(result.file_selection.shadow, 'combined');
+    assert.deepEqual(result.batches.map(batch => batch.attempts.length), [12, 1, 1, 1, 1]);
+    assert.deepEqual(result.file_selection.retained_cost, result.batches[0].cost);
+    const attempts = result.batches.flatMap(batch => batch.attempts);
+    assert(attempts.every(item => !Object.hasOwn(item, 'screen_disposition')));
+    assert.deepEqual(attempts.filter(item => item.streak_eligible_at_award).map(item => item.standard_ordinal),
+      [1, 2, 3, 4, 5]);
+    const partial = structuredClone(input);
+    partial.batches[0].attempts = initial.filter(item => item.standard_ordinal !== 1);
+    assert.throws(() => auditReviewDiscovery(partial), /Incomplete initial inventory/);
+  }
+});
+
 const screen = (changes = {}) => review('screen', [], {lens: 'standard', screen_disposition: 'pass', credit: null, ...changes});
 
-test('a screen retains applicable misses and cost without spending a standard or filling the wave', () => {
+test('a historical screen retains applicable misses and cost without spending a standard or filling the wave', () => {
   const initial = inventory();
   initial[0].at_award = award();
   const input = addAuditWitness(sample([[screen()], initial]), 'B', ['screen', initial[0].id]);
@@ -221,7 +243,21 @@ test('a screen retains applicable misses and cost without spending a standard or
   assert.throws(() => auditReviewDiscovery(input), /Incomplete initial inventory/);
 });
 
-test('partial screen discoveries survive a hold and mistaken credit cannot turn a screen into a clean', () => {
+test('historical proof recovery preserves both returned screens on one subject outside the wave', () => {
+  const prior = [screen(), screen({id: 'retry', report_ref: 'synthetic:after-proof-restoration'})];
+  const input = sample([[prior[0]], [prior[1]], inventory()]);
+  input.file_selection = {...plan([], 1), batch_id: 'batch-3'};
+  const result = auditReviewDiscovery(input);
+  assert.deepEqual(result.batches.slice(0, 2).map(batch => batch.attempts[0].report_ref),
+    prior.map(item => item.report_ref));
+  assert.equal(result.file_selection.batch_id, 'batch-3');
+  assert.equal(result.review_cost.tokens.measured_subtotal, 80);
+  assert.equal(result.file_selection.retained_cost.tokens.measured_subtotal, 60);
+  input.file_selection.batch_id = 'batch-2';
+  assert.throws(() => auditReviewDiscovery(input), /initial batch/);
+});
+
+test('partial historical screen discoveries survive a hold and mistaken credit cannot turn a screen into a clean', () => {
   const held = screen({screen_disposition: 'hold', inquiry: 'incomplete', verdict: 'findings', findings: [witness('A')]});
   const result = auditReviewDiscovery(addAuditWitness(sample([[held]]), 'B'));
   assert.deepEqual(result.batches[0].new_witnesses, ['A']);
@@ -233,11 +269,12 @@ test('partial screen discoveries survive a hold and mistaken credit cannot turn 
   assert.deepEqual(error.residual.streak_eligible_misses, []);
 });
 
-test('screen assignments must be singleton pre-epoch changeset standards without ordinals', () => {
+test('historical screens must be leading singleton changeset standards without ordinals', () => {
   for (const groups of [
     [[screen({standard_ordinal: 1})]], [[screen({lens: 'fresh-eyes'})]],
     [[screen({scope: 'file', focus: 'a'})]], [[screen(), ...inventory()]], [inventory(), [screen()]],
-    [[screen({screen_disposition: 'credit'})]]
+    [[screen()], [screen({id: 'second'})], [screen({id: 'third'})]],
+    [[screen()], inventory(), [screen({id: 'late'})]], [[screen({screen_disposition: 'credit'})]]
   ]) assert.throws(() => auditReviewDiscovery(sample(groups)), /screen/);
 });
 
@@ -246,7 +283,7 @@ test('a later witness preserves all three eligible misses including the credited
   first.at_award = award();
   const second = review('second', [], {lens: 'standard', standard_ordinal: 2, verdict: 'findings', at_award: award(['rejected'])});
   const third = review('third', [], {lens: 'standard', standard_ordinal: 3, at_award: award()});
-  const input = sample([[screen()], [first, ...wide, ...inventory('a')], [second], [third]]);
+  const input = sample([[first, ...wide, ...inventory('a')], [second], [third]]);
   const before = auditReviewDiscovery(input);
   const eligible = ['second', 'third', first.id];
   const result = auditReviewDiscovery(addAuditWitness(input, 'B', eligible));
@@ -254,13 +291,13 @@ test('a later witness preserves all three eligible misses including the credited
   assert.deepEqual(result.witnesses[0].missed_by, eligible);
   assert.deepEqual(result.residual.credited_clean_misses.map(item => item.id), ['third', first.id]);
   assert.deepEqual(result.residual.streak_eligible_misses, eligible.map(id => ({id, witnesses: ['B']})));
-  for (const item of result.batches[1].attempts) assert.equal(item.streak_eligible_at_award, item.id === first.id);
-  const refuted = result.batches[2].attempts[0];
+  for (const item of result.batches[0].attempts) assert.equal(item.streak_eligible_at_award, item.id === first.id);
+  const refuted = result.batches[1].attempts[0];
   assert.equal(refuted.verdict, 'findings');
   assert.deepEqual(refuted.at_award, second.at_award);
   second.at_award.dispatch_authorized = false;
   const early = auditReviewDiscovery(input);
-  assert.equal(early.batches[2].attempts[0].streak_eligible_at_award, false);
+  assert.equal(early.batches[1].attempts[0].streak_eligible_at_award, false);
   assert.deepEqual(early.witnesses, result.witnesses);
   assert.deepEqual(early.residual.streak_eligible_misses.map(item => item.id), ['third', first.id]);
 });

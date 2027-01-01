@@ -4,7 +4,7 @@
     "skill": {
       "name": "actuating",
       "kind": "mixed",
-      "source_fingerprint": "actuating-construction-core-v79"
+      "source_fingerprint": "actuating-construction-core-v82"
     },
     "triggers": [
       {
@@ -44,8 +44,8 @@
       },
       {
         "trigger_id": "ACT-STANDARD-EPOCH",
-        "description": "Standard closeout with capped pre-epoch screening, a full initial wave per epoch and serial confirmations.",
-        "cue_literals": ["Adaptive Funnel", "pre-epoch screen", "serial-reviews", "parallel-reviews", "with subagents"],
+        "description": "Every standard epoch opens directly with the full initial wave. Only a credited wave enables serial confirmations.",
+        "cue_literals": ["Adaptive Funnel", "initial review wave", "serial-reviews", "parallel-reviews", "with subagents"],
         "cue_regexes": [],
         "exclusions": ["with consilium", "$actuating implement", "$actuating analyze"]
       }
@@ -88,7 +88,7 @@
           "plain review or analysis selects ACT-ANALYZE with corpus_write_authorized: false and zero mutation"
         ],
         "failure_signals": [
-          "implicit activation or analysis mutates code, writes corpus captures, or claims closure credit",
+          "implicit activation or analysis mutates code, writes corpus captures, dispatches closeout reviews or claims closure credit",
           "a summary, digest, or supporting skill substitutes for source or owner authority"
         ],
         "rationale": "Authority and fact ownership stay bound to their actual owners across every route."
@@ -116,21 +116,24 @@
         "trigger_refs": ["ACT-STANDARD-EPOCH"],
         "expected_routes": ["ACT-REVIEW-CLOSEOUT"],
         "prohibited_routes": [],
-        "required_artifacts": ["screen history, bound review_context, initial wave and convergence evidence"],
+        "required_artifacts": ["bound review_context, frozen inventory, inquiry completion and convergence evidence"],
         "success_signals": [
-          "Only before the first standard epoch, run at most two uncredited screens per closeout. Recovery belongs to the original attempt",
-          "A second observation-only hold opens the first epoch with the gap retained. A second invalidation requires repair and proof before direct epoch entry",
-          "Each epoch freezes the inventory and opens with its own standard, five changeset auxiliaries and all six lenses independently per selected file. Recompute selection from the full bound base on every successor",
+          "Every epoch opens directly with one fresh changeset standard, five changeset auxiliaries and all six lenses independently per selected file. Recompute selection from the full bound base on every successor",
+          "Freeze the inventory before dispatch. All initial assignments are eligible together under either schedule",
+          "Pending material claims survive retries until adjudicated. A clean replacement alone settles none",
           "Distinct serial confirmations after the credited wave reach the clean target including the wave standard (five or explicit higher). An adequate, fully refuted standard counts once after every finding is resolved",
-          "invalidated-batch supersession drains live attempts, preserves partial findings, and closes as superseded, not complete"
+          "Rejection revokes all credit immediately. Every initial assignment still needs adequate inquiry, terminal evidence, folding and adjudication on that head before choosing a repair",
+          "Missing entry evidence pauses dependent launches. If proof never passed, drain live attempts, remove dependent credit, restore proof on the same head and repeat the full wave. Unrecoverable inquiry blocks repair"
         ],
         "failure_signals": [
           "a late return, duplicate result or conflicting summary supplies credit without the prerequisite evidence at dispatch",
-          "a third screen runs, a successor after epoch entry is screened again, or a screen or file standard counts toward convergence",
+          "a preliminary review delays the initial wave, or a file standard or self-review counts toward convergence",
+          "a later pass erases an independent requirement for proof before an earlier effect",
           "the initial standard gates its siblings, a selected file or lens is omitted, or a held wave enables confirmations",
+          "a verdict, outage, budget limit, policy switch or successor review replaces unfinished inquiry on a rejected head",
           "a refuted or non-entailed finding resets the clean streak, or an incomplete inquiry or unresolved finding earns clean credit"
         ],
-        "rationale": "Bound screening before first entry while preserving independent discovery across the entire initial wave on every reviewed head."
+        "rationale": "Each proved candidate needs the same independent discovery before repair and the same evidence for convergence."
       },
       {
         "clause_id": "ACT-LAW-AUTHORITY-001",
@@ -158,7 +161,7 @@
           "initial design and successors derive the available operations from remaining obligations, including obligations already incurred",
           "Adequacy tests the proposed contracts against the required use and promised choices from the first design through every substantive successor, including read-only analysis",
           "each offered choice preserves a way through every covered response or failure with the facts, time, resources and authority then available",
-          "promised choices stay open for the right actor until the decision is theirs, including during migration and handoff",
+          "each Actuating action follows from route, remaining authority, effects and owner evidence. Promised choices stay open for the right actor through migration and handoff using only transferred or timely recoverable facts",
           "first admitted liability reopens the whole implementation against the Goal and all applicable counterexamples together",
           "the construction removes an avoidable independent decision when doing so preserves required uses at no material disadvantage, or justifies the split and enforces agreement across permitted variations",
           "independent observations and accumulated representation-independent target discriminators remain intact",
@@ -167,6 +170,7 @@
         ],
         "failure_signals": [
           "separate successful traces require conflicting decisions before the actor can distinguish them, or every step is safe while required progress fails",
+          "returning control restores an authority the caller spent or another actor superseded",
           "a test sees only the final state after the deciding observation has been erased",
           "named-member guards accumulate instead of eliminating the causal failure family",
           "the implementation satisfies its proposed contracts but their composition still defeats the purpose or excludes a promised choice",
@@ -221,6 +225,7 @@
         ],
         "failure_signals": [
           "process exit 0, prose summaries, or mixed-executor streaks earn review credit",
+          "a digest or repeated reviews stand in for access to a premise needed for the judgment",
           "Consilium stops or halts are cleared by switching to standard review"
         ],
         "rationale": "Execution admission and semantic credit remain distinct and verifiable."

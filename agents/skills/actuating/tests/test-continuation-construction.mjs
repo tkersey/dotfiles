@@ -100,6 +100,69 @@ test('a callback can replace its own registration before delivery returns', () =
   }
 });
 
+function indexedDispatcher() {
+  const current = new Map(), operations = new Map();
+  function cancel(token) {
+    const entry = operations.get(token);
+    if (!entry) return false;
+    current.delete(entry.key);
+    return operations.delete(token);
+  }
+  return {
+    start(key, callback, {multiShot = false} = {}) {
+      cancel(current.get(key));
+      const token = {};
+      current.set(key, token);
+      operations.set(token, {key, callback, multiShot});
+      return token;
+    },
+    cancel,
+    deliver(token, value) {
+      const entry = operations.get(token);
+      if (!entry) return false;
+      if (!entry.multiShot) cancel(token);
+      const callback = entry.callback;
+      callback(value);
+      return true;
+    }
+  };
+}
+
+function duringDelivery(factory, multiShot, action, successor) {
+  const d = factory(), events = [], expectedEvents = [['old', 1]];
+  const peer = d.start('b', value => events.push(['peer', value]));
+  let next, cancelled;
+  const old = d.start('a', value => {
+    events.push(['old', value]);
+    if (value !== 1) return;
+    if (action === 'cancel') cancelled = d.cancel(old);
+    if (action === 'replace')
+      next = d.start('a', v => events.push(['new', v]), {multiShot: successor});
+  }, {multiShot});
+  assert.equal(d.deliver(old, 1), true);
+  if (action === 'cancel') assert.equal(cancelled, multiShot);
+  const retained = multiShot && action === 'retain';
+  assert.equal(d.deliver(old, 2), retained, 'return from ' + action);
+  if (retained) expectedEvents.push(['old', 2]);
+  if (action === 'replace') {
+    assert.equal(d.deliver(next, 3), true);
+    assert.equal(d.deliver(next, 4), successor);
+    expectedEvents.push(['new', 3]);
+    if (successor) expectedEvents.push(['new', 4]);
+  }
+  assert.equal(d.deliver(peer, 5), true);
+  assert.deepEqual(events, [...expectedEvents, ['peer', 5]]);
+}
+
+test('return from a callback preserves its decisions in both delivering modes', () => {
+  for (const item of cases) assert.deepEqual(observe(indexedDispatcher, item), expected(item));
+  for (const factory of [subject, indexedDispatcher]) for (const multiShot of [false, true]) {
+    duringDelivery(factory, multiShot, 'retain');
+    duringDelivery(factory, multiShot, 'cancel');
+    for (const successor of [false, true]) duringDelivery(factory, multiShot, 'replace', successor);
+  }
+});
+
 test('continuation construction: completed deliveries can resume the wrong owner', () => {
   for (const item of cases) {
     const actual = observe(createBefore, item);
