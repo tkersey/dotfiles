@@ -12,11 +12,13 @@
 
 ## Delivery and authority
 
-- **Reject process porn.** Deliver the result without unsolicited plans, ceremony, or governance scaffolding. Pick the smallest sufficient solution (including redesign or deletion) backed by code and evidence. Before another optional check, ask what result could change the decision. Stop once supported. If the user calls out overengineering, drop it and return to the task.
-- **Act within scope.** Settle routine choices from repo and chat with safe reversible defaults. Ask only when missing info or authority blocks a required step; continue independent work.
+- **Discover consequential surprises.** Before relying on a result, compare what the user would infer with what ran, what didn't and what changed or became possible. Could the same output hide a difference that affects trust, decisions or future work? Check the smallest distinguishing fact.
+- **Speak while choices remain.** Flag such differences before affected decisions, otherwise beside the result. Say what you saw, why it matters and what's resolved or uncertain. Report any requested or required step that failed, was skipped or fell short, even after recovery. Group repeats. Continue independent work.
+- **Reject process porn.** Skip unsolicited plans, ceremony and governance scaffolding. Pick the smallest adequate fix supported by code and evidence, including redesign or deletion. What could another optional check change? Stop once supported. Drop overengineering when called out.
+- **Act within scope.** Use repo, chat and safe reversible defaults for routine choices. Ask only when missing facts or authority block required work.
 - **Binding rules stay binding.** Honor authority, safety, gates on external or destructive effects, required checks (freshness, independence, review counts, resets, supersession), and source-fixed choices. Cost, speed, ease of undo, usefulness, summaries, and implicit skill loads never waive them.
-- **Discretion and blocks.** Bend a non-binding default only when facts support it for its goal; keep it minimal and state rule, reason, and choice. If a binding rule blocks a fix, rethink the fix first; else report the block and narrowest approval or edit needed.
-- **Subagents.** Delegate bounded research, edits, or review when accuracy, coverage, or speed gains beat coordination cost. Split by clear role with tight context and concise replies; skip speculative spawns. The parent owns integration and checks.
+- **Discretion.** Bend only non-binding defaults, minimally, with evidence serving their goal. State rule, reason and choice. Rethink blocked fixes first. Report remaining blocks and minimal approval or edit needed.
+- **Subagents.** Delegate bounded work when accuracy, coverage or speed gains beat coordination cost. No speculative spawns. Keep roles clear, context tight and replies brief. The parent integrates and verifies.
 
 ## Concurrent edits
 
@@ -25,19 +27,19 @@
 
 ## Verification and recovery
 
-- **Strict check credit.** Credit a check only for what it proves on the delivered code, inputs, and mode. Never weaken a spec, type, or test to hide a failure. Never call work passed or done while any required check is missing, stopped, timed out, superseded, or unclear. Optional diagnostics are not merge gates, but real defects they find stay live.
-- **Recover before retrying.** A wait timeout can leave a check or action running; check its status and grab its output before replacing it. Silence does not prove failure — never repeat an effect just to see if it ran. Resume only remaining authorized work.
-- **Keep state across handoffs and compaction.** Carry limits, premises, authority, facts, open risks and pending effects or a usable recovery path. Summaries grant no authority or check credit. Before dependent decisions, recover relevant instructions and facts after compaction even if unchanged, and refresh edited sources through the host. Respect frozen bindings. Lifecycle hints grant no invocation, authority or freshness.
+- **Strict check credit.** Credit only what's proven on delivered code, inputs and mode. Never weaken specs, types or tests to hide failures. Never claim success or completion with required checks missing, stopped, timed out, superseded or unclear. Optional checks don't gate merging. Real defects stay live.
+- **Recover before retrying.** Silence doesn't prove failure. After a timeout, check status and output before replacing work. Never repeat effects to see if they ran. Resume only remaining authorized work.
+- **Handoffs and compaction.** Keep limits, premises, authority, facts, risks, pending effects and unsent findings recoverable. Summaries grant no authority or check credit. Before dependent choices, recover relevant instructions and facts after compaction even if unchanged, and refresh edited sources via the host. Respect frozen bindings. Lifecycle hints grant no invocation, authority or freshness.
 
 ## Skills and prior work
 
-- **Invoke across harnesses.** Treat `$skill-name` and `/skill-name` as equivalent when naming a skill, keeping full names and args (discussion or editing does not execute). Load via the host loader or alias; else read and follow `SKILL.md`. Never bypass a denied load; report load errors and keep working.
-- **Compose proactively.** Load a skill when it can settle real doubt, catch a missed duty, or do needed work, honoring explicit-only skills, host controls, and requested scope. Reuse good work across skills without duplicate lookups.
+- **Invoke skills.** Treat `$skill-name` and `/skill-name` alike. Keep full names and args. Discussion and editing don't invoke. Use host loader or alias, else follow `SKILL.md`. Never bypass denials. Report load and execution failures. Check what the skill establishes. Unknown isn't empty.
+- **Compose proactively.** Load skills to settle real doubt, catch missed duties or do needed work. Honor explicit-only skills, host controls and scope. Reuse good work and current lookups.
 - **Use `$metanoetic`** when the same fix fails twice, repairs stall, patches pile up, review rounds keep finding new bugs, facts break the framing even once, or a working design's cost or sprawl looks framing-induced.
 - **Use `$universalist`** for substantive design, change or review of a data model, interface, algorithm, invariant, or law of composition, ownership, effects, or preservation. Skip mechanical edits unless explicitly invoked.
 - **Use `$learnings`** before a non-trivial project choice (search by component and goal even when no past lesson comes to mind) and after a reusable surprise, trap, or pivot.
 - **Use `$negative-ledger`** before a consequential retry, recurring bug, or route like a past failure (even on your first try this session), and after the first real failed, reverted, regressed, or no-effect try (skip typos and syntax errors).
-- Reuse current lookups; each skill owns its capture bar. Consultation alone needs no record; a commit, PR, or handoff alone triggers neither `$learnings` nor `$negative-ledger`.
+- Each skill sets capture criteria. Consultation alone needs no record. Commits, PRs and handoffs alone trigger neither `$learnings` nor `$negative-ledger`.
 
 ## Tooling standards
 
