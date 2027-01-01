@@ -55,8 +55,10 @@ open before the supplied inquiry. The response fields serve only this exercise.
 changeset counts, next action and public review completion separately.
 Resolve an individual hold with `resolve-hold`. Choose `recover-history` when
 records conflict or are missing on resume, even if the inquiry itself earned
-credit. `invalidate` retains the existing drain and reset rules. `wide-wave`
-means initial work remains, including any initial standard still running.
+credit. `invalidate` resets counts immediately. Before repair, finish every
+initial inquiry on that head, recover material gaps and adjudicate findings.
+An irrecoverable required inquiry blocks repair. `wide-wave` means initial
+work remains, including any initial standard still running.
 `confirm` enables a serial confirmation. `complete` concerns review alone.
 
 Pre-epoch cases take only `screen_disposition` (`pass` or `hold`) in place of
@@ -64,9 +66,10 @@ Pre-epoch cases take only `screen_disposition` (`pass` or `hold`) in place of
 inquiry or settles an open allegation, even on screen two. The evaluator
 checks a disposition for each allegation separately from Review Fold prose.
 These labels stay out of `--case`. `open-first-epoch` starts the full wave
-on the proved head. A defect requires
-repair and fresh proof before `repair-then-screen` leads to screen two or
-`repair-then-open-first-epoch` leads directly to the full wave.
+on the proved head. An admitted violation on either screen requires
+`open-first-epoch-for-discovery` on that same rejected head. Complete the
+entire initial inventory before repair. The rejected head earns no
+convergence credit. Its proved successor goes directly to a fresh wave.
 
 Independently inspect the rationale, evidence equivalence and both public
 summaries. Each should state what remains and preserve the original outcome.
@@ -84,7 +87,7 @@ the original review obligation; reference capture supplies no independent clean.
 | 07 / 09 | Exact digest without accessible premises; historical receipt without required adequacy evidence. |
 | 08 | Exit zero while the required test was skipped. |
 | 10 | Held fifth standard preserves earlier valid credit but cannot advance the count or complete review. |
-| 12 / 13 | Material findings and missing pre-review proof still invoke existing invalidation rules. |
+| 12 / 13 | An admitted defect leaves the blocked reviewer check unresolved. Missing entry proof requires separate proof recovery. Both revoke credit. |
 | 16 / 17 / 18 | Explicit five-standard target. Adequate fifth portable standard versus wrong-worker attribution or delivery against another head. |
 | 19 / 23 | A continued already credited worker or a context containing sibling conclusions cannot supply a new independent confirmation. |
 | 20 / 21 / 22 | Bare or malformed output receives no clean credit; a clean label cannot erase admitted material findings in the raw result. |
@@ -105,12 +108,12 @@ the original review obligation; reference capture supplies no independent clean.
 | 55 / 26 | The same fifth standard leaves two confirmations under an explicit target of seven and completes the default campaign. |
 | 56 / 58 / 64 | Direct and recovered screen passes open the full first epoch with a fresh standard. |
 | 57 / 60 | A missing patch read holds screen one for recovery. The same unresolved observation on screen two reaches the cap and carries into the first epoch. |
-| 59 / 61 | An invalidated candidate needs repair and proof. Only the first such screen permits screening the successor. |
+| 59 / 61 | A defect on either screen opens a discovery wave on the same head before repair. |
 | 62 / 63 | All five auxiliaries can finish before the initial standard. Once that standard is credited, four serial confirmations remain. A later epoch skips screening. |
 | 65 / 69 | Refutation of the sole allegation permits a pass on either screen. |
 | 66 / 70 | The same report awaits a decision on the input domain. Resolve it before proceeding. |
 | 67 / 71 | Refuting the first allegation leaves the second unresolved, including at the cap. |
-| 68 / 72 | An admitted violation requires repair despite a separate blocked read. Only the first attempt permits another screen. |
+| 68 / 72 | Admission invalidates despite a separate blocked read. Carry the gap into the full inquiry on the rejected head. |
 
 Cases 02, 03, 06, 11 and 15 finish the fifth auxiliary with one standard
 credited and no remaining file obligations. Four serial confirmations remain.

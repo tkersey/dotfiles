@@ -33,7 +33,11 @@ completeness and historical claims match the actual evidence horizon
 no later falsifier of Goal, exclusion claim, proof, publication, or review
 ```
 
-Apply only the selected policy. Standard review requires evidence of lawful
+Apply only the selected policy. For standard review, establish from the
+original assignments that each repair followed [exhaustive initial
+inquiry](../review-closeout.md#before-repair) on the rejected head.
+Successor reviews cannot supply missing predecessor evidence.
+Standard review requires evidence of lawful
 [screening](../review-closeout.md#pre-epoch-screen) before the first epoch
 or the [limited recovery for missing entry proof](../review-closeout.md#missing-entry-proof-discovered-later).
 Both require a fully credited initial wave on the final head and enough

@@ -1,7 +1,8 @@
 # Closeout review
 
 Bind the review policy (`standard` or `consilium`) before dispatch and retain
-it on resume. Switching policy requires draining outstanding work, folding its
+it on resume. A switch cannot waive an outstanding initial inquiry.
+Switching policy requires draining outstanding work, folding its
 findings, and starting a new campaign; review credit never transfers across
 policies or executors.
 
@@ -89,7 +90,13 @@ Only a gap without such a claim is an observation-only hold.
 |---|---|---|
 | Pass | Open Epoch 1 on this head | Open Epoch 1 on this head |
 | Observation-only hold | Recover the same inquiry before advancing. Report a blocker if recovery is impossible. | Open Epoch 1 on this head, carrying the gap and any partial findings into review. |
-| Admitted current binding violation | Repair through [construction](construction.md#construction-decision), restore proof and screen the successor | Repair and restore proof, then open Epoch 1 directly on the successor |
+| Admitted current binding violation | Open Epoch 1 on this proved head for discovery only | Same |
+
+A screen can reject a candidate. It cannot authorize repair. Keep the
+violation active and exhaust the [initial wave](#initial-review-wave)
+on that candidate even if the screen also reported a gap or an undecided
+claim. Resolve these before repair. The wave earns no clean credit on a
+rejected head.
 
 Count a returned screen once. [Observation recovery](references/review-contract.md#review-recovery)
 belongs to that attempt. A timeout or lost handle cannot authorize a duplicate.
@@ -98,9 +105,9 @@ Keep the subject fixed while a screen is live. Fold supported findings through
 evidence. Require the epoch's own complete inquiry and resolve findings before
 convergence. The cap waives no proof or review obligation.
 
-If the screened subject changes before Epoch 1, use the remaining attempt
-if available. Never run a third screen. Once any epoch has opened, **every
-proved successor enters its next epoch directly**, even after supersession,
+If a passed subject changes independently before Epoch 1, use the remaining
+attempt if available. Never run a third screen. Once any epoch has opened,
+**every proved successor enters its next epoch directly**, even after
 resumption or a reset of review credit.
 
 ### Missing entry proof discovered later
@@ -114,14 +121,18 @@ withdraw reviewability. Stop new launches on that basis, including queued
 assignments. Keep the subject frozen, observe live attempts to termination
 without cancelling them, fold all evidence and close affected epochs as
 invalid. Remove dependent credit. Keep actual attempts, epoch openings,
-findings and unresolved questions. Repair admitted violations as usual.
-Restore proof on the exact candidate and rebind. A fresh wave cannot
-settle a pending claim by silence. Resolve it before confirmations.
+the outstanding inventory, findings and unresolved questions. This pause
+does not release the head for repair. Restore proof on the **same head**
+and rebind. Repeat the entire affected initial wave, including all original
+assignments. Preserve any rejection. If proof cannot be restored within
+authority on that head, report the conflict as blocked. A fresh wave
+cannot settle a pending claim by silence.
 
 Keep a valid earlier screen if only later review lacked proof. For an
 actual screen whose **only** conduct defect was missing entry proof,
-apply the following recovery once its claims are adjudicated. Before
-any epoch, use a remaining screen if available. With the cap spent or
+apply the following recovery once its claims are adjudicated. Recover
+a verdictless attempt as the same inquiry. For a returned screen before
+any epoch, use a remaining attempt if available. With the cap spent or
 any epoch opened, start a fresh full epoch directly, even on unchanged
 code. Never backdate a pass, excuse an omitted screen or another screening
 violation, or waive an independent requirement that proof precede an effect
@@ -141,15 +152,33 @@ the same inventory one at a time). All assignments are eligible together.
   [selected file](references/review-contract.md#focused-file-reviews), up
   to three files. Reselect from the full base-to-head diff on each successor.
 
-The epoch stays frozen from first dispatch, including before any result,
-until all live work is terminal, evidence is folded and the epoch closes.
-Every reviewer continues past the first finding. A current binding violation
-invalidates the candidate and all credit immediately. Finish in-flight and
-queued initial reviews, including when the standard found the defect, unless
-[lawfully superseded](#invalidated-batch-supersession). Never launch queued
-work after [entry proof is withdrawn](#missing-entry-proof-discovered-later).
-Fold all evidence, close the epoch and return through construction before
-reviewing a successor.
+**Invalidation revokes acceptance immediately. Every initial inquiry
+remains due.** Freeze the head from first dispatch. Continue all live
+and queued assignments, including after a finding by the standard,
+an auxiliary or the owner. Every reviewer continues past the first finding.
+If [entry proof is withdrawn](#missing-entry-proof-discovered-later),
+pause dependent launches without dropping their obligations.
+
+### Before repair
+
+Derive what remains by subtracting only [adequately completed inquiries](references/review-contract.md#review-credit-admission)
+from the frozen inventory. A thorough review that finds a defect can
+finish its inquiry. A partial review that proves the same defect cannot.
+Recover each gap on the same head, scope and lens. If any assignment cannot
+finish within the available authority and resources, **block repair** and
+retain the outstanding work for resumption. Never cancel live siblings
+to advance repair.
+
+Choose a repair only after **every initial inquiry is complete**, every
+started attempt is observed terminal, all available complete and partial
+evidence is folded and all material claims are adjudicated. A timeout,
+lost handle or request to interrupt is no evidence of termination.
+
+On rejection, close the epoch without credit. Skip further confirmations.
+Apply [construction](construction.md#construction-decision) to the Goal and
+the full counterexample basis together. Repair, restore proof and run a
+full fresh Adaptive Funnel epoch on the proved successor. On a surviving
+head, require the entire wave to earn credit before continuing.
 
 ## Convergence confirmations
 
@@ -175,23 +204,6 @@ adjudicating and crediting its predecessor. Honor any explicit higher target.
   as changeset standard confirmations, and never use later success to
   retroactively authorize a nonconforming dispatch.
 
-## Invalidated-batch supersession
-
-When an accepted current material entailed finding has invalidated an initial
-wave and infrastructure blocks remaining inquiry, Actuating may supersede
-that batch rather than stall repair on the rejected head. Weigh remaining
-inquiry value against recovery cost; a finding alone, a slow healthy reviewer,
-or an inadequate verdict does not qualify. An explicit user requirement to
-finish the old inventory still governs.
-
-Once selected, stop new old-head dispatches and recoveries. Keep the subject
-frozen until every already-started attempt is observed terminal (never cancel
-live siblings without separate authorization; a lost handle, interrupt, or
-timeout is not termination) and all available complete and partial evidence has
-been folded. Close as **superseded, not complete**, retain unfinished
-obligations in the Working Set, transfer no credit, and run a full fresh
-Adaptive Funnel epoch on the proved successor.
-
 ## Self-review while reviewers are running
 
 Use idle wait time during an open epoch for read-only self-review of the exact
@@ -208,7 +220,8 @@ On resume recover the number, subjects and outcomes of prior screens and
 whether any epoch has opened. Unknown history never grants another attempt.
 Derive what remains from the [Working Set](construction.md#construction-working-set).
 Recover the frozen inputs, target, live attempts, distinct request bindings,
-observations, folds, dispositions and prerequisites at dispatch. If a summary
+observations, folds, dispositions and prerequisites at dispatch. Reconstruct
+unfinished inquiries even when the head has no credit left. If a summary
 conflicts or evidence is missing, reconcile with the owners before new
 dependent dispatch. Preserve justified work. Resume from the last supported
 point, draining uncertain live work before replacement. A count cannot

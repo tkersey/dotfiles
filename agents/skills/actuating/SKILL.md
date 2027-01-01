@@ -70,25 +70,25 @@ arise. Preserve every promised choice through covered replies and failures
 with what each actor will know and control then. A direct correction can do
 this in one place.
 
-**Apply this to Actuating itself.** Before an edit, simplification, test,
-handoff, dispatch or publication, derive the available moves from the
-route, owner evidence and obligations still open. Suppose the move has
-taken effect. Can the next actor finish with what they will actually
-have? If indistinguishable histories require different moves, preserve
-or recover the deciding fact in time. On return derive what remains
-again. A retry cannot restore a spent choice.
+**Apply this to Actuating itself.** Before editing, simplifying, testing,
+handing off, dispatching or publishing, derive the available moves from
+the route, owner evidence and open obligations. After the proposed move,
+can the next actor finish with what they will have? If indistinguishable
+histories require different moves, preserve or recover the deciding fact
+in time. On return, derive what remains. A retry cannot restore a spent choice.
 
 Derive reviewability, credit and completion from those same facts. Never
 let a status authorize its own prerequisites. Reuse the reasoning while
 its premises hold. No separate pass or report is needed.
 
-Starting with the first current entailed liability admitted by `$review-fold`,
+In standard review, an admitted violation revokes all credit immediately.
+[Exhaust the initial inventory](review-closeout.md#before-repair) before repair.
+From the first current entailed liability admitted by `$review-fold`,
 reconsider the whole implementation against the Goal and all applicable
 counterexamples together. Apply [architecture compilation](architecture.md)
 (shared `$glaze` + `$metanoetic`, `$universalist`, conditional `$reduce`, and
-`$negative-ledger` route checks) before choosing a response. Recover working
-state and attempt history on return; reuse valid evidence without repeating
-adequate work.
+`$negative-ledger` route checks) before choosing a response. On return,
+recover attempt history and reuse valid work.
 
 ## Selected guidance
 

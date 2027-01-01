@@ -26,16 +26,16 @@ never append a named-member guard as evidence of family elimination.
 
 Judge progress by failures excluded, valid uses preserved, paths covered, and
 decisions callers no longer have to get right—never raw attempt or clean
-counts. Before another correction, broad retry, or review wave after an
-failed required check, invalidating screen or invalidated epoch, compare predictions with
+counts. Before another correction, broad retry or review wave after a
+failed required check or invalidated epoch, compare predictions with
 outcomes since the last supported progress.
 
 Retain concise attempt history in the
 [Working Set](construction.md#construction-working-set) across heads, credit
 resets, delegation, and compaction (unknown history stays unknown). Count each
-candidate-invalidating screen or epoch return once toward the progress
-threshold below. Keep the two-attempt screen count separate from the epoch
-count. Observation-only holds are recovery work and do not invalidate.
+rejected candidate once when its exhaustive wave returns for repair,
+including when a screen first rejected it. Keep the two-attempt screen
+count separate. Observation-only holds are recovery work and do not invalidate.
 
 - Trigger [fresh Glaze + Metanoetic reconsideration](architecture.md)
   immediately on a failed prediction, persistent obstruction, cycling,

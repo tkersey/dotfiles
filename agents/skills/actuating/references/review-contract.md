@@ -175,16 +175,21 @@ create a new one. For example, two identical clean replies can leave
 different work. A recovered screen still owes the entire initial wave.
 The wave's own standard discharges one assignment and can supply clean #1.
 
-Keep three judgments distinct.
+Keep four judgments distinct.
 
 - Preserve the original attributed report, including findings, verdict and
   `overall_explanation`. Fold supported findings even from partial, stale
   or ineligible work, reassessing their applicability to the current head.
-- Credit the **assigned inquiry** only for authentic, current, adequate
-  evidence with no unresolved finding or current binding violation. Include
-  supplemental reports. Track unresolved claims across attempts until
-  `$review-fold` disposes of each on evidence. A clean replacement cannot
-  settle an earlier claim. A fully refuted report can pass.
+- Derive **inquiry completion** from authentic, terminal, correctly bound
+  evidence of full assigned coverage and reasoning, including supplements.
+  Resolve material observation gaps and adjudicate every finding. A verdict
+  alone cannot discharge the assignment. A complete inquiry can establish
+  a violation and finish with zero credit. Keep the reason in the existing
+  `credit_basis`. Track unresolved claims across attempts until `$review-fold`
+  disposes of each on evidence. A clean replacement cannot settle one.
+- Award **credit** only for a completed inquiry on a still-valid candidate.
+  A fully refuted report can pass. Rejection removes all credit while
+  preserving completed inquiry on the frozen head.
 - Spend that credit toward **convergence** only for the exact obligation
   enabled at dispatch and still valid at adjudication. Only the initial
   changeset standard and distinct serial changeset confirmations advance
@@ -216,9 +221,9 @@ suggested improvement alone does neither.
 
 ## Review recovery
 
-For an infrastructure-blocked invalidated initial wave, consider
-[invalidated-batch supersession](../review-closeout.md#invalidated-batch-supersession)
-first.
+Apply the same recovery rules on rejected heads. An outage, exhausted
+budget or unavailable executor can [block repair](../review-closeout.md#before-repair).
+None discharges an unfinished assignment.
 
 Recover evidenced transient failures automatically without a fixed attempt
 count or per-retry approval. Observe possibly live work and collect available

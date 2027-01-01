@@ -1,6 +1,6 @@
 {
-  "schema": "actuating-review-contract/v30",
-  "contract_id": "actuating-review-contract-v53",
+  "schema": "actuating-review-contract/v31",
+  "contract_id": "actuating-review-contract-v54",
   "closeout_review": {
     "default_policy": "standard",
     "policies": ["standard", "consilium"],
@@ -107,10 +107,10 @@
     "dispositions": ["pass", "hold"],
     "recovery_consumes_attempt": false,
     "earns_review_credit": false,
+    "on_invalidation": "open-first-epoch-for-discovery",
     "at_limit": {
       "pass_or_observation_hold": "open-first-epoch",
-      "pending_without_invalidation": "resolve-hold",
-      "invalidated": "repair-then-open-first-epoch"
+      "pending_without_invalidation": "resolve-hold"
     }
   },
   "adaptive_funnel": {
@@ -119,7 +119,8 @@
       "fresh_changeset_standard_alongside_auxiliaries_and_files": true,
       "default_scheduling": "parallel",
       "scheduling_modes": ["parallel", "serial"],
-      "non_cancelling_barrier_unless_superseded": true
+      "all_inquiries_required_before_repair": true,
+      "invalidation_cancels_inquiry": false
     },
     "convergence": {
       "serial_confirmations_after_credited_wave": true,

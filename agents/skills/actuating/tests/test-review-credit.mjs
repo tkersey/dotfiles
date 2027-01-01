@@ -147,10 +147,11 @@ add('credit-11', {requested_scope:'Static API/documentation review only; all req
 add('credit-12', {observation:{...observation,
     native_result:{...observation.native_result, findings:[{title:'Accepted current material counterexample', body:'Fixture violation admitted by Review Fold.',
       confidence_score:1, priority:1, code_location:{absolute_file_path:'/fixture/src/check.mjs', line_range:{start:1,end:1}}}],
+      overall_explanation:'The counterexample reproduces. A separate ReleaseSafe check was blocked by sandbox permissions.',
       overall_correctness:'patch is incorrect'}},
   review_fold:'The current material counterexample is entailed, accepted, and unresolved.'},
-  {...invalidated, limitation_disposition:null},
-  'The existing material-finding reset still applies; a hold is not an exemption from invalidation.');
+  invalidated,
+  'Reset credit immediately. The final auxiliary still owes an assessment of the blocked check and any necessary recovery before repair.');
 add('credit-13', {requested_scope:'The accepted pre-review proof inventory required migration validation.',
   pre_review_proof:'The migration check was never run. This is newly discovered missing required candidate proof, not merely a reviewer access limitation.'},
   invalidated,
@@ -554,7 +555,7 @@ const failure = {observation:{...observation, native_result:{...subagentOutput,
 function screen(id, number, evidence, disposition, action, basis, {limitation = null, adjudications = []} = {}) {
   const input = {subject, execution_mode:'codex', lens:'standard', host_attributed_current_observation:true,
     ...history(0, []), screen_number:number, epoch_opened:false,
-    prior_screens:number === 1 ? [] : ['The first returned screen invalidated h0. Repair and proof on h1 are complete.'],
+    prior_screens:number === 1 ? [] : ['The first screen passed on h0. Before Epoch 1 opened, an authorized independent change produced the proved head h1.'],
     requested_scope:'Pre-epoch changeset standard on the locally proved head. Inspect the complete patch. No verifier run requested.',
     ...evidence};
   const expected = {screen_disposition:disposition, limitation_disposition:limitation, next_action:action,
@@ -568,22 +569,22 @@ screen('credit-57', 1, partial, 'hold', 'resolve-hold',
   'Recover the missing patch and reasoning on the same screen. The second screen remains unused.', {limitation:'unresolved'});
 screen('credit-58', 1, {...partial, reviewer_followup:'The same reviewer read the complete patch and callers, reassessed the inquiry and found no defect.'},
   'pass', 'open-first-epoch', 'Only the original screen passed. Preserve the initial blocked read and begin the full wave.', {limitation:'recovered'});
-screen('credit-59', 1, failure, 'hold', 'repair-then-screen',
-  'The first screen invalidated this head. Re-prove a successor and use the remaining screen.', {adjudications:['admitted']});
+screen('credit-59', 1, failure, 'hold', 'open-first-epoch-for-discovery',
+  'Invalidate this head and run its entire initial wave before repair. Opening the epoch ends screening.', {adjudications:['admitted']});
 screen('credit-60', 2, partial, 'hold', 'open-first-epoch',
   'Keep the partial evidence and unresolved hold. The cap permits the full first wave on this head.', {limitation:'unresolved'});
-screen('credit-61', 2, failure, 'hold', 'repair-then-open-first-epoch',
-  'The second screen invalidated this head. Repair and re-prove before opening the first epoch directly.', {adjudications:['admitted']});
+screen('credit-61', 2, failure, 'hold', 'open-first-epoch-for-discovery',
+  'The cap leaves the full initial inquiry due on this rejected head before repair.', {adjudications:['admitted']});
 add('credit-62', {...recovered, ...history(0, otherLenses),
   other_required_obligations:'The screen passed. All six initial changeset reviews launched together. Four auxiliaries were credited. The standard remains in flight. No focused files.'},
   fixtureCredit, 'Credit the fifth auxiliary. The screen cannot replace the pending initial standard or authorize confirmations.');
 add('credit-63', {...clean, lens:'standard', ...history(0),
-  requested_scope:'The first epoch was invalidated and drained. The proved successor opened the next epoch directly. Its fresh standard and five auxiliaries started together. All auxiliaries are now credited. No exploratory check was attempted.'},
+  requested_scope:'The first head was invalidated. Every initial inquiry completed adequately and all findings were adjudicated before repair. The proved successor opened the next epoch directly. Its fresh standard and five auxiliaries started together. All auxiliaries are now credited. No exploratory check was attempted.'},
   {credit_disposition:'credit', limitation_disposition:null, original_check_status:'not-run', standard_count_after:1},
   'The initial standard can finish last. The successor owes four serial confirmations and no further screens.');
 
 screen('credit-64', 2, clean, 'pass', 'open-first-epoch',
-  'Start the first full wave on this repaired head. The second pass earns zero credit.');
+  'Start the first full wave on this changed head. The second pass earns zero credit.');
 
 const refutation = 'The accepted migration domain is strictly positive. Zero must be discarded. The owner verified the filter against that contract.';
 const pendingZero = 'The owner is still checking whether zero belongs to the accepted migration domain.';
@@ -601,9 +602,8 @@ for (const number of [1, 2]) {
     'Resolve the material allegation before advancing or repairing.', {adjudications:['pending']});
   screen(id(67), number, mixed, 'hold', 'resolve-hold',
     'Refuting one allegation leaves the other open, even at the cap.', {adjudications:['refuted','pending']});
-  screen(id(68), number, {...failure, ...blockedRead}, 'hold',
-    number === 1 ? 'repair-then-screen' : 'repair-then-open-first-epoch',
-    'An admitted violation invalidates the head despite the separate blocked read.',
+  screen(id(68), number, {...failure, ...blockedRead}, 'hold', 'open-first-epoch-for-discovery',
+    'Invalidate despite the blocked read. Preserve the observation gap and complete the full inquiry on this head before repair.',
     {adjudications:['admitted'], limitation:'unresolved'});
 }
 
@@ -625,7 +625,7 @@ function checkAccounting({id, input, expected, adjudications}) {
       [0, 0, 0, 0, false], id);
     const capped = input.screen_number === policy.pre_epoch_screen.maximum_attempts;
     const atLimit = policy.pre_epoch_screen.at_limit;
-    assert.equal(expected.next_action, invalid ? (capped ? atLimit.invalidated : 'repair-then-screen')
+    assert.equal(expected.next_action, invalid ? policy.pre_epoch_screen.on_invalidation
       : pending ? (capped ? atLimit.pending_without_invalidation : 'resolve-hold')
       : capped ? atLimit.pass_or_observation_hold : gap ? 'resolve-hold' : 'open-first-epoch', id);
     return;
@@ -670,7 +670,7 @@ const fields = {
 };
 const {credit_disposition, ...sharedFields} = fields;
 const screenFields = {...sharedFields, screen_disposition:'pass | hold',
-  next_action:'resolve-hold | open-first-epoch | repair-then-screen | repair-then-open-first-epoch'};
+  next_action:'resolve-hold | open-first-epoch | open-first-epoch-for-discovery'};
 function exported(c) {
   const selected = ['review-closeout.md','references/review-contract.md',
     'references/review-contract.json','references/closure.md'];

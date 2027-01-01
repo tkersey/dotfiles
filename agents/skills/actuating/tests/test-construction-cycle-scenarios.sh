@@ -43,20 +43,22 @@ function observe(events, overrides = {}) {
   let lost = false, lapse = false, everOpened = input.epoch > 1, screens = 0;
   const proofCurrent = () => !lost && !lapse && proof?.head === head && proof?.status === 'passed';
   const nextScreen = () => everOpened || screens === cap ? 'ready' : 'due';
-  let screening = nextScreen(), counted = false, opened = false, invalid = false, superseding = false;
+  let screening = nextScreen(), counted = false, opened = false, invalid = false;
   const wide = initialWave(input);
-  const unfinished = new Set(wide.keys());
   const attempts = new Map();
   const active = new Set();
-  const capacity = new Set();
+  const investigated = new Set();
   const questions = new Map();
   const eligible = new Set();
   const supported = new Set();
   const held = slot => [...questions.values()].includes(slot);
-  const credited = slot => supported.has(slot) && !held(slot);
+  const answered = slot => !held(slot) && (supported.has(slot) || (invalid && investigated.has(slot)));
   const cleans = () => invalid || lost ? 0 : [...supported].filter(s => !held(s) && (wide.get(s) ?? standard) === standard).length;
-  const waveDue = () => [...wide.keys()].some(slot => !credited(slot));
+  const waveDue = () => [...wide.keys()].some(slot => !answered(slot));
   const folded = () => !active.size && input.sources.every(s => s.status !== 'unfolded');
+  const finished = () => opened && proofCurrent() && folded() && !questions.size && !waveDue() &&
+    input.sources.every(s => !s.required || ['folded', 'non-current'].includes(s.status));
+  const canRepair = () => invalid && finished();
   const selected = [...new Set([...wide.values()].map(entry => entry.focus).filter(Boolean))];
   const context = {required_consecutive_clean_attempts:target};
 
@@ -75,28 +77,23 @@ function observe(events, overrides = {}) {
       assert(reviews, 'route forbids review');
       lapse = true;
       lost = false;
+      investigated.clear();
       eligible.clear();
       supported.clear();
       continue;
     }
-    if (event.requalify || (lapse && event.change)) {
-      const screened = screening !== 'due' && (everOpened || counted) &&
+    if (event.requalify) {
+      const unreturned = screening === 'held' && !counted;
+      const screened = screening !== 'due' && (everOpened || counted || unreturned) &&
         [...attempts.values()].every(a => a.slot !== 'screen' || a.conforming);
-      const repair = event.change && event.change.head !== head;
-      assert(lapse && folded() && screened && !held('screen') &&
-        (repair || (!invalid && screening !== 'rejected')), 'cannot requalify');
+      assert(lapse && folded() && screened && !held('screen'), 'cannot requalify');
       assert(!input.prior_timing_breach, 'unrepaired entry violation');
-      if (repair) ({head, proof} = event.change);
-      else {
-        assert(!isDeepStrictEqual(proof, event.requalify), 'invalidated proof');
-        proof = event.requalify;
-      }
-      lapse = opened = invalid = superseding = false;
+      assert(!isDeepStrictEqual(proof, event.requalify), 'invalidated proof');
+      proof = event.requalify;
+      lapse = opened = false;
       assert(proofCurrent(), 'unproved head');
-      screening = nextScreen();
+      if (!unreturned) screening = nextScreen();
       for (const key of questions.keys()) questions.set(key, null);
-      capacity.clear();
-      for (const slot of wide.keys()) unfinished.add(slot);
       continue;
     }
     if (event.adjudicate) {
@@ -105,12 +102,12 @@ function observe(events, overrides = {}) {
       const slot = questions.get(key);
       questions.delete(key);
       if (event.adjudicate === 'admitted') {
-        if (slot === 'screen') screening = 'rejected';
-        else invalid = true;
+        invalid = true;
+        if (slot === 'screen' && attempts.get(event.id).returned) screening = 'ready';
       } else if (slot === 'screen' && screening === 'held' && !held(slot) && event.screen_disposition === 'pass') {
         const source = attempts.get(event.id);
         assert(source.returned && source.result.complete_patch_observed);
-        screening = 'ready';
+        screening = 'passed';
       } else if (event.credit_disposition === 'credit') {
         assert(eligible.has(event.id) && !held(slot), 'unsupported credit');
         supported.add(slot);
@@ -118,20 +115,20 @@ function observe(events, overrides = {}) {
       continue;
     }
     if (event.change) {
-      assert((reviews || input.route === 'implement') && !opened && !active.size && !lost && !questions.size &&
-        ['ready','rejected'].includes(screening) && event.change.head !== head, 'cannot change head');
+      const independent = event.independent && !everOpened && !invalid && screening === 'passed';
+      assert(reviews && proofCurrent() && folded() && !questions.size && (independent || canRepair()) &&
+        event.change.head !== head, 'cannot change head');
       ({head, proof} = event.change);
+      opened = invalid = false;
+      investigated.clear();
+      eligible.clear();
+      supported.clear();
       screening = nextScreen();
       continue;
     }
     if (event.resume) {
       const phase = opened ? 'epoch' : 'screen';
       assert.deepEqual(event.resume, {head, phase, ...context, focused_files:opened ? selected : []}, 'changed review context');
-      continue;
-    }
-    if (event.supersede) {
-      assert(invalid && opened && capacity.size && !input.must_finish, 'cannot supersede');
-      superseding = true;
       continue;
     }
     const {id, slot} = event;
@@ -150,16 +147,15 @@ function observe(events, overrides = {}) {
         active.add(slot);
         continue;
       }
-      const needWave = invalid ? unfinished.size > 0 : waveDue();
-      const permitted = invalid ? unfinished.has(slot) : !supported.has(slot) && (needWave ? wide.has(slot)
-        : !active.size && [...questions.values()].every(heldSlot => heldSlot === slot) &&
+      const needWave = waveDue();
+      const permitted = !supported.has(slot) && (needWave ? wide.has(slot) && !answered(slot)
+        : !invalid && !active.size && [...questions.values()].every(heldSlot => heldSlot === slot) &&
           cleans() < target && slot === 'standard:' + (cleans() + 1));
-      assert(screening === 'ready' && !held('screen') && permitted && !active.has(slot) && !superseding, 'dispatch out of order: ' + slot);
+      const released = ['passed','ready'].includes(screening) && (invalid || !held('screen'));
+      assert(released && permitted && !active.has(slot), 'dispatch out of order: ' + slot);
       const assignment = needWave ? wide.get(slot) : standard;
       assert(instructionsAllowed(assignment, event), 'custom native standard prompt');
       opened = everOpened = true;
-      if (needWave) unfinished.add(slot);
-      capacity.delete(slot);
       attempts.set(id, {slot, assignment});
       active.add(slot);
       continue;
@@ -182,6 +178,7 @@ function observe(events, overrides = {}) {
         questions.set(id + ':' + i, attempt.slot);
     });
     const violation = r.findings.some(f => f.authority === 'entailed' && f.applicability === 'current');
+    if (violation) invalid = true;
     const matches = r.id === id && r.head === head && r.slot === attempt.slot &&
       isDeepStrictEqual({scope, focus, role, lens}, attempt.assignment) &&
       instructionsAllowed(attempt.assignment, r);
@@ -193,30 +190,23 @@ function observe(events, overrides = {}) {
         screens++;
       }
       const pass = r.screen_disposition === 'pass' && r.complete_patch_observed === true;
-      screening = violation ? 'rejected' : attempt.returned && (pass || screens === cap) ? 'ready' : 'held';
+      screening = !attempt.returned ? 'held' : violation ? 'ready' : pass ? 'passed' : screens === cap ? 'ready' : 'held';
       continue;
     }
-    if (violation) invalid = true;
-    if (!matches) continue;
-    if (wide.has(r.slot) && r.execution_failure === 'capacity') capacity.add(r.slot);
-    if (!['clean', 'findings'].includes(r.verdict)) continue;
-    unfinished.delete(r.slot);
-    capacity.delete(r.slot);
-    if (invalid || lapse) continue;
+    if (!matches || lapse || r.execution_failure || !['clean', 'findings'].includes(r.verdict)) continue;
     if (attempt.assignment === standard && r.complete_patch_observed !== true) continue;
+    if (r.complete_patch_observed === false || r.inquiry_complete === false) continue;
     eligible.add(id);
+    if (r.inquiry_complete === true) investigated.add(r.slot);
     if (r.credit_disposition === 'credit') supported.add(r.slot);
   }
 
-  const ready = input.sources.every(s => !s.required || ['folded', 'non-current'].includes(s.status));
-  const superseded = superseding && isDeepStrictEqual(input.incomplete_slots?.slice().sort(), [...unfinished].sort());
-  const closed = folded() && (lapse || invalid && (!unfinished.size || superseded));
-  const converged = !invalid && folded() && !questions.size && !waveDue() && cleans() === target;
-  const open = opened && !closed && !converged;
+  const converged = !invalid && finished() && cleans() === target;
+  const open = opened && !(lapse && folded()) && !canRepair() && !converged;
   return {
     epoch_open:open,
-    mutable:(reviews || input.route === 'implement') && !open && folded() && !questions.size && screening !== 'held',
-    complete:reviews && converged && proofCurrent() && ready,
+    mutable:input.route === 'implement' || canRepair() || converged,
+    complete:reviews && converged,
     screens,
     clean_standards:cleans(),
   };
@@ -261,8 +251,8 @@ outOfOrder([dispatch(screen), dispatch(repeat(screen))]);
 assert.throws(() => observe(full, {proof:{head:'h0', status:'passed'}}), /unproved head/);
 outOfOrder([dispatch(first)]);
 outOfOrder([dispatch(screen), terminal(screen), dispatch(first), fold(screen)]);
-assert.deepEqual(observe(screened), {...pending, mutable:true});
-assert.deepEqual(observe([...screened, ...finish(screen)]), {...pending, mutable:true});
+assert.deepEqual(observe(screened), pending);
+assert.deepEqual(observe([...screened, ...finish(screen)]), pending);
 outOfOrder([...run({...screen, screen_disposition:undefined, credit_disposition:'credit'}), dispatch(first)]);
 outOfOrder([...screened, dispatch(repeat(screen))]);
 outOfOrder([...screened, ...parallel([...auxiliaries, ...file_reviews]), dispatch(second)]);
@@ -280,15 +270,18 @@ assert.deepEqual(observe([...held, ...recovery, ...parallel(initial), ...confirm
 
 const change = head => ({change:{head, proof:{head, status:'passed'}}});
 const old = {head:'h0', proof:{head:'h0', status:'passed'}};
-const failed = run({...screen, ...defect, head:'h0', screen_disposition:'hold'});
-assert.deepEqual(observe(failed, old), rejected);
-outOfOrder([...failed, dispatch(first)], old);
-const next = [...failed, change('h1')];
+const failed = run({...screen, ...defect, screen_disposition:'hold'});
+const earlyRepair = (events, input) =>
+  assert.throws(() => observe([...events, change('h2')], input), /cannot change head/);
+assert.deepEqual(observe(failed), pending);
+earlyRepair(failed);
+earlyRepair(screened);
+const next = [...run({...screen, head:'h0'}), {...change('h1'), independent:true}];
 outOfOrder([...next, dispatch(first)], old);
-outOfOrder([...run({...screen, head:'h0'}), change('h1'), dispatch(first)], old);
 const another = {...screen, id:'screen-2'};
 const finalScreen = [...next, ...run(another)];
 const afterHold = [...next, ...run({...heldScreen, id:another.id})];
+assert.throws(() => observe([...afterHold, {...change('h2'), independent:true}], old), /cannot change head/);
 const afterDefect = [...next, ...run({...another, ...defect, screen_disposition:'hold', complete_patch_observed:false})];
 for (const [prefix, request, input] of [[[], screen], [next, another, old]]) {
   const disputed = [...prefix, ...run({...request, ...fixture.undecided, screen_disposition:'hold'})];
@@ -296,19 +289,30 @@ for (const [prefix, request, input] of [[[], screen], [next, another, old]]) {
   assert.throws(() => observe([...disputed, change('h2')], input), /cannot change head/);
   const resolved = {...decide(request, 'refuted'), screen_disposition:'pass'};
   assert.equal(observe([...disputed, resolved, ...run(first)], input).clean_standards, 1);
-  outOfOrder([...disputed, decide(request, 'admitted'), dispatch(first)], input);
+  const admitted = [...disputed, decide(request, 'admitted')];
+  earlyRepair(admitted, input);
+  assert.equal(observe([...admitted, ...parallel(initial)], input).mutable, true);
+  const mixed = {...request, ...defect, findings:[...defect.findings, ...fixture.undecided.findings], screen_disposition:'hold'};
+  const discovery = [...prefix, ...run(mixed), ...parallel(initial)];
+  earlyRepair(discovery, input);
+  assert.equal(observe([...discovery, decide(request, 'refuted', 1)], input).mutable, true);
 }
 outOfOrder([...next, ...run({...another, ...blocked}), dispatch(first)], old);
 for (const prefix of [finalScreen, afterHold]) {
   outOfOrder([...prefix, dispatch(repeat(another))], old);
   assert.deepEqual(observe([...prefix, ...parallel(initial), ...confirmations], old), {...complete, screens:2});
 }
-outOfOrder([...afterDefect, dispatch(first)], old);
-const repaired = [...afterDefect, change('h2')];
-outOfOrder([...repaired, dispatch(repeat(another))], old);
-assert.throws(() => observe([...afterDefect, {change:{head:'h2'}}, dispatch(first)], old), /unproved head/);
-const onSuccessor = [...initial, second, third, fourth, fifth].map(r => ({...r, head:'h2'}));
-assert.deepEqual(observe([...repaired, ...onSuccessor.flatMap(run)], old), {...complete, screens:2});
+const onSuccessor = [...initial, second, third, fourth, fifth].map(r => ({...repeat(r), head:'h2'}));
+for (const [prefix, input, screens] of [[failed, {}, 1], [afterDefect, old, 2]]) {
+  earlyRepair(prefix, input);
+  const discovery = [...prefix, ...parallel(initial)];
+  assert.deepEqual(observe(discovery, input), {...rejected, screens});
+  outOfOrder([...discovery, dispatch(second)], input);
+  const repaired = [...discovery, change('h2')];
+  outOfOrder([...repaired, dispatch(repeat(another))], input);
+  assert.throws(() => observe([...discovery, {change:{head:'h2'}}, dispatch(repeat(first))], input), /unproved head/);
+  assert.deepEqual(observe([...repaired, ...onSuccessor.flatMap(run)], input), {...complete, screens});
+}
 
 assert.deepEqual(observe([...screened, dispatch(first)]), frozen);
 assert.deepEqual(observe([...screened, dispatch(auxiliaries[0])]), frozen);
@@ -392,6 +396,9 @@ const lost = {lost_record:true};
 const original = {original_pass:fixture.defaults.proof};
 const late = {missing_at_entry:true};
 const restored = {requalify:{...fixture.defaults.proof, run:'repeated'}};
+const interrupted = [...run({...screen, ...blocked}), late, restored];
+outOfOrder([...interrupted, dispatch(first)]);
+assert.deepEqual(observe([...interrupted, ...recovery, ...laterFull]), complete);
 assert.throws(() => observe([...undecidedFifth, late, restored, admittedCredit]), /unsupported credit/);
 assert.throws(() => observe([...four, lost, dispatch(fifth)]), /unproved head/);
 assert.throws(() => observe([...four, lost, {original_pass:restored.requalify}]), /no original proof/);
@@ -406,9 +413,10 @@ const wrongPrompt = run({...another, custom_instructions:'Only inspect tests'});
 assert.throws(() => observe([...next, ...wrongPrompt, late, restored], {...old, execution_mode:'codex'}), /cannot requalify/);
 const wrongRecovery = [...held, recovery[0], ...finish({...recovered, custom_instructions:'Only inspect tests'})];
 assert.throws(() => observe([...wrongRecovery, late, restored], {execution_mode:'codex'}), /cannot requalify/);
-const repairScreen = [...failed, late, change('h1')];
-outOfOrder([...repairScreen, dispatch(first)], old);
-assert.deepEqual(observe([...repairScreen, ...run(another), ...laterFull], old), {...complete, screens:2});
+earlyRepair([...failed, late]);
+const reprovedScreen = [...failed, late, restored, ...run(another)];
+earlyRepair(reprovedScreen);
+assert.deepEqual(observe([...reprovedScreen, ...parallel(initial)]), {...rejected, screens:2});
 const firstLate = [...screened, late, restored];
 outOfOrder([...firstLate, dispatch(first)]);
 assert.deepEqual(observe([...firstLate, ...run(another), ...laterFull]), {...complete, screens:2});
@@ -417,11 +425,15 @@ outOfOrder([...secondLate, dispatch(repeat(another))], old);
 assert.deepEqual(observe([...secondLate, ...laterFull], old), {...complete, screens:2});
 const draining = [...withStandard, dispatch(a), late];
 assert.deepEqual(observe(draining), frozen);
-assert.deepEqual(observe([...draining, ...finish(a)]), rejected);
+assert.deepEqual(observe([...draining, ...finish(a)]), pending);
 assert.throws(() => observe([...draining, dispatch(others[0])]), /unproved head/);
 assert.throws(() => observe([...draining, terminal(a), restored]), /cannot requalify/);
-assert.throws(() => observe([...draining, ...finish({...a, ...defect}), restored]), /cannot requalify/);
-const repairWave = [...draining, ...finish({...a, ...defect}), change('h2')];
+const lateDefect = [...draining, ...finish({...a, ...defect})];
+earlyRepair(lateDefect);
+earlyRepair([...lateDefect, restored]);
+const reproved = [...lateDefect, restored, ...parallel(initial.map(repeat))];
+assert.deepEqual(observe(reproved), rejected);
+const repairWave = [...reproved, change('h2')];
 outOfOrder([...repairWave, dispatch(another)]);
 assert.deepEqual(observe([...repairWave, ...onSuccessor.map(repeat).flatMap(run)]), complete);
 const fresh = [...draining, ...finish(a), restored];
@@ -491,21 +503,41 @@ assert.deepEqual(observe(invalidated, noFiles), frozen);
 assert.deepEqual(observe([...invalidated, ...finish(live), ...[queued, last, missing].flatMap(run)], noFiles), rejected);
 const heldRetry = [...withStandard, ...run({...missing, ...hold}), dispatch(repeat(missing)),
   ...run({...a, ...defect}), ...[live, queued, last].flatMap(run), ...finish({...repeat(missing), ...blocked})];
-const mustFinish = {...noFiles, must_finish:true};
-assert.equal(observe(heldRetry, mustFinish).mutable, false);
-assert.deepEqual(observe([...heldRetry, ...run(repeat(repeat(missing)))], mustFinish), rejected);
+assert.equal(observe(heldRetry, noFiles).mutable, false);
+assert.deepEqual(observe([...heldRetry, ...run(repeat(repeat(missing)))], noFiles), rejected);
 const stalled = [...invalidated, ...run(queued), ...run(last), ...run({...missing, ...blocked})];
-const supersede = {supersede:true};
-const retain = {...noFiles, incomplete_slots:[missing.slot]};
-assert.throws(() => observe([...invalidated, supersede], retain), /cannot supersede/);
-assert.throws(() => observe([...stalled, supersede], {...retain, must_finish:true}), /cannot supersede/);
-assert.throws(() => observe([...stalled, supersede, dispatch(repeat(missing))], retain), /dispatch out of order/);
-assert.equal(observe([...stalled, ...finish(live)], retain).mutable, false);
-assert.equal(observe([...stalled, supersede], retain).mutable, false);
-assert.equal(observe([...stalled, supersede, terminal(live)], retain).mutable, false);
-const drained = [...stalled, supersede, ...finish(live)];
-assert.equal(observe(drained, noFiles).mutable, false);
-assert.deepEqual(observe(drained, retain), rejected);
+const drained = [...stalled, ...finish(live), resume];
+for (const prefix of [stalled, [...stalled, terminal(live)], drained]) {
+  assert.deepEqual(observe(prefix, noFiles), frozen);
+  earlyRepair(prefix, noFiles);
+}
+const recoveryDone = [...drained, ...run(repeat(missing))];
+assert.deepEqual(observe(recoveryDone, noFiles), rejected);
+outOfOrder([...recoveryDone, dispatch(second)], noFiles);
 
-console.log('actuating: bounded uncredited screening, parallel review, recovery, convergence and supersession scenarios passed');
+for (const scheduling of ['serial', 'parallel']) {
+  const schedule = scheduling === 'serial' ? requests => requests.flatMap(run) : parallel;
+  for (const gap of initial) {
+    const bad = {...(gap === a ? first : a), ...defect, ...hold, inquiry_complete:true};
+    const rest = initial.filter(r => r.slot !== gap.slot && r.slot !== bad.slot);
+    for (const pair of [[gap, bad], [bad, gap]]) {
+      const requests = pair.map(r => r === gap ? {...gap, ...hold, complete_patch_observed:false} : r);
+      const incomplete = [...screened, ...schedule([...requests, ...rest])];
+      assert.deepEqual(observe(incomplete, {scheduling}), frozen);
+      earlyRepair(incomplete, {scheduling});
+      outOfOrder([...incomplete, dispatch(second)], {scheduling});
+      outOfOrder([...incomplete, dispatch(repeat(bad))], {scheduling});
+      assert.deepEqual(observe([...incomplete, ...run(repeat(gap))], {scheduling}), rejected);
+    }
+  }
+}
+
+const partialDefect = [...screened, ...run({...first, ...defect, complete_patch_observed:false}), ...parallel(auxiliaries)];
+assert.deepEqual(observe(partialDefect, noFiles), frozen);
+earlyRepair(partialDefect, noFiles);
+assert.deepEqual(observe([...partialDefect, ...run(repeat(first))], noFiles), rejected);
+const disputedWave = [...rejectedStandard, ...run({...a, ...fixture.undecided}), ...parallel(others)];
+earlyRepair(disputedWave, noFiles);
+assert.deepEqual(observe([...disputedWave, decide(a, 'refuted')], noFiles), rejected);
+console.log('actuating: bounded uncredited screening, exhaustive inquiry before repair, recovery and convergence scenarios passed');
 JS

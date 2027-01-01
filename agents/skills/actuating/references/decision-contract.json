@@ -4,7 +4,7 @@
     "skill": {
       "name": "actuating",
       "kind": "mixed",
-      "source_fingerprint": "actuating-construction-core-v80"
+      "source_fingerprint": "actuating-construction-core-v81"
     },
     "triggers": [
       {
@@ -119,18 +119,20 @@
         "required_artifacts": ["screen history, bound review_context, initial wave and convergence evidence"],
         "success_signals": [
           "Only before the first standard epoch, run at most two uncredited screens per closeout. Recovery belongs to the original attempt",
-          "A second observation-only hold opens the first epoch with the gap retained. A second invalidation requires repair and proof before direct epoch entry",
+          "A second observation-only hold opens the first epoch with the gap retained. Rejection by either screen opens the full initial wave on that proved head for discovery before repair",
           "Pending material claims survive retries until adjudicated. A clean replacement alone settles none",
           "Missing entry proof stops queued launches, drains live work, preserves actual openings and attempts and costs dependent credit. Only the isolated proof lapse on an otherwise conforming screen permits the limited recovery",
           "Each epoch freezes the inventory and opens with its own standard, five changeset auxiliaries and all six lenses independently per selected file. Recompute selection from the full bound base on every successor",
           "Distinct serial confirmations after the credited wave reach the clean target including the wave standard (five or explicit higher). An adequate, fully refuted standard counts once after every finding is resolved",
-          "invalidated-batch supersession drains live attempts, preserves partial findings, and closes as superseded, not complete"
+          "Rejection revokes all credit immediately. Every initial assignment still needs adequate inquiry, terminal evidence, folding and adjudication on that head before choosing a repair",
+          "Missing proof pauses launches and requires proof on the same head and a fresh full wave before repair. Unrecoverable inquiry blocks repair"
         ],
         "failure_signals": [
           "a late return, duplicate result or conflicting summary supplies credit without the prerequisite evidence at dispatch",
           "a third screen runs, a successor after epoch entry is screened again, or a screen or file standard counts toward convergence",
           "a later pass erases a skipped screen or an independent requirement for proof before an earlier effect",
           "the initial standard gates its siblings, a selected file or lens is omitted, or a held wave enables confirmations",
+          "a verdict, outage, budget limit, policy switch or successor review replaces unfinished inquiry on a rejected head",
           "a refuted or non-entailed finding resets the clean streak, or an incomplete inquiry or unresolved finding earns clean credit"
         ],
         "rationale": "Bound screening before first entry while preserving independent discovery across the entire initial wave on every reviewed head."

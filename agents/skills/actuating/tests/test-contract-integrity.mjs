@@ -17,7 +17,7 @@ const readJson = rel => JSON.parse(read(rel));
 
 // 1. Review contract manifest invariants
 const policy = readJson('references/review-contract.json');
-assert.equal(policy.schema, 'actuating-review-contract/v30');
+assert.equal(policy.schema, 'actuating-review-contract/v31');
 assert.equal(policy.closeout_review.default_policy, 'standard');
 assert.deepEqual(policy.closeout_review.policies, ['standard', 'consilium']);
 assert.equal(policy.closeout_review.consilium.selection, 'explicit-only');
@@ -45,13 +45,14 @@ assert.equal(screen.recovery_consumes_attempt, false);
 assert.equal(screen.earns_review_credit, false);
 assert.equal(screen.at_limit.pass_or_observation_hold, 'open-first-epoch');
 assert.equal(screen.at_limit.pending_without_invalidation, 'resolve-hold');
-assert.equal(screen.at_limit.invalidated, 'repair-then-open-first-epoch');
+assert.equal(screen.on_invalidation, 'open-first-epoch-for-discovery');
 assert(!Object.hasOwn(policy.adaptive_funnel, 'stage_1_fast_gate'));
 const {initial_wave, convergence} = policy.adaptive_funnel;
 assert.equal(initial_wave.freeze_context_and_focused_files_before_dispatch, true);
 assert.equal(initial_wave.fresh_changeset_standard_alongside_auxiliaries_and_files, true);
 assert.equal(initial_wave.default_scheduling, 'parallel');
-assert.equal(initial_wave.non_cancelling_barrier_unless_superseded, true);
+assert.equal(initial_wave.all_inquiries_required_before_repair, true);
+assert.equal(initial_wave.invalidation_cancels_inquiry, false);
 assert.equal(convergence.serial_confirmations_after_credited_wave, true);
 assert.equal(convergence.prerequisites_required_at_dispatch, true);
 assert.equal(policy.review_credit.count_each_obligation_once, true);

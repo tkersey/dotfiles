@@ -90,10 +90,9 @@ and continuations never count toward changeset convergence.
 ## Recover and resume
 
 Wait timeouts are not failures; observe worker state before replacement. Apply
-[shared review recovery](review-contract.md#review-recovery) after a
-verdictless terminal, or
-[invalidated-batch supersession](../review-closeout.md#invalidated-batch-supersession)
-when an invalidated initial wave is infrastructure-blocked. Continue the same
+[shared review recovery](review-contract.md#review-recovery) to every
+incomplete inquiry, including after rejection. Keep repair blocked until
+the [initial inventory is complete](../review-closeout.md#before-repair). Continue the same
 worker to finish missing reasoning rather than starting a fresh confirmation.
 Resume only from recoverable exact assignments, instructions, original outputs,
 and attribution (from thread context or an optional scratch checkpoint); if any
